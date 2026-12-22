@@ -22,11 +22,21 @@ const SPIN = "  for (;;) {}";
 
 /**
  * `P`: one leaf `Work`, whose run ends on `done` or fails on `failed`. `handler` and `trigger` are
- * the bodies of Work's handler and of its trigger's observation (given `d`).
+ * the bodies of Work's handler and of its trigger's observation (given `d`); `limits` go to its
+ * manifest.
  */
-function budgetLibrary(handler: string, trigger: string): Record<string, string> {
+function budgetLibrary(
+  handler: string,
+  trigger: string,
+  limits?: Record<string, unknown>,
+): Record<string, string> {
   return {
-    "P/process.json": file({ name: "P", version: 1, description: "A budgeted process." }),
+    "P/process.json": file({
+      name: "P",
+      version: 1,
+      description: "A budgeted process.",
+      ...(limits ? { limits } : {}),
+    }),
     "P/process.fsm.json": file({
       key: "P",
       description: "A budgeted process.",
@@ -206,6 +216,54 @@ export const budgetScenarios: Scenario[] = [
       // It waits 300 ms (a pending timer) and uses almost no CPU.
       const wait = `  await new Promise((r) => setTimeout(r, 300));\n${WORK}`;
       const { end, steps } = await runOver(host, budgetLibrary(wait, DONE), loader);
+      check(end.status === "completed", `the run must end: ${json({ end, steps })}`);
+    },
+  },
+  {
+    name: "budgets: a process's manifest lowers the wall-time budget of its calls (statewalker-fsm#190)",
+    replay: true,
+    async run(host) {
+      const loader = budgetLoader(host, { wallMs: 10_000 }, "wall");
+      if (!loader) return refused(host);
+      const files = budgetLibrary(SPIN, DONE, { stepWallMs: 200 });
+      const outcome = await runOver(host, files, loader);
+      const expected = { call: "handler", state: "Work", resource: "wall", limitMs: 200 } as const;
+      checkStopped(outcome, expected, BOUND);
+    },
+  },
+  {
+    name: "budgets: a process's manifest lowers the CPU budget of its calls (statewalker-fsm#190)",
+    replay: true,
+    async run(host) {
+      const loader = budgetLoader(host, { cpuMs: 5_000, wallMs: 10_000 }, "cpu");
+      if (!loader) return refused(host);
+      const outcome = await runOver(host, budgetLibrary(WORK, SPIN, { stepCpuMs: 100 }), loader);
+      const expected = { call: "trigger", state: "Work", resource: "cpu", limitMs: 100 } as const;
+      checkStopped(outcome, expected, BOUND);
+    },
+  },
+  {
+    name: "budgets: a process's manifest never raises the host's budget (statewalker-fsm#190)",
+    replay: true,
+    async run(host) {
+      const loader = budgetLoader(host, { wallMs: 200 }, "wall");
+      if (!loader) return refused(host);
+      const files = budgetLibrary(SPIN, DONE, { stepWallMs: 10_000 });
+      const outcome = await runOver(host, files, loader);
+      const expected = { call: "handler", state: "Work", resource: "wall", limitMs: 200 } as const;
+      checkStopped(outcome, expected, BOUND);
+    },
+  },
+  {
+    name: "budgets: a process's CPU budget, where the host enforces none, does not stop its run (statewalker-fsm#190)",
+    replay: true,
+    async run(host) {
+      const loader = budgetLoader(host, { wallMs: 10_000 }, "wall");
+      if (!loader) return refused(host);
+      // Its code is within any budget: the run ends on every runtime, whether or not it measures
+      // CPU time; one that does not, ignores the manifest's CPU budget rather than refuse the process.
+      const files = budgetLibrary(WORK, DONE, { stepCpuMs: 1_000 });
+      const { end, steps } = await runOver(host, files, loader);
       check(end.status === "completed", `the run must end: ${json({ end, steps })}`);
     },
   },

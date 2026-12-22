@@ -56,6 +56,7 @@ export {
   serveRunCall,
   serveRunRestart,
 } from "./run-calls.ts";
+export { RUN_GIT, RUN_GIT_PROTOCOL, runGitPath, runGitUrl, serveRunGit } from "./run-git-route.ts";
 export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
 export { EVENT_SLICE, eventPacer } from "./slice.ts";
 export {

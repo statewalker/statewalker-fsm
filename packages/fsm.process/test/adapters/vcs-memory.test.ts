@@ -42,7 +42,9 @@ vi.mock("@statewalker/vcs-core", async (importOriginal) => {
 
 const { SMALL_HOST_MEMORY_PROFILE } = await import("@statewalker/vcs-core");
 const { webrunVcs } = await import("../../src/adapters/vcs/index.ts");
-const { DURABLE_OBJECT_MEMORY_PROFILE } = await import("../../src/durable-object/index.ts");
+const { DURABLE_OBJECT_MEMORY_PROFILE, RUN_GIT_PROTOCOL } = await import(
+  "../../src/durable-object/index.ts"
+);
 
 const MiB = 1024 * 1024;
 const encoder = new TextEncoder();
@@ -54,11 +56,14 @@ afterEach(() => {
   seen.imports.length = 0;
 });
 
-/** A run repository of `count` commits, repacked, bundled and loaded into another folder. */
+/**
+ * A run repository of four commits, repacked, read, bundled and loaded into another folder, linked
+ * as a worktree and unlinked, and served over git.
+ */
 async function exercise(vcs: ReturnType<typeof webrunVcs>) {
-  const { bundle: bundleOf, unbundle, worktree, unlink } = vcs;
-  if (!bundleOf || !unbundle || !worktree || !unlink)
-    throw new Error("webrunVcs bundles and links");
+  const { bundle: bundleOf, unbundle, worktree, unlink, uploadPack } = vcs;
+  if (!bundleOf || !unbundle || !worktree || !unlink || !uploadPack)
+    throw new Error("webrunVcs bundles, links and serves");
   const files = new MemFilesApi();
   const repo = await vcs.open(files, "/runs/r1");
   for (let i = 0; i < 4; i++) {
@@ -73,13 +78,23 @@ async function exercise(vcs: ReturnType<typeof webrunVcs>) {
   await unbundle(files, "/runs/r2", bundle, lfs);
   await worktree(files, "/runs/r3", { repo: "/runs/r1", branch: "alt", name: "r3" });
   expect(await unlink(files, "/runs/r3")).toBe(true);
+  // The run repository served over git (statewalker-fsm#490): its capabilities.
+  const served = await uploadPack(
+    files,
+    "/runs/r1",
+    new Request("http://run/git/info/refs?service=git-upload-pack", {
+      headers: { "Git-Protocol": "version=2" },
+    }),
+    { filters: [RUN_GIT_PROTOCOL.filter] },
+  );
+  expect(served.status).toBe(200);
 }
 
 describe("the git layer under a memory profile", () => {
   it("opens every repository with its delta-base cache limit, and bundles and imports under it", async () => {
     const memory = { deltaBaseCache: 2 * MiB, keepOversizedBase: false, deltaWindow: 3 * MiB };
     await exercise(webrunVcs({ reflog: false, memory }));
-    expect(seen.backends.length).toBeGreaterThanOrEqual(5);
+    expect(seen.backends.length).toBeGreaterThanOrEqual(8);
     for (const backend of seen.backends) {
       expect(backend.packs?.baseCache?.limit).toBe(2 * MiB);
       expect(backend.memory).toEqual(memory);

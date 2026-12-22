@@ -292,6 +292,7 @@ bytes on their own and are not read.
 | Run directory HTTP API | `durable-object/directory.ts` | the run directory object's routes and their JSON bodies: `RunDirectory`, `runDirectoryClient` |
 | Run object calls | `durable-object/run-calls.ts` | the engine API between the run directory and the run objects (`POST …/<run>/api`, its answers and `watch`'s NDJSON lines): `serveRunCall`, `runObjectApi` |
 | Run object HTTP API | `durable-object/run-object.ts` | a run object's routes and their JSON bodies: `RunObject` |
+| Run git route (git protocol v2 upload-pack, statewalker-fsm#490) | `durable-object/run-git-route.ts`, `adapters/vcs/upload-pack.ts` | a run's repository over git's smart HTTP at `…/<run>/git/info/refs` and `…/<run>/git/git-upload-pack`: protocol v2 and upload-pack only, shallow fetches, the `blob:none` filter and objects by id, `run.restore` checked, the run's branch as `main`; an archived run's object refuses it (409 `ArchivedRunError`): `RUN_GIT`, `RUN_GIT_PROTOCOL`, `runGitUrl`, `runGitPath`, `serveRunGit`, `RunVcs.uploadPack` |
 
 ## The process format
 
@@ -299,7 +300,7 @@ A library holds one folder per process, `<Name>/`:
 
 | File | What it is |
 |---|---|
-| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat`, lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`, `exitTimeout`) and `childIdWidth` (1–9, default 1: its children's id segments zero-padded to that width, `root.0001`, so they sort in creation order; a number past the width is written whole, `root.99` then `root.100`, statewalker-fsm#243) |
+| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat`, lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`, `exitTimeout`, and the step budget of its calls in milliseconds, `stepWallMs` and `stepCpuMs`, statewalker-fsm#190; each a positive integer) and `childIdWidth` (1–9, default 1: its children's id segments zero-padded to that width, `root.0001`, so they sort in creation order; a number past the width is written whole, `root.99` then `root.100`, statewalker-fsm#243) |
 | `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout`, `commit` |
 | `triggers/*.ts` | one trigger per leaf, a declaration (`observe`, `subscribe`) exported under the state's name |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
@@ -773,7 +774,11 @@ and `importLoader` (in-isolate) enforces none:
 `budget` is `{ wallMs?, cpuMs? }`; what it leaves out is `DEFAULT_STEP_BUDGET`
 (`{ wallMs: 30_000, cpuMs: 2_000 }`, in `core/budgets.ts`). A runtime that cannot enforce a
 resource the host asks for throws `StepBudgetUnsupportedError` instead of ignoring it. The loader
-states what it enforces in `loader.budget`. The worker loaders keep a pool of workers per bundle
+states what it enforces in `loader.budget`. A process's manifest may lower the budget of its own
+calls, never raise it: `limits.stepWallMs` and `limits.stepCpuMs` (statewalker-fsm#190), each a
+whole number of milliseconds, read through `manifestLimits` and resolved by `lowerStepBudget` (`core/budgets.ts`): the lower of the host's and
+the process's applies. A resource the host's loader does not enforce (CPU in the browser, any on
+local workerd) stays unenforced: the process is not refused for asking it. The worker loaders keep a pool of workers per bundle
 (`poolSize`, 4 by default; a worker idle for `idleMs`, 10 s by default, is terminated),
 each running one call at a time, so a worker's CPU time during a call is that call's own. Time a
 call spends awaiting the engine (its context's files, its shared data) or a timer costs no CPU. A
@@ -798,8 +803,8 @@ its budget, by kind:
 
 A host's tests give the conformance suite its isolating loader as `ScenarioHost.budgetLoader`.
 The `budgets:` scenarios check that a CPU-bound handler and trigger are stopped (by CPU and by wall
-time), that code waiting past its CPU budget is not stopped, and, on a runtime that refuses a
-budget, that the refusal is explicit.
+time), that code waiting past its CPU budget is not stopped, that a process's manifest lowers its
+budget and never raises it, and, on a runtime that refuses a budget, that the refusal is explicit.
 
 ## Scale harness and sweeps
 
@@ -1657,6 +1662,13 @@ statewalker/statewalker-fsm#470).
   are refused but one. The run directory's API does this for `restartFrom`
   (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects: a host routes
   neither from outside (the apps' run-objects host routed only `…/connect`).
+  The original's object also serves its run repository over git protocol v2 at `…/<run>/git/…`
+  (`run-git-route.ts`, statewalker-fsm#490): upload-pack only (no push, no protocol v0), shallow
+  fetches, the `blob:none` filter and objects by id, checked for `run.restore` as `…/bundle` is,
+  the run's branch served as `main`. An archived run's object refuses it (409
+  `ArchivedRunError`), and its run is copied from its bundle. It is a call between objects too.
+  The shallow restart that fetches over it is statewalker-fsm#491
+  (`docs/adr/2026-12-21-restart-across-objects-shallow-fetch.md`).
 - **The archive store** (statewalker-fsm#451; `durable-object/archive-store.ts`): `RunObjectOptions.archive`
   and `EngineObjectOptions.archive` give the object's history its archive store, which the
   history's `archive` and `reload` use. `objectArchive()` keeps the archive in a folder of the object's own

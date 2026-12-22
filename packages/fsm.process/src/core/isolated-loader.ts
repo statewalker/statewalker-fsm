@@ -31,9 +31,20 @@
 //                    { t: "result", id, value?, error? }
 //                    { t: "host", id, hid, arg, name, args } a call of a host function argument
 // An error crosses as data (`{ name, message, ...own properties }`) and is thrown again.
-import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
+import {
+  bundleFiles,
+  loadBundle,
+  manifestLimits,
+  type ProcessBundle,
+} from "../definitions/index.ts";
 import type { BundleSource } from "./adapters.ts";
-import { LOAD_WALL_FLOOR_MS, type StepBudget, StepBudgetError, stepBudgetOf } from "./budgets.ts";
+import {
+  LOAD_WALL_FLOOR_MS,
+  lowerStepBudget,
+  type StepBudget,
+  StepBudgetError,
+  stepBudgetOf,
+} from "./budgets.ts";
 import { type CallSuspendedError, callRestsOf, callWall } from "./call-rests.ts";
 import {
   type Description,
@@ -75,7 +86,8 @@ export type IsolatedLoaderOptions = {
   source: BundleSource;
   /**
    * The step budget of every call; what it leaves out is DEFAULT_STEP_BUDGET's. A CPU budget on a
-   * runtime that cannot measure CPU time throws a `StepBudgetUnsupportedError`.
+   * runtime that cannot measure CPU time throws a `StepBudgetUnsupportedError`. A process's
+   * manifest may lower it for its own calls (`limits.stepWallMs`, `limits.stepCpuMs`).
    */
   budget?: StepBudget;
   /** Workers per bundle, each running one call at a time (default 4). */
@@ -496,7 +508,9 @@ export function isolatedLoader(
   const cache = new Map<string, Promise<LoadedProcess>>();
   const load = async (hash: string): Promise<LoadedProcess> => {
     const bundle = await readBundle(options.source, hash);
-    const pool = new Pool(runtime, budget, bundle.module, size, options.idleMs ?? 10_000);
+    // Each process's calls run under its own budget, the host's lowered by its manifest's.
+    const own = lowerStepBudget(budget, manifestLimits(bundle.manifest));
+    const pool = new Pool(runtime, own, bundle.module, size, options.idleMs ?? 10_000);
     pools.add(pool);
     const entry = new Proxy({} as Entrypoint, {
       get:
