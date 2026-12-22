@@ -159,6 +159,10 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     // dependents client), and one that begun but never started (its object holds nothing).
     const into = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
     const alt = runId("pd1-alt");
+    // Its alarms held: its copy does not complete in the background meanwhile (#492).
+    const hold = async (on: 0 | 1) =>
+      (await workerd.mf.dispatchFetch(`http://workerd/runs/${alt}/hold-alarms?on=${on}`)).text();
+    await hold(1);
     await api.restartFrom(run, { at: into, runId: alt });
     const dependents = (op: string, alternative: string) =>
       workerd.call<{ state?: string }>("/dependents", { op, original: run, alternative });
@@ -181,6 +185,7 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
       /the copy failed/,
     );
     await dependents("complete", alt);
+    await hold(0);
     expect((await api.archive(run)).archived).toBeDefined();
     // Begun from the archived original: nothing recorded, the restart takes its bundle copy.
     expect(await dependents("begin", runId("pd1-alt3"))).toEqual({ state: "archived" });
