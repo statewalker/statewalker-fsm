@@ -9,6 +9,7 @@
 // it ends the call, whose host then refuses what its code still sends, and the engine runs the
 // handler again at the wake (statewalker-fsm#482); each stretch of work after a wake has the whole
 // budget again (the CPU limit is the runtime's, which waits do not use).
+
 import {
   type BundleSource,
   type CallRests,
@@ -17,6 +18,7 @@ import {
   type Entrypoint,
   isStepBudgetError,
   type LoadedProcess,
+  lowerStepBudget,
   moduleOf,
   type ProcessLoader,
   readBundle,
@@ -25,6 +27,7 @@ import {
   shimSource,
   stepBudgetOf,
 } from "../core/index.ts";
+import { manifestLimits } from "../definitions/index.ts";
 
 /** What a Worker Loader is given for a worker: its modules, by name, and the main one. */
 export type WorkerCodeLike = {
@@ -59,7 +62,8 @@ export type WorkerLoaderProcessLoaderOptions = {
    * The step budget of every call (statewalker-fsm#115), enforced only where the runtime enforces
    * a loaded worker's `limits` (`runtimeLimits`): the CPU budget is the worker's `limits.cpuMs`,
    * the wall budget a race the call loses. Without them it is refused
-   * (`StepBudgetUnsupportedError`).
+   * (`StepBudgetUnsupportedError`). A process's manifest may lower it for its own calls
+   * (`limits.stepWallMs`, `limits.stepCpuMs`); without them, the manifest's is not enforced either.
    */
   budget?: StepBudget;
   /**
@@ -95,6 +99,8 @@ export function workerLoaderProcessLoader(
   const cache = new Map<string, Promise<LoadedProcess>>();
   const load = async (hash: string): Promise<LoadedProcess> => {
     const bundle = await readBundle(options.source, hash);
+    // Its calls run under its own budget, the host's lowered by its manifest's.
+    const own = budget && lowerStepBudget(budget, manifestLimits(bundle.manifest));
     // A call stopped by its budget leaves its worker behind (it may still run): the next call
     // gets a new one.
     let generation = 0;
@@ -107,7 +113,7 @@ export function workerLoaderProcessLoader(
           mainModule: "shim.js",
           modules: { "shim.js": SHIM, "process.js": bundle.module },
           globalOutbound: options.globalOutbound ?? null,
-          ...(budget?.cpuMs ? { limits: { cpuMs: budget.cpuMs } } : {}),
+          ...(own?.cpuMs ? { limits: { cpuMs: own.cpuMs } } : {}),
         }));
         current = { generation, entry: worker.getEntrypoint() as Entrypoint };
       }
@@ -121,10 +127,10 @@ export function workerLoaderProcessLoader(
         ? args.map((a) => (callRestsOf([a]) ? Object.fromEntries(Object.entries(a as object)) : a))
         : args;
       const running = (entry[method] as (...a: unknown[]) => Promise<unknown>)(...sent);
-      if (!budget) return running;
+      if (!own) return running;
       return budgeted(
         running,
-        budget,
+        own,
         () => {
           generation++;
         },

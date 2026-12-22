@@ -4,6 +4,7 @@ import {
   continuationId,
   continuesOn,
   type DataKey,
+  manifestLimits,
   ParametersError,
   type RequestAddressee,
   startParameters,
@@ -762,7 +763,10 @@ export function createEngine(options: EngineOptions): Engine {
     >();
     const groupKey = (instance: string, ref: VisitRef) => `${instance}|${ref.state}|${ref.visit}`;
     const limit = (name: keyof EngineLimits, process: LoadedProcess) =>
-      Math.min(limits[name], process.bundle.manifest.limits?.[name] ?? Number.POSITIVE_INFINITY);
+      Math.min(
+        limits[name],
+        manifestLimits(process.bundle.manifest)[name] ?? Number.POSITIVE_INFINITY,
+      );
 
     // The run's shared data: versions are the stamps of the writes that made them. Reads and
     // writes run one at a time, in order, so a read gives a file's content with its own version:
