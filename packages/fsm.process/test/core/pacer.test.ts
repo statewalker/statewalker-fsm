@@ -50,15 +50,27 @@ describe("Pacer", () => {
     expect(pacer.spent).toBe(true);
   });
 
-  it("lets every waiting commit through when the next slice begins, in order", async () => {
-    const pacer = new Pacer({ commits: 1, ms: 1_000 });
+  it("lets the commits waiting through, in order, only as far as the next slice holds them", async () => {
+    let spent = 0;
+    const pacer = new Pacer({ commits: 2, ms: 1_000 }, { onSpent: () => spent++ });
+    pacer.admit();
     pacer.admit();
     const order: number[] = [];
-    const a = pacer.admit()?.then(() => order.push(1));
-    const b = pacer.admit()?.then(() => order.push(2));
+    const waiting = [1, 2, 3, 4, 5].map((n) => pacer.admit()?.then(() => order.push(n)));
+    expect(spent).toBe(1);
     pacer.begin();
-    await Promise.all([a, b]);
+    await Promise.all(waiting.slice(0, 2));
     expect(order).toEqual([1, 2]);
+    // The rest wait for the slice after, asked for once the caller is done with this event.
+    await Promise.resolve();
+    expect(spent).toBe(2);
+    expect(pacer.admit()).toBeInstanceOf(Promise);
+    pacer.begin();
+    await Promise.all(waiting.slice(2, 4));
+    expect(order).toEqual([1, 2, 3, 4]);
+    pacer.begin();
+    await waiting[4];
+    expect(order).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("counts a work's cost in commits: one that does not fit what is left waits", async () => {

@@ -62,9 +62,11 @@ export class Pacer {
   }
 
   /**
-   * Begins a new slice: the commits waiting go on, counted in it. Other work waiting (a cost above
-   * one) goes on when the slice holds it after what went before it, or when it is the first; else
-   * it waits for the slice after, which is asked for, first in line.
+   * Begins a new slice: the work waiting goes on, in order, as far as the slice holds it (the
+   * first always, whatever its cost), counted in it. Other work (a cost above one) stays in line
+   * behind other work that did not fit; a commit that fits goes on. What does not go waits for
+   * the slice after, which is asked for, first in line. Each run has a commit waiting at most, so
+   * a slice that let every waiting commit through would grow with the runs (statewalker-fsm#520).
    */
   begin(): void {
     this.commits = 0;
@@ -74,7 +76,7 @@ export class Pacer {
     const staying: typeof this.waiting = [];
     for (const waiter of this.waiting.splice(0)) {
       const fits = this.commits === 0 || this.commits + waiter.cost <= this.slice.commits;
-      if (waiter.cost > 1 && (!fits || staying.length > 0)) {
+      if (!fits || (waiter.cost > 1 && staying.length > 0)) {
         staying.push(waiter);
         continue;
       }

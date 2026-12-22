@@ -2053,6 +2053,9 @@ export function createEngine(options: EngineOptions): Engine {
       throw new RunIdError(run, "is taken by an existing run");
     starting.add(run);
     try {
+      // A start's work (its process loaded, its run created, before its first commit) counts in
+      // the slice as a commit: runs started at once spread over slices (statewalker-fsm#520).
+      await pacer?.admit();
       return await startReserved(run, start);
     } finally {
       starting.delete(run);

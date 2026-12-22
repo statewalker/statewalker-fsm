@@ -474,14 +474,27 @@ export async function runShape(
       }
     }
 
-    // Another engine reloads every run: resumes the waiting ones, restores the ended ones.
+    // Another engine reloads every run: resumes the waiting ones, restores the ended ones. Each
+    // run's reload, and its checks below, count in the host's slice as a commit: a host that runs
+    // in events (a Durable Object) visits its runs over several (statewalker-fsm#520).
+    const paced = () => host.pacer?.admit();
     const other = s.another();
     const reloadBegin = performance.now();
     const reloadCpuBegin = cpu?.();
     const resumed = shape.waiting
-      ? await Promise.all(runIds.map((run) => other.history.resume(run)))
+      ? await Promise.all(
+          runIds.map(async (run) => {
+            await paced();
+            return other.history.resume(run);
+          }),
+        )
       : [];
-    if (!shape.waiting) for (const run of runIds) await other.history.restore(run);
+    if (!shape.waiting) {
+      for (const run of runIds) {
+        await paced();
+        await other.history.restore(run);
+      }
+    }
     const reloadMs = performance.now() - reloadBegin;
     const reloadCpuEnd = cpu?.();
     sample?.();
@@ -525,6 +538,7 @@ export async function runShape(
     let instances = 0;
     let entries = 0;
     for (const run of runIds) {
+      await paced();
       const state = await history.restore(run);
       check(
         state.instances.length === perRun,
