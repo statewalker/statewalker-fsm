@@ -147,6 +147,11 @@ export type RunBundle = {
   bundle: AsyncIterable<Uint8Array>;
   /** The LFS objects, each read as it is reached; read after the bundle */
   lfs: AsyncIterable<RunLfsObject>;
+  /**
+   * The commit its `main` names, which its unbundle checks out: fixed with its refs, so a commit
+   * the run makes meanwhile is not it (statewalker/statewalker-fsm#489).
+   */
+  head: string;
 };
 
 /**

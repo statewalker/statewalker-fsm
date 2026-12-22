@@ -118,6 +118,15 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await api.restartFrom(run, { at: into, runId: alt });
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
     const altBefore = (await api.history(alt)).entries.map((e) => e.stamp);
+    // Its copy of the original completes in the background first (statewalker-fsm#492): until
+    // then its archive is refused.
+    const copyComplete = async () => {
+      const response = await workerd.mf.dispatchFetch(
+        `http://workerd/runs/${alt}/copy-incomplete?run=${run}`,
+      );
+      return !((await response.json()) as { incomplete: boolean }).incomplete;
+    };
+    expect(await until(copyComplete)).toBe(true);
     // The alternative archives as a repository of its own; its object keeps no copy of its
     // original then. Reloaded, its history reads as before.
     const archived = await api.archive(alt);

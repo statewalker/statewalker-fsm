@@ -561,6 +561,10 @@ export class FsmRun {
       else this.unreachable.delete(run);
       return Response.json({ unreachable: [...this.unreachable] });
     }
+    if (url.pathname.endsWith("/alarm-now")) {
+      // An alarm now, as the runtime's (one held meanwhile is not run again, #492).
+      return this.run.alarm().then(() => Response.json({ alarmed: true }));
+    }
     if (url.pathname.endsWith("/hold-alarms")) {
       // `?on=1|0`: this object's alarms do nothing, or again run (statewalker-fsm#494).
       this.held = url.searchParams.get("on") === "1";

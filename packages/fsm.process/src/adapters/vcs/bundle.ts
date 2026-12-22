@@ -15,7 +15,12 @@ import { createFilesLfsStore } from "@statewalker/vcs-transport-lfs";
 import type { RunBundle, RunFiles, RunLfsObject } from "../../history/index.ts";
 import { utf8Decode } from "../../history/index.ts";
 import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
-import { bundleImportOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
+import {
+  backendMemoryOptions,
+  bundleImportOptions,
+  bundleWriteOptions,
+  type VcsMemoryProfile,
+} from "./memory.ts";
 import { packsSeen, retryingAfterRepack } from "./open-packs.ts";
 import { scopedFiles, type VcsOptions, webrunVcs } from "./webrun-vcs.ts";
 import { readWorktreeLink } from "./worktree-link.ts";
@@ -74,7 +79,7 @@ export function deltaCandidates<T extends Listed>(
  * no commit. The refs, the objects and the LFS objects are listed now (the bundle's moment); the
  * header, then the pack, are written as the stream is read, then each LFS object's bytes as its
  * entry is (statewalker-fsm#410, #411: nothing is held, the repository gains nothing). `memory`
- * bounds its delta search (statewalker-fsm#412).
+ * bounds its delta search and the repository's pack reads (statewalker-fsm#412).
  */
 export async function writeBundle(
   files: RunFiles,
@@ -91,6 +96,7 @@ export async function writeBundle(
     files: scoped,
     create: false,
     logAllRefUpdates: false,
+    ...backendMemoryOptions(memory),
   });
   const { history, packs } = backend;
   // An object a repack moves into a new pack while the bundle is made is looked up again there.
@@ -118,6 +124,7 @@ export async function writeBundle(
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);
   return {
+    head: main,
     bundle: (async function* () {
       yield header;
       yield* writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) });
@@ -231,6 +238,7 @@ export async function readBundle(
     create: true,
     defaultBranch: DEFAULT_BRANCH,
     logAllRefUpdates: false,
+    ...backendMemoryOptions(memory),
   });
   // The pack goes into index-pack as it comes (spooled to the run store, indexed from there).
   try {
@@ -249,7 +257,7 @@ export async function readBundle(
   }
   // The LFS objects beside the bundle, each streamed into the LFS store (hashed on the way).
   await putLfsObjects(files, dir, lfsObjects);
-  await checkOutHead(files, dir, head);
+  await checkOutHead(files, dir, head, { reflog: false, ...(memory ? { memory } : {}) });
   return head;
 }
 

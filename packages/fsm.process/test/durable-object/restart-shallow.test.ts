@@ -27,6 +27,18 @@ describe("a shallow copy's request of the original's copy", () => {
     });
   });
 
+  it("names the commit it checks out, whose files it does not ask for (#489)", () => {
+    const head = "b".repeat(40);
+    expect(copyOptionsOf(bundleRequest(JSON.stringify({ bundle: false, lfs: [], head })))).toEqual({
+      bundle: false,
+      lfs: [],
+      head,
+    });
+    expect(() =>
+      copyOptionsOf(bundleRequest(JSON.stringify({ bundle: false, lfs: [], head: "x" }))),
+    ).toThrow(RangeError);
+  });
+
   it("refuses a malformed one", () => {
     for (const bad of [
       "{",
