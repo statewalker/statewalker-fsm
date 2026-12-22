@@ -44,7 +44,7 @@ const received = async (alt: string) =>
 
 /**
  * A `Grow4` run, ended, restarted from its first step into `alt`'s object; with `held`, the
- * object's alarms are held until the caller releases them (`/hold-alarms?on=0`).
+ * object's alarms are held until the caller releases them (`/release-alarms`).
  */
 async function restarted(api: ActorApi, name: string, held = false) {
   const run = runId(name);
@@ -52,7 +52,7 @@ async function restarted(api: ActorApi, name: string, held = false) {
   expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
   const at = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
   const alt = runId(`${name}-alt`);
-  if (held) await get(`${alt}/hold-alarms?on=1`);
+  if (held) await get(`${alt}/hold-alarms`);
   await api.restartFrom(run, { at, runId: alt });
   return { run, alt };
 }
@@ -68,8 +68,7 @@ describe("an alternative's shallow copy, completed in the background", { timeout
     const { run, alt } = await restarted(api, "c3", true);
     // Every slice reaches the original but the last call, which tells it the copy is complete.
     await get(`${alt}/unreachable?run=${run}&only=dependents&on=1`);
-    await get(`${alt}/hold-alarms?on=0`);
-    await get(`${alt}/alarm-now`);
+    await get(`${alt}/release-alarms`);
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
     await new Promise((r) => setTimeout(r, 300));
     // Not heard: the copy stays a copy, and the original still waits for it.
@@ -118,8 +117,7 @@ describe("an alternative's shallow copy, completed in the background", { timeout
     // Its alarms held through the restart: no slice runs before the original goes away.
     const { run, alt } = await restarted(api, "c2", true);
     await get(`${alt}/unreachable?run=${run}&on=1`);
-    await get(`${alt}/hold-alarms?on=0`);
-    await get(`${alt}/alarm-now`);
+    await get(`${alt}/release-alarms`);
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
     await received(alt);
     // Several tries meanwhile, and the copy keeps its promisor remote.

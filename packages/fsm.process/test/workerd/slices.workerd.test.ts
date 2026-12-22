@@ -53,24 +53,33 @@ async function completes(run: string) {
 describe("a run longer than a slice, in a run object", { timeout: 60_000 }, () => {
   it("stops after its start's slice and completes over the object's alarms", async () => {
     const run = named("sliced");
+    // Held, so the alarms cannot end the run before the test reads it.
+    await workerd.call(`/runs/${run}/hold-alarms`);
     await workerd.call(`/runs/${run}/start`, {
       process: "L0",
       parameters: { ...parameters, rounds: ROUNDS },
     });
     // The start's event carried one slice: the run is far from done.
     expect(await status(run)).toBe("running");
+    await workerd.call(`/runs/${run}/release-alarms`);
     expect(await completes(run)).toBe("completed");
   });
 
   it("completes when a new object is loaded over its storage in the middle", async () => {
     const run = named("reloaded");
+    // The object's alarms are held, so the run is still in its middle when the new object loads
+    // it, however long this test takes to ask (under load the alarms could finish the run first).
+    await workerd.call(`/runs/${run}/hold-alarms`);
     await workerd.call(`/runs/${run}/start`, {
       process: "L0",
       parameters: { ...parameters, rounds: ROUNDS },
     });
+    // Longer than the alarms would take to end the run.
+    await wait(500);
     // A new object over the same state (an eviction): it resumes the run from its storage.
     const again = await workerd.call<{ status: string }>(`/runs/${run}/rehydrate`);
     expect(again.status).toBe("running");
+    await workerd.call(`/runs/${run}/release-alarms`);
     expect(await completes(run)).toBe("completed");
   });
 });

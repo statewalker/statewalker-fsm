@@ -161,7 +161,11 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     const alt = runId("pd1-alt");
     // Its alarms held: its copy does not complete in the background meanwhile (#492).
     const hold = async (on: 0 | 1) =>
-      (await workerd.mf.dispatchFetch(`http://workerd/runs/${alt}/hold-alarms?on=${on}`)).text();
+      (
+        await workerd.mf.dispatchFetch(
+          `http://workerd/runs/${alt}/${on ? "hold-alarms" : "release-alarms"}`,
+        )
+      ).text();
     await hold(1);
     await api.restartFrom(run, { at: into, runId: alt });
     const dependents = (op: string, alternative: string) =>
