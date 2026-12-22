@@ -162,6 +162,15 @@ const SNAPSHOT = "snapshot.json";
 /** An instance's snapshot, relative to its run folder. */
 export const snapshotPath = (instance: string) => `${instancePath(instance)}/${SNAPSHOT}`;
 
+/**
+ * The files a restore reads first of an instance folder of `instances/`, by its folder name
+ * (statewalker-fsm#494: prefetched in one batch): its snapshot, and its `instance.id`.
+ */
+export const instanceFolderRecords = (name: string) => [
+  `${INSTANCES}/${name}/${SNAPSHOT}`,
+  `${INSTANCES}/${name}/${INSTANCE_ID}`,
+];
+
 /** The area of an instance folder holding the blobs of its snapshots' large inline data. */
 const BLOBS = "blobs";
 const BLOB = /^([0-9a-f]{64})\.json$/;

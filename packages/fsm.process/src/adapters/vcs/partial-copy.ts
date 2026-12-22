@@ -14,6 +14,7 @@ import {
   type GitObjects,
   type History,
   historyWithoutLazyFetch,
+  PromisorFetchError,
   type PromisorFetcher,
 } from "@statewalker/vcs-core";
 import { configFilesApiOf, GitWorkingCopyConfig } from "@statewalker/vcs-store-files";
@@ -75,9 +76,27 @@ export async function readCopyRemote(
 }
 
 /**
+ * A copy's original could not be reached for an object the copy lacks (statewalker-fsm#494):
+ * never read as a history that ends there. A `PromisorFetchError` (git's `could not fetch`), so
+ * the object store passes it through, naming the original's git route.
+ */
+export class OriginalUnreachableError extends PromisorFetchError {
+  constructor(
+    readonly original: string,
+    objectId: string,
+    readonly reason?: unknown,
+  ) {
+    super(objectId);
+    this.name = "OriginalUnreachableError";
+    this.message = `the original ${original} could not be reached for ${objectId}: ${
+      (reason as Error)?.message ?? String(reason)
+    }`;
+  }
+}
+
+/**
  * The fetcher of a copy's absent objects: one by-id fetch from its promisor remote per batch, over
- * `fetchImpl`. A batch it cannot fetch is answered with every id still absent, so the store
- * raises its `PromisorFetchError`.
+ * `fetchImpl`. A batch it cannot fetch throws `OriginalUnreachableError`.
  */
 export function promisorFetcher(
   backend: { history: History; objects: GitObjects },
@@ -106,8 +125,8 @@ export function promisorFetcher(
           await connection.close();
         }
         return [];
-      } catch {
-        return [...ids];
+      } catch (error) {
+        throw new OriginalUnreachableError(remote.url, ids[0] ?? "", error);
       }
     },
   };

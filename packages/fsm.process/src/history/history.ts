@@ -27,6 +27,7 @@ import {
   formatRunFolderUri,
   INSTANCES,
   type InstanceSnapshot,
+  instanceFolderRecords,
   instanceOfFolder,
   instancePath,
   instancesFolder,
@@ -285,6 +286,12 @@ const objectContent =
   async (ref: ContentRef): Promise<AsyncIterable<Uint8Array> | undefined> =>
     (await repo.openObject(ref))?.content;
 
+/**
+ * What a restore will read besides the run's records (statewalker-fsm#494): paths of the run
+ * folder fetched with them in one batch, where the repository is a copy that lacks them.
+ */
+export type RestoreOptions = { also?: readonly string[] };
+
 export type History = {
   /** Plug into an engine: entries are written and runs committed as it runs. */
   extension: Extension;
@@ -302,7 +309,7 @@ export type History = {
    * Without `at`, the run at its last entry: its working checkpoint (when it reads) plus the log
    * after it. Replay never runs process code.
    */
-  restore(run: string, at?: string): Promise<RunState>;
+  restore(run: string, at?: string, options?: RestoreOptions): Promise<RunState>;
   /**
    * Chosen instances of the run at its last entry (#279): each one's snapshot of the working
    * checkpoint (else of the head commit, else its `start` entry) with its log after it folded in,
@@ -1492,7 +1499,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     return found.flatMap((s) => (s ? [s] : []));
   }
 
-  async function restore(run: string, at?: string): Promise<RunState> {
+  async function restore(
+    run: string,
+    at?: string,
+    options: RestoreOptions = {},
+  ): Promise<RunState> {
     await checkNotArchived(runStore, run);
     const repo = await readRepo(run);
     const head = await repo?.head();
@@ -1510,6 +1521,16 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
     }
     if (!commit) throw new Error(`run ${run} has no commit at or before ${at}`);
+    // A copy that lacks the commit's records (below an alternative's branch point) fetches them,
+    // and what the caller will read, in one batch (statewalker-fsm#494).
+    if (repo.prefetch) {
+      const folders = await repo.list(commit, INSTANCES);
+      await repo.prefetch(commit, [
+        RUN_RECORD,
+        ...folders.flatMap(instanceFolderRecords),
+        ...(options.also ?? []),
+      ]);
+    }
     const record = decodeRunRecord((await repo.read(commit, RUN_RECORD)) ?? "{}");
     checkLayout(run, record);
     // Instances with a snapshot at the commit, and those started after it (only logged yet).
