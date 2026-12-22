@@ -2,8 +2,9 @@
 // of its original's run repository: its run folder is a linked worktree of the original's `.git`.
 // Where each run has an object of its own, the alternative's object cannot link to a repository
 // in another object, so the original's object copies the run: its repository as one git bundle
-// (`RunVcs.bundle`) and its run folder's working files (the log and checkpoints since its last
-// commit, which a restart at a recent step reads). The alternative's object unbundles it under the
+// (`RunVcs.bundle`) and those of its run folder's working files that its last commit does not hold
+// (the log and checkpoints since that commit, which a restart at a recent step reads, and the
+// records kept beside the run): the unbundle checks the commit out, so the others are there. The alternative's object unbundles it under the
 // original's run id, beside its own run, writes the working files back, then makes the
 // alternative there as in one engine. The original is never changed; its
 // copy in the alternative's object is only the base of the alternative's history (the object
@@ -20,6 +21,7 @@ import {
 import {
   ArchivedRunError,
   type ArchiveStore,
+  holdsContent,
   isStamp,
   type RunLfsObject,
   type RunVcs,
@@ -52,7 +54,9 @@ export type RunCopy = {
    */
   lfs?: AsyncIterable<RunLfsObject>;
   /**
-   * The run folder's files outside `.git`, by path in the folder, each read as it is asked for
+   * The run folder's files outside `.git` that the bundle's head commit does not hold as they are
+   * (statewalker/statewalker-fsm#489: the unbundle checks that commit out), by path in the
+   * folder, each read as it is asked for
    * (statewalker/statewalker-fsm#388: no file is held whole). Read once, in order: a file's
    * content is read to its end, or left, before the next file is asked for.
    */
@@ -98,8 +102,12 @@ export async function bundleRun(
     async function* none(): AsyncGenerator<RunCopyFile> {}
     return { bundle: archive.files.read(archived.path), lfs: lfs(), working: none() };
   }
-  const { bundle, lfs } = await vcs.bundle(files, folder);
-  // The paths now (the bundle's moment); each file's bytes as the copy is read.
+  const { bundle, lfs, head } = await vcs.bundle(files, folder);
+  // The bundle's head, which its unbundle checks out (statewalker/statewalker-fsm#489): a working
+  // file it holds as it is stays out of the copy. The head is the bundle's own, never the
+  // branch's again (a commit since would hide a file the bundle holds older). The paths now (the
+  // bundle's moment); each file's bytes, and whether its head holds them, as the copy is read.
+  const repo = await vcs.read(files, folder);
   const paths: string[] = [];
   for await (const file of files.list(folder, { recursive: true })) {
     const path = file.path.slice(folder.length + 1);
@@ -107,7 +115,12 @@ export async function bundleRun(
     paths.push(path);
   }
   async function* working(): AsyncGenerator<RunCopyFile> {
-    for (const path of paths) yield { path, content: files.read(`${folder}/${path}`) };
+    for (const path of paths) {
+      const full = `${folder}/${path}`;
+      const committed = repo ? await repo.open(head, path) : undefined;
+      if (committed && (await holdsContent(committed, files.read(full)))) continue;
+      yield { path, content: files.read(full) };
+    }
   }
   return { bundle, lfs, working: working() };
 }
