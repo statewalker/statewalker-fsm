@@ -147,15 +147,23 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     const run = runId("pd1");
     await api.start({ process: "Nap", runId: run });
     expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
-    // An alternative's object begins reading the original's history (its dependents client).
+    // An alternative restarted from it, whose object begins reading the original's history (its
+    // dependents client), and one that begun but never started (its object holds nothing).
+    const into = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
+    const alt = runId("pd1-alt");
+    await api.restartFrom(run, { at: into, runId: alt });
     const dependents = (op: string, alternative: string) =>
       workerd.call<{ state?: string }>("/dependents", { op, original: run, alternative });
-    expect(await dependents("begin", runId("pd1-alt"))).toEqual({ state: "begun" });
-    // The original's archive is refused across the objects, naming the alternative (the API's
-    // channel carries an error's name and message); nothing moved.
+    expect(await dependents("begin", alt)).toEqual({ state: "begun" });
+    expect(await dependents("begin", runId("pd1-ghost"))).toEqual({ state: "begun" });
+    // The original's archive is refused across the objects, naming the alternative still reading
+    // it (the API's channel carries an error's name and message); nothing moved. The original
+    // asked each alternative's object: the one that never started lost its entry
+    // (statewalker-fsm#499).
     const refused = await api.archive(run).catch((e: Error) => e);
     expect(refused).toMatchObject({ name: "IncompleteAlternativesError" });
-    expect((refused as Error).message).toContain(runId("pd1-alt"));
+    expect((refused as Error).message).toContain(alt);
+    expect((refused as Error).message).not.toContain(runId("pd1-ghost"));
     expect((await api.run(run)).archived).toBeUndefined();
     // The record outlives the object: evicted, it still refuses.
     await workerd.evict("RUN", run);
@@ -164,7 +172,7 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await expect(dependents("failed restart", runId("pd1-alt2"))).rejects.toThrow(
       /the copy failed/,
     );
-    await dependents("complete", runId("pd1-alt"));
+    await dependents("complete", alt);
     expect((await api.archive(run)).archived).toBeDefined();
     // Begun from the archived original: nothing recorded, the restart takes its bundle copy.
     expect(await dependents("begin", runId("pd1-alt3"))).toEqual({ state: "archived" });
