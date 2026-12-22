@@ -70,6 +70,8 @@ type Env = {
   LIBRARY?: ProcessBundle[];
   /** How much of a run one event of the run and engine objects carries (their `slice`). */
   SLICE?: { commits: number; ms: number };
+  /** How long the run objects' runs log before a run commit is due (their `logTimeout`). */
+  LOG_TIMEOUT?: number;
 };
 type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
@@ -456,6 +458,7 @@ export class FsmRun {
   private create(ctx: DurableObjectStateLike, env: Env) {
     return new RunObject(ctx, {
       ...(env.SLICE ? { slice: env.SLICE } : {}),
+      ...(env.LOG_TIMEOUT !== undefined ? { logTimeout: env.LOG_TIMEOUT } : {}),
       policy: runPolicy,
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
