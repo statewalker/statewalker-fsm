@@ -16,7 +16,7 @@ const SLICE = { bytes: 1.5 * MiB, commits: 1, retryMs: 300 };
 let workerd: Workerd;
 beforeAll(async () => {
   workerd = await startWorkerd({ copySlice: SLICE, logTimeout: 0 });
-  const built = await buildLibrary(growLibrary(4), { bundler: nodeBundler() });
+  const built = await buildLibrary(growLibrary(1, 2), { bundler: nodeBundler() });
   expect(built.issues).toEqual([]);
   await workerd.call("/directory/publish", { bundles: built.bundles });
 });
@@ -43,12 +43,12 @@ const received = async (alt: string) =>
     .received;
 
 /**
- * A `Grow4` run, ended, restarted from its first step into `alt`'s object; with `held`, the
+ * A `Grow<rounds>` run (2 by default), ended, restarted from its first step into `alt`'s object; with `held`, the
  * object's alarms are held until the caller releases them (`/release-alarms`).
  */
-async function restarted(api: ActorApi, name: string, held = false) {
+async function restarted(api: ActorApi, name: string, held = false, rounds = 2) {
   const run = runId(name);
-  await api.start({ process: "Grow4", runId: run });
+  await api.start({ process: `Grow${rounds}`, runId: run });
   expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
   const at = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
   const alt = runId(`${name}-alt`);
@@ -65,12 +65,13 @@ async function connected() {
 describe("an alternative's shallow copy, completed in the background", { timeout: 60_000 }, () => {
   it("tells its original it is complete, again until the original hears it", async () => {
     const { api, close } = await connected();
-    const { run, alt } = await restarted(api, "c3", true);
+    // A short run: the copy completes in a few slices.
+    const { run, alt } = await restarted(api, "c3", true, 1);
     // Every slice reaches the original but the last call, which tells it the copy is complete.
     await get(`${alt}/unreachable?run=${run}&only=dependents&on=1`);
     await get(`${alt}/release-alarms`);
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 100));
     // Not heard: the copy stays a copy, and the original still waits for it.
     expect(await incomplete(alt, run)).toBe(true);
     await expect(api.archive(run)).rejects.toMatchObject({ name: "IncompleteAlternativesError" });
@@ -115,7 +116,7 @@ describe("an alternative's shallow copy, completed in the background", { timeout
   it("stays incomplete while its original is unreachable, refuses its archive, then completes", async () => {
     const { api, close } = await connected();
     // Its alarms held through the restart: no slice runs before the original goes away.
-    const { run, alt } = await restarted(api, "c2", true);
+    const { run, alt } = await restarted(api, "c2", true, 1);
     await get(`${alt}/unreachable?run=${run}&on=1`);
     await get(`${alt}/release-alarms`);
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);

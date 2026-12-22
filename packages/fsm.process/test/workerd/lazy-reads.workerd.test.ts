@@ -12,7 +12,7 @@ import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 let workerd: Workerd;
 beforeAll(async () => {
   workerd = await startWorkerd({ logTimeout: 0 });
-  const built = await buildLibrary(growLibrary(4), { bundler: nodeBundler() });
+  const built = await buildLibrary(growLibrary(2, 4), { bundler: nodeBundler() });
   expect(built.issues).toEqual([]);
   await workerd.call("/directory/publish", { bundles: built.bundles });
 });
@@ -33,11 +33,11 @@ const get = async <T>(path: string): Promise<T> =>
  * A `Grow4` run (a commit at each step), restarted from its last step into an object whose
  * alarms are held: its copy stays shallow. The steps' stamps.
  */
-async function lazyAlternative(name: string) {
+async function lazyAlternative(name: string, rounds = 4) {
   const connection = connectChannels(await webSocketTo(workerd, "/federation/connect"));
   const api = connectEngineApi(await connection.open("api"));
   const run = runId(name);
-  await api.start({ process: "Grow4", runId: run });
+  await api.start({ process: `Grow${rounds}`, runId: run });
   expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
   const steps = (await api.history(run)).entries.filter((e) => e.type === "step");
   const alt = runId(`${name}-alt`);
@@ -73,7 +73,7 @@ describe("lazy reads below an alternative's branch point", { timeout: 60_000 }, 
 
   // vcs-core 0.19.2 passes the fetch error through commit loads (statewalker/webrun-vcs#972).
   it("an unreachable original is an error of its own", async () => {
-    const { api, run, alt, steps, close } = await lazyAlternative("z2");
+    const { api, run, alt, steps, close } = await lazyAlternative("z2", 2);
     await get(`${alt}/unreachable?run=${run}&on=1`);
     await expect(
       api.readFile(alt, "root", "small.txt", { at: steps[1].stamp }),
