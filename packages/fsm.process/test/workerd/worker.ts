@@ -621,7 +621,8 @@ export default {
         }),
       );
     }
-    const runPath = url.pathname.match(/^\/runs\/([^/]+)\/[^/]+$/);
+    // `…/<run>/<action>`, and the git route's deeper paths (`…/<run>/git/info/refs`).
+    const runPath = url.pathname.match(/^\/runs\/([^/]+)\/.+$/);
     if (runPath) {
       const stub = env.RUN.get(env.RUN.idFromName(decodeURIComponent(runPath[1])));
       return stub.fetch(
