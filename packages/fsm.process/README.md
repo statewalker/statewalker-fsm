@@ -1629,7 +1629,10 @@ statewalker/statewalker-fsm#470).
   events of at most 9.6 s of CPU each (the limit is 30 s per event). The run repository's repacks
   (every 1,000 commits and at the run's end, statewalker-fsm#414) are admitted by the same pacer at
   their cost in commits (`Pacer.admit(cost)`): a slice's repack takes an event of its own, and a
-  slice begins only the work waiting that it holds.
+  slice begins only the work waiting that it holds. The same holds for the commits waiting, one
+  per run at most, and a run's start counts in the slice as a commit (statewalker-fsm#520): an
+  engine object holding many runs spreads them over events (1,000 runs started at once: 5 events,
+  the largest 16.3 s of CPU on the isolate's thread).
 - **`RunDirectory`** keeps the published bundles (by hash, with each name's index; nothing is
   removed) and the run index, in its own SQLite store, in the Node host's layout. Run objects
   reach it over `fetch` (`runDirectoryClient`).

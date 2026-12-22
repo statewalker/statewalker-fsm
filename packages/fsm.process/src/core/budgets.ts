@@ -465,14 +465,15 @@ export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScale
         depth: { workable: 1_000 },
         // 300,000 peaks at the 128 MB limit: passed at ff1de73, over it at 9b46419.
         length: { workable: 100_000, failsAt: 300_000, why: "128 MB peak memory" },
-        // Not confirmed at 1,000 on workerd 1.20261217.1: over 30 s per event counting the whole
-        // process (statewalker-fsm#295); on the isolate's thread alone, measured on a slower
-        // machine only (statewalker-fsm#510).
-        runs: {
-          workable: 300,
-          failsAt: 1_000,
-          why: "not confirmed: 48.5 s CPU in one event counting the whole process (statewalker-fsm#295's machine); 51 to 53 s on the isolate's thread on a slower one (Xeon 2.80 GHz, process 143 s against 79 s); deployed check statewalker-fsm#405",
-        },
+        // 1,000 since statewalker-fsm#520 (a slice admits only as many waiting commits as it
+        // holds, and a run's start counts in it): 5 events, the largest 16.3 s on the isolate's
+        // thread (28.9 s for the whole process), on workerd 1.20261217.1, a 4-core container,
+        // Intel Xeon @ 2.30 GHz (19.0 s in 2 events before the fix on the same machine; 3,000
+        // runs: 22.3 s, 15 events). Before it, 48.5 s counting the whole process on
+        // statewalker-fsm#295's machine, 51 to 53 s on the isolate's thread on a slower one
+        // (statewalker-fsm#510). A slice's CPU follows the machine: deployed check
+        // statewalker-fsm#405.
+        runs: { workable: 1_000 },
         waiting: { workable: 1_000 },
         files: { workable: 10_000 },
         data: {
