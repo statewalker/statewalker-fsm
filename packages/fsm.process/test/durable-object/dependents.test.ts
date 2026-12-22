@@ -4,11 +4,16 @@
 // is not empty, and refuses a begin while an archive is under way.
 import { describe, expect, it } from "vitest";
 import type { Actor } from "../../src/core/index.ts";
+import { runFolder } from "../../src/core/index.ts";
 import {
   BeginRefusedError,
   dependentsClient,
   dependentsGuard,
+  readsClient,
+  readsOriginal,
+  readsRoute,
   serveDependents,
+  serveReads,
   withDependent,
 } from "../../src/durable-object/dependents.ts";
 import {
@@ -18,7 +23,8 @@ import {
   encodeDependent,
 } from "../../src/durable-object/dependents-record.ts";
 import { sqlRunStore } from "../../src/durable-object/sql-store.ts";
-import { IncompleteAlternativesError } from "../../src/history/index.ts";
+import { IncompleteAlternativesError, type RunRecord } from "../../src/history/index.ts";
+import { writeRunRecord } from "../../src/history/run-files.ts";
 import { nodeSqlStorage } from "./node-sql-storage.ts";
 
 const objectFiles = () => sqlRunStore(nodeSqlStorage()).files;
@@ -148,5 +154,136 @@ describe("the dependents routes and client", () => {
     const restarted = await withDependent(client, user, "r1", "alt-2", async (begun) => begun);
     expect(restarted).toBe("begun");
     await expect(guard.hold("r1")).rejects.toMatchObject({ alternatives: ["alt-2"] });
+  });
+});
+
+describe("a stale entry (statewalker-fsm#499)", () => {
+  // Before it refuses, the original asks each alternative its record names whether it still reads
+  // the run's history: one that does not (it never started, its restart died, or its completion
+  // was lost) loses its entry.
+  const guardAsking = (reads: (run: string, alternative: string) => Promise<boolean>) => {
+    const record = dependentsRecord(objectFiles());
+    return { record, guard: dependentsGuard(record, { holds: async () => true, reads }) };
+  };
+
+  it("is pruned when its alternative never started, and the archive goes ahead", async () => {
+    const asked: string[][] = [];
+    const { record, guard } = guardAsking(async (run, alternative) => {
+      asked.push([run, alternative]);
+      return false;
+    });
+    await guard.begin("r1", "alt");
+    const release = await guard.hold("r1");
+    release();
+    expect(asked).toEqual([["r1", "alt"]]);
+    expect(await record.list()).toEqual([]);
+  });
+
+  it("is kept while its alternative is still incomplete", async () => {
+    const { record, guard } = guardAsking(async () => true);
+    await guard.begin("r1", "alt");
+    await expect(guard.hold("r1")).rejects.toMatchObject({
+      name: "IncompleteAlternativesError",
+      alternatives: ["alt"],
+    });
+    expect((await record.list()).map((d) => d.alternative)).toEqual(["alt"]);
+  });
+
+  it("is kept when its alternative cannot be asked; only the stale ones of several go", async () => {
+    const { record, guard } = guardAsking(async (_run, alternative) => {
+      if (alternative === "alt-lost") throw new Error("the alternative's object is unreachable");
+      return alternative === "alt-live";
+    });
+    for (const alt of ["alt-gone", "alt-live", "alt-lost"]) await guard.begin("r1", alt);
+    await expect(guard.hold("r1")).rejects.toMatchObject({
+      alternatives: ["alt-live", "alt-lost"],
+    });
+    expect((await record.list()).map((d) => d.alternative)).toEqual(["alt-live", "alt-lost"]);
+  });
+
+  it("asks nothing of a begin still being written: it counts as incomplete", async () => {
+    const asked: string[] = [];
+    const { guard } = guardAsking(async (_run, alternative) => {
+      asked.push(alternative);
+      return false;
+    });
+    const begun = guard.begin("r1", "alt");
+    await expect(guard.hold("r1")).rejects.toMatchObject({ alternatives: ["alt"] });
+    await begun;
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("whether an alternative still reads its original (statewalker-fsm#499)", () => {
+  const record = (run: string, of?: string) =>
+    ({
+      layout: 2,
+      run,
+      process: "p",
+      stamp: "s1",
+      ...(of ? { alternativeOf: { run: of } } : {}),
+    }) as unknown as RunRecord;
+
+  it("not when its object holds no alternative: it never started, or its restart died", async () => {
+    const files = objectFiles();
+    expect(await readsOriginal(files, { alternative: "alt", original: "r1" })).toBe(false);
+    // A restart cut short left a copy of the original, but no alternative.
+    await files.write(`${runFolder("r1")}/x`, [new Uint8Array([1])]);
+    expect(await readsOriginal(files, { alternative: "alt", original: "r1" })).toBe(false);
+  });
+
+  it("while its restart is under way, and while it holds its original's copy", async () => {
+    const files = objectFiles();
+    const reads = (restarting = false) =>
+      readsOriginal(files, { alternative: "alt", original: "r1", restarting });
+    expect(await reads(true)).toBe(true);
+    await writeRunRecord(files, "alt", record("alt", "r1"));
+    await files.write(`${runFolder("r1")}/x`, [new Uint8Array([1])]);
+    expect(await reads()).toBe(true);
+    // Of another original, or with the copy gone (its archive dropped it): not this one's.
+    expect(await readsOriginal(files, { alternative: "alt", original: "r9" })).toBe(false);
+    await files.remove(runFolder("r1"));
+    expect(await reads()).toBe(false);
+  });
+});
+
+describe("the reads route and client (statewalker-fsm#499)", () => {
+  /** An alternative's object answering whether it reads an original, as `fetch` sees it. */
+  const altObject = (reads: boolean, allowed = true) => ({
+    fetch: (input: string | Request, init?: RequestInit) =>
+      serveReads(
+        new Request(input, init),
+        async () => reads,
+        async () => allowed,
+      ),
+  });
+
+  it("is named by its alternative and original", () => {
+    expect(readsRoute("/runs/alt/reads/r1")).toEqual({ alternative: "alt", original: "r1" });
+    expect(readsRoute("/runs/r1/dependents/alt")).toBeUndefined();
+  });
+
+  it("answers whether the alternative reads the original, over the alternative's object", async () => {
+    const calls: string[] = [];
+    const client = readsClient(
+      (run) => {
+        calls.push(run);
+        return altObject(run === "alt-live");
+      },
+      () => ({}),
+    );
+    expect(await client.reads(user, "alt-live", "r1")).toBe(true);
+    expect(await client.reads(user, "alt-gone", "r1")).toBe(false);
+    expect(calls).toEqual(["alt-live", "alt-gone"]);
+  });
+
+  it("throws a refusal again: the original keeps the entry", async () => {
+    const client = readsClient(
+      () => altObject(false, false),
+      () => ({}),
+    );
+    await expect(client.reads(user, "alt", "r1")).rejects.toMatchObject({
+      name: "AccessDeniedError",
+    });
   });
 });

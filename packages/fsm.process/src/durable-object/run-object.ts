@@ -68,7 +68,11 @@ import {
   type DependentsGuard,
   dependentsGuard,
   dependentsRoute,
+  readsClient,
+  readsOriginal,
+  readsRoute,
   serveDependents,
+  serveReads,
 } from "./dependents.ts";
 import { dependentsRecord } from "./dependents-record.ts";
 import {
@@ -268,6 +272,7 @@ export class RunObject {
     this.pacer = eventPacer(this.clock, options.slice);
     this.dependents = dependentsGuard(dependentsRecord(this.store.files), {
       holds: (run) => this.store.files.exists(runFolder(run)),
+      reads: (run, alternative) => this.alternativeReads(run, alternative),
     });
     this.history = createHistory(runStore, {
       vcs: this.vcs,
@@ -581,6 +586,7 @@ export class RunObject {
     const path = new URL(request.url).pathname;
     const dependents = dependentsRoute(path);
     if (dependents) return this.serveDependents(request, dependents.run);
+    if (readsRoute(path)) return this.serveReads(request);
     const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
     // `…/<run>/<action>`, or the git route's `…/<run>/git/<its path>` (run-git-route.ts).
     const git = runGitPath(parts);
@@ -707,6 +713,38 @@ export class RunObject {
     if (!actor) return text("unauthenticated", 401);
     return serveDependents(request, this.dependents, (original) =>
       this.engine.allowed(actor, "run.restore", { run: original, process: entry.process }),
+    );
+  }
+
+  /**
+   * `GET …/<alt>/reads/<original>` (dependents.ts, statewalker-fsm#499): the original's object
+   * asks whether this object's alternative still reads its history, as the original's owner with
+   * `run.read` on the original.
+   */
+  private async serveReads(request: Request): Promise<Response> {
+    const actor = await this.options.actorOf(request);
+    if (!actor) return text("unauthenticated", 401);
+    return serveReads(
+      request,
+      (alternative, original) =>
+        readsOriginal(this.store.files, { alternative, original, restarting: this.restarting }),
+      async (original) => this.options.policy.can(actor, "run.read", { run: original }),
+    );
+  }
+
+  /**
+   * Whether `alternative`, named by this object's dependents record, still reads `run`'s history:
+   * asked of its object as the run's owner. Throws when it cannot be asked (the entry is kept).
+   */
+  private async alternativeReads(run: string, alternative: string): Promise<boolean> {
+    const { federation } = this.options;
+    if (!federation) throw new Error("a run object asks its alternatives only with its federation");
+    const owner = (await readRunRecord(this.store.files, run))?.owner;
+    if (!owner) throw new Error(`run ${run} has no owner to ask its alternatives as`);
+    return readsClient(federation.runObject, federation.actorHeaders).reads(
+      owner,
+      alternative,
+      run,
     );
   }
 
