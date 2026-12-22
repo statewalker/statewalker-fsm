@@ -71,6 +71,21 @@ describe("lazy reads below an alternative's branch point", { timeout: 60_000 }, 
     await close();
   });
 
+  it("page the debugger's window and timeline there in one fetch, not one per commit", async () => {
+    const { api, run, alt, steps, close } = await lazyAlternative("z3");
+    // A session at the first step: the commits below the branch point come once.
+    const session = (await api.attach(alt, { cursor: steps[1].stamp })).id;
+    await requestsTo(alt, run);
+    // Its cursor moved to another commit there, then its window and its timeline paged.
+    await api.updateSession(session, { cursor: steps[2].stamp });
+    const page = await api.historyWindow(session);
+    expect(page.entries.length).toBeGreaterThan(0);
+    await api.timeline(session);
+    expect((await requestsTo(alt, run)).length).toBeLessThanOrEqual(2);
+    await api.detach(session);
+    await close();
+  });
+
   // vcs-core 0.19.2 passes the fetch error through commit loads (statewalker/webrun-vcs#972).
   it("an unreachable original is an error of its own", async () => {
     const { api, run, alt, steps, close } = await lazyAlternative("z2", 2);
