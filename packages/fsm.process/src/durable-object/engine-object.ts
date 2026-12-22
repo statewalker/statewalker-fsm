@@ -7,8 +7,10 @@
 // It serves, over hibernating WebSockets (`…/connect`), the channels of adapters/wire's
 // channels.ts: the explorer, a debugger per target, each run's views with its file transfers, and
 // the engine API. Its timers share the object's one alarm (`alarmClock`). At start it publishes
-// the host's bundles and resumes the runs left running (debug's `hostEngine`, as the browser's
-// page Worker does).
+// the host's bundles (debug's `hostEngine`, as the browser's page Worker does) and lists the runs
+// left running; it opens them once it is ready, each admitted by its pacer, so an object holding
+// many runs opens them over its events, not in its first (statewalker-fsm#522). A request naming a
+// run not yet opened opens it first (`resumingApi`).
 //
 // A host declares its own Durable Object class and forwards the runtime's calls (this entry
 // imports nothing from Cloudflare):
@@ -45,6 +47,10 @@ import {
   type DebuggerViewsOptions,
   type EngineApi,
   hostEngine,
+  type LaterResume,
+  resumeLater,
+  resumingApi,
+  warnNotResumed,
 } from "../debug/index.ts";
 import { createExplorer, type Explorer } from "../explorer/index.ts";
 import { createHistory, type History } from "../history/index.ts";
@@ -138,8 +144,11 @@ export class EngineObject {
   /** Set once the object is ready to serve. */
   api?: EngineApi;
   private explorer?: Explorer;
+  /** The views, whose connect to a run waiting for its turn opens it first. */
+  private readonly openingViews: StateViews;
   private debuggers?: DebuggerViews;
   private lastEvent = 0;
+  private later?: LaterResume;
   private readonly ready: Promise<void>;
 
   constructor(ctx: DurableObjectStateLike, options: EngineObjectOptions) {
@@ -158,6 +167,13 @@ export class EngineObject {
       ...(options.archive ? { archive: archiveOf(options.archive, this.store) } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
+    this.openingViews = {
+      ...this.views,
+      connect: async (run, actor, port) => {
+        await this.later?.ensure(run);
+        return this.views.connect(run, actor, port);
+      },
+    };
     const loader = workerLoaderProcessLoader({
       loader: options.loader,
       source: (hash) => readBundleFiles(files, hash),
@@ -191,10 +207,11 @@ export class EngineObject {
     this.connections = hibernatingConnections((channel, route, actor) =>
       this.serveChannel(channel, route, actor as Actor),
     );
-    // Before any event: publish, resume the runs left running (their due timers fire), and take
-    // over the WebSockets that outlived an earlier instance of the object.
+    // Before any event: publish, list the runs left running, and take over the WebSockets that
+    // outlived an earlier instance of the object. The runs are opened after (their due timers
+    // fire then): paced, an open waiting for the next event inside this block would never go on.
     this.ready = ctx.blockConcurrencyWhile(async () => {
-      const { api } = await hostEngine({
+      const host = await hostEngine({
         engine: this.engine,
         history: this.history,
         library: { ...filesProcessLibrary(files), loader },
@@ -203,12 +220,21 @@ export class EngineObject {
         actor: options.actor,
         ...(options.bundles ? { bundles: options.bundles() } : {}),
         queryFacts: queryFactsOptions(memory),
+        resume: false,
       });
+      const later = await resumeLater(host.api, options.actor, (cost) => this.pacer.admit(cost));
+      this.later = later;
+      const api = resumingApi(host.api, later);
       this.api = api;
       this.explorer = createExplorer({ api, engine: this.engine });
       this.debuggers = createDebuggerViews(api, options.debugger);
       this.connections.resume(ctx.getWebSockets());
     });
+    // Its failure is each event's (they await `ready`), not this chain's.
+    this.ready.then(
+      () => this.later?.start().then(warnNotResumed),
+      () => {},
+    );
   }
 
   /** Resolves once the engine has been quiet for `quietFor` ms (at most 10 s). */
@@ -239,7 +265,7 @@ export class EngineObject {
     if (!api || !explorer || !debuggers) return false;
     switch (route.type) {
       case "a2ui":
-        serveViewsChannel(this.views, route.run, actor, channel, {
+        serveViewsChannel(this.openingViews, route.run, actor, channel, {
           files: {
             openFile: this.history.openFile,
             openArchive: this.history.openArchive,
