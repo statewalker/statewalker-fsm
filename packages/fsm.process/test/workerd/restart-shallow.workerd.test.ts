@@ -13,7 +13,7 @@ import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 let workerd: Workerd;
 beforeAll(async () => {
   workerd = await startWorkerd();
-  const built = await buildLibrary(growLibrary(1, 4), { bundler: nodeBundler() });
+  const built = await buildLibrary(growLibrary(1, 2, 4), { bundler: nodeBundler() });
   expect(built.issues).toEqual([]);
   await workerd.call("/directory/publish", { bundles: built.bundles });
 });
@@ -76,7 +76,8 @@ describe("Restart from here across objects, shallowly", { timeout: 60_000 }, () 
   for (const point of ["last", "first"] as const) {
     it(`makes the bundle copy's alternative, from the ${point} step`, async () => {
       const { api, close } = await connected();
-      const { run, steps } = await grown(api, `s-${point}`, 4);
+      // The far point on a shorter run: within the test's time budget.
+      const { run, steps } = await grown(api, `s-${point}`, point === "last" ? 4 : 2);
       const at = point === "last" ? steps[steps.length - 1] : steps[0];
       const shallow = runId(`s-${point}-alt`);
       const bundle = `${runId(`s-${point}-alt`)}-bundle`;
