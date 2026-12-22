@@ -124,6 +124,7 @@ export async function writeBundle(
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);
   return {
+    head: main,
     bundle: (async function* () {
       yield header;
       yield* writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) });
