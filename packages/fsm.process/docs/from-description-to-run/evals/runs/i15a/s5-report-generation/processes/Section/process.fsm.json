@@ -1,0 +1,100 @@
+{
+  "key": "Section",
+  "roles": ["writer", "reviewer"],
+  "description": "Write one section of the report and get it accepted by its reviewer.",
+  "outcome": "shared/sections/<number>.md holds the accepted section text and shared/notes/<number>.json its remaining reviewer notes (empty when the reviewer accepted it without notes); or the section failed.",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Draft", "recheck", "Draft"],
+    ["Draft", "checkFailed", "Broken"],
+    ["Draft", "failed", ""],
+    ["Draft", "timedOut", "Broken"],
+    ["Review", "accepted", "Publish"],
+    ["Review", "fix", "Draft"],
+    ["Review", "recheck", "Review"],
+    ["Review", "checkFailed", "Broken"],
+    ["Review", "failed", ""],
+    ["Review", "timedOut", "Broken"],
+    ["Publish", "published", ""],
+    ["Broken", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "roles": ["writer"],
+      "description": "Write the section's text for the audience, saying what its bullet points promise; when the reviewer listed fixes, revise it to make them; when the requester asked for a change, rewrite the previous text to make it.",
+      "outcome": "section.md holds the section's text, non-blank, with no heading of level one or two, covering each bullet point; after a fix request it differs from the reviewed text.",
+      "timeout": "30m",
+      "inputs": {
+        "variables": [
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section must say, two or three points." },
+          { "name": "audience", "description": "Who reads the report." },
+          { "name": "subject", "description": "The report's subject.", "required": false },
+          { "name": "title", "description": "The report's title.", "required": false },
+          { "name": "change", "description": "The requester's change request, when the section is redone.", "required": false },
+          { "name": "previous", "description": "The section's previous accepted text, when redone.", "required": false }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "events": {
+        "drafted": "The writer's section passed the check.",
+        "recheck": "The check found the writer's section blank, with a heading, or unchanged after a fix request.",
+        "checkFailed": "The check found the writer's section wrong for the third time."
+      },
+      "outputs": {
+        "files": [ { "path": "section.md", "description": "The section text, no heading of level one or two." } ]
+      }
+    },
+    {
+      "key": "Review",
+      "roles": ["reviewer", "writer"],
+      "description": "Check the section against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix; a fix comes with notes listing what to fix.",
+      "timeout": "30m",
+      "inputs": {
+        "variables": [
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section must say." },
+          { "name": "audience", "description": "Who reads the report." }
+        ],
+        "files": [ { "path": "section.md", "description": "The section text." } ]
+      },
+      "agent": { "tools": ["read_data", "Read"] },
+      "events": {
+        "accepted": "The reviewer accepted the section, or asked for a third round of fixes and the section is accepted as it is.",
+        "fix": "The reviewer listed what to fix.",
+        "recheck": "The check found the reviewer's verdict neither accept nor fix, or a fix without notes.",
+        "checkFailed": "The check found the reviewer's verdict wrong for the third time."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "verdict", "description": "accept or fix." },
+          { "name": "notes", "description": "What to fix, one per line.", "required": false }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Put the accepted section and its remaining reviewer notes in the shared data.",
+      "outcome": "shared/sections/<number>.md holds section.md's text and shared/notes/<number>.json { number, heading, notes }.",
+      "inputs": {
+        "variables": [
+          { "name": "number", "description": "The section's number in the outline." },
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "finalNotes", "description": "The reviewer's remaining notes.", "required": false }
+        ],
+        "files": [ { "path": "section.md", "description": "The accepted text." } ]
+      },
+      "events": { "published": "The handler shared the section." },
+      "outputs": { "variables": [ { "name": "published", "description": "sections/<n>.md@<visit>." } ] }
+    },
+    {
+      "key": "Broken",
+      "description": "End the section as failed: its writer or reviewer could not give usable work.",
+      "outcome": "The section failed.",
+      "events": { "failed": "The section's work failed its check three times or ran out of time." }
+    }
+  ]
+}
