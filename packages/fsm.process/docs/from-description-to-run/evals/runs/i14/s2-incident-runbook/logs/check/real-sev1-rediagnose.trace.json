@@ -1,0 +1,224 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Acknowledged"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "Acknowledged"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate",
+    "RecordMitigation"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "ByConfirmer"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "RecordMitigation"
+   ]
+  },
+  {
+   "entered": [
+    "CommanderConfirm"
+   ],
+   "event": "sev1",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "ByConfirmer"
+   ]
+  },
+  {
+   "entered": [
+    "Restored"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "CommanderConfirm"
+   ]
+  },
+  {
+   "entered": [
+    "NeedsPostmortem"
+   ],
+   "event": "restored",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "Restored"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "needed",
+   "from": [
+    "Incident",
+    "NeedsPostmortem"
+   ]
+  },
+  {
+   "entered": [
+    "Resolved"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Resolved"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Page": 1,
+  "PageOnCall": 1,
+  "Acknowledged": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "RecordMitigation": 1,
+  "ByConfirmer": 1,
+  "CommanderConfirm": 1,
+  "Restored": 1,
+  "NeedsPostmortem": 1,
+  "Postmortem": 1,
+  "Resolved": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "## Probable cause\nCalls from checkout-api to the payments provider are timing out, and this most likely causes the HTTP 500 on every request: the engineer reports these timeouts in the checkout-api logs. Deploy v42 is unlikely to be the ongoing cause, since it was rolled back at 09:20 and the 500s continue. Assumption: the timeouts come from an outage or slowdown at the provider, or from a network problem on the path to it; the evidence does not say which. Also unconfirmed: whether the start of the errors at the 09:10 deploy is a coincidence, or v42 left behind a change that the rollback did not revert (for example configuration, credentials or network rules).\n\n## Affected services\n- checkout-api\n\nSeverity: SEV1\n",
+  "postmortem.md": "# Postmortem: checkout down for all customers (DRAFT)\n\nSeverity: SEV1. Affected service: checkout-api.\n\nThe root cause is not confirmed. Points the inputs do not establish are marked as assumptions or listed under open questions.\n\n## Alert\n\n> checkout is down for all customers: checkout-api returns HTTP 500 on every request since deploy v42 at 09:10\n\nKnown times (the inputs give no date or time zone):\n\n- 09:10: deploy v42; the alert dates the errors from this deploy.\n- 09:20: v42 rolled back; the 500s continued.\n\n## Diagnosis\n\n**Probable cause (not confirmed):** calls from checkout-api to the payments provider were timing out, which most likely caused the HTTP 500 on every request. The engineer reported these timeouts in the checkout-api logs.\n\n**Deploy v42:** unlikely to be the ongoing cause, since the 500s continued after the rollback. It is not fully ruled out: v42 may have left behind a change that the rollback did not revert, for example configuration, credentials or network rules.\n\n**Assumption:** the timeouts came from an outage or slowdown at the provider, or from a network problem on the path to it. The evidence does not say which.\n\n## Mitigation\n\nThe engineer:\n\n- switched checkout-api to the secondary payments provider;\n- pinned checkout-api at v41.\n\nThe mitigation notes do not record the times of these actions or their effect on the errors.\n\n## Open questions\n\n- Why did calls to the payments provider time out: the provider, the network path, or something v42 left behind?\n- Was the start of the errors at the 09:10 deploy a coincidence?\n- When was the mitigation applied, when did checkout recover, and what showed the recovery?\n- What was the customer impact (failed checkouts, total duration)?\n\n## Proposed follow-up actions\n\nThese are suggestions, not agreed work; owners and dates are to be assigned.\n\n- Confirm the cause of the timeouts with the provider's status and network evidence.\n- Compare configuration, credentials and network rules before and after v42 for changes the rollback did not revert.\n- Decide the conditions for returning to the original payments provider and for unpinning v41.\n- Complete the timeline and customer impact.\n"
+ },
+ "vars": {
+  "alert": "checkout is down for all customers: checkout-api returns HTTP 500 on every request since deploy v42 at 09:10",
+  "ackWindowMs": 900000,
+  "responder": {
+   "role": "onCall",
+   "by": "user"
+  },
+  "tries": 0,
+  "severity": "SEV1",
+  "seenDiagnosis": "## Probable cause\nCalls from checkout-api to the payments provider are timing out, and this most likely causes the HTTP 500 on every request: the engineer reports these timeouts in the checkout-api logs. Deploy v42 is unlikely to be the ongoing cause, since it was rolled back at 09:20 and the 500s continue. Assumption: the timeouts come from an outage or slowdown at the provider, or from a network problem on the path to it; the evidence does not say which. Also unconfirmed: whether the start of the errors at the 09:10 deploy is a coincidence, or v42 left behind a change that the rollback did not revert (for example configuration, credentials or network rules).\n\n## Affected services\n- checkout-api\n\nSeverity: SEV1\n",
+  "decision": {
+   "decision": "mitigate"
+  },
+  "rediagnoseReason": "v42 was already rolled back at 09:20 and the 500s continue; the checkout-api logs show timeouts calling the payments provider",
+  "rediagnoses": 1,
+  "note": "",
+  "mitigation": {
+   "actions": "Switched checkout-api to the secondary payments provider and pinned checkout-api at v41."
+  },
+  "confirmer": "incidentCommander",
+  "confirmedBy": "incidentCommander",
+  "pmTries": 0,
+  "postmortemStatus": "drafted",
+  "seenPostmortem": "# Postmortem: checkout down for all customers (DRAFT)\n\nSeverity: SEV1. Affected service: checkout-api.\n\nThe root cause is not confirmed. Points the inputs do not establish are marked as assumptions or listed under open questions.\n\n## Alert\n\n> checkout is down for all customers: checkout-api returns HTTP 500 on every request since deploy v42 at 09:10\n\nKnown times (the inputs give no date or time zone):\n\n- 09:10: deploy v42; the alert dates the errors from this deploy.\n- 09:20: v42 rolled back; the 500s continued.\n\n## Diagnosis\n\n**Probable cause (not confirmed):** calls from checkout-api to the payments provider were timing out, which most likely caused the HTTP 500 on every request. The engineer reported these timeouts in the checkout-api logs.\n\n**Deploy v42:** unlikely to be the ongoing cause, since the 500s continued after the rollback. It is not fully ruled out: v42 may have left behind a change that the rollback did not revert, for example configuration, credentials or network rules.\n\n**Assumption:** the timeouts came from an outage or slowdown at the provider, or from a network problem on the path to it. The evidence does not say which.\n\n## Mitigation\n\nThe engineer:\n\n- switched checkout-api to the secondary payments provider;\n- pinned checkout-api at v41.\n\nThe mitigation notes do not record the times of these actions or their effect on the errors.\n\n## Open questions\n\n- Why did calls to the payments provider time out: the provider, the network path, or something v42 left behind?\n- Was the start of the errors at the 09:10 deploy a coincidence?\n- When was the mitigation applied, when did checkout recover, and what showed the recovery?\n- What was the customer impact (failed checkouts, total duration)?\n\n## Proposed follow-up actions\n\nThese are suggestions, not agreed work; owners and dates are to be assigned.\n\n- Confirm the cause of the timeouts with the provider's status and network evidence.\n- Compare configuration, credentials and network rules before and after v42 for changes the rollback did not revert.\n- Decide the conditions for returning to the original payments provider and for unpinning v41.\n- Complete the timeline and customer impact.\n"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ackOnCall",
+   "message": "Alert: checkout is down for all customers: checkout-api returns HTTP 500 on every request since deploy v42 at 09:10\nYou are on call. Acknowledge within 15 minutes."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "user (on-call, who acknowledged): read the diagnosis and choose mitigate, false alarm, or rediagnose (say why; at most two rediagnoses, 0 made)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "user (on-call, who acknowledged): read the diagnosis and choose mitigate, false alarm, or rediagnose (say why; at most two rediagnoses, 1 made)."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "user (on-call, who acknowledged): record what you did."
+  },
+  {
+   "instance": "root",
+   "id": "commanderConfirm",
+   "message": "SEV1. The engineer did: Switched checkout-api to the secondary payments provider and pinned checkout-api at v41.\nConfirm the service is back."
+  }
+ ],
+ "errors": []
+}
