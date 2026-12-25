@@ -1,0 +1,274 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and have it reviewed until accepted, or accepted as it is after two rounds of fixes.",
+  "outcome": "shared sections/<slot>.md holds the accepted section and sections/<slot>.json its remaining reviewer notes (empty when the reviewer accepted it); otherwise the section failed.",
+  "roles": [
+    "writer",
+    "reviewer"
+  ],
+  "transitions": [
+    [
+      "",
+      "*",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "drafted",
+      "Review"
+    ],
+    [
+      "Draft",
+      "unchanged",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "checkFailed",
+      "Abort"
+    ],
+    [
+      "Draft",
+      "failed",
+      ""
+    ],
+    [
+      "Draft",
+      "timedOut",
+      "Abort"
+    ],
+    [
+      "Review",
+      "accepted",
+      "Publish"
+    ],
+    [
+      "Review",
+      "fix",
+      "Draft"
+    ],
+    [
+      "Review",
+      "invalid",
+      "Review"
+    ],
+    [
+      "Review",
+      "checkFailed",
+      "Abort"
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Review",
+      "timedOut",
+      "Abort"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Abort",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section in section.md, covering each bullet point for the audience; revise it after the reviewer's notes or the requester's changes.",
+      "outcome": "section.md holds the section text, changed since the reviewer last saw it.",
+      "roles": [
+        "writer"
+      ],
+      "timeout": "30m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "title",
+            "description": "The report's title."
+          },
+          {
+            "name": "subject",
+            "description": "The report's subject."
+          },
+          {
+            "name": "audience",
+            "description": "Who reads the report."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "What the section must say, one item per bullet."
+          },
+          {
+            "name": "changes",
+            "required": false,
+            "description": "The requester's comments on this section's previous version; empty on a first round."
+          },
+          {
+            "name": "previous",
+            "required": false,
+            "description": "This section's previously accepted text, when the requester asked for changes."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "required": false,
+            "description": "The previous draft, on a revision."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section text, without its heading."
+          }
+        ]
+      },
+      "events": {
+        "drafted": "section.md holds a draft changed since the reviewer last saw it.",
+        "unchanged": "section.md is unchanged since the reviewer asked for fixes.",
+        "checkFailed": "The section failed its checks a third time.",
+        "failed": "The agent failed.",
+        "timedOut": "The agent did not finish in time."
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Check section.md against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix; with fix, notes lists what to fix, one item per line.",
+      "roles": [
+        "reviewer",
+        "writer"
+      ],
+      "timeout": "30m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "audience",
+            "description": "Who reads the report."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "What the section must say."
+          },
+          {
+            "name": "changes",
+            "required": false,
+            "description": "The requester's comments the section must now meet; empty on a first round."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The draft."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "accept or fix."
+          },
+          {
+            "name": "notes",
+            "required": false,
+            "description": "What to fix, one item per line (with fix)."
+          }
+        ]
+      },
+      "events": {
+        "accepted": "The reviewer accepted the section, or two rounds of fixes are done and it is accepted as it is.",
+        "fix": "The reviewer listed what to fix, with fewer than two rounds of fixes done.",
+        "invalid": "The verdict is neither accept nor fix, or fix comes without notes.",
+        "checkFailed": "The section failed its checks a third time.",
+        "failed": "The agent failed.",
+        "timedOut": "The agent did not finish in time."
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the accepted section to shared sections/<slot>.md and its remaining notes to sections/<slot>.json.",
+      "outcome": "shared sections/<slot>.md holds section.md; sections/<slot>.json holds { slot, heading, fixes, notes }.",
+      "roles": [
+        "writer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The accepted section."
+          }
+        ],
+        "variables": [
+          {
+            "name": "slot",
+            "description": "The section's number."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "fixes",
+            "required": false,
+            "description": "Rounds of fixes done."
+          },
+          {
+            "name": "keptNotes",
+            "required": false,
+            "description": "The reviewer's remaining notes, when accepted after two rounds of fixes."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path and visit published."
+          }
+        ]
+      },
+      "events": {
+        "published": "The section and its notes are in the shared data."
+      }
+    },
+    {
+      "key": "Abort",
+      "description": "Fail the section, so the report sees it failed.",
+      "outcome": "The section failed.",
+      "events": {
+        "failed": "The section failed its checks or its agent timed out."
+      }
+    }
+  ]
+}
