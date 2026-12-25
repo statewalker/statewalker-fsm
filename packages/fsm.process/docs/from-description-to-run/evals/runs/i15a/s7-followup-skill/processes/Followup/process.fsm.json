@@ -1,0 +1,320 @@
+{
+  "key": "Followup",
+  "roles": [
+    "human",
+    "coordinator",
+    "lane",
+    "reviewer",
+    "ci",
+    "publisher"
+  ],
+  "description": "Resolve the follow-up issues the human names, one lane per repository, and hand off.",
+  "outcome": "Every issue in a lane is merged and closed, or waits on a human with the exact steps, or its lane failed; every issue set aside has a stated reason; when Handoff ran, the root ticket has the Progress comment and report.md says the same, blocked items first.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "RunLanes"
+    ],
+    [
+      "Collect",
+      "nothingToDo",
+      "Gather"
+    ],
+    [
+      "Collect",
+      "recheck",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Collect",
+      "timedOut",
+      ""
+    ],
+    [
+      "RunLanes",
+      "lanesEnded",
+      "Gather"
+    ],
+    [
+      "RunLanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "Handoff"
+    ],
+    [
+      "Handoff",
+      "handedOff",
+      "Close"
+    ],
+    [
+      "Handoff",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Handoff",
+      "failed",
+      ""
+    ],
+    [
+      "Handoff",
+      "timedOut",
+      ""
+    ],
+    [
+      "Close",
+      "resolved",
+      ""
+    ],
+    [
+      "Close",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "Close",
+      "nothingToDo",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Read the process documents, collect the issues the request names, check each is open, unclaimed and no duplicate, and order them into one lane per repository.",
+      "outcome": "lanes lists one lane per repository, ordered by layer from docs/projects.md, each with its issues ordered bugs first, then built-on before builder, then by number; setAside lists every other named issue with its reason; no issue appears twice; lanes.md shows both.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "45m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The root ticket or the list of owner/repo#n references the human named."
+          },
+          {
+            "name": "world",
+            "description": "Root folder of the outside world: docs/, repos/, the forge CLI's host."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "JSON array: [{ repo, layer, issues: [{ ref, number, kind: bug|feature, title, buildsOn?, notes }] }], in landing order."
+          },
+          {
+            "name": "setAside",
+            "description": "JSON array: [{ ref, reason }] for each named issue not in a lane."
+          }
+        ],
+        "files": [
+          {
+            "path": "lanes.md",
+            "description": "The lanes and the set-aside issues, for a person."
+          }
+        ]
+      },
+      "events": {
+        "collected": "The coordinator's lanes passed the check and hold at least one issue.",
+        "nothingToDo": "The coordinator's lanes passed the check and every named issue is set aside.",
+        "recheck": "The check found the lanes broken, with the reason.",
+        "checkFailed": "The check found the lanes broken a third time.",
+        "failed": "The agent's work failed.",
+        "timedOut": "The agent's work ran out of time."
+      }
+    },
+    {
+      "key": "RunLanes",
+      "roles": [
+        "coordinator",
+        "lane"
+      ],
+      "description": "Start one Lane per repository, all at once, and wait until every lane has ended.",
+      "outcome": "Every lane in lanes has ended and written its result to shared/lanes/<repo>.json.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The ordered lanes."
+          },
+          {
+            "name": "world",
+            "description": "The outside world."
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pending",
+            "description": "The spawn keys of the lanes.",
+            "required": false
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "events": {
+        "lanesEnded": "Every spawned lane ended.",
+        "childFailed": "A lane failed."
+      }
+    },
+    {
+      "key": "Gather",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Gather every lane's result and the set-aside issues into results.json.",
+      "outcome": "results.json lists per lane its issues with status merged or waiting, its release status, and the set-aside issues.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The lanes.",
+            "required": false
+          },
+          {
+            "name": "setAsideList",
+            "description": "The set-aside issues.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "gatheredAt",
+            "description": "Marker of the gathering.",
+            "required": false
+          }
+        ],
+        "files": [
+          {
+            "path": "results.json",
+            "description": "Per lane result plus setAside."
+          }
+        ]
+      },
+      "events": {
+        "gathered": "The handler wrote results.json."
+      }
+    },
+    {
+      "key": "Handoff",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Checkpoint the root ticket with a Progress comment, write a handoff note when the issues cannot hold what is left, link it, label the ticket when something waits on a human, and report to the human.",
+      "outcome": "progress.md holds the posted Progress comment (starting 'Progress:', a table issue → pull request → release, one 'Waiting on human:' line per waiting item); report.md starts with 'Blocked on you:' when anything waits, else 'Nothing is blocked on you.'; handoff records whether a note was written (handoff.md) and the label: ready-for-human, wayfinder-comment or none.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "45m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The root ticket."
+          },
+          {
+            "name": "world",
+            "description": "The outside world."
+          }
+        ],
+        "files": [
+          {
+            "path": "results.json",
+            "description": "What every lane did."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "handoff",
+            "description": "JSON: { progressPosted: true, note: boolean, label: 'ready-for-human' | 'wayfinder-comment' | 'none' }."
+          }
+        ],
+        "files": [
+          {
+            "path": "progress.md",
+            "description": "The Progress comment as posted."
+          },
+          {
+            "path": "report.md",
+            "description": "The report to the human, blocked items first."
+          },
+          {
+            "path": "handoff.md",
+            "description": "The handoff note, only when written.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "handedOff": "The coordinator's handoff passed the check.",
+        "checkFailed": "The check found the handoff incomplete after the comment was posted.",
+        "failed": "The agent's work failed.",
+        "timedOut": "The agent's work ran out of time."
+      }
+    },
+    {
+      "key": "Close",
+      "description": "Route by the results: resolved, waiting on a human, or nothing to do.",
+      "outcome": "results.json is known to hold no lane, lanes all merged and released, or something waiting.",
+      "inputs": {
+        "files": [
+          {
+            "path": "results.json",
+            "description": "What every lane did."
+          }
+        ]
+      },
+      "events": {
+        "resolved": "results.json reads every issue merged and every lane released.",
+        "waitingOnHuman": "results.json reads at least one item waiting on a human.",
+        "nothingToDo": "results.json reads no lane."
+      }
+    }
+  ]
+}
