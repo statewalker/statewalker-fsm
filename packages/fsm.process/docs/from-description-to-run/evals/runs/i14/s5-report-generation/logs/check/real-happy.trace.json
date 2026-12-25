@@ -1,0 +1,359 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Outline"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "outlined",
+   "from": [
+    "Report",
+    "Outline"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "approve",
+   "from": [
+    "Report",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "changes",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "Outline": 1,
+  "ApproveOutline": 1,
+  "Sections": 2,
+  "Collect": 2,
+  "Frame": 2,
+  "Assemble": 2,
+  "FinalApproval": 2
+ },
+ "children": {
+  "Section": 3
+ },
+ "files": {
+  "body.md": "## 1. How an HTTP cache decides what to evict\n\nAn HTTP cache makes two separate decisions about a stored response. The first is freshness: can this response be reused without asking the origin? `Cache-Control` and `Expires` set how long a response stays fresh, and `Age` tells how much of that lifetime has already passed. The second is eviction: which entries should be removed to reclaim space? Neither decision implies the other. A fresh entry can be evicted when the cache is full, so `max-age=86400` is permission to reuse a response for a day, not a guarantee that it will be kept that long. Conversely, a stale entry may stay stored: if it carries a validator such as an `ETag`, the cache can revalidate it with a conditional request and, on a `304 Not Modified`, reuse the body without transferring it again.\n\nHTTP defines the freshness rules but leaves the eviction policy to the implementation, so check what your cache actually does. There are three common families:\n\n- **Recency (LRU)** evicts the entry that has gone unused the longest.\n- **Frequency (LFU)** evicts the entry with the fewest hits.\n- **Size- or cost-aware variants** also weigh how much space an entry takes or how expensive it is to fetch again. Favoring small objects tends to raise the request hit ratio, but can lower the byte hit ratio, since large objects are the ones that save the most bandwidth. Scan resistance depends on the recency or frequency signal they are combined with.\n\nLRU and LFU fail in opposite situations:\n\n| | LRU | LFU |\n|---|---|---|\n| Hit ratio is best when | recent requests predict the next ones | popularity is stable over time |\n| When the popular set changes | adapts quickly | adapts slowly: without aging, formerly popular entries linger and new ones struggle to get established |\n| Under a scan (a crawler or batch job requesting many objects once) | weak: one-off objects can push out entries in regular use | resistant: one-off objects never build up a count |\n\nFor example, suppose a cache is full, entry A has had 500 hits but none in the last hour, and entry B has had one hit, a minute ago. LRU evicts A; LFU evicts B. LRU is right if interest in A has ended, and LFU is right if B was a one-off request. As a starting point, prefer LRU when popularity shifts quickly, and LFU with aging when a stable set of popular objects has to survive scans. No policy is best for every workload; the result depends on the traffic and on whether you are trying to save requests, bytes or origin work.\n\nAssumption: you operate a shared cache, such as a reverse proxy or CDN, and are not relying only on browser caches, where you have little control over storage. Even if you cannot change the eviction policy, you can then influence what it has to work with:\n\n- **Cache size.** More space means fewer evictions, with diminishing returns once the frequently requested objects fit.\n- **Object size.** Smaller responses let more entries fit. Compressing responses, or keeping very large objects out of the main cache, reduces the pressure on everything else.\n- **Cache key and `Vary` cardinality.** Each distinct key or `Vary` combination is stored as a separate entry. Tracking parameters in the key, or `Vary: User-Agent`, can split one resource into many rarely hit copies that compete for space. Normalize these inputs, but keep any that really change the response, or clients may receive the wrong content.\n- **Explicit purges.** A purge removes an entry because its content is no longer wanted, not because space is short. Use it when content changes before its freshness lifetime ends; do not count on eviction to clear outdated responses.\n\nWhen the hit ratio drops, the separation helps with diagnosis: misses on entries that were evicted while still fresh point to space, object size or key cardinality, while frequent revalidation of stored entries points to freshness lifetimes.\n\n## 2. When a service should add a cache\n\nA cache earns its place when three conditions hold together. The same data is read repeatedly, so a stored copy is used more than once. Producing that data at the origin is expensive or slow, so each avoided call saves something worth having. And readers can tolerate staleness up to a stated bound, such as \"a price may be up to a minute old\". If any one is missing, the case weakens quickly.\n\nCheck these conditions with numbers before writing any code. Measure the request rate, the read-to-write ratio, and the latency and cost of the origin call. Then estimate the hit ratio, for example by replaying a sample of logged request keys against a simulated cache with the size and time-to-live (TTL) you have in mind. The estimate feeds a simple model for a cache that is checked before the origin:\n\n`average latency ≈ cache lookup time + (1 − hit ratio) × origin time`\n\nAs an illustration, with a 1 ms lookup and a 50 ms origin call, a 90% hit ratio gives an average of about 6 ms, while a 20% hit ratio gives about 41 ms. Origin load falls in the same proportion: to 10% of reads in the first case, but only to 80% in the second. Averages also hide the misses, which still pay the full origin cost plus the lookup, so a cache with a modest hit ratio may leave tail latency unchanged.\n\nSome workloads argue against a cache. In write-heavy data, entries are often invalidated or overwritten before they are read again. Highly personalised data spreads reads over many keys, each requested by one user, so the hit ratio stays low unless individual users repeat their own requests. Where strict consistency is required, as with a balance checked before a withdrawal, a stale read is an error rather than an inconvenience, and coordinating the cache with every write can cost more than it saves.\n\nA slow query is also not, by itself, a reason to cache. Look at the query plan first: a missing index or an inefficient query should be fixed at the source. That fix helps every read, including the ones a cache would miss, and introduces no second copy of the data to keep correct. Caching over the problem merely hides it until the cache is empty or unavailable.\n\nIf the case still holds, weigh it against the costs the cache brings:\n\n- **Invalidation.** Every write path that changes the data must update or remove the cached copy, or the service must accept staleness up to the TTL. A forgotten write path produces wrong answers without raising errors.\n- **Stampedes on expiry.** When a popular entry expires, many concurrent requests can miss at once and all hit the origin. Common mitigations are letting a single request refresh the entry while others wait, adding random variation to TTLs, and refreshing entries before they expire.\n- **Cold starts.** After a restart, a flush or a deployment that changes the key format, the cache is empty and the origin takes the full load. The origin must be able to survive that period, or the cache must be warmed or traffic ramped up gradually.\n- **Operational load.** A cache needs memory sizing, monitoring and a defined behaviour on failure. A shared cache is also another networked dependency to deploy, secure and keep available.\n\nThe checklist below turns these points into a decision. Assumption: the service already has latency and load metrics to decide from; if it does not, collecting them is the first step.\n\n1. Do the metrics show that this read path is a real latency or load problem?\n2. Have slow queries and missing indexes been fixed at the source, with the problem still present?\n3. Is the same data read repeatedly, and much more often than it is written?\n4. Is there an agreed limit on how stale the data may be?\n5. Does the estimated hit ratio bring latency or origin load to the target?\n6. Is there an invalidation rule that covers every write path, or is TTL expiry alone acceptable?\n7. Can the origin survive a cold cache and the expiry of a popular key?\n8. Does someone own the cache's operation, including what the service does when it is down?\n\nAdd the cache if every answer is yes. A \"no\" to questions 1 to 5 means that a cache is probably the wrong remedy for now; a \"no\" to questions 6 to 8 means that the design is not ready to ship.\n",
+  "conclusion.md": "**How does an HTTP cache decide what to evict?** HTTP does not say: it defines when a stored response may be reused, and leaves the choice of what to remove to the implementation. The common policies use recency (LRU), frequency (LFU) or variants that also weigh size or cost. LRU adapts quickly when popularity shifts but is weak under scans; LFU resists scans but, without aging, is slow to let go of formerly popular entries. None is best for every workload; the choice depends on the traffic and on whether the goal is to save requests, bytes or origin work. Because freshness and eviction are separate, a fresh entry can be evicted and a stale one can stay stored for revalidation. Whatever the policy, engineers can shape its results through cache size, object size, and cache key and `Vary` cardinality, and should use explicit purges, not eviction, to remove outdated content.\n\n**When should a service add a cache?** Add one when the same data is read repeatedly, producing it is expensive or slow, and readers can tolerate a stated bound on staleness, with measurements and an estimated hit ratio to support the case. Write-heavy data, highly personalised data and strict consistency needs argue against it, and a slow query or missing index should be fixed at the source first. Even a good candidate is not ready to ship until invalidation, stampedes on expiry, cold starts and day-to-day operation have been dealt with. The checklist that closes the second section covers both parts of the decision: whether a cache is the right remedy, and whether its design is ready.\n",
+  "intro.md": "Caching lets a web service reuse a stored response or result instead of producing it again. It can cut latency and origin load, but it also creates a second copy of the data that has to be kept correct, and a component that has to be operated. This report is for backend engineers who run a cache or are considering one, and it answers two questions:\n\n1. **How does an HTTP cache decide what to evict?** The first section separates eviction from freshness, presents the common eviction policies with a short comparison of LRU and LFU, and lists what engineers can influence even when they cannot change the policy.\n2. **When should a service add a cache?** The second section sets out the signals for and against a cache, shows how to estimate its benefit before building it, and weighs the costs it brings, ending in a decision checklist.\n\nThe report makes two assumptions: for the first question, that you operate a shared cache such as a reverse proxy or CDN rather than relying only on browser caches; for the second, that your service already has latency and load metrics to decide from.\n",
+  "outline.md": "# Caching in Web Services: Eviction and Adoption Decisions for Backend Engineers\n\n## How an HTTP cache decides what to evict\n- Freshness and eviction are separate decisions: Cache-Control, Expires and Age determine whether a response can be reused without revalidation, while eviction removes entries to reclaim space, and stale entries may stay stored for revalidation.\n- HTTP leaves the eviction policy to the implementation; common choices are recency (LRU), frequency (LFU) and size- or cost-aware variants, each with different effects on hit ratio and scan resistance.\n- What engineers can influence: cache size, object size, cache key and Vary cardinality, and explicit purges (assumed: readers operate a shared cache such as a reverse proxy or CDN, not only browser caches).\n\n## When a service should add a cache\n- Signals in favour: repeated reads of the same data, expensive or slow origin work, and a tolerance for bounded staleness, checked by measuring the load and estimating the hit ratio first.\n- Signals against: write-heavy or highly personalised data, strict consistency needs, or a slow query or missing index that should be fixed at the source.\n- Costs to weigh before adopting: invalidation, stampedes on expiry, cold starts and extra operational load, ending in a short decision checklist (assumed: the service has latency and load metrics to decide from).\n",
+  "report.md": "# Caching in Web Services: Eviction and Adoption Decisions for Backend Engineers\n\n## Introduction\n\nCaching lets a web service reuse a stored response or result instead of producing it again. It can cut latency and origin load, but it also creates a second copy of the data that has to be kept correct, and a component that has to be operated. This report is for backend engineers who run a cache or are considering one, and it answers two questions:\n\n1. **How does an HTTP cache decide what to evict?** The first section separates eviction from freshness, presents the common eviction policies with a short comparison of LRU and LFU, and lists what engineers can influence even when they cannot change the policy.\n2. **When should a service add a cache?** The second section sets out the signals for and against a cache, shows how to estimate its benefit before building it, and weighs the costs it brings, ending in a decision checklist.\n\nThe report makes two assumptions: for the first question, that you operate a shared cache such as a reverse proxy or CDN rather than relying only on browser caches; for the second, that your service already has latency and load metrics to decide from.\n\n## 1. How an HTTP cache decides what to evict\n\nAn HTTP cache makes two separate decisions about a stored response. The first is freshness: can this response be reused without asking the origin? `Cache-Control` and `Expires` set how long a response stays fresh, and `Age` tells how much of that lifetime has already passed. The second is eviction: which entries should be removed to reclaim space? Neither decision implies the other. A fresh entry can be evicted when the cache is full, so `max-age=86400` is permission to reuse a response for a day, not a guarantee that it will be kept that long. Conversely, a stale entry may stay stored: if it carries a validator such as an `ETag`, the cache can revalidate it with a conditional request and, on a `304 Not Modified`, reuse the body without transferring it again.\n\nHTTP defines the freshness rules but leaves the eviction policy to the implementation, so check what your cache actually does. There are three common families:\n\n- **Recency (LRU)** evicts the entry that has gone unused the longest.\n- **Frequency (LFU)** evicts the entry with the fewest hits.\n- **Size- or cost-aware variants** also weigh how much space an entry takes or how expensive it is to fetch again. Favoring small objects tends to raise the request hit ratio, but can lower the byte hit ratio, since large objects are the ones that save the most bandwidth. Scan resistance depends on the recency or frequency signal they are combined with.\n\nLRU and LFU fail in opposite situations:\n\n| | LRU | LFU |\n|---|---|---|\n| Hit ratio is best when | recent requests predict the next ones | popularity is stable over time |\n| When the popular set changes | adapts quickly | adapts slowly: without aging, formerly popular entries linger and new ones struggle to get established |\n| Under a scan (a crawler or batch job requesting many objects once) | weak: one-off objects can push out entries in regular use | resistant: one-off objects never build up a count |\n\nFor example, suppose a cache is full, entry A has had 500 hits but none in the last hour, and entry B has had one hit, a minute ago. LRU evicts A; LFU evicts B. LRU is right if interest in A has ended, and LFU is right if B was a one-off request. As a starting point, prefer LRU when popularity shifts quickly, and LFU with aging when a stable set of popular objects has to survive scans. No policy is best for every workload; the result depends on the traffic and on whether you are trying to save requests, bytes or origin work.\n\nAssumption: you operate a shared cache, such as a reverse proxy or CDN, and are not relying only on browser caches, where you have little control over storage. Even if you cannot change the eviction policy, you can then influence what it has to work with:\n\n- **Cache size.** More space means fewer evictions, with diminishing returns once the frequently requested objects fit.\n- **Object size.** Smaller responses let more entries fit. Compressing responses, or keeping very large objects out of the main cache, reduces the pressure on everything else.\n- **Cache key and `Vary` cardinality.** Each distinct key or `Vary` combination is stored as a separate entry. Tracking parameters in the key, or `Vary: User-Agent`, can split one resource into many rarely hit copies that compete for space. Normalize these inputs, but keep any that really change the response, or clients may receive the wrong content.\n- **Explicit purges.** A purge removes an entry because its content is no longer wanted, not because space is short. Use it when content changes before its freshness lifetime ends; do not count on eviction to clear outdated responses.\n\nWhen the hit ratio drops, the separation helps with diagnosis: misses on entries that were evicted while still fresh point to space, object size or key cardinality, while frequent revalidation of stored entries points to freshness lifetimes.\n\n## 2. When a service should add a cache\n\nA cache earns its place when three conditions hold together. The same data is read repeatedly, so a stored copy is used more than once. Producing that data at the origin is expensive or slow, so each avoided call saves something worth having. And readers can tolerate staleness up to a stated bound, such as \"a price may be up to a minute old\". If any one is missing, the case weakens quickly.\n\nCheck these conditions with numbers before writing any code. Measure the request rate, the read-to-write ratio, and the latency and cost of the origin call. Then estimate the hit ratio, for example by replaying a sample of logged request keys against a simulated cache with the size and time-to-live (TTL) you have in mind. The estimate feeds a simple model for a cache that is checked before the origin:\n\n`average latency ≈ cache lookup time + (1 − hit ratio) × origin time`\n\nAs an illustration, with a 1 ms lookup and a 50 ms origin call, a 90% hit ratio gives an average of about 6 ms, while a 20% hit ratio gives about 41 ms. Origin load falls in the same proportion: to 10% of reads in the first case, but only to 80% in the second. Averages also hide the misses, which still pay the full origin cost plus the lookup, so a cache with a modest hit ratio may leave tail latency unchanged.\n\nSome workloads argue against a cache. In write-heavy data, entries are often invalidated or overwritten before they are read again. Highly personalised data spreads reads over many keys, each requested by one user, so the hit ratio stays low unless individual users repeat their own requests. Where strict consistency is required, as with a balance checked before a withdrawal, a stale read is an error rather than an inconvenience, and coordinating the cache with every write can cost more than it saves.\n\nA slow query is also not, by itself, a reason to cache. Look at the query plan first: a missing index or an inefficient query should be fixed at the source. That fix helps every read, including the ones a cache would miss, and introduces no second copy of the data to keep correct. Caching over the problem merely hides it until the cache is empty or unavailable.\n\nIf the case still holds, weigh it against the costs the cache brings:\n\n- **Invalidation.** Every write path that changes the data must update or remove the cached copy, or the service must accept staleness up to the TTL. A forgotten write path produces wrong answers without raising errors.\n- **Stampedes on expiry.** When a popular entry expires, many concurrent requests can miss at once and all hit the origin. Common mitigations are letting a single request refresh the entry while others wait, adding random variation to TTLs, and refreshing entries before they expire.\n- **Cold starts.** After a restart, a flush or a deployment that changes the key format, the cache is empty and the origin takes the full load. The origin must be able to survive that period, or the cache must be warmed or traffic ramped up gradually.\n- **Operational load.** A cache needs memory sizing, monitoring and a defined behaviour on failure. A shared cache is also another networked dependency to deploy, secure and keep available.\n\nThe checklist below turns these points into a decision. Assumption: the service already has latency and load metrics to decide from; if it does not, collecting them is the first step.\n\n1. Do the metrics show that this read path is a real latency or load problem?\n2. Have slow queries and missing indexes been fixed at the source, with the problem still present?\n3. Is the same data read repeatedly, and much more often than it is written?\n4. Is there an agreed limit on how stale the data may be?\n5. Does the estimated hit ratio bring latency or origin load to the target?\n6. Is there an invalidation rule that covers every write path, or is TTL expiry alone acceptable?\n7. Can the origin survive a cold cache and the expiry of a popular key?\n8. Does someone own the cache's operation, including what the service does when it is down?\n\nAdd the cache if every answer is yes. A \"no\" to questions 1 to 5 means that a cache is probably the wrong remedy for now; a \"no\" to questions 6 to 8 means that the design is not ready to ship.\n\n## Conclusion\n\n**How does an HTTP cache decide what to evict?** HTTP does not say: it defines when a stored response may be reused, and leaves the choice of what to remove to the implementation. The common policies use recency (LRU), frequency (LFU) or variants that also weigh size or cost. LRU adapts quickly when popularity shifts but is weak under scans; LFU resists scans but, without aging, is slow to let go of formerly popular entries. None is best for every workload; the choice depends on the traffic and on whether the goal is to save requests, bytes or origin work. Because freshness and eviction are separate, a fresh entry can be evicted and a stale one can stay stored for revalidation. Whatever the policy, engineers can shape its results through cache size, object size, and cache key and `Vary` cardinality, and should use explicit purges, not eviction, to remove outdated content.\n\n**When should a service add a cache?** Add one when the same data is read repeatedly, producing it is expensive or slow, and readers can tolerate a stated bound on staleness, with measurements and an estimated hit ratio to support the case. Write-heavy data, highly personalised data and strict consistency needs argue against it, and a slow query or missing index should be fixed at the source first. Even a good candidate is not ready to ship until invalidation, stampedes on expiry, cold starts and day-to-day operation have been dealt with. The checklist that closes the second section covers both parts of the decision: whether a cache is the right remedy, and whether its design is ready.\n",
+  "root.1/section.md": "An HTTP cache makes two separate decisions about a stored response. The first is freshness: can this response be reused without asking the origin? `Cache-Control` and `Expires` set how long a response stays fresh, and `Age` tells how much of that lifetime has already passed. The second is eviction: which entries should be removed to reclaim space? Neither decision implies the other. A fresh entry can be evicted when the cache is full, so `max-age=86400` is permission to reuse a response for a day, not a guarantee that it will be kept that long. Conversely, a stale entry may stay stored: if it carries a validator such as an `ETag`, the cache can revalidate it with a conditional request and, on a `304 Not Modified`, reuse the body without transferring it again.\n\nHTTP defines the freshness rules but leaves the eviction policy to the implementation, so check what your cache actually does. The common choices behave differently:\n\n- **Recency (LRU)** evicts the entry that has gone unused the longest. It adapts quickly when the popular set changes, but scans poorly: a crawler or batch job that requests many objects once can push out entries that are in regular use.\n- **Frequency (LFU)** evicts the entry with the fewest hits. It resists scans, because one-off requests never build up a count, and it suits stable popularity. Without some form of aging, though, formerly popular entries linger and new ones struggle to get established.\n- **Size- or cost-aware variants** also weigh how much space an entry takes or how expensive it is to fetch again. Favoring small objects tends to raise the request hit ratio, but can lower the byte hit ratio, since large objects are the ones that save the most bandwidth. Scan resistance depends on the recency or frequency signal they are combined with.\n\nNo policy is best for every workload; the result depends on the traffic and on whether you are trying to save requests, bytes or origin work.\n\nAssumption: you operate a shared cache, such as a reverse proxy or CDN, and are not relying only on browser caches, where you have little control over storage. Even if you cannot change the eviction policy, you can then influence what it has to work with:\n\n- **Cache size.** More space means fewer evictions, with diminishing returns once the frequently requested objects fit.\n- **Object size.** Smaller responses let more entries fit. Compressing responses, or keeping very large objects out of the main cache, reduces the pressure on everything else.\n- **Cache key and `Vary` cardinality.** Each distinct key or `Vary` combination is stored as a separate entry. Tracking parameters in the key, or `Vary: User-Agent`, can split one resource into many rarely hit copies that compete for space. Normalize these inputs, but keep any that really change the response, or clients may receive the wrong content.\n- **Explicit purges.** A purge removes an entry because its content is no longer wanted, not because space is short. Use it when content changes before its freshness lifetime ends; do not count on eviction to clear outdated responses.\n\nWhen the hit ratio drops, the separation helps with diagnosis: misses on entries that were evicted while still fresh point to space, object size or key cardinality, while frequent revalidation of stored entries points to freshness lifetimes.\n",
+  "root.2/section.md": "A cache earns its place when three conditions hold together. The same data is read repeatedly, so a stored copy is used more than once. Producing that data at the origin is expensive or slow, so each avoided call saves something worth having. And readers can tolerate staleness up to a stated bound, such as \"a price may be up to a minute old\". If any one is missing, the case weakens quickly.\n\nCheck these conditions with numbers before writing any code. Measure the request rate, the read-to-write ratio, and the latency and cost of the origin call. Then estimate the hit ratio, for example by replaying a sample of logged request keys against a simulated cache with the size and time-to-live (TTL) you have in mind. The estimate feeds a simple model for a cache that is checked before the origin:\n\n`average latency ≈ cache lookup time + (1 − hit ratio) × origin time`\n\nAs an illustration, with a 1 ms lookup and a 50 ms origin call, a 90% hit ratio gives an average of about 6 ms, while a 20% hit ratio gives about 41 ms. Origin load falls in the same proportion: to 10% of reads in the first case, but only to 80% in the second. Averages also hide the misses, which still pay the full origin cost plus the lookup, so a cache with a modest hit ratio may leave tail latency unchanged.\n\nSome workloads argue against a cache. In write-heavy data, entries are often invalidated or overwritten before they are read again. Highly personalised data spreads reads over many keys, each requested by one user, so the hit ratio stays low unless individual users repeat their own requests. Where strict consistency is required, as with a balance checked before a withdrawal, a stale read is an error rather than an inconvenience, and coordinating the cache with every write can cost more than it saves.\n\nA slow query is also not, by itself, a reason to cache. Look at the query plan first: a missing index or an inefficient query should be fixed at the source. That fix helps every read, including the ones a cache would miss, and introduces no second copy of the data to keep correct. Caching over the problem merely hides it until the cache is empty or unavailable.\n\nIf the case still holds, weigh it against the costs the cache brings:\n\n- **Invalidation.** Every write path that changes the data must update or remove the cached copy, or the service must accept staleness up to the TTL. A forgotten write path produces wrong answers without raising errors.\n- **Stampedes on expiry.** When a popular entry expires, many concurrent requests can miss at once and all hit the origin. Common mitigations are letting a single request refresh the entry while others wait, adding random variation to TTLs, and refreshing entries before they expire.\n- **Cold starts.** After a restart, a flush or a deployment that changes the key format, the cache is empty and the origin takes the full load. The origin must be able to survive that period, or the cache must be warmed or traffic ramped up gradually.\n- **Operational load.** A cache needs memory sizing, monitoring and a defined behaviour on failure. A shared cache is also another networked dependency to deploy, secure and keep available.\n\nThe checklist below turns these points into a decision. Assumption: the service already has latency and load metrics to decide from; if it does not, collecting them is the first step.\n\n1. Do the metrics show that this read path is a real latency or load problem?\n2. Have slow queries and missing indexes been fixed at the source, with the problem still present?\n3. Is the same data read repeatedly, and much more often than it is written?\n4. Is there an agreed limit on how stale the data may be?\n5. Does the estimated hit ratio bring latency or origin load to the target?\n6. Is there an invalidation rule that covers every write path, or is TTL expiry alone acceptable?\n7. Can the origin survive a cold cache and the expiry of a popular key?\n8. Does someone own the cache's operation, including what the service does when it is down?\n\nAdd the cache if every answer is yes. A \"no\" to questions 1 to 5 means that a cache is probably the wrong remedy for now; a \"no\" to questions 6 to 8 means that the design is not ready to ship.\n",
+  "root.3/section.md": "An HTTP cache makes two separate decisions about a stored response. The first is freshness: can this response be reused without asking the origin? `Cache-Control` and `Expires` set how long a response stays fresh, and `Age` tells how much of that lifetime has already passed. The second is eviction: which entries should be removed to reclaim space? Neither decision implies the other. A fresh entry can be evicted when the cache is full, so `max-age=86400` is permission to reuse a response for a day, not a guarantee that it will be kept that long. Conversely, a stale entry may stay stored: if it carries a validator such as an `ETag`, the cache can revalidate it with a conditional request and, on a `304 Not Modified`, reuse the body without transferring it again.\n\nHTTP defines the freshness rules but leaves the eviction policy to the implementation, so check what your cache actually does. There are three common families:\n\n- **Recency (LRU)** evicts the entry that has gone unused the longest.\n- **Frequency (LFU)** evicts the entry with the fewest hits.\n- **Size- or cost-aware variants** also weigh how much space an entry takes or how expensive it is to fetch again. Favoring small objects tends to raise the request hit ratio, but can lower the byte hit ratio, since large objects are the ones that save the most bandwidth. Scan resistance depends on the recency or frequency signal they are combined with.\n\nLRU and LFU fail in opposite situations:\n\n| | LRU | LFU |\n|---|---|---|\n| Hit ratio is best when | recent requests predict the next ones | popularity is stable over time |\n| When the popular set changes | adapts quickly | adapts slowly: without aging, formerly popular entries linger and new ones struggle to get established |\n| Under a scan (a crawler or batch job requesting many objects once) | weak: one-off objects can push out entries in regular use | resistant: one-off objects never build up a count |\n\nFor example, suppose a cache is full, entry A has had 500 hits but none in the last hour, and entry B has had one hit, a minute ago. LRU evicts A; LFU evicts B. LRU is right if interest in A has ended, and LFU is right if B was a one-off request. As a starting point, prefer LRU when popularity shifts quickly, and LFU with aging when a stable set of popular objects has to survive scans. No policy is best for every workload; the result depends on the traffic and on whether you are trying to save requests, bytes or origin work.\n\nAssumption: you operate a shared cache, such as a reverse proxy or CDN, and are not relying only on browser caches, where you have little control over storage. Even if you cannot change the eviction policy, you can then influence what it has to work with:\n\n- **Cache size.** More space means fewer evictions, with diminishing returns once the frequently requested objects fit.\n- **Object size.** Smaller responses let more entries fit. Compressing responses, or keeping very large objects out of the main cache, reduces the pressure on everything else.\n- **Cache key and `Vary` cardinality.** Each distinct key or `Vary` combination is stored as a separate entry. Tracking parameters in the key, or `Vary: User-Agent`, can split one resource into many rarely hit copies that compete for space. Normalize these inputs, but keep any that really change the response, or clients may receive the wrong content.\n- **Explicit purges.** A purge removes an entry because its content is no longer wanted, not because space is short. Use it when content changes before its freshness lifetime ends; do not count on eviction to clear outdated responses.\n\nWhen the hit ratio drops, the separation helps with diagnosis: misses on entries that were evicted while still fresh point to space, object size or key cardinality, while frequent revalidation of stored entries points to freshness lifetimes.\n",
+  "shared/sections/1.json": "{\"slot\":1,\"heading\":\"How an HTTP cache decides what to evict\",\"fixes\":0,\"notes\":\"\"}",
+  "shared/sections/1.md": "An HTTP cache makes two separate decisions about a stored response. The first is freshness: can this response be reused without asking the origin? `Cache-Control` and `Expires` set how long a response stays fresh, and `Age` tells how much of that lifetime has already passed. The second is eviction: which entries should be removed to reclaim space? Neither decision implies the other. A fresh entry can be evicted when the cache is full, so `max-age=86400` is permission to reuse a response for a day, not a guarantee that it will be kept that long. Conversely, a stale entry may stay stored: if it carries a validator such as an `ETag`, the cache can revalidate it with a conditional request and, on a `304 Not Modified`, reuse the body without transferring it again.\n\nHTTP defines the freshness rules but leaves the eviction policy to the implementation, so check what your cache actually does. There are three common families:\n\n- **Recency (LRU)** evicts the entry that has gone unused the longest.\n- **Frequency (LFU)** evicts the entry with the fewest hits.\n- **Size- or cost-aware variants** also weigh how much space an entry takes or how expensive it is to fetch again. Favoring small objects tends to raise the request hit ratio, but can lower the byte hit ratio, since large objects are the ones that save the most bandwidth. Scan resistance depends on the recency or frequency signal they are combined with.\n\nLRU and LFU fail in opposite situations:\n\n| | LRU | LFU |\n|---|---|---|\n| Hit ratio is best when | recent requests predict the next ones | popularity is stable over time |\n| When the popular set changes | adapts quickly | adapts slowly: without aging, formerly popular entries linger and new ones struggle to get established |\n| Under a scan (a crawler or batch job requesting many objects once) | weak: one-off objects can push out entries in regular use | resistant: one-off objects never build up a count |\n\nFor example, suppose a cache is full, entry A has had 500 hits but none in the last hour, and entry B has had one hit, a minute ago. LRU evicts A; LFU evicts B. LRU is right if interest in A has ended, and LFU is right if B was a one-off request. As a starting point, prefer LRU when popularity shifts quickly, and LFU with aging when a stable set of popular objects has to survive scans. No policy is best for every workload; the result depends on the traffic and on whether you are trying to save requests, bytes or origin work.\n\nAssumption: you operate a shared cache, such as a reverse proxy or CDN, and are not relying only on browser caches, where you have little control over storage. Even if you cannot change the eviction policy, you can then influence what it has to work with:\n\n- **Cache size.** More space means fewer evictions, with diminishing returns once the frequently requested objects fit.\n- **Object size.** Smaller responses let more entries fit. Compressing responses, or keeping very large objects out of the main cache, reduces the pressure on everything else.\n- **Cache key and `Vary` cardinality.** Each distinct key or `Vary` combination is stored as a separate entry. Tracking parameters in the key, or `Vary: User-Agent`, can split one resource into many rarely hit copies that compete for space. Normalize these inputs, but keep any that really change the response, or clients may receive the wrong content.\n- **Explicit purges.** A purge removes an entry because its content is no longer wanted, not because space is short. Use it when content changes before its freshness lifetime ends; do not count on eviction to clear outdated responses.\n\nWhen the hit ratio drops, the separation helps with diagnosis: misses on entries that were evicted while still fresh point to space, object size or key cardinality, while frequent revalidation of stored entries points to freshness lifetimes.\n",
+  "shared/sections/2.json": "{\"slot\":2,\"heading\":\"When a service should add a cache\",\"fixes\":0,\"notes\":\"\"}",
+  "shared/sections/2.md": "A cache earns its place when three conditions hold together. The same data is read repeatedly, so a stored copy is used more than once. Producing that data at the origin is expensive or slow, so each avoided call saves something worth having. And readers can tolerate staleness up to a stated bound, such as \"a price may be up to a minute old\". If any one is missing, the case weakens quickly.\n\nCheck these conditions with numbers before writing any code. Measure the request rate, the read-to-write ratio, and the latency and cost of the origin call. Then estimate the hit ratio, for example by replaying a sample of logged request keys against a simulated cache with the size and time-to-live (TTL) you have in mind. The estimate feeds a simple model for a cache that is checked before the origin:\n\n`average latency ≈ cache lookup time + (1 − hit ratio) × origin time`\n\nAs an illustration, with a 1 ms lookup and a 50 ms origin call, a 90% hit ratio gives an average of about 6 ms, while a 20% hit ratio gives about 41 ms. Origin load falls in the same proportion: to 10% of reads in the first case, but only to 80% in the second. Averages also hide the misses, which still pay the full origin cost plus the lookup, so a cache with a modest hit ratio may leave tail latency unchanged.\n\nSome workloads argue against a cache. In write-heavy data, entries are often invalidated or overwritten before they are read again. Highly personalised data spreads reads over many keys, each requested by one user, so the hit ratio stays low unless individual users repeat their own requests. Where strict consistency is required, as with a balance checked before a withdrawal, a stale read is an error rather than an inconvenience, and coordinating the cache with every write can cost more than it saves.\n\nA slow query is also not, by itself, a reason to cache. Look at the query plan first: a missing index or an inefficient query should be fixed at the source. That fix helps every read, including the ones a cache would miss, and introduces no second copy of the data to keep correct. Caching over the problem merely hides it until the cache is empty or unavailable.\n\nIf the case still holds, weigh it against the costs the cache brings:\n\n- **Invalidation.** Every write path that changes the data must update or remove the cached copy, or the service must accept staleness up to the TTL. A forgotten write path produces wrong answers without raising errors.\n- **Stampedes on expiry.** When a popular entry expires, many concurrent requests can miss at once and all hit the origin. Common mitigations are letting a single request refresh the entry while others wait, adding random variation to TTLs, and refreshing entries before they expire.\n- **Cold starts.** After a restart, a flush or a deployment that changes the key format, the cache is empty and the origin takes the full load. The origin must be able to survive that period, or the cache must be warmed or traffic ramped up gradually.\n- **Operational load.** A cache needs memory sizing, monitoring and a defined behaviour on failure. A shared cache is also another networked dependency to deploy, secure and keep available.\n\nThe checklist below turns these points into a decision. Assumption: the service already has latency and load metrics to decide from; if it does not, collecting them is the first step.\n\n1. Do the metrics show that this read path is a real latency or load problem?\n2. Have slow queries and missing indexes been fixed at the source, with the problem still present?\n3. Is the same data read repeatedly, and much more often than it is written?\n4. Is there an agreed limit on how stale the data may be?\n5. Does the estimated hit ratio bring latency or origin load to the target?\n6. Is there an invalidation rule that covers every write path, or is TTL expiry alone acceptable?\n7. Can the origin survive a cold cache and the expiry of a popular key?\n8. Does someone own the cache's operation, including what the service does when it is down?\n\nAdd the cache if every answer is yes. A \"no\" to questions 1 to 5 means that a cache is probably the wrong remedy for now; a \"no\" to questions 6 to 8 means that the design is not ready to ship.\n"
+ },
+ "vars": {
+  "brief": {
+   "subject": "Caching in web services",
+   "audience": "backend engineers",
+   "questions": [
+    "How does an HTTP cache decide what to evict?",
+    "When should a service add a cache?"
+   ]
+  },
+  "briefNote": "",
+  "tries": 0,
+  "outlineFeedback": "",
+  "plan": {
+   "title": "Caching in Web Services: Eviction and Adoption Decisions for Backend Engineers",
+   "sections": [
+    {
+     "heading": "How an HTTP cache decides what to evict",
+     "bullets": [
+      "Freshness and eviction are separate decisions: Cache-Control, Expires and Age determine whether a response can be reused without revalidation, while eviction removes entries to reclaim space, and stale entries may stay stored for revalidation.",
+      "HTTP leaves the eviction policy to the implementation; common choices are recency (LRU), frequency (LFU) and size- or cost-aware variants, each with different effects on hit ratio and scan resistance.",
+      "What engineers can influence: cache size, object size, cache key and Vary cardinality, and explicit purges (assumed: readers operate a shared cache such as a reverse proxy or CDN, not only browser caches)."
+     ]
+    },
+    {
+     "heading": "When a service should add a cache",
+     "bullets": [
+      "Signals in favour: repeated reads of the same data, expensive or slow origin work, and a tolerance for bounded staleness, checked by measuring the load and estimating the hit ratio first.",
+      "Signals against: write-heavy or highly personalised data, strict consistency needs, or a slow query or missing index that should be fixed at the source.",
+      "Costs to weigh before adopting: invalidation, stampedes on expiry, cold starts and extra operational load, ending in a short decision checklist (assumed: the service has latency and load metrics to decide from)."
+     ]
+    }
+   ]
+  },
+  "outlineReview": {
+   "decision": "approve"
+  },
+  "outlineNote": "",
+  "pending": [
+   "section-1-r2"
+  ],
+  "reviewNotes": [],
+  "finalReview": {
+   "decision": "approve"
+  },
+  "redo": [
+   1
+  ],
+  "changeNotes": "Add a short comparison of LRU and LFU eviction.",
+  "finalNote": "",
+  "status": "approved"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.3": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the report be about, for whom, and which questions must it answer (up to eight, one per line)?"
+  },
+  {
+   "instance": "root",
+   "id": "outlineReview",
+   "message": "Approve this outline, or send it back with comments?"
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections?"
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections?"
+  }
+ ],
+ "errors": []
+}
