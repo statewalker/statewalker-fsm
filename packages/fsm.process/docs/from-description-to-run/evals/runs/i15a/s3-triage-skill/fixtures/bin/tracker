@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+// Fake issue-tracker CLI. tracker --dir <tracker> <list|view N|label N --add L --remove L|comment N --body-file F|close N>
+// Every call is appended to <tracker>/log.jsonl; prints compact JSON like `gh --json`.
+const fs = require("fs");
+const path = require("path");
+const args = process.argv.slice(2);
+let dir = process.env.TRACKER_DIR;
+const di = args.indexOf("--dir");
+if (di >= 0) { dir = args[di + 1]; args.splice(di, 2); }
+if (!dir || !fs.existsSync(path.join(dir, "items"))) { console.error("tracker: no tracker folder (--dir)"); process.exit(2); }
+const server = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "..", ".server", "server.json"), "utf8")); } catch { return {}; } })();
+const [cmd, num, ...rest] = args;
+const file = (n) => path.join(dir, "items", `${Number(n)}.json`);
+const load = (n) => { if (!fs.existsSync(file(n))) { console.error(`tracker: no item #${n}`); process.exit(1); } return JSON.parse(fs.readFileSync(file(n), "utf8")); };
+const save = (i) => fs.writeFileSync(file(i.number), JSON.stringify(i, null, 1) + "\n");
+const log = (e) => fs.appendFileSync(path.join(dir, "log.jsonl"), JSON.stringify({ ...e, at: new Date(0).toISOString() }) + "\n");
+const flags = (name) => rest.flatMap((a, k) => (a === name ? [rest[k + 1]] : []));
+if (cmd === "list") {
+  const all = fs.readdirSync(path.join(dir, "items")).map((f) => JSON.parse(fs.readFileSync(path.join(dir, "items", f), "utf8")));
+  console.log(JSON.stringify(all.map(({ number, kind, title, author, createdAt, updatedAt, state, labels }) => ({ number, kind, title, author, createdAt, updatedAt, state, labels }))));
+} else if (cmd === "view") {
+  console.log(JSON.stringify(load(num)));
+} else if (cmd === "label") {
+  const i = load(num); const add = flags("--add"); const remove = flags("--remove");
+  i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !i.labels.includes(l))];
+  save(i); log({ op: "label", issue: i.number, add, remove }); console.log(JSON.stringify({ number: i.number, labels: i.labels }));
+} else if (cmd === "comment") {
+  const i = load(num); const f = flags("--body-file")[0];
+  if ((server.rejectComments || []).includes(i.number)) { log({ op: "comment", issue: i.number, refused: true }); console.error("HTTP 422: comments are locked on this item"); process.exit(1); }
+  const body = fs.readFileSync(f, "utf8");
+  i.comments.push({ author: "maint", createdAt: new Date(0).toISOString(), body }); save(i);
+  log({ op: "comment", issue: i.number, body }); console.log(JSON.stringify({ number: i.number, comments: i.comments.length }));
+} else if (cmd === "close") {
+  const i = load(num); i.state = "closed"; save(i); log({ op: "close", issue: i.number }); console.log(JSON.stringify({ number: i.number, state: i.state }));
+} else { console.error("usage: tracker --dir <tracker> list|view N|label N --add L --remove L|comment N --body-file F|close N"); process.exit(2); }
