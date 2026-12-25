@@ -1,0 +1,56 @@
+---
+name: fsm-process-from-description-variant-b
+description: Turn a written process (a procedure, checklist, runbook, or an agent skill such as a SKILL.md) into a running @statewalker/fsm.process process library, validated, built and run on every path. Use to formalize, model or automate a process as an FSM process, or to convert a skill into one.
+---
+
+# From a process description to a running FSM process
+
+You turn a **source** into a **process library**: one folder per process (chart, triggers, handlers, prompts, scripted stand-ins) that validates, builds and runs to every end the source names. Working processes: `packages/fsm.process/examples/processes/`; `example/` is a work folder passing `check.sh` (copy it out to run it: runs write `.home/` and `logs/` into it).
+
+Work folder (default `./fsm-work`): `MAPPING.md` (source → chart, kept current), `processes/<Name>/` (children are siblings), `paths/<path>.json`, `fixtures/` (fakes of outside systems), `RESULT.md`.
+
+```sh
+FSM="node <repo>/packages/fsm.process/scripts/cli.mjs"
+$FSM validate <work>/processes
+<skill>/scripts/check.sh <work>                      # validate, build, run every path
+<skill>/scripts/check.sh <work> claude real-<path>   # one path with the real agent
+$FSM inspect <run> --home <work>/.home/<path> --history   # a failed path (run id in logs/check/<path>.txt)
+```
+
+## Branches
+
+Every session reads `reference/chart.md`, `code.md`, `testing.md`. Having read the source, read before writing rows each file whose kind of stage it has:
+- a **person** fills in, approves, chooses, is told something or cancels → `reference/people.md`;
+- **agent work** (write, analyse, classify, review, a skill it calls), or the source **is an agent skill** → `reference/agents.md`;
+- **work per item**, **several things at once**, or a step reused by several processes → `reference/children.md`;
+- an **outside system** (a repository, a tracker, email, a URL, files it refers to) → `reference/outside.md`;
+- a **wait, deadline or timer**, or a reply from someone outside the run → `reference/waits.md`;
+- **modes** or sub-commands, a rule applied **at any time**, a **cancel at any point**, a step or check **shared** by two branches, or a step skipped on what the caller did → `reference/shapes.md`.
+
+## Engine rules every process needs
+
+Each passes `validate` and fails the run.
+
+1. **Required outputs are checked when a leaf ends**: on a state's first visit each must change value (`declared outputs did not change`), on later visits only exist (`… are absent`): a later visit accepts the last values. A variable the trigger assigns counts as produced. `"required": false` marks an output some exit does not write (a form's answer: every form can be declined; a decision's `route`) and an input only a later visit has.
+2. **Only watch keys (`file:/draft.md`) and a stand-in's `call.files` paths start with `/`**; chart, `ctx.files`, `ctx.shared` and `display` paths never do.
+3. **A trigger is evaluated once per visit, after its handlers and agent finish**, then on every change of a watched key, seeing values as they are: a decision on a parameter not given branches at once; `undefined` waits.
+4. **`failed`, `childFailed`, `timedOut`** are failures *of* the run (agents.md, children.md, waits.md): no domain wording, no states beyond their route; a process with no agent, child or timeout routes none. A failure *in* the story (a declined request, a review asking for changes) is its own event in the source's words.
+
+## Steps
+
+1. **Map the source.** Read it whole once. `MAPPING.md` has one row per stage: the source's words (quoted), the state, its kind (a person's step, a decision, agent work, code, a wait, per-item work, a parallel group); several demands of one stage are one state's checklist. Rows also for:
+   - each sentence the chart moves or leaves out, with where and why (a sentence ordering a step's work, "urgent ones first", is its order; what follows the end, or only the source's own runtime needs, is `out of scope` with its reason);
+   - each item of a required-contents list, with what carries it to its writer;
+   - each "done when", per kind of item, with its checking trigger; each "otherwise"/"if not", with its route or why none;
+   - each end, with what the source requires of it on every route in; each loop (an ask repeated until usable is one); each outside resource;
+   - a `Cast`: each **role** (a job, an agent, a service; `out of run` for one the run stops to wait for, with that end), each state's participants, and each event's one sender, its **initiator** (in a review only the reviewer sends `approved`). What two roles can send is two events, even to one target; a form's answer and decline may share one. An unnamed sender is the role that would report it, `(assumed)`, listed in `RESULT.md`. The chart names roles, never people.
+
+   Done when every sentence asking for work, a decision or a wait has a row; rows the source does not name (a router, a join, an implied check) are `(engine)`, with the sentence they serve.
+2. **Draw the chart.** Every state has an imperative `description` and an `outcome`: a fact a trigger can check in a file or variable, holding every fact the source asks of what the state makes (those only later steps use too), never "X is known" or how the work went; a decision's is the fact it reads. Each event names one fact ("and" makes two events). Outside resources are parameters; outside actions are agent work or outputs. Done when `$FSM validate` reports only P1 and A3.
+3. **Check the goals.** `Goals` in `MAPPING.md`: a bullet per fact of the root's and each composite's outcome, naming the child producing it, and per action the source assigns ("findings become new issues"), naming state and role (an action left to nobody is a gap no stand-in shows). Re-read every outcome and event: each outcome true on every route in (the root's against every transition into its ends, engine events included; a fact some routes skip says "when …"; a decision's names the value and threshold read); each event one fact, its sender as in the `Cast` (a reject and a decline folded: the fact they share). Done when every fact has a child, every child serves a fact, and the re-read changes nothing.
+4. **Write the code.** Done when `$FSM validate` prints `valid:` with no warnings, and each fact of an agent state's outcome is asked by its prompt, produced by its stand-in and checked by its trigger.
+5. **Run every path** (testing.md; `CHECK_LIMIT=90` stops a hung path sooner). Done when `check.sh <work>` prints PASS for every path and no `AMBIGUOUS`.
+   - **5b. Real agent** (agents.md, end; none: "none: no agent states" in `RESULT.md`). Done when that path ends as expected and its files meet the outcomes, or `RESULT.md` says where and why it went another way.
+6. **Report** in `RESULT.md`: `logs/check/summary.txt`, `logs/check/summary-claude[-<path>].txt`, the number of validate and check runs, each outside resource and its fake, each ambiguity and your decision.
+
+When a step fails, fix the earliest wrong artefact (mapping, chart, code) and rerun from there.
