@@ -792,3 +792,91 @@ Changes in skill v15:
 Criteria: C8 no longer counts the step-2 validate run that is expected to report only P1.
 
 v15 is 11,220 words, 8% longer than v14. `overlap.py` finds no scenario text in it.
+
+## Iteration 14 (skill v16, 2026-12-25)
+
+v16 folded in the conclusions of the theater model (`../theater-model.md`):
+- **A `Cast` in the mapping:** every role, each state's participants and each event's initiator.
+- **Script versus binding:** the chart names roles, never people.
+- **Initiators:** carried by each form's `addressee.roles` and each event's description, since the engine has no initiator field on a transition.
+- **Canovaccio prompts:** a prompt fixes the entrance and the artifacts of the exit, and leaves the work between to the agent.
+- **Failures of the run versus failures in the story:** `failed` and `timedOut` carry no domain wording.
+- **The example:** it declares its roles.
+
+The evaluators were also asked to check the cast rules, under C3 (fidelity) and C5 (goals and events).
+
+| Scenario | Paths | Real agent | Score | i13 (v14) |
+|---|---|---|---|---|
+| s1 purchase request | 8/8 | none (no agent states) | 22 | 23 |
+| s2 incident runbook | 10/10 | pass | 23 | 23 |
+| s3 triage skill | 19/19 | pass | 22 | 24 |
+| s4 code review skill | 20/20 | pass | 23 | 24 |
+| s5 report generation | 10/10 | pass | 23 | 23 |
+| s6 to-tickets skill | 10/10 | pass | 22 | 21 |
+| s7 follow-up skill | 10/10 | **fail** | 20 | 22 |
+| s8 onboarding (held out) | 13/13 | pass | 22 | 22 |
+
+s1–s7 total 155 (i13: 160); s8 is unchanged at 22. Every scripted path passed. The sessions were much faster than before: 4 to 29 minutes, 2 to 4 validate runs, and `check.sh` passed on the first full run in every scenario.
+
+**The drop is mostly in the measurement.** Every scenario lost its C5 point to the new sender rule. The evaluators checked each event description for its sender, and the skill gave wording only for people and the engine. So the events sent by agents, checks, data decisions and handlers came out as file facts with no sender. Under the old reading C5 would have scored as in i13.
+
+The cast itself worked. Every session wrote a complete `Cast` section, the charts named roles only, and every form was addressed to its initiator. No `FRICTION:` line was about the cast, and no validate run was spent on it.
+
+Findings:
+
+1. **The skill was wrong about the validator:**
+   - Step 2's done-when said "only P1 errors", and step 4 said validate does not check prompts. Validate reports A3 for every agent state without a prompt. Seven of eight sessions logged this.
+   - P11 (a handler reads a variable it does not declare) was missing from the list of findings (s1, s3, s5).
+2. **The sender rule had no wording for half the senders** (all eight scenarios, C5). Three more gaps:
+   - events sent by two roles (s2 `noAck`, s8);
+   - senders the source does not name (s8, a passive sentence);
+   - Cast rows that drifted from the chart (s6).
+3. **A real-agent failure the stand-ins could not show** (s7, C9 fail):
+   - A gate shared by two callers had a "merge after the fixes" exit with no fix step on one caller's side.
+   - A later state read an earlier copy of a value the fix loop had rewritten.
+   - No loop went round twice on any path.
+   - The judge's check accepted the prompt's own placeholder.
+4. **Rules only the prompt carries are broken by the real agent** (s6: a horizontal ticket, in both real runs; s4: headings inside a report copied verbatim).
+5. **`failed` had two meanings** (s3). code.md let a trigger send `failed` for a checked failure, while rule 5 says `failed` is the engine's.
+6. **Forms that do not show what they ask about** (s1): reviewers approved a request they were never shown, and the scripted answers never notice.
+7. **Smaller gaps:**
+   - a repeated round with the same reason makes a deterministic stand-in write the same text, which the unchanged-file rule reads as no revision (s2);
+   - the stand-in's `ask` tool was undocumented (s3);
+   - a parallel child failing while its siblings succeed had no default end, and a sibling cancelled at a timing-dependent moment could not be pinned (s4, s5).
+8. **Engine:** a regular expression after an `if`/`while`/`for` header is read as a division by the code scans, so the exports after it go missing (statewalker-fsm #526, from s7). The skill's own parse snippet tokenizes correctly in isolation, but it no longer uses a regular expression.
+
+Held out (s8), recorded and not put into the skill:
+- dates a person types into a form;
+- "at most two rounds";
+- a decline inside a parallel child;
+- withdrawing while an agent works.
+
+Changes in skill v17:
+
+- **SKILL.md:**
+  - The step-2 done-when allows A3, and step 4 says A3 disappears once the prompts exist.
+  - The `Cast` absorbs the list of people (`out of run` included).
+  - What two roles can send is two events; a person's answer and decline of one form may share one.
+  - An unnamed sender is the role that would report it, marked `(assumed)`.
+  - Step 3 checks each event's sender against the Cast.
+- **chart.md:**
+  - Sender wording for people, agents, checks, data decisions and handlers.
+  - The engine's `failed`/`timedOut` say only that the work failed or ran out of time.
+  - A3 and P11 in the validator findings.
+- **code.md:**
+  - `failed` only when another try cannot do better (a sendback otherwise); a failure the source names is its own event.
+  - An output pasted under a heading has none at or above that level, checked by its trigger.
+  - Later states read a looped value from the variable the loop rewrites.
+  - Format checks reject the prompt's placeholder.
+  - Stand-ins: the `tools` in `Call` and the `ask` example; a repeated reason gets text that follows it, never a counter.
+  - The parse snippet without a regular expression.
+- **patterns.md:**
+  - A form shows the work it asks about.
+  - A rule no trigger can judge is carried by a returned per-item fact or a reviewer's checklist.
+  - A child ending without its result ends the parent on the non-success end naming the missing part; a cancelled sibling is never pinned.
+- **testing.md:**
+  - Every loop goes round twice on some path.
+  - Each caller of a shared composite gets a path through each exit that carries work to do afterwards.
+- **example:** event descriptions name their senders.
+
+v17 is 12,099 words, 5% longer than v16. `overlap.py` finds no scenario text in it.
