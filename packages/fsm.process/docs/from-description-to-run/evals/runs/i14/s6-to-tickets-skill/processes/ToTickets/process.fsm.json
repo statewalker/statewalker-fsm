@@ -1,0 +1,250 @@
+{
+  "key": "ToTickets",
+  "roles": ["user", "agent", "tracker"],
+  "description": "Turn the user's plan, spec or conversation into approved tracer-bullet tickets with blocking edges and publish them to the configured tracker.",
+  "outcome": "When the run ends published, every approved ticket exists once on the configured tracker (a file under .scratch/<featureSlug>/issues/ or an issue labelled readyLabel), numbered or created blockers first, each naming its blockers; when it ends cancelled or unconfigured nothing was published; when it ends checkFailed after publishing began, posted names the issues the tracker already holds.",
+  "transitions": [
+    ["", "*", "CheckTracker"],
+    ["CheckTracker", "given", "Gather"],
+    ["CheckTracker", "missing", "AskTracker"],
+    ["AskTracker", "given", "Gather"],
+    ["AskTracker", "unusable", "AskTracker"],
+    ["AskTracker", "unconfigured", ""],
+    ["Gather", "gathered", "Explored"],
+    ["Gather", "failed", ""],
+    ["Gather", "timedOut", ""],
+    ["Explored", "explore", "Explore"],
+    ["Explored", "skip", "Draft"],
+    ["Explore", "explored", "Draft"],
+    ["Explore", "failed", ""],
+    ["Explore", "timedOut", ""],
+    ["Draft", "drafted", "Quiz"],
+    ["Draft", "redraft", "Draft"],
+    ["Draft", "checkFailed", ""],
+    ["Draft", "failed", ""],
+    ["Draft", "timedOut", ""],
+    ["Quiz", "approved", "TrackerKind"],
+    ["Quiz", "revise", "Draft"],
+    ["Quiz", "unclear", "Quiz"],
+    ["Quiz", "cancelled", ""],
+    ["TrackerKind", "local", "WriteLocal"],
+    ["TrackerKind", "issues", "PublishIssues"],
+    ["WriteLocal", "published", ""],
+    ["PublishIssues", "published", ""],
+    ["PublishIssues", "checkFailed", ""],
+    ["PublishIssues", "failed", ""],
+    ["PublishIssues", "timedOut", ""]
+  ],
+  "states": [
+    {
+      "key": "CheckTracker",
+      "roles": [],
+      "description": "Route by the tracker parameter: on to the work when it names a tracker, to the user when it is missing.",
+      "outcome": "The tracker parameter is known to be given (not blank) or missing.",
+      "inputs": { "variables": [{ "name": "tracker", "required": false, "description": "local, or the issue tracker's folder." }] },
+      "events": {
+        "given": "The tracker parameter names a tracker.",
+        "missing": "The tracker parameter is missing or blank."
+      }
+    },
+    {
+      "key": "AskTracker",
+      "roles": ["user"],
+      "description": "Tell the user to run /setup-matt-pocock-skills and ask which tracker to publish to.",
+      "outcome": "tracker holds local or the issue tracker's folder, as the user answered.",
+      "events": {
+        "given": "The user named a tracker.",
+        "unusable": "The user's answer was blank.",
+        "unconfigured": "The user declined to name a tracker."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "tracker", "required": false, "description": "local, or the issue tracker's folder." },
+          { "name": "trackerNote", "required": false, "description": "Why the question is asked again." },
+          { "name": "status", "required": false, "description": "unconfigured when the user declined." }
+        ]
+      },
+      "asks": {
+        "tracker": {
+          "kind": "questions",
+          "addressee": { "kinds": ["person"], "roles": ["user"] },
+          "message": "No issue tracker was configured. Run /setup-matt-pocock-skills to configure the tracker and the triage labels, or name the tracker here: local (one file per ticket under .scratch/) or the issue tracker's location.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "tracker": { "type": "string", "title": "Tracker: local, or the issue tracker's location", "minLength": 1 }
+            },
+            "required": ["tracker"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Gather",
+      "roles": ["agent"],
+      "description": "Gather the context: the user's request and, when a reference is given, its full body and comments.",
+      "outcome": "context.md holds the request and, when a reference was given, its full body and comments; parentIssue holds the issue number when the reference was an issue, else an empty string.",
+      "inputs": {
+        "variables": [
+          { "name": "request", "description": "What the user asked, with the conversation's plan or spec text." },
+          { "name": "reference", "required": false, "description": "A spec path in the repository, or an issue number on the tracker." },
+          { "name": "repo", "description": "The codebase's folder." },
+          { "name": "tracker", "description": "local, or the issue tracker's folder." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"] },
+      "timeout": "20m",
+      "events": { "gathered": "The agent wrote the context." },
+      "outputs": {
+        "files": [{ "path": "context.md", "description": "The request, then the reference's body and comments." }],
+        "variables": [{ "name": "parentIssue", "required": false, "description": "The reference's issue number, or an empty string." }]
+      }
+    },
+    {
+      "key": "Explored",
+      "roles": [],
+      "description": "Route by alreadyExplored: explore the codebase unless it was already explored.",
+      "outcome": "alreadyExplored is known to be true or not.",
+      "inputs": { "variables": [{ "name": "alreadyExplored", "required": false, "description": "The codebase was already explored." }] },
+      "events": {
+        "explore": "The codebase was not explored yet.",
+        "skip": "The codebase was already explored."
+      }
+    },
+    {
+      "key": "Explore",
+      "roles": ["agent"],
+      "description": "Explore the codebase for the current state of the code, its domain glossary, the ADRs in the area and prefactoring opportunities.",
+      "outcome": "exploration.md has the sections Current state, Glossary, ADRs and Prefactoring.",
+      "inputs": {
+        "variables": [{ "name": "repo", "description": "The codebase's folder." }],
+        "files": [{ "path": "context.md", "description": "The request and the reference." }]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"] },
+      "timeout": "20m",
+      "events": { "explored": "The agent wrote the exploration notes." },
+      "outputs": { "files": [{ "path": "exploration.md", "description": "Current state, Glossary, ADRs, Prefactoring." }] }
+    },
+    {
+      "key": "Draft",
+      "roles": ["agent"],
+      "description": "Break the work into tracer-bullet tickets, each with its blocking edges, prefactoring first and wide refactors as expand-contract.",
+      "outcome": "tickets lists the tickets numbered from 1 in dependency order, each with a title, a kind, what it delivers, at least one acceptance criterion and blockers that are earlier numbers; prefactor and expand tickets come first, each migrate ticket is blocked by an expand ticket and a contract or integrate ticket by every migrate ticket; featureSlug is kebab-case; breakdown.md has a line '## <n>. <title>' per ticket with its Blocked by and What it delivers.",
+      "inputs": {
+        "files": [
+          { "path": "context.md", "description": "The request and the reference." },
+          { "path": "exploration.md", "required": false, "description": "The exploration notes, when the codebase was explored in this run." },
+          { "path": "breakdown.md", "required": false, "description": "The previous breakdown, on a later visit." }
+        ],
+        "variables": [{ "name": "feedback", "required": false, "description": "The user's requested changes to the previous breakdown." }]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "20m",
+      "events": {
+        "drafted": "The breakdown passed the check.",
+        "redraft": "The check found a problem in the breakdown.",
+        "checkFailed": "The breakdown failed the check a third time."
+      },
+      "outputs": {
+        "files": [{ "path": "breakdown.md", "description": "The numbered breakdown shown to the user." }],
+        "variables": [
+          { "name": "tickets", "description": "An array of { number, title, kind, blockedBy, delivers, criteria }." },
+          { "name": "featureSlug", "description": "The feature's kebab-case slug." }
+        ]
+      }
+    },
+    {
+      "key": "Quiz",
+      "roles": ["user"],
+      "description": "Show the user the breakdown and ask whether the granularity, the blocking edges and the split are right.",
+      "outcome": "The user approved the breakdown, or feedback names the changes the user asked for.",
+      "inputs": {
+        "files": [{ "path": "breakdown.md", "description": "The numbered breakdown." }]
+      },
+      "events": {
+        "approved": "The user approved the breakdown.",
+        "revise": "The user asked for changes.",
+        "unclear": "The user asked for changes without saying which.",
+        "cancelled": "The user declined to review the breakdown."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "feedback", "required": false, "description": "The changes the user asked for." },
+          { "name": "quizNote", "required": false, "description": "Why the question is asked again." },
+          { "name": "tries", "required": false, "description": "Failed checks of the next draft, reset to 0." },
+          { "name": "status", "required": false, "description": "cancelled when the user declined." }
+        ]
+      },
+      "asks": {
+        "breakdown": {
+          "kind": "questions",
+          "addressee": { "kinds": ["person"], "roles": ["user"] },
+          "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "title": "Approve the breakdown or ask for changes", "enum": ["approve", "revise"] },
+              "granularity": { "type": "string", "title": "Granularity", "enum": ["right", "tooCoarse", "tooFine"] },
+              "edgesCorrect": { "type": "boolean", "title": "The blocking edges are correct" },
+              "changes": { "type": "string", "title": "Tickets to merge, split or re-link" }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    },
+    {
+      "key": "TrackerKind",
+      "roles": [],
+      "description": "Route by the tracker: local files or an issue tracker.",
+      "outcome": "tracker is known to be local or an issue tracker's folder.",
+      "inputs": { "variables": [{ "name": "tracker", "description": "local, or the issue tracker's folder." }] },
+      "events": {
+        "local": "The tracker is local files.",
+        "issues": "The tracker is an issue tracker."
+      }
+    },
+    {
+      "key": "WriteLocal",
+      "roles": [],
+      "description": "Write one file per ticket under .scratch/<featureSlug>/issues/<NN>-<slug>.md from the ticket template.",
+      "outcome": "written lists one file per ticket, numbered from 01 in ticket order, each with the title, What to build, Blocked by, Status and the acceptance criteria.",
+      "inputs": {
+        "variables": [
+          { "name": "ticketList", "description": "The approved tickets." },
+          { "name": "slug", "description": "The feature's slug, as the check accepted it." },
+          { "name": "readyLabel", "description": "The triage label." }
+        ]
+      },
+      "events": { "published": "Every ticket file is written." },
+      "outputs": { "variables": [{ "name": "written", "description": "The paths written." }] }
+    },
+    {
+      "key": "PublishIssues",
+      "roles": ["agent", "tracker"],
+      "description": "Publish one issue per approved ticket on the tracker in dependency order, with its blocking edges, its parent and the triage label.",
+      "outcome": "published names one tracker issue per ticket, created in ticket order; edges says native or text; each issue carries readyLabel and, when parentIssue is set, is its sub-issue; publish.md records each call made.",
+      "inputs": {
+        "variables": [
+          { "name": "ticketList", "description": "The approved tickets." },
+          { "name": "parentIssue", "required": false, "description": "The parent issue number, or an empty string." },
+          { "name": "readyLabel", "description": "The triage label." },
+          { "name": "tracker", "description": "The issue tracker's folder." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"] },
+      "timeout": "20m",
+      "events": {
+        "published": "Every ticket is an issue on the tracker.",
+        "checkFailed": "The tracker holds fewer issues than tickets."
+      },
+      "outputs": {
+        "files": [{ "path": "publish.md", "description": "One line per tracker call made, with its result." }],
+        "variables": [
+          { "name": "published", "description": "An array of { ticket, issue }, one per issue created." },
+          { "name": "edges", "description": "native or text." }
+        ]
+      }
+    }
+  ]
+}
