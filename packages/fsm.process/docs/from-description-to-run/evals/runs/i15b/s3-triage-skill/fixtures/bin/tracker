@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// Fake issue-tracker CLI. Usage: tracker <dir> <command> …
+//   list [--label <label>] [--state open|closed|all]   JSON array of items (no comments, no diff)
+//   view <n>                                          JSON of one item (body, comments, labels, author, dates, diff for a PR)
+//   config                                            JSON of the tracker config (who counts as external)
+//   edit <n> [--add-label <l>]… [--remove-label <l>]…
+//   comment <n> --body-file <file>
+//   close <n>
+// Every call is appended to <dir>/log.jsonl. Prints compact JSON, as `gh --json` does.
+import fs from "node:fs";
+import path from "node:path";
+const [dir, cmd, ...rest] = process.argv.slice(2);
+if (!dir || !cmd) { console.error("usage: tracker <dir> <list|view|config|edit|comment|close> …"); process.exit(2); }
+const file = path.join(dir, "items.json");
+if (!fs.existsSync(file)) { console.error(`tracker: no tracker at ${dir}`); process.exit(1); }
+const db = JSON.parse(fs.readFileSync(file, "utf8"));
+const log = (o) => fs.appendFileSync(path.join(dir, "log.jsonl"), JSON.stringify({ op: cmd, ...o }) + "\n");
+const save = () => fs.writeFileSync(file, JSON.stringify(db, null, 2));
+const flags = (name) => rest.flatMap((a, i) => (a === name ? [rest[i + 1]] : []));
+const find = (n) => { const it = db.items.find((i) => i.number === Number(String(n).replace(/^#/, ""))); if (!it) { console.error(`tracker: no item #${n}`); log({ number: n, error: "not found" }); process.exit(1); } return it; };
+const reject = (() => { try { return fs.readFileSync(path.join(dir, "..", ".server", "reject-label"), "utf8").split(/\s+/).filter(Boolean).map(Number); } catch { return []; } })();
+switch (cmd) {
+  case "list": {
+    const label = flags("--label")[0], state = flags("--state")[0] ?? "open";
+    const out = db.items.filter((i) => (state === "all" || i.state === state) && (!label || i.labels.includes(label)))
+      .map(({ comments, diff, body, ...i }) => ({ ...i, comments: comments.length }));
+    log({ label, state }); console.log(JSON.stringify(out)); break;
+  }
+  case "view": { const it = find(rest[0]); log({ number: it.number }); console.log(JSON.stringify(it)); break; }
+  case "config": log({}); console.log(JSON.stringify(db.config)); break;
+  case "edit": {
+    const it = find(rest[0]), add = flags("--add-label"), remove = flags("--remove-label");
+    if (reject.includes(it.number) && add.length) { log({ number: it.number, add, remove, error: "label rejected" }); console.error("tracker: label change rejected by the server"); process.exit(1); }
+    it.labels = [...new Set(it.labels.filter((l) => !remove.includes(l)).concat(add))];
+    log({ number: it.number, add, remove, labels: it.labels }); save(); console.log(JSON.stringify({ number: it.number, labels: it.labels })); break;
+  }
+  case "comment": {
+    const it = find(rest[0]), bf = flags("--body-file")[0];
+    const body = fs.readFileSync(bf, "utf8");
+    it.comments.push({ author: "triager", createdAt: new Date().toISOString(), body });
+    log({ number: it.number, body }); save(); console.log(JSON.stringify({ number: it.number, comment: it.comments.length })); break;
+  }
+  case "close": { const it = find(rest[0]); it.state = "closed"; log({ number: it.number }); save(); console.log(JSON.stringify({ number: it.number, state: "closed" })); break; }
+  default: console.error(`tracker: unknown command ${cmd}`); process.exit(2);
+}

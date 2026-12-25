@@ -1,0 +1,149 @@
+{
+ "end": "cancelled",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "Interpret"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Labels"
+   ],
+   "event": "interpreted",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "ByMode"
+   ],
+   "event": "given",
+   "from": [
+    "Triage",
+    "Labels"
+   ]
+  },
+  {
+   "entered": [
+    "Item",
+    "ReadItem"
+   ],
+   "event": "specific",
+   "from": [
+    "Triage",
+    "ByMode"
+   ]
+  },
+  {
+   "entered": [
+    "Conflict"
+   ],
+   "event": "read",
+   "from": [
+    "Triage",
+    "Item",
+    "ReadItem"
+   ]
+  },
+  {
+   "entered": [
+    "ResolveConflict"
+   ],
+   "event": "conflicting",
+   "from": [
+    "Triage",
+    "Item",
+    "Conflict"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "cancelled",
+   "from": [
+    "Triage",
+    "Item",
+    "ResolveConflict"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "Interpret": 1,
+  "Labels": 1,
+  "ByMode": 1,
+  "Item": 1,
+  "ReadItem": 1,
+  "Conflict": 1,
+  "ResolveConflict": 1
+ },
+ "children": {},
+ "files": {
+  "item.md": "# #7 Crash on empty card title (issue)\n\n## Body\n\nSaving a card with an empty title crashes the app. Steps: create a card, clear the title, press Save.\n\n## Comments\n\nNone.\n\n## Labels\n\n- type:bug (bug)\n- triage (needs-triage)\n- needs-info (needs-info)\n\n## Author and dates\n\nlee-k (NONE), opened 2026-01-08T09:00:00Z, updated 2026-01-08T09:00:00Z\n\n## Prior triage notes\n\nNone.\n",
+  "fixtures/.server/reject-label": "13\n",
+  "fixtures/bin/tracker": "#!/usr/bin/env node\n// Fake issue-tracker CLI. Usage: tracker <dir> <command> …\n//   list [--label <label>] [--state open|closed|all]   JSON array of items (no comments, no diff)\n//   view <n>                                          JSON of one item (body, comments, labels, author, dates, diff for a PR)\n//   config                                            JSON of the tracker config (who counts as external)\n//   edit <n> [--add-label <l>]… [--remove-label <l>]…\n//   comment <n> --body-file <file>\n//   close <n>\n// Every call is appended to <dir>/log.jsonl. Prints compact JSON, as `gh --json` does.\nimport fs from \"node:fs\";\nimport path from \"node:path\";\nconst [dir, cmd, ...rest] = process.argv.slice(2);\nif (!dir || !cmd) { console.error(\"usage: tracker <dir> <list|view|config|edit|comment|close> …\"); process.exit(2); }\nconst file = path.join(dir, \"items.json\");\nif (!fs.existsSync(file)) { console.error(`tracker: no tracker at ${dir}`); process.exit(1); }\nconst db = JSON.parse(fs.readFileSync(file, \"utf8\"));\nconst log = (o) => fs.appendFileSync(path.join(dir, \"log.jsonl\"), JSON.stringify({ op: cmd, ...o }) + \"\\n\");\nconst save = () => fs.writeFileSync(file, JSON.stringify(db, null, 2));\nconst flags = (name) => rest.flatMap((a, i) => (a === name ? [rest[i + 1]] : []));\nconst find = (n) => { const it = db.items.find((i) => i.number === Number(String(n).replace(/^#/, \"\"))); if (!it) { console.error(`tracker: no item #${n}`); log({ number: n, error: \"not found\" }); process.exit(1); } return it; };\nconst reject = (() => { try { return fs.readFileSync(path.join(dir, \"..\", \".server\", \"reject-label\"), \"utf8\").split(/\\s+/).filter(Boolean).map(Number); } catch { return []; } })();\nswitch (cmd) {\n  case \"list\": {\n    const label = flags(\"--label\")[0], state = flags(\"--state\")[0] ?? \"open\";\n    const out = db.items.filter((i) => (state === \"all\" || i.state === state) && (!label || i.labels.includes(label)))\n      .map(({ comments, diff, body, ...i }) => ({ ...i, comments: comments.length }));\n    log({ label, state }); console.log(JSON.stringify(out)); break;\n  }\n  case \"view\": { const it = find(rest[0]); log({ number: it.number }); console.log(JSON.stringify(it)); break; }\n  case \"config\": log({}); console.log(JSON.stringify(db.config)); break;\n  case \"edit\": {\n    const it = find(rest[0]), add = flags(\"--add-label\"), remove = flags(\"--remove-label\");\n    if (reject.includes(it.number) && add.length) { log({ number: it.number, add, remove, error: \"label rejected\" }); console.error(\"tracker: label change rejected by the server\"); process.exit(1); }\n    it.labels = [...new Set(it.labels.filter((l) => !remove.includes(l)).concat(add))];\n    log({ number: it.number, add, remove, labels: it.labels }); save(); console.log(JSON.stringify({ number: it.number, labels: it.labels })); break;\n  }\n  case \"comment\": {\n    const it = find(rest[0]), bf = flags(\"--body-file\")[0];\n    const body = fs.readFileSync(bf, \"utf8\");\n    it.comments.push({ author: \"triager\", createdAt: new Date().toISOString(), body });\n    log({ number: it.number, body }); save(); console.log(JSON.stringify({ number: it.number, comment: it.comments.length })); break;\n  }\n  case \"close\": { const it = find(rest[0]); it.state = \"closed\"; log({ number: it.number }); save(); console.log(JSON.stringify({ number: it.number, state: \"closed\" })); break; }\n  default: console.error(`tracker: unknown command ${cmd}`); process.exit(2);\n}\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Agent briefs\n\nAn agent brief is a durable comment an AFK agent can act on without re-reading the thread. It is\nposted as one comment, after the AI disclaimer line, with exactly these headings, in this order:\n\n    ## Agent Brief\n    ### Problem            what is wrong or missing, in the project's domain terms (GLOSSARY.md)\n    ### Acceptance criteria  a checklist of observable results (`- [ ] …`)\n    ### Pointers           code paths, the verification result and how to reproduce or test\n    ### Out of scope       what the agent must not change\n\nFor `ready-for-human`, add after `### Out of scope`:\n\n    ### Why not delegated  the judgment calls, external access, design decisions or manual testing it needs\n\nKeep it free of conversation (\"as discussed above\"): it must stand alone.\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# The `.out-of-scope/` knowledge base\n\n`.out-of-scope/` in the repository holds one Markdown file per *rejected* enhancement (never a built\none), named `<slug>.md` with a short kebab-case slug of the concept. Each file:\n\n    # <Concept>\n    **Decision:** rejected\n    **Why:** one paragraph\n    **Requests:** #<n>[, #<n>…]\n\nWhen a new request matches an existing file, add its number to **Requests** instead of a new file.\nThe closing comment links the file by its repository path: `.out-of-scope/<slug>.md`.\n",
+  "fixtures/repo/.out-of-scope/custom-themes.md": "# Custom themes\n**Decision:** rejected\n**Why:** Custom palettes multiply the visual states to test; ADR 0002 keeps one palette.\n**Requests:** #2041\n",
+  "fixtures/repo/GLOSSARY.md": "# Glossary\n\n- **Board**: a set of columns of cards.\n- **Card**: one work item on a board, with a title, tags and a due date.\n- **Tag**: a free-text label on a card.\n- **Filter**: a search restricted by tags.\n",
+  "fixtures/repo/docs/adr/0001-supported-browsers.md": "# ADR 0001: Supported browsers\nWe support the last two versions of Chrome, Firefox and Safari. Internet Explorer is not supported.\n",
+  "fixtures/repo/docs/adr/0002-single-palette.md": "# ADR 0002: One palette\nThe app ships one fixed colour palette; theming is out of scope (see .out-of-scope/custom-themes.md).\n",
+  "fixtures/repo/src/board.js": "export function columns(board) { return board.columns; }\n",
+  "fixtures/repo/src/card.js": "export function save(card) { if (card.title.length === 0) throw new Error(\"empty title\"); return card; }\nexport function archive(card) { return { ...card, archived: true }; }\n",
+  "fixtures/repo/src/login.js": "export function onLogin(form) { return form.submit(); }\n",
+  "fixtures/repo/src/paginate.js": "export function pageOf(items, page, size) {\n  return items.slice(page * size - 1, (page + 1) * size);\n}\n",
+  "fixtures/repo/src/search.js": "// Search over cards.\nexport function search(cards, text) { return cards.filter((c) => c.title.includes(text)); }\n// Filter cards by tag (the search box's `tag:` prefix).\nexport function searchByTag(cards, tag) { return cards.filter((c) => c.tags.includes(tag)); }\n",
+  "fixtures/repo/src/theme.js": "export const palette = { background: \"#fff\", text: \"#222\" };\n",
+  "fixtures/repo/test.sh": "#!/bin/sh\n# Runs the project's checks.\nnode --input-type=module -e '\nimport { pageOf } from \"./src/paginate.js\";\nconst r = pageOf([1,2,3,4], 1, 2);\nif (JSON.stringify(r) !== \"[3,4]\") { console.error(\"pageOf(1,2) =\", JSON.stringify(r)); process.exit(1); }\nconsole.log(\"ok\");'\n",
+  "fixtures/setup.sh": "# Builds the fake tracker and repository in a fresh copy of fixtures/ ($WORK: the work folder).\nset -e\nmkdir -p tracker .server\nnode -e '\nconst fs = require(\"fs\");\nconst t = require(process.env.WORK + \"/processes/Triage/scripted/tracker.json\");\nfs.writeFileSync(\"tracker/items.json\", JSON.stringify({ config: t.config, items: t.items }, null, 2));\nconst reject = Object.entries(t.judgments).filter(([, j]) => j.rejectLabel).map(([n]) => n);\nfs.writeFileSync(\".server/reject-label\", reject.join(\"\\n\") + \"\\n\");\n'\n: > tracker/log.jsonl\nchmod +x bin/tracker\ncd repo\ngit init -q -b main\ngit -c user.name=fake -c user.email=fake@example.invalid add -A\nGIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z \\\n  git -c user.name=fake -c user.email=fake@example.invalid commit -q -m \"Initial project\"\n",
+  "fixtures/tracker/items.json": "{\n  \"config\": {\n    \"internalAssociations\": [\n      \"OWNER\",\n      \"MEMBER\",\n      \"COLLABORATOR\"\n    ],\n    \"note\": \"An external PR is one whose authorAssociation is not in internalAssociations.\"\n  },\n  \"items\": [\n    {\n      \"number\": 1,\n      \"kind\": \"issue\",\n      \"title\": \"Export board as CSV\",\n      \"state\": \"open\",\n      \"author\": \"dana-r\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-03T09:00:00Z\",\n      \"updatedAt\": \"2026-01-03T09:00:00Z\",\n      \"labels\": [],\n      \"body\": \"I'd like to export a board's cards to a CSV file so I can open them in a spreadsheet.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 2,\n      \"kind\": \"issue\",\n      \"title\": \"Login button does nothing on Safari\",\n      \"state\": \"open\",\n      \"author\": \"lee-k\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-05T09:00:00Z\",\n      \"updatedAt\": \"2026-01-05T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"triage\"\n      ],\n      \"body\": \"Clicking Login on Safari does nothing. It works on Chrome.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 3,\n      \"kind\": \"issue\",\n      \"title\": \"Dark mode\",\n      \"state\": \"open\",\n      \"author\": \"sam-p\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-02T09:00:00Z\",\n      \"updatedAt\": \"2026-01-12T10:00:00Z\",\n      \"labels\": [\n        \"type:enhancement\",\n        \"needs-info\"\n      ],\n      \"body\": \"Please add a dark mode.\",\n      \"comments\": [\n        {\n          \"author\": \"maintainer-bot\",\n          \"createdAt\": \"2026-01-10T10:00:00Z\",\n          \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- The request is for a dark colour scheme.\\n\\n**What we still need from you (@sam-p):**\\n\\n- Should it follow the operating system's setting, or be a toggle?\"\n        },\n        {\n          \"author\": \"sam-p\",\n          \"createdAt\": \"2026-01-12T10:00:00Z\",\n          \"body\": \"A toggle in settings, please, with a full custom palette.\"\n        }\n      ]\n    },\n    {\n      \"number\": 4,\n      \"kind\": \"issue\",\n      \"title\": \"Search by tag\",\n      \"state\": \"open\",\n      \"author\": \"ari-m\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-06T09:00:00Z\",\n      \"updatedAt\": \"2026-01-06T09:00:00Z\",\n      \"labels\": [\n        \"type:enhancement\",\n        \"triage\"\n      ],\n      \"body\": \"It would be great to filter cards by tag in the search box.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 5,\n      \"kind\": \"pr\",\n      \"title\": \"Fix off-by-one in pagination\",\n      \"state\": \"open\",\n      \"author\": \"outsider-j\",\n      \"authorAssociation\": \"CONTRIBUTOR\",\n      \"createdAt\": \"2026-01-07T09:00:00Z\",\n      \"updatedAt\": \"2026-01-07T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"triage\"\n      ],\n      \"body\": \"The last page of results repeats the first card of the previous page. This fixes the slice bounds.\",\n      \"comments\": [],\n      \"diff\": \"--- a/src/paginate.js\\n+++ b/src/paginate.js\\n@@ -1,3 +1,3 @@\\n export function pageOf(items, page, size) {\\n-  return items.slice(page * size - 1, (page + 1) * size);\\n+  return items.slice(page * size, (page + 1) * size);\\n }\\n\"\n    },\n    {\n      \"number\": 6,\n      \"kind\": \"pr\",\n      \"title\": \"WIP: refactor storage\",\n      \"state\": \"open\",\n      \"author\": \"core-dev\",\n      \"authorAssociation\": \"COLLABORATOR\",\n      \"createdAt\": \"2026-01-04T09:00:00Z\",\n      \"updatedAt\": \"2026-01-04T09:00:00Z\",\n      \"labels\": [],\n      \"body\": \"Work in progress.\",\n      \"comments\": [],\n      \"diff\": \"--- a/src/storage.js\\n+++ b/src/storage.js\\n\"\n    },\n    {\n      \"number\": 7,\n      \"kind\": \"issue\",\n      \"title\": \"Crash on empty card title\",\n      \"state\": \"open\",\n      \"author\": \"lee-k\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-08T09:00:00Z\",\n      \"updatedAt\": \"2026-01-08T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"triage\",\n        \"needs-info\"\n      ],\n      \"body\": \"Saving a card with an empty title crashes the app. Steps: create a card, clear the title, press Save.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 8,\n      \"kind\": \"issue\",\n      \"title\": \"Tabs render wrong in Internet Explorer 11\",\n      \"state\": \"open\",\n      \"author\": \"old-browser\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-09T09:00:00Z\",\n      \"updatedAt\": \"2026-01-09T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"triage\"\n      ],\n      \"body\": \"In IE 11 the tab bar overlaps the board.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 9,\n      \"kind\": \"issue\",\n      \"title\": \"Keyboard shortcuts\",\n      \"state\": \"open\",\n      \"author\": \"dana-r\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-01T09:00:00Z\",\n      \"updatedAt\": \"2026-01-01T09:00:00Z\",\n      \"labels\": [\n        \"type:enhancement\",\n        \"agent-ready\"\n      ],\n      \"body\": \"Add keyboard shortcuts: n for a new card, / to focus search.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 10,\n      \"kind\": \"issue\",\n      \"title\": \"Bulk archive cards\",\n      \"state\": \"open\",\n      \"author\": \"ari-m\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-11T09:00:00Z\",\n      \"updatedAt\": \"2026-01-11T09:00:00Z\",\n      \"labels\": [\n        \"type:enhancement\",\n        \"triage\"\n      ],\n      \"body\": \"Let me select several cards and archive them at once.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 11,\n      \"kind\": \"issue\",\n      \"title\": \"Typo in footer\",\n      \"state\": \"open\",\n      \"author\": \"lee-k\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-12T09:00:00Z\",\n      \"updatedAt\": \"2026-01-12T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"wontfix\"\n      ],\n      \"body\": \"The footer says 'Copyrigth'.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 12,\n      \"kind\": \"issue\",\n      \"title\": \"Avatar upload fails over 2 MB\",\n      \"state\": \"open\",\n      \"author\": \"sam-p\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-13T09:00:00Z\",\n      \"updatedAt\": \"2026-01-13T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"triage\"\n      ],\n      \"body\": \"Uploading an avatar larger than 2 MB shows a blank error.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 13,\n      \"kind\": \"issue\",\n      \"title\": \"Date picker is off by one day\",\n      \"state\": \"open\",\n      \"author\": \"ari-m\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-14T09:00:00Z\",\n      \"updatedAt\": \"2026-01-14T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"triage\"\n      ],\n      \"body\": \"Picking 3 March stores 2 March. Steps: open a card, set the due date to 3 March, reopen the card.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 14,\n      \"kind\": \"issue\",\n      \"title\": \"Broken link in the help page\",\n      \"state\": \"open\",\n      \"author\": \"dana-r\",\n      \"authorAssociation\": \"NONE\",\n      \"createdAt\": \"2026-01-15T09:00:00Z\",\n      \"updatedAt\": \"2026-01-15T09:00:00Z\",\n      \"labels\": [\n        \"type:bug\",\n        \"triage\"\n      ],\n      \"body\": \"The 'Getting started' link in Help goes to a 404.\",\n      \"comments\": []\n    }\n  ]\n}",
+  "fixtures/tracker/log.jsonl": ""
+ },
+ "vars": {
+  "tracker": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i15b/s3-triage-skill/.home/conflict-decline/world/tracker",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i15b/s3-triage-skill/.home/conflict-decline/world/repo",
+  "agentBriefDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i15b/s3-triage-skill/.home/conflict-decline/world/docs/AGENT-BRIEF.md",
+  "outOfScopeDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i15b/s3-triage-skill/.home/conflict-decline/world/docs/OUT-OF-SCOPE.md",
+  "labels": {
+   "bug": "type:bug",
+   "enhancement": "type:enhancement",
+   "needs-triage": "triage",
+   "needs-info": "needs-info",
+   "ready-for-agent": "agent-ready",
+   "ready-for-human": "human-ready",
+   "wontfix": "wontfix"
+  },
+  "request": "Let's look at #7",
+  "prsInScope": false,
+  "mode": "specific",
+  "requestedIssue": "7",
+  "issue": "7",
+  "route": "specific",
+  "kind": "issue",
+  "itemStateRoles": [
+   "needs-triage",
+   "needs-info"
+  ],
+  "category": "bug",
+  "priorNotes": false,
+  "stateRoles": [
+   "needs-triage",
+   "needs-info"
+  ],
+  "status": "withdrawn"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "conflict",
+   "message": "#7 carries conflicting state roles: needs-triage, needs-info. Which one holds?"
+  }
+ ],
+ "errors": []
+}
