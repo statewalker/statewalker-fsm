@@ -10,6 +10,8 @@ A written process becomes a running one in nine steps, and nothing runs until bo
 
 The facts here are checked against statewalker-fsm `main` (fsm.process and fsm-validator). Where the engine has no support yet (checking goal alignment automatically, generating skills) the doc says so and gives a method.
 
+Why a chart fixes a leaf's entrance, exits and outcome but leaves the work inside it open, and why concurrency means a second process, is explained in [theater-model.md](theater-model.md), which reads a process as a script, its production and its performances.
+
 ## 1. Analyse an existing process into an FSM
 
 The output of this step is one process folder: `process.json` (the manifest) and `process.fsm.json` (the chart), with every state described and every event named after an observable fact. Code comes later.
