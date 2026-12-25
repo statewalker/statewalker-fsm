@@ -1,0 +1,51 @@
+{
+  "key": "StandardsReview",
+  "description": "Report whether the diff follows the repo's documented coding standards and the smell baseline.",
+  "outcome": "On reported, shared reports/standards.md holds the report and reports/standards.json its finding count and worst issue; on checkFailed the report failed its check three times; on failed the agent did not finish.",
+  "roles": ["standardsReviewer"],
+  "transitions": [
+    ["", "*", "ReviewStandards"],
+    ["ReviewStandards", "reviewed", "PublishStandards"],
+    ["ReviewStandards", "retry", "ReviewStandards"],
+    ["ReviewStandards", "checkFailed", ""],
+    ["ReviewStandards", "failed", ""],
+    ["ReviewStandards", "timedOut", "TimedOutStandards"],
+    ["TimedOutStandards", "failed", ""],
+    ["PublishStandards", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff against the repo's documented standards and the smell baseline: hard violations citing the standard, baseline smells as judgement calls.",
+      "outcome": "standards.md lists every finding on one line tagged [hard] (a documented standard broken, citing file and rule) or [judgement] (a baseline smell as 'possible <Smell>', or a judgement call), no baseline smell tagged [hard]; findingCount is the number of finding lines and worst names the worst one, or none.",
+      "roles": ["standardsReviewer"],
+      "timeout": "15m",
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "inputs": { "variables": [ { "name": "repo" }, { "name": "diffCommand" }, { "name": "commitList" }, { "name": "standardsFiles", "description": "The standards-source files, one per line (may be empty: the baseline still applies)." } ] },
+      "events": {
+        "reviewed": "The standardsReviewer wrote the report.",
+        "retry": "The engine found the report breaking its format and sent it back with the reason.",
+        "checkFailed": "The engine found the report breaking its format for the third time."
+      },
+      "outputs": {
+        "files": [ { "path": "standards.md", "description": "The report, in Markdown." } ],
+        "variables": [ { "name": "findingCount", "description": "The number of finding lines." }, { "name": "worst", "description": "The worst finding in one sentence, or none." } ] }
+    },
+    {
+      "key": "TimedOutStandards",
+      "description": "Fail the sub-agent, so the parent does not read a hung review as done.",
+      "outcome": "The sub-agent ended failed.",
+      "roles": ["standardsReviewer"],
+      "events": { "failed": "The engine ended the timed-out review as failed." }
+    },
+    {
+      "key": "PublishStandards",
+      "description": "Copy the report and its finding count and worst issue to the run's shared data for the parent.",
+      "outcome": "shared reports/standards.md holds standards.md and reports/standards.json holds { findings, worst }.",
+      "roles": ["standardsReviewer"],
+      "inputs": { "files": [ { "path": "standards.md" } ], "variables": [ { "name": "findingCount" }, { "name": "worst" } ] },
+      "events": { "published": "The engine copied the report to the shared data." },
+      "outputs": { "variables": [ { "name": "published", "description": "The shared path written, with the visit." } ] }
+    }
+  ]
+}

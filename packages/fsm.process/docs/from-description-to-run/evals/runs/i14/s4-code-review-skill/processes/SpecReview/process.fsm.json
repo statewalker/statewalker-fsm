@@ -1,0 +1,51 @@
+{
+  "key": "SpecReview",
+  "description": "Report whether the diff faithfully implements the originating spec.",
+  "outcome": "On reported, shared reports/spec.md holds the report and reports/spec.json its finding count and worst issue; on checkFailed the report failed its check three times; on failed the agent did not finish.",
+  "roles": ["specReviewer"],
+  "transitions": [
+    ["", "*", "ReviewSpec"],
+    ["ReviewSpec", "reviewed", "PublishSpec"],
+    ["ReviewSpec", "retry", "ReviewSpec"],
+    ["ReviewSpec", "checkFailed", ""],
+    ["ReviewSpec", "failed", ""],
+    ["ReviewSpec", "timedOut", "TimedOutSpec"],
+    ["TimedOutSpec", "failed", ""],
+    ["PublishSpec", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "ReviewSpec",
+      "description": "Review the diff against the spec: missing or partial requirements, scope creep, and requirements implemented wrongly, each quoting the spec line.",
+      "outcome": "spec-review.md has the headings (a) Missing or partial, (b) Scope creep and (c) Looks wrong, one finding per line under them, each quoting a spec line in double quotes; findingCount is the number of finding lines and worst names the worst one, or none.",
+      "roles": ["specReviewer"],
+      "timeout": "15m",
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "inputs": { "variables": [ { "name": "repo" }, { "name": "diffCommand" }, { "name": "commitList" }, { "name": "spec", "description": "The spec contents." }, { "name": "specSource", "description": "Where the spec came from." } ] },
+      "events": {
+        "reviewed": "The specReviewer wrote the report.",
+        "retry": "The engine found the report breaking its format and sent it back with the reason.",
+        "checkFailed": "The engine found the report breaking its format for the third time."
+      },
+      "outputs": {
+        "files": [ { "path": "spec-review.md", "description": "The report, in Markdown." } ],
+        "variables": [ { "name": "findingCount", "description": "The number of finding lines." }, { "name": "worst", "description": "The worst finding in one sentence, or none." } ] }
+    },
+    {
+      "key": "TimedOutSpec",
+      "description": "Fail the sub-agent, so the parent does not read a hung review as done.",
+      "outcome": "The sub-agent ended failed.",
+      "roles": ["specReviewer"],
+      "events": { "failed": "The engine ended the timed-out review as failed." }
+    },
+    {
+      "key": "PublishSpec",
+      "description": "Copy the report and its finding count and worst issue to the run's shared data for the parent.",
+      "outcome": "shared reports/spec.md holds spec-review.md and reports/spec.json holds { findings, worst }.",
+      "roles": ["specReviewer"],
+      "inputs": { "files": [ { "path": "spec-review.md" } ], "variables": [ { "name": "findingCount" }, { "name": "worst" } ] },
+      "events": { "published": "The engine copied the report to the shared data." },
+      "outputs": { "variables": [ { "name": "published", "description": "The shared path written, with the visit." } ] }
+    }
+  ]
+}
