@@ -1,0 +1,1363 @@
+{
+  "key": "Onboarding",
+  "description": "Onboard a new employee from the signed offer to the end of their first week.",
+  "outcome": "The onboarding ended completed (the survey is in and, when its rating is 2 or below, the follow-up notes are recorded, and outbox/welcome.md holds the welcome email sent before the start date), cancelled before day one with status saying why, unfinished after day one with status naming the declined form, or, when the welcome writer failed, on checkFailed, failed or timedOut.",
+  "roles": [
+    "hiringManager",
+    "peopleOps",
+    "it",
+    "facilities",
+    "payroll",
+    "headOfPeople",
+    "buddy",
+    "newHire"
+  ],
+  "transitions": [
+    [
+      "",
+      "*",
+      "Request"
+    ],
+    [
+      "Request",
+      "submitted",
+      "CheckRequest"
+    ],
+    [
+      "Request",
+      "cancelled",
+      ""
+    ],
+    [
+      "CheckRequest",
+      "incomplete",
+      "Request"
+    ],
+    [
+      "CheckRequest",
+      "complete",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "confirmed",
+      "Welcome"
+    ],
+    [
+      "Prepare",
+      "late",
+      "Escalate"
+    ],
+    [
+      "Prepare",
+      "cancelled",
+      ""
+    ],
+    [
+      "Escalate",
+      "moved",
+      "Prepare"
+    ],
+    [
+      "Escalate",
+      "unclear",
+      "Escalate"
+    ],
+    [
+      "Escalate",
+      "cancelled",
+      ""
+    ],
+    [
+      "Welcome",
+      "ready",
+      "AwaitSend"
+    ],
+    [
+      "Welcome",
+      "cancelled",
+      ""
+    ],
+    [
+      "Welcome",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Welcome",
+      "failed",
+      ""
+    ],
+    [
+      "Welcome",
+      "timedOut",
+      ""
+    ],
+    [
+      "AwaitSend",
+      "sendTime",
+      "SendWelcome"
+    ],
+    [
+      "AwaitSend",
+      "cancelled",
+      ""
+    ],
+    [
+      "SendWelcome",
+      "sent",
+      "AwaitStart"
+    ],
+    [
+      "AwaitStart",
+      "dayOne",
+      "FirstWeek"
+    ],
+    [
+      "AwaitStart",
+      "cancelled",
+      ""
+    ],
+    [
+      "FirstWeek",
+      "completed",
+      ""
+    ],
+    [
+      "FirstWeek",
+      "unfinished",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Request",
+      "roles": [
+        "hiringManager"
+      ],
+      "description": "Ask the hiring manager to fill in the onboarding request: the new hire's name, role, team, start date and laptop choice (Mac or Linux), with the buddy and the signed contract file when known.",
+      "outcome": "The request variable holds the manager's answer, or the manager declined and status is declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The earlier answer, when the request was returned.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "submitted": "The hiring manager submitted the request.",
+        "cancelled": "The hiring manager declined to fill in the request."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The request: name, role, team, startDate, laptop, buddy?, contractFile?.",
+            "required": false
+          },
+          {
+            "name": "status",
+            "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "message": "Fill in the onboarding request for the new hire.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "hiringManager"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "title": "New hire's name"
+              },
+              "role": {
+                "type": "string",
+                "title": "Role"
+              },
+              "team": {
+                "type": "string",
+                "title": "Team"
+              },
+              "startDate": {
+                "type": "string",
+                "format": "date",
+                "title": "Start date"
+              },
+              "laptop": {
+                "type": "string",
+                "enum": [
+                  "mac",
+                  "linux"
+                ],
+                "title": "Laptop (Mac or Linux)"
+              },
+              "buddy": {
+                "type": "string",
+                "title": "Buddy for day one (optional)"
+              },
+              "contractFile": {
+                "type": "string",
+                "title": "Signed contract file (attach its name, if at hand)"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "CheckRequest",
+      "roles": [
+        "peopleOps"
+      ],
+      "description": "Check that the request names the new hire's name, role, team, a valid start date and a laptop (mac or linux); return it with a note naming what is missing.",
+      "outcome": "The request is known to name all five, with startAt set from its start date, or missing names what it lacks.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The manager's request."
+          },
+          {
+            "name": "startAtMs",
+            "description": "Test knob overriding the start date.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "complete": "The request names all five.",
+        "incomplete": "The request lacks at least one of the five."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "startAt",
+            "description": "The start date in epoch ms.",
+            "required": false
+          },
+          {
+            "name": "startDate",
+            "description": "The start date as written.",
+            "required": false
+          },
+          {
+            "name": "missing",
+            "description": "The fields missing.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Prepare",
+      "roles": [
+        "peopleOps",
+        "it",
+        "facilities",
+        "payroll"
+      ],
+      "description": "Start IT, Facilities and Payroll in parallel and wait for all three confirmations, escalating when any is missing five working days before the start date.",
+      "outcome": "Every team's shared file teams/<team>.json says confirmed, with the asset tag and the desk number known, or the five-working-day mark passed with notConfirmed naming the teams that had not confirmed, or the offer was withdrawn.",
+      "spawns": [
+        "ItSetup",
+        "FacilitiesSetup",
+        "PayrollSetup"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The complete request."
+          },
+          {
+            "name": "startAt",
+            "description": "The start date in epoch ms."
+          },
+          {
+            "name": "workingDayMs",
+            "description": "Length of a working day."
+          }
+        ]
+      },
+      "events": {
+        "confirmed": "All three teams confirmed.",
+        "late": "Five working days before the start date, a team had not confirmed.",
+        "cancelled": "People Ops reported the offer withdrawn."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "spawned",
+            "description": "The spawn keys of this round's children."
+          },
+          {
+            "name": "assetTag",
+            "description": "The laptop's asset tag from IT.",
+            "required": false
+          },
+          {
+            "name": "deskNumber",
+            "description": "The desk number from Facilities.",
+            "required": false
+          },
+          {
+            "name": "laptop",
+            "description": "The laptop model ordered.",
+            "required": false
+          },
+          {
+            "name": "notConfirmed",
+            "description": "The teams that had not confirmed at the mark.",
+            "required": false
+          },
+          {
+            "name": "status",
+            "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "withdrawPrepare": {
+          "kind": "questions",
+          "message": "Answer only if the offer to the new hire has been withdrawn: the onboarding is then cancelled.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "peopleOps"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "title": "Why the offer was withdrawn"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "Escalate",
+      "roles": [
+        "peopleOps",
+        "headOfPeople"
+      ],
+      "description": "Ask the Head of People to move the start date or cancel the onboarding, naming the teams that have not confirmed.",
+      "outcome": "startAt holds the new start date (moved), or status is headCancelled or headDeclined (cancelled), or the offer was withdrawn.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "notConfirmed",
+            "description": "The teams that had not confirmed."
+          },
+          {
+            "name": "startDate",
+            "description": "The current start date."
+          },
+          {
+            "name": "movedStartAtMs",
+            "description": "Test knob overriding the new date.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "moved": "The Head of People moved the start date.",
+        "unclear": "The Head of People chose to move without a valid new date.",
+        "cancelled": "The Head of People cancelled, declined, or the offer was withdrawn."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "startAt",
+            "description": "The new start date in epoch ms.",
+            "required": false
+          },
+          {
+            "name": "startDate",
+            "description": "The new start date as written.",
+            "required": false
+          },
+          {
+            "name": "note",
+            "description": "Why the form is asked again.",
+            "required": false
+          },
+          {
+            "name": "status",
+            "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "escalation": {
+          "kind": "questions",
+          "message": "Not every team has confirmed five working days before the start date. Move the start date or cancel the onboarding.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "headOfPeople"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "move",
+                  "cancel"
+                ],
+                "title": "Decision"
+              },
+              "newStartDate": {
+                "type": "string",
+                "format": "date",
+                "title": "New start date (when moving)"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        },
+        "withdrawEscalate": {
+          "kind": "questions",
+          "message": "Answer only if the offer to the new hire has been withdrawn: the onboarding is then cancelled.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "peopleOps"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "title": "Why the offer was withdrawn"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "Welcome",
+      "roles": [
+        "peopleOps",
+        "hiringManager"
+      ],
+      "description": "Write the welcome email and get the hiring manager's approval, at most two rounds of changes.",
+      "outcome": "welcome.md names the start time, the desk number, whom to ask for at reception and a first-week schedule, and the manager approved it or, after two rounds of changes or a declined review, it goes as it stands with manager-notice.md written.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "WriteWelcome"
+        ],
+        [
+          "WriteWelcome",
+          "written",
+          "ReviewWelcome"
+        ],
+        [
+          "WriteWelcome",
+          "fix",
+          "WriteWelcome"
+        ],
+        [
+          "WriteWelcome",
+          "checkFailed",
+          ""
+        ],
+        [
+          "WriteWelcome",
+          "failed",
+          ""
+        ],
+        [
+          "WriteWelcome",
+          "timedOut",
+          ""
+        ],
+        [
+          "WriteWelcome",
+          "cancelled",
+          ""
+        ],
+        [
+          "ReviewWelcome",
+          "approve",
+          "Approved"
+        ],
+        [
+          "ReviewWelcome",
+          "changes",
+          "WriteWelcome"
+        ],
+        [
+          "ReviewWelcome",
+          "unclear",
+          "ReviewWelcome"
+        ],
+        [
+          "ReviewWelcome",
+          "asIs",
+          "TellManager"
+        ],
+        [
+          "ReviewWelcome",
+          "cancelled",
+          ""
+        ],
+        [
+          "TellManager",
+          "told",
+          "Approved"
+        ],
+        [
+          "Approved",
+          "ready",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "WriteWelcome",
+          "roles": [
+            "peopleOps"
+          ],
+          "timeout": "30m",
+          "description": "Write the welcome email for the new hire: start time, desk number, whom to ask for at reception and the first-week schedule.",
+          "outcome": "welcome.md has a 'Start time:' line naming the start time and date, a 'Desk:' line with the desk number, a 'Reception:' line naming whom to ask for, and a '## First-week schedule' section with at least one item.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The request: name, role, team, buddy."
+              },
+              {
+                "name": "startDate",
+                "description": "The start date."
+              },
+              {
+                "name": "startTime",
+                "description": "The time of day the new hire starts."
+              },
+              {
+                "name": "deskNumber",
+                "description": "The desk number from Facilities."
+              },
+              {
+                "name": "feedback",
+                "description": "The hiring manager's requested changes to the previous draft.",
+                "required": false
+              }
+            ],
+            "files": [
+              {
+                "path": "welcome.md",
+                "description": "The previous draft, when one was sent back.",
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "events": {
+            "written": "welcome.md holds all four parts.",
+            "fix": "welcome.md lacks a part; sent back with the reason.",
+            "checkFailed": "welcome.md failed its check for the third time.",
+            "cancelled": "People Ops reported the offer withdrawn."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "welcome.md",
+                "description": "The welcome email, in Markdown."
+              }
+            ]
+          },
+          "asks": {
+            "withdrawWriteWelcome": {
+              "kind": "questions",
+              "message": "Answer only if the offer to the new hire has been withdrawn: the onboarding is then cancelled.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "peopleOps"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "title": "Why the offer was withdrawn"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "ReviewWelcome",
+          "roles": [
+            "hiringManager",
+            "peopleOps"
+          ],
+          "description": "Ask the hiring manager to approve the welcome email or ask for changes; after two rounds of changes, send it as it stands.",
+          "outcome": "The manager approved, or feedback holds the changes asked (rounds counts them, at most two), or reviewAnswer is asIs (a third request, remainingChanges kept) or declined, or the offer was withdrawn.",
+          "inputs": {
+            "files": [
+              {
+                "path": "welcome.md",
+                "description": "The draft to review."
+              }
+            ],
+            "variables": [
+              {
+                "name": "rounds",
+                "description": "Rounds of changes so far.",
+                "required": false
+              },
+              {
+                "name": "note",
+                "description": "Why the form is asked again.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "approve": "The hiring manager approved the email.",
+            "changes": "The hiring manager asked for changes, within two rounds.",
+            "unclear": "The hiring manager asked for changes without saying which.",
+            "asIs": "The email goes as it stands: two rounds are used up, or the manager declined to review.",
+            "cancelled": "People Ops reported the offer withdrawn."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "feedback",
+                "description": "The changes the manager asked for.",
+                "required": false
+              },
+              {
+                "name": "rounds",
+                "description": "Rounds of changes so far.",
+                "required": false
+              },
+              {
+                "name": "reviewAnswer",
+                "description": "approve, changes, asIs or declined.",
+                "required": false
+              },
+              {
+                "name": "remainingChanges",
+                "description": "Changes asked past the bound, not made.",
+                "required": false
+              },
+              {
+                "name": "note",
+                "description": "Why the form is asked again.",
+                "required": false
+              },
+              {
+                "name": "status",
+                "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "review": {
+              "kind": "questions",
+              "message": "Approve the welcome email or ask for changes.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "hiringManager"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "changes"
+                    ],
+                    "title": "Decision"
+                  },
+                  "changes": {
+                    "type": "string",
+                    "title": "Changes wanted"
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            },
+            "withdrawReviewWelcome": {
+              "kind": "questions",
+              "message": "Answer only if the offer to the new hire has been withdrawn: the onboarding is then cancelled.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "peopleOps"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "title": "Why the offer was withdrawn"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "TellManager",
+          "roles": [
+            "peopleOps"
+          ],
+          "description": "Tell the hiring manager the email goes out as it stands, naming the changes not made.",
+          "outcome": "manager-notice.md tells the manager the email goes as it stands, with the changes not made when there were any.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "reviewAnswer",
+                "description": "asIs or declined."
+              },
+              {
+                "name": "remainingChanges",
+                "description": "Changes not made.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "told": "manager-notice.md is written."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "manager-notice.md",
+                "description": "The notice to the hiring manager."
+              }
+            ]
+          }
+        },
+        {
+          "key": "Approved",
+          "roles": [
+            "peopleOps"
+          ],
+          "description": "Record the email as ready to send and go on.",
+          "outcome": "welcome.md is the email to send.",
+          "events": {
+            "ready": "The welcome email is ready to go out."
+          }
+        }
+      ]
+    },
+    {
+      "key": "AwaitSend",
+      "roles": [
+        "peopleOps"
+      ],
+      "description": "Wait until three working days before the start date.",
+      "outcome": "Three working days before the start date are reached, or the offer was withdrawn.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "startAt",
+            "description": "The start date in epoch ms."
+          },
+          {
+            "name": "workingDayMs",
+            "description": "Length of a working day."
+          }
+        ]
+      },
+      "events": {
+        "sendTime": "Three working days before the start date are reached.",
+        "cancelled": "People Ops reported the offer withdrawn."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "withdrawAwaitSend": {
+          "kind": "questions",
+          "message": "Answer only if the offer to the new hire has been withdrawn: the onboarding is then cancelled.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "peopleOps"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "title": "Why the offer was withdrawn"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "SendWelcome",
+      "roles": [
+        "peopleOps"
+      ],
+      "description": "Send the welcome email: put it in the outbox.",
+      "outcome": "outbox/welcome.md holds the welcome email as approved or as it stands.",
+      "inputs": {
+        "files": [
+          {
+            "path": "welcome.md",
+            "description": "The email."
+          }
+        ]
+      },
+      "events": {
+        "sent": "The email is in the outbox."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "outbox/welcome.md",
+            "description": "The email sent to the new hire."
+          }
+        ]
+      }
+    },
+    {
+      "key": "AwaitStart",
+      "roles": [
+        "peopleOps"
+      ],
+      "description": "Wait for day one, the start date.",
+      "outcome": "The start date is reached, or the offer was withdrawn.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "startAt",
+            "description": "The start date in epoch ms."
+          }
+        ]
+      },
+      "events": {
+        "dayOne": "The start date is reached.",
+        "cancelled": "People Ops reported the offer withdrawn."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "withdrawAwaitStart": {
+          "kind": "questions",
+          "message": "Answer only if the offer to the new hire has been withdrawn: the onboarding is then cancelled.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "peopleOps"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "title": "Why the offer was withdrawn"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "FirstWeek",
+      "roles": [
+        "peopleOps",
+        "buddy",
+        "newHire"
+      ],
+      "description": "Run the first week: the buddy meets the new hire on day one, the new hire answers the survey at the end of the week, and a low rating gets a follow-up.",
+      "outcome": "The survey is in and, when its rating is 2 or below, followUp holds the notes of the conversation held; or status names the declined survey or follow-up.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "HasBuddy"
+        ],
+        [
+          "HasBuddy",
+          "named",
+          "MeetBuddy"
+        ],
+        [
+          "HasBuddy",
+          "none",
+          "AssignBuddy"
+        ],
+        [
+          "AssignBuddy",
+          "assigned",
+          "MeetBuddy"
+        ],
+        [
+          "AssignBuddy",
+          "skipped",
+          "AwaitWeekEnd"
+        ],
+        [
+          "MeetBuddy",
+          "met",
+          "AwaitWeekEnd"
+        ],
+        [
+          "MeetBuddy",
+          "missed",
+          "AwaitWeekEnd"
+        ],
+        [
+          "AwaitWeekEnd",
+          "weekEnd",
+          "Survey"
+        ],
+        [
+          "Survey",
+          "answered",
+          "RouteRating"
+        ],
+        [
+          "Survey",
+          "unfinished",
+          ""
+        ],
+        [
+          "RouteRating",
+          "low",
+          "FollowUp"
+        ],
+        [
+          "RouteRating",
+          "fine",
+          "Complete"
+        ],
+        [
+          "FollowUp",
+          "held",
+          "Complete"
+        ],
+        [
+          "FollowUp",
+          "unfinished",
+          ""
+        ],
+        [
+          "Complete",
+          "completed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "HasBuddy",
+          "roles": [
+            "peopleOps"
+          ],
+          "description": "Route by the request's buddy: meet them, or have People Ops assign one.",
+          "outcome": "The request is known to name a buddy or not.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The request, with buddy."
+              }
+            ]
+          },
+          "events": {
+            "named": "The request names a buddy.",
+            "none": "The request names no buddy."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "buddy",
+                "description": "The buddy's name.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "AssignBuddy",
+          "roles": [
+            "peopleOps"
+          ],
+          "description": "Ask People Ops to assign a buddy from the new hire's team.",
+          "outcome": "buddy names the assigned buddy, or is empty when People Ops declined.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The request, with team."
+              }
+            ]
+          },
+          "events": {
+            "assigned": "People Ops assigned a buddy.",
+            "skipped": "People Ops declined to assign a buddy."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "buddy",
+                "description": "The buddy's name.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "buddy": {
+              "kind": "questions",
+              "message": "No buddy was named: assign one from the new hire's team.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "peopleOps"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "buddy": {
+                    "type": "string",
+                    "minLength": 1,
+                    "title": "Buddy"
+                  }
+                },
+                "required": [
+                  "buddy"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "MeetBuddy",
+          "roles": [
+            "buddy",
+            "newHire"
+          ],
+          "description": "Ask the buddy to meet the new hire on day one and record it.",
+          "outcome": "buddyMet is true when the buddy met the new hire, false otherwise.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "buddy",
+                "description": "The buddy's name."
+              },
+              {
+                "name": "request",
+                "description": "The request, with the new hire's name."
+              }
+            ]
+          },
+          "events": {
+            "met": "The buddy met the new hire.",
+            "missed": "The buddy did not meet the new hire, or declined to say."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "buddyMet",
+                "description": "Whether the meeting was held.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "meeting": {
+              "kind": "questions",
+              "message": "Meet the new hire today, then confirm.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "buddy"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "met": {
+                    "type": "boolean",
+                    "title": "We met"
+                  },
+                  "note": {
+                    "type": "string",
+                    "title": "Note"
+                  }
+                },
+                "required": [
+                  "met"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "AwaitWeekEnd",
+          "roles": [
+            "peopleOps"
+          ],
+          "description": "Wait for the end of the first week, four working days after the start date.",
+          "outcome": "The end of the first week is reached.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "startAt",
+                "description": "The start date in epoch ms."
+              },
+              {
+                "name": "workingDayMs",
+                "description": "Length of a working day."
+              }
+            ]
+          },
+          "events": {
+            "weekEnd": "The end of the first week is reached."
+          }
+        },
+        {
+          "key": "Survey",
+          "roles": [
+            "newHire"
+          ],
+          "description": "Ask the new hire for the survey: a rating from 1 to 5 and a comment.",
+          "outcome": "survey holds a rating from 1 to 5 and a comment, or status is surveyDeclined.",
+          "events": {
+            "answered": "The new hire answered the survey.",
+            "unfinished": "The new hire declined the survey."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "survey",
+                "description": "The rating and comment.",
+                "required": false
+              },
+              {
+                "name": "status",
+                "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "survey": {
+              "kind": "questions",
+              "message": "How was your first week?",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "newHire"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5,
+                    "title": "Rating (1-5)"
+                  },
+                  "comment": {
+                    "type": "string",
+                    "minLength": 1,
+                    "title": "Comment"
+                  }
+                },
+                "required": [
+                  "rating",
+                  "comment"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "RouteRating",
+          "roles": [
+            "peopleOps"
+          ],
+          "description": "Route by the rating: a follow-up at 2 or below.",
+          "outcome": "The rating is known to be at most 2 or at least 3.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "survey",
+                "description": "The survey."
+              }
+            ]
+          },
+          "events": {
+            "low": "The rating is 2 or below.",
+            "fine": "The rating is 3 or above."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "route",
+                "description": "followUp or complete.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "FollowUp",
+          "roles": [
+            "peopleOps",
+            "newHire"
+          ],
+          "description": "Ask People Ops to hold the follow-up conversation with the new hire and record its notes.",
+          "outcome": "followUp holds the notes of the conversation held, or status is followUpDeclined.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "survey",
+                "description": "The survey."
+              }
+            ]
+          },
+          "events": {
+            "held": "People Ops held the follow-up.",
+            "unfinished": "People Ops declined the follow-up form."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "followUp",
+                "description": "The follow-up notes.",
+                "required": false
+              },
+              {
+                "name": "status",
+                "description": "Why the onboarding stopped (withdrawn, declined, headCancelled, headDeclined, surveyDeclined, followUpDeclined).",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "followUp": {
+              "kind": "questions",
+              "message": "The new hire rated the first week 2 or below: hold a follow-up conversation and record it.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "peopleOps"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "notes": {
+                    "type": "string",
+                    "minLength": 1,
+                    "title": "Notes of the conversation"
+                  }
+                },
+                "required": [
+                  "notes"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "Complete",
+          "roles": [
+            "peopleOps"
+          ],
+          "description": "Record the onboarding as complete.",
+          "outcome": "The survey is in and any follow-up needed is held.",
+          "events": {
+            "completed": "The onboarding is complete."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,280 @@
+{
+  "key": "ItSetup",
+  "description": "Order the laptop and create the accounts, confirming with the asset tag.",
+  "outcome": "shared teams/it.json says confirmed with the asset tag and the laptop model, or notConfirmed when IT or the manager declined.",
+  "roles": [
+    "it",
+    "hiringManager"
+  ],
+  "transitions": [
+    [
+      "",
+      "*",
+      "OrderLaptop"
+    ],
+    [
+      "OrderLaptop",
+      "ordered",
+      "PublishIt"
+    ],
+    [
+      "OrderLaptop",
+      "outOfStock",
+      "PickLaptop"
+    ],
+    [
+      "OrderLaptop",
+      "unclear",
+      "OrderLaptop"
+    ],
+    [
+      "OrderLaptop",
+      "notDone",
+      "PublishIt"
+    ],
+    [
+      "PickLaptop",
+      "otherModel",
+      "OrderLaptop"
+    ],
+    [
+      "PickLaptop",
+      "wait",
+      "WaitDay"
+    ],
+    [
+      "PickLaptop",
+      "notDone",
+      "PublishIt"
+    ],
+    [
+      "WaitDay",
+      "nextDay",
+      "OrderLaptop"
+    ],
+    [
+      "PublishIt",
+      "confirmed",
+      ""
+    ],
+    [
+      "PublishIt",
+      "notConfirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "OrderLaptop",
+      "roles": [
+        "it"
+      ],
+      "description": "Ask IT to order the chosen laptop and create the email, chat and code-hosting accounts, confirming with the asset tag, or to report it out of stock.",
+      "outcome": "assetTag holds the laptop's asset tag with all three accounts created, or the laptop is reported out of stock, or IT declined (itStatus notConfirmed).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "name",
+            "description": "The new hire."
+          },
+          {
+            "name": "laptop",
+            "description": "The laptop model."
+          },
+          {
+            "name": "note",
+            "description": "Why the form is asked again.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "ordered": "IT confirmed with the asset tag and all three accounts.",
+        "outOfStock": "IT reported the laptop out of stock.",
+        "unclear": "IT confirmed without an asset tag or an account.",
+        "notDone": "IT declined the order."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "assetTag",
+            "description": "The asset tag.",
+            "required": false
+          },
+          {
+            "name": "itStatus",
+            "description": "confirmed or notConfirmed.",
+            "required": false
+          },
+          {
+            "name": "note",
+            "description": "Why the form is asked again.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "order": {
+          "kind": "questions",
+          "message": "Order the laptop and create the accounts.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "it"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "ordered",
+                  "outOfStock"
+                ],
+                "title": "Result"
+              },
+              "assetTag": {
+                "type": "string",
+                "title": "Asset tag"
+              },
+              "email": {
+                "type": "boolean",
+                "title": "Email account created"
+              },
+              "chat": {
+                "type": "boolean",
+                "title": "Chat account created"
+              },
+              "codeHosting": {
+                "type": "boolean",
+                "title": "Code-hosting account created"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "PickLaptop",
+      "roles": [
+        "hiringManager",
+        "it"
+      ],
+      "description": "Ask the hiring manager to pick the other laptop model or to wait.",
+      "outcome": "laptop holds the other model, or the manager chose to wait, or declined (itStatus notConfirmed).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "description": "The model out of stock."
+          }
+        ]
+      },
+      "events": {
+        "otherModel": "The manager picked the other model.",
+        "wait": "The manager chose to wait.",
+        "notDone": "The manager declined to choose."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "description": "The model to order.",
+            "required": false
+          },
+          {
+            "name": "itStatus",
+            "description": "notConfirmed on a decline.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "pick": {
+          "kind": "choice",
+          "message": "The chosen laptop is out of stock.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "hiringManager"
+            ]
+          },
+          "options": [
+            {
+              "value": "otherModel",
+              "label": "Take the other model"
+            },
+            {
+              "value": "wait",
+              "label": "Wait: IT tries again the next working day"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "WaitDay",
+      "roles": [
+        "it"
+      ],
+      "description": "Wait until the next working day.",
+      "outcome": "The next working day is reached.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "workingDayMs",
+            "description": "Length of a working day."
+          }
+        ]
+      },
+      "events": {
+        "nextDay": "The next working day is reached."
+      }
+    },
+    {
+      "key": "PublishIt",
+      "roles": [
+        "it"
+      ],
+      "description": "Publish it's result to the run's shared data for the join.",
+      "outcome": "shared teams/it.json holds this team's status (confirmed or notConfirmed) and its confirmation.",
+      "events": {
+        "confirmed": "it confirmed.",
+        "notConfirmed": "it did not confirm."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared file and visit written."
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "itStatus",
+            "description": "confirmed or notConfirmed."
+          },
+          {
+            "name": "assetTag",
+            "description": "The asset tag.",
+            "required": false
+          },
+          {
+            "name": "laptop",
+            "description": "The model."
+          }
+        ]
+      }
+    }
+  ]
+}
