@@ -1,5 +1,21 @@
 # @statewalker/fsm-viewer
 
+## 0.6.3
+
+### Patch Changes
+
+- c444407: Chart panels fit their charts. A panel is as wide as its SVG and its nested panels, and ends at the
+  drawing's bottom edge, because an empty description no longer adds a gap. A leaf state gets no
+  panel, unless `buildStatechartsPanel`'s new `leafPanel` option asks for one; fsm-viewer keeps a
+  leaf's panel only when its `renderer` describes that leaf. No panel is a scroll box any more:
+  fsm-viewer's chart element scrolls as one region when the chart is wider than its container.
+- e33353f: A chart's default colours sit under `:where(#<id>)`, with no specificity, so a page can theme the
+  chart by setting its `--state-*` and `--transition-*` custom properties.
+- Updated dependencies [11e5e26]
+- Updated dependencies [c444407]
+  - @statewalker/fsm@0.39.4
+  - @statewalker/fsm-charts@0.2.10
+
 ## 0.6.2
 
 ### Patch Changes
