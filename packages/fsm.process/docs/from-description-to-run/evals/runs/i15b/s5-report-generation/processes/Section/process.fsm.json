@@ -1,0 +1,212 @@
+{
+  "key": "Section",
+  "roles": [
+    "writer",
+    "reviewer"
+  ],
+  "description": "Draft one section, have it reviewed against its bullet points and the audience, revise it, and share it.",
+  "outcome": "sections/<index>.md holds the accepted section (accepted by the reviewer, or as it is after two rounds of fixes) and sections/<index>.json the reviewer's remaining notes, empty when it was accepted clean.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "drafted",
+      "Review"
+    ],
+    [
+      "Draft",
+      "redraft",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "failed",
+      ""
+    ],
+    [
+      "Review",
+      "fix",
+      "Draft"
+    ],
+    [
+      "Review",
+      "recheck",
+      "Review"
+    ],
+    [
+      "Review",
+      "accepted",
+      "Publish"
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "roles": [
+        "writer"
+      ],
+      "description": "Write the section, or revise it for the reviewer's notes or the requester's change request.",
+      "outcome": "section.md starts with the line `## <heading>` and covers every bullet point for the audience; a revision differs from the text it revises.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "section",
+            "description": "index, heading, bullets (what the section will say), question (the requester's question it answers)."
+          },
+          {
+            "name": "subject",
+            "description": "The report's subject."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "title",
+            "description": "The report's title."
+          },
+          {
+            "name": "changes",
+            "required": false,
+            "description": "The requester's change request, when the finished report sent this section back."
+          },
+          {
+            "name": "previous",
+            "required": false,
+            "description": "The section as it stood when the requester asked for changes."
+          },
+          {
+            "name": "reviewNotes",
+            "required": false,
+            "description": "The reviewer's last list of what to fix."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "model": "haiku"
+      },
+      "events": {
+        "drafted": "The writer's section.md passed the check.",
+        "redraft": "The writer's section.md failed the check: it goes back with the problem.",
+        "failed": "The writer's work failed."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section in Markdown, first line `## <heading>`, no other `#` or `##` headings."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Review",
+      "roles": [
+        "reviewer"
+      ],
+      "description": "Check the section against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix; with fix, notes lists what to fix, one item per line.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "section",
+            "description": "index, heading, bullets, question."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "subject",
+            "description": "The report's subject."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section to review."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ],
+        "model": "haiku"
+      },
+      "events": {
+        "accepted": "The reviewer accepted the section, or it was accepted as it is after two rounds of fixes, notes kept.",
+        "fix": "The reviewer listed what to fix (fewer than two rounds of fixes so far).",
+        "recheck": "The reviewer's verdict failed the check: it goes back with the allowed values.",
+        "failed": "The reviewer's work failed."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "accept or fix."
+          },
+          {
+            "name": "notes",
+            "required": false,
+            "description": "What to fix, one item per line starting with `- `; empty or absent with accept."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Share the accepted section and its remaining notes with the report.",
+      "outcome": "sections/<index>.md holds section.md and sections/<index>.json holds the heading, the remaining notes and whether it was accepted as it is.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "section",
+            "description": "index and heading."
+          },
+          {
+            "name": "remainingNotes",
+            "description": "The reviewer's notes left when the section was accepted as it is; [] when accepted."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The accepted section."
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler shared the section and its notes."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path and visit."
+          }
+        ]
+      }
+    }
+  ]
+}
