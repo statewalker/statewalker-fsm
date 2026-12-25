@@ -99,6 +99,7 @@ export async function Publish(ctx: Ctx) {   // a child's last state: its result 
 
 ### Prompt
 
+- A prompt is a **canovaccio**, not a transcript: it fixes the entrance (the inputs to read), the exit (the artifacts that must exist, each fact of the outcome in a file or a variable a trigger checks, never the agent's word that it is done) and the source's own order, and leaves the work between to the agent.
 - `prompts/<State>.md` holds only what the chart does not say, ending with what must exist when done: the engine prepends the state's description, outcome, inputs, outputs and how the previous visit ended (the reason a send-back gave). A writer's prompt says to state only what its inputs hold and to mark the rest as assumptions; a reviewer's, to ask only for what the inputs can give.
 - A prompt asks only what the source asks; any rule or format added for the stand-in's sake binds the real agent too (a format the stand-in checks, the real reviewer enforces).
 - It says what to do when an outside resource is missing or unreadable: write nothing (a `failed` exit) or a named output, so the real agent ends as the stand-in does.

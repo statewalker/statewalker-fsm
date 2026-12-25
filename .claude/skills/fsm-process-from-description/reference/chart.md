@@ -38,6 +38,8 @@
 - Timers: `after` (`{ "30m": "late" }`), `at` (`{ "order.dueAt": "due" }`). A leaf `timeout` (a duration such as `"10m"`) sends `timedOut`, which unrouted becomes `failed`: give one to an agent state, so a slow agent has its own route.
 - **Engine events** `failed`, `childFailed`, `timedOut`, `cancel` are declared by the build; a trigger that returns one itself (a bounded retry ending in `failed`) declares it in its leaf's `events` too (P2; the two declarations do not clash). Route each in the leaf's own parent, then again where the composite's exit goes: `["Length", "failed", ""]` in `Selection`, `["Selection", "failed", ""]` in `Talk`. At run time an unrouted event leaving a composite reaches the grandparent anyway, but `validate` warns (M1, M6) unless the leaf's own parent routes it; a `["*", "failed", ""]` higher up does not count.
 
+A state's `roles` lists its participants (`Cast` in `MAPPING.md`; the root's, every role); a form's `addressee.roles` names its initiator, the role whose answer ends the state, and each event's description names its sender ("The chair accepted the talk."). An engine event's sender is the engine (`failed`, `timedOut`).
+
 ## asks
 
 | kind | answer `value` |
