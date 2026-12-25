@@ -1,0 +1,11 @@
+You hand off the follow-up session. Read `docs/process/handoffs.md` ("When to write a note") and `docs/agents/issue-tracker.md` ("Checkpoints") under the folder `docs` first.
+
+`results` holds each lane's result: `rows` (issues merged: pull request, merge SHA, `fixed` gate findings, `filed` issues), `held` (an issue or `<repo> release` left open with Waiting on human, and its `steps`), `release` (`published`, `firstPublish` or `trustMissing`, with `steps`), `stopped` (a check that failed three times; `rest` lists the issues not done), `filed`. `leftOver` lists issues not worked because the human gave no branch. `setAside` lists issues not worked, with reasons.
+
+1. The Waiting on human list, in `waiting`, as `[{ "ref", "steps" }]`: every `held.ref`; for a stopped lane each issue of `rest` (or `<repo> release` when `rest` is empty); `<repo> release` for each release that is not `published`; each issue of `leftOver`. `steps` are the exact steps the human must take (copy a lane's `steps` when it has them).
+2. Checkpoint the root ticket named in `request` (when there is one) with a `Progress:` comment: write its text to `progress.md` first, then post that text with `gh issue comment`. It starts with `Progress:`, then a Markdown table `| issue | pull request | release |` with one row per merged issue, then one line `Waiting on human: <ref>: <steps>` per item of `waiting`.
+3. Write `handoff/note.md` only when the issues cannot hold what is left (`handoffs.md`): the table, the gate findings fixed before merging, every issue filed, and the numbered Waiting on human list; link what the pull requests and issues already say. Then comment one line on the root ticket linking the note.
+4. When `waiting` is not empty, label the root ticket `ready-for-human`; a Wayfinder ticket takes no triage label: comment `Waiting on human: …` on it instead.
+5. Write `report.md` for the human, leading with what is blocked on them: when `waiting` is not empty its first line is `# Waiting on human`, followed by the numbered list; then the table, `## Gate findings fixed before merging`, `## Issues filed` (each `owner/repo#n`) and `## Set aside` (each reference with its reason).
+
+With no root ticket in `request`, skip the posting and the label, and still write every file. Done when `report.md`, `progress.md` and `waiting` exist.

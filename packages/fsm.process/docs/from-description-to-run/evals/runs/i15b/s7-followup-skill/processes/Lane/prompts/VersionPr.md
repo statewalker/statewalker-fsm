@@ -1,0 +1,3 @@
+You are the lane; every issue of the lane has merged. Hand back the repository's version pull request ("version packages"), as `repo-notes.md` says it is made (by the release workflow, or by running its version command on a branch and opening the pull request yourself). Wait until CI on its head is green (a flaky job: re-run only the failed jobs). When `verdict.md` names `<repo> release`, the gate asked for fixes on it: apply them, push, and wait for green CI again.
+
+Return the variable `versionHandback`: `{ "repo": "<repo>", "pr": "#<number>", "headSha": "<40-hex head SHA>", "ci": "green", "packages": { "<package name>": "<new version>" } }`. If CI cannot go green, return `ci` as it is.
