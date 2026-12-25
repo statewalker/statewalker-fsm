@@ -1,0 +1,377 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Outline",
+    "Propose"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "proposed",
+   "from": [
+    "Report",
+    "Outline",
+    "Propose"
+   ]
+  },
+  {
+   "entered": [
+    "WriteSections"
+   ],
+   "event": "outlineApproved",
+   "from": [
+    "Report",
+    "Outline",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "WriteSections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [
+    "WriteSections"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "WriteSections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "Outline": 1,
+  "Propose": 1,
+  "ApproveOutline": 1,
+  "WriteSections": 2,
+  "Collect": 2,
+  "Frame": 2,
+  "Assemble": 2,
+  "FinalApproval": 2
+ },
+ "children": {
+  "Section": 3
+ },
+ "files": {
+  "body.md": "## Why the cron jobs fail at night\n\nThe brief points to a recurring failure pattern: the nightly cron jobs run unattended, with no retries, no dependency ordering between jobs, and limited visibility into failures. When a job fails overnight, nothing re-runs it, nothing waits for its inputs, and nobody is told until someone notices the missing output the next morning.\n\nThe brief does not name the specific causes. The following are candidate causes that platform engineers should verify against the logs before the move to a workflow scheduler is designed. They are an assumption, not a finding:\n\n- **Overlapping runs.** A job starts while a previous run of the same job is still working, so both compete for the same data or resources.\n- **Upstream jobs not finished.** A downstream job starts on a schedule, not on completion of the job it depends on, so it reads incomplete or stale input.\n- **Resource contention in the night window.** Several jobs share the same host or database during the same hours, and their combined load causes timeouts or out-of-memory exits.\n- **Silent non-zero exits.** A job exits with a non-zero code, but cron does not alert anyone and no retry happens, so the failure goes unnoticed.\n\nEach cause can be confirmed or ruled out with evidence from the existing systems:\n\n- **Overlapping runs:** start and end timestamps per job run, showing whether two runs of the same job ever overlap.\n- **Upstream jobs not finished:** timestamps of upstream job completion compared with the start time of the downstream job, and the input file or table state at that start time.\n- **Resource contention:** host or database metrics (CPU, memory, I/O, connections) for the night window, correlated with the times of failures.\n- **Silent non-zero exits:** exit codes captured from each run, and the job logs for those runs, to see whether failures were recorded but never reported.\n\nUntil these logs are reviewed, the causes above remain unconfirmed.\n\n## What a workflow scheduler would change\n\nA workflow scheduler keeps the basic job of cron, which is running tasks on a timetable, and adds features that cron does not provide. The sections below describe those features, link each one to the failure causes discussed earlier in this report, and note what moving to a scheduler would cost platform engineers.\n\n### Core capabilities added over cron\n\n- **Explicit task dependencies.** Jobs are declared as a graph, so a downstream task starts only after its upstream tasks succeed. Cron starts every job at its scheduled time whether or not its inputs are ready.\n- **Automatic retries with backoff.** A failed task is retried a configured number of times, with increasing delays between attempts. Cron has no retry logic; a failed run stays failed until someone reruns it by hand.\n- **Centralized run history.** Every run, its status, duration, and logs are recorded in one place that engineers can query. With cron, history is scattered across per-host logs, if it exists at all.\n- **Alerting on failure.** A failed run or a missed deadline triggers a notification to a configured channel. With cron, failures are often noticed only when a downstream consumer breaks.\n\n### Cron compared with Apache Airflow\n\nApache Airflow is used here as a reference example of a workflow scheduler. The brief does not name a product, so this comparison illustrates the general capabilities and is not a product selection.\n\n| Capability | Cron | Apache Airflow (example) |\n|---|---|---|\n| Dependencies | None. Each job starts at its scheduled time regardless of upstream jobs. | Declared in a DAG (for example `task_a >> task_b`). A task runs only after its upstream tasks succeed. |\n| Retries | None. A failed run stays failed until rerun by hand. | Configurable per task: retry count, delay between attempts, and optional exponential backoff. |\n| Monitoring and history | Per-host logs, if any. No central view of run status. | Web UI with run status, duration, and logs for each task; failure callbacks can send alerts to email or chat. |\n\n### Mapping failure causes to scheduler features\n\nThe first section identified the causes of nightly job failures. Each cause maps to the scheduler feature that addresses it:\n\n- **Jobs starting before their inputs are ready** maps to explicit dependencies, because a task waits for its upstream tasks to finish.\n- **Transient errors such as network timeouts or temporary resource limits** map to automatic retries with backoff, because the task is rerun without manual intervention.\n- **Failures that go unnoticed until the next day** map to alerting on failure, because the on-call engineer is told when the run fails.\n- **Difficulty finding out what happened on a given night** maps to centralized run history, because status and logs for every run are in one place.\n\nNote: this mapping assumes the causes listed in the first section are of these kinds. If that section names other causes, they need their own mapping; the scheduler does not fix problems in the job logic itself.\n\n### Trade-offs and migration effort\n\n- **A new system to operate.** The scheduler is itself a service with its own upgrades, capacity, high-availability setup, access control, and monitoring. Platform engineers take on that operational load.\n- **Job rewrites.** Existing cron entries are shell commands or scripts. To fit the scheduler's model, each job must be split into tasks with declared inputs, outputs, and dependencies, and made safe to retry (idempotent). This is the largest part of the effort.\n- **A phased cutover.** Jobs can be moved in groups rather than all at once. A reasonable approach is to run each migrated job alongside its cron entry for a period, compare outputs, and then disable the cron entry. This keeps the nightly run working during the transition.\n\nAssumption: the choice of scheduler product is not specified in the brief, so this section describes capabilities in general terms; the Airflow column is an illustrative example only.\n",
+  "report.md": "# Moving the Nightly Cron Jobs to a Workflow Scheduler: Why They Fail and What Changes for Platform Engineers\n\n## Introduction\n\nThis report examines why the nightly cron jobs fail and what moving them to a workflow scheduler would change. It is written for platform engineers who run these jobs and will carry out the migration. The brief frames the subject as moving the nightly cron jobs to a workflow scheduler, and it asks two questions: why the cron jobs fail at night, and what a workflow scheduler would change.\n\nThe first part addresses the failure pattern. Nightly cron jobs run unattended, with no retries, no ordering between dependent jobs, and little visibility into failures, so an overnight failure often goes unnoticed until the missing output appears the next morning. The brief does not name the specific causes, so the report lists candidate causes to verify against run data: overlapping runs, upstream jobs that have not finished, resource contention in the night window, and silent non-zero exits.\n\nThe second part covers what a workflow scheduler adds over cron. It describes explicit task dependencies, automatic retries with backoff, centralized run history, and alerting on failure. It maps each candidate cause to the feature that addresses it, and it notes the costs: a new system to operate, job rewrites to fit the scheduler's model, and a phased cutover. The report uses Apache Airflow only as an illustrative example, since no product has been selected.\n\n## Why the cron jobs fail at night\n\nThe brief points to a recurring failure pattern: the nightly cron jobs run unattended, with no retries, no dependency ordering between jobs, and limited visibility into failures. When a job fails overnight, nothing re-runs it, nothing waits for its inputs, and nobody is told until someone notices the missing output the next morning.\n\nThe brief does not name the specific causes. The following are candidate causes that platform engineers should verify against the logs before the move to a workflow scheduler is designed. They are an assumption, not a finding:\n\n- **Overlapping runs.** A job starts while a previous run of the same job is still working, so both compete for the same data or resources.\n- **Upstream jobs not finished.** A downstream job starts on a schedule, not on completion of the job it depends on, so it reads incomplete or stale input.\n- **Resource contention in the night window.** Several jobs share the same host or database during the same hours, and their combined load causes timeouts or out-of-memory exits.\n- **Silent non-zero exits.** A job exits with a non-zero code, but cron does not alert anyone and no retry happens, so the failure goes unnoticed.\n\nEach cause can be confirmed or ruled out with evidence from the existing systems:\n\n- **Overlapping runs:** start and end timestamps per job run, showing whether two runs of the same job ever overlap.\n- **Upstream jobs not finished:** timestamps of upstream job completion compared with the start time of the downstream job, and the input file or table state at that start time.\n- **Resource contention:** host or database metrics (CPU, memory, I/O, connections) for the night window, correlated with the times of failures.\n- **Silent non-zero exits:** exit codes captured from each run, and the job logs for those runs, to see whether failures were recorded but never reported.\n\nUntil these logs are reviewed, the causes above remain unconfirmed.\n\n## What a workflow scheduler would change\n\nA workflow scheduler keeps the basic job of cron, which is running tasks on a timetable, and adds features that cron does not provide. The sections below describe those features, link each one to the failure causes discussed earlier in this report, and note what moving to a scheduler would cost platform engineers.\n\n### Core capabilities added over cron\n\n- **Explicit task dependencies.** Jobs are declared as a graph, so a downstream task starts only after its upstream tasks succeed. Cron starts every job at its scheduled time whether or not its inputs are ready.\n- **Automatic retries with backoff.** A failed task is retried a configured number of times, with increasing delays between attempts. Cron has no retry logic; a failed run stays failed until someone reruns it by hand.\n- **Centralized run history.** Every run, its status, duration, and logs are recorded in one place that engineers can query. With cron, history is scattered across per-host logs, if it exists at all.\n- **Alerting on failure.** A failed run or a missed deadline triggers a notification to a configured channel. With cron, failures are often noticed only when a downstream consumer breaks.\n\n### Cron compared with Apache Airflow\n\nApache Airflow is used here as a reference example of a workflow scheduler. The brief does not name a product, so this comparison illustrates the general capabilities and is not a product selection.\n\n| Capability | Cron | Apache Airflow (example) |\n|---|---|---|\n| Dependencies | None. Each job starts at its scheduled time regardless of upstream jobs. | Declared in a DAG (for example `task_a >> task_b`). A task runs only after its upstream tasks succeed. |\n| Retries | None. A failed run stays failed until rerun by hand. | Configurable per task: retry count, delay between attempts, and optional exponential backoff. |\n| Monitoring and history | Per-host logs, if any. No central view of run status. | Web UI with run status, duration, and logs for each task; failure callbacks can send alerts to email or chat. |\n\n### Mapping failure causes to scheduler features\n\nThe first section identified the causes of nightly job failures. Each cause maps to the scheduler feature that addresses it:\n\n- **Jobs starting before their inputs are ready** maps to explicit dependencies, because a task waits for its upstream tasks to finish.\n- **Transient errors such as network timeouts or temporary resource limits** map to automatic retries with backoff, because the task is rerun without manual intervention.\n- **Failures that go unnoticed until the next day** map to alerting on failure, because the on-call engineer is told when the run fails.\n- **Difficulty finding out what happened on a given night** maps to centralized run history, because status and logs for every run are in one place.\n\nNote: this mapping assumes the causes listed in the first section are of these kinds. If that section names other causes, they need their own mapping; the scheduler does not fix problems in the job logic itself.\n\n### Trade-offs and migration effort\n\n- **A new system to operate.** The scheduler is itself a service with its own upgrades, capacity, high-availability setup, access control, and monitoring. Platform engineers take on that operational load.\n- **Job rewrites.** Existing cron entries are shell commands or scripts. To fit the scheduler's model, each job must be split into tasks with declared inputs, outputs, and dependencies, and made safe to retry (idempotent). This is the largest part of the effort.\n- **A phased cutover.** Jobs can be moved in groups rather than all at once. A reasonable approach is to run each migrated job alongside its cron entry for a period, compare outputs, and then disable the cron entry. This keeps the nightly run working during the transition.\n\nAssumption: the choice of scheduler product is not specified in the brief, so this section describes capabilities in general terms; the Airflow column is an illustrative example only.\n\n## Conclusion\n\nThe nightly cron jobs fail because they run unattended with no retries, no dependency ordering, and limited visibility into failures. The specific causes are not confirmed by the brief. The candidate causes are overlapping runs, upstream jobs that have not finished, resource contention during the night window, and silent non-zero exits. Each can be checked against job timestamps, host and database metrics, and captured exit codes and logs.\n\nA workflow scheduler addresses these failure modes directly. Explicit dependencies keep downstream jobs from starting before their inputs are ready. Automatic retries with backoff handle transient errors without manual reruns. Alerting on failure shortens the time to notice a problem, and centralized run history makes it possible to see what happened on a given night. A scheduler does not fix faults in the job logic itself, so any cause that the logs show to be in the job code needs a separate fix.\n\nThe move has real costs. Platform engineers would operate a new service, rewrite cron entries as tasks with declared inputs and outputs that are safe to retry, and run migrated jobs alongside their cron entries during a phased cutover. Before the design is fixed, the log review should confirm which causes apply, and the choice of scheduler product remains open.\n\n## Appendix: remaining reviewer notes\n\nNo reviewer notes remain.\n",
+  "root.1/section.md": "## Why the cron jobs fail at night\n\nThe brief points to a recurring failure pattern: the nightly cron jobs run unattended, with no retries, no dependency ordering between jobs, and limited visibility into failures. When a job fails overnight, nothing re-runs it, nothing waits for its inputs, and nobody is told until someone notices the missing output the next morning.\n\nThe brief does not name the specific causes. The following are candidate causes that platform engineers should verify against the logs before the move to a workflow scheduler is designed. They are an assumption, not a finding:\n\n- **Overlapping runs.** A job starts while a previous run of the same job is still working, so both compete for the same data or resources.\n- **Upstream jobs not finished.** A downstream job starts on a schedule, not on completion of the job it depends on, so it reads incomplete or stale input.\n- **Resource contention in the night window.** Several jobs share the same host or database during the same hours, and their combined load causes timeouts or out-of-memory exits.\n- **Silent non-zero exits.** A job exits with a non-zero code, but cron does not alert anyone and no retry happens, so the failure goes unnoticed.\n\nEach cause can be confirmed or ruled out with evidence from the existing systems:\n\n- **Overlapping runs:** start and end timestamps per job run, showing whether two runs of the same job ever overlap.\n- **Upstream jobs not finished:** timestamps of upstream job completion compared with the start time of the downstream job, and the input file or table state at that start time.\n- **Resource contention:** host or database metrics (CPU, memory, I/O, connections) for the night window, correlated with the times of failures.\n- **Silent non-zero exits:** exit codes captured from each run, and the job logs for those runs, to see whether failures were recorded but never reported.\n\nUntil these logs are reviewed, the causes above remain unconfirmed.\n",
+  "root.2/section.md": "## What a workflow scheduler would change\n\nA workflow scheduler keeps the basic job of cron, which is running tasks on a timetable, and adds features that cron does not provide. The sections below describe those features, link each one to the failure causes discussed earlier in this report, and note what moving to a scheduler would cost platform engineers.\n\n### Core capabilities added over cron\n\n- **Explicit task dependencies.** Jobs are declared as a graph, so a downstream task starts only after its upstream tasks succeed. Cron starts every job at its scheduled time whether or not its inputs are ready.\n- **Automatic retries with backoff.** A failed task is retried a configured number of times, with increasing delays between attempts. Cron has no retry logic; a failed run stays failed until someone reruns it by hand.\n- **Centralized run history.** Every run, its status, duration, and logs are recorded in one place that engineers can query. With cron, history is scattered across per-host logs, if it exists at all.\n- **Alerting on failure.** A failed run or a missed deadline triggers a notification to a configured channel. With cron, failures are often noticed only when a downstream consumer breaks.\n\n### Mapping failure causes to scheduler features\n\nThe first section identified the causes of nightly job failures. Each cause maps to the scheduler feature that addresses it:\n\n- **Jobs starting before their inputs are ready** maps to explicit dependencies, because a task waits for its upstream tasks to finish.\n- **Transient errors such as network timeouts or temporary resource limits** map to automatic retries with backoff, because the task is rerun without manual intervention.\n- **Failures that go unnoticed until the next day** map to alerting on failure, because the on-call engineer is told when the run fails.\n- **Difficulty finding out what happened on a given night** maps to centralized run history, because status and logs for every run are in one place.\n\nNote: this mapping assumes the causes listed in the first section are of these kinds. If that section names other causes, they need their own mapping; the scheduler does not fix problems in the job logic itself.\n\n### Trade-offs and migration effort\n\n- **A new system to operate.** The scheduler is itself a service with its own upgrades, capacity, high-availability setup, access control, and monitoring. Platform engineers take on that operational load.\n- **Job rewrites.** Existing cron entries are shell commands or scripts. To fit the scheduler's model, each job must be split into tasks with declared inputs, outputs, and dependencies, and made safe to retry (idempotent). This is the largest part of the effort.\n- **A phased cutover.** Jobs can be moved in groups rather than all at once. A reasonable approach is to run each migrated job alongside its cron entry for a period, compare outputs, and then disable the cron entry. This keeps the nightly run working during the transition.\n\nAssumption: the choice of scheduler product is not specified in the brief, so this section describes capabilities in general terms and does not compare specific products.\n",
+  "root.3/section.md": "## What a workflow scheduler would change\n\nA workflow scheduler keeps the basic job of cron, which is running tasks on a timetable, and adds features that cron does not provide. The sections below describe those features, link each one to the failure causes discussed earlier in this report, and note what moving to a scheduler would cost platform engineers.\n\n### Core capabilities added over cron\n\n- **Explicit task dependencies.** Jobs are declared as a graph, so a downstream task starts only after its upstream tasks succeed. Cron starts every job at its scheduled time whether or not its inputs are ready.\n- **Automatic retries with backoff.** A failed task is retried a configured number of times, with increasing delays between attempts. Cron has no retry logic; a failed run stays failed until someone reruns it by hand.\n- **Centralized run history.** Every run, its status, duration, and logs are recorded in one place that engineers can query. With cron, history is scattered across per-host logs, if it exists at all.\n- **Alerting on failure.** A failed run or a missed deadline triggers a notification to a configured channel. With cron, failures are often noticed only when a downstream consumer breaks.\n\n### Cron compared with Apache Airflow\n\nApache Airflow is used here as a reference example of a workflow scheduler. The brief does not name a product, so this comparison illustrates the general capabilities and is not a product selection.\n\n| Capability | Cron | Apache Airflow (example) |\n|---|---|---|\n| Dependencies | None. Each job starts at its scheduled time regardless of upstream jobs. | Declared in a DAG (for example `task_a >> task_b`). A task runs only after its upstream tasks succeed. |\n| Retries | None. A failed run stays failed until rerun by hand. | Configurable per task: retry count, delay between attempts, and optional exponential backoff. |\n| Monitoring and history | Per-host logs, if any. No central view of run status. | Web UI with run status, duration, and logs for each task; failure callbacks can send alerts to email or chat. |\n\n### Mapping failure causes to scheduler features\n\nThe first section identified the causes of nightly job failures. Each cause maps to the scheduler feature that addresses it:\n\n- **Jobs starting before their inputs are ready** maps to explicit dependencies, because a task waits for its upstream tasks to finish.\n- **Transient errors such as network timeouts or temporary resource limits** map to automatic retries with backoff, because the task is rerun without manual intervention.\n- **Failures that go unnoticed until the next day** map to alerting on failure, because the on-call engineer is told when the run fails.\n- **Difficulty finding out what happened on a given night** maps to centralized run history, because status and logs for every run are in one place.\n\nNote: this mapping assumes the causes listed in the first section are of these kinds. If that section names other causes, they need their own mapping; the scheduler does not fix problems in the job logic itself.\n\n### Trade-offs and migration effort\n\n- **A new system to operate.** The scheduler is itself a service with its own upgrades, capacity, high-availability setup, access control, and monitoring. Platform engineers take on that operational load.\n- **Job rewrites.** Existing cron entries are shell commands or scripts. To fit the scheduler's model, each job must be split into tasks with declared inputs, outputs, and dependencies, and made safe to retry (idempotent). This is the largest part of the effort.\n- **A phased cutover.** Jobs can be moved in groups rather than all at once. A reasonable approach is to run each migrated job alongside its cron entry for a period, compare outputs, and then disable the cron entry. This keeps the nightly run working during the transition.\n\nAssumption: the choice of scheduler product is not specified in the brief, so this section describes capabilities in general terms; the Airflow column is an illustrative example only.\n",
+  "shared/sections/1.json": "{\"heading\":\"Why the cron jobs fail at night\",\"notes\":[],\"asIs\":false}",
+  "shared/sections/1.md": "## Why the cron jobs fail at night\n\nThe brief points to a recurring failure pattern: the nightly cron jobs run unattended, with no retries, no dependency ordering between jobs, and limited visibility into failures. When a job fails overnight, nothing re-runs it, nothing waits for its inputs, and nobody is told until someone notices the missing output the next morning.\n\nThe brief does not name the specific causes. The following are candidate causes that platform engineers should verify against the logs before the move to a workflow scheduler is designed. They are an assumption, not a finding:\n\n- **Overlapping runs.** A job starts while a previous run of the same job is still working, so both compete for the same data or resources.\n- **Upstream jobs not finished.** A downstream job starts on a schedule, not on completion of the job it depends on, so it reads incomplete or stale input.\n- **Resource contention in the night window.** Several jobs share the same host or database during the same hours, and their combined load causes timeouts or out-of-memory exits.\n- **Silent non-zero exits.** A job exits with a non-zero code, but cron does not alert anyone and no retry happens, so the failure goes unnoticed.\n\nEach cause can be confirmed or ruled out with evidence from the existing systems:\n\n- **Overlapping runs:** start and end timestamps per job run, showing whether two runs of the same job ever overlap.\n- **Upstream jobs not finished:** timestamps of upstream job completion compared with the start time of the downstream job, and the input file or table state at that start time.\n- **Resource contention:** host or database metrics (CPU, memory, I/O, connections) for the night window, correlated with the times of failures.\n- **Silent non-zero exits:** exit codes captured from each run, and the job logs for those runs, to see whether failures were recorded but never reported.\n\nUntil these logs are reviewed, the causes above remain unconfirmed.\n",
+  "shared/sections/2.json": "{\"heading\":\"What a workflow scheduler would change\",\"notes\":[],\"asIs\":false}",
+  "shared/sections/2.md": "## What a workflow scheduler would change\n\nA workflow scheduler keeps the basic job of cron, which is running tasks on a timetable, and adds features that cron does not provide. The sections below describe those features, link each one to the failure causes discussed earlier in this report, and note what moving to a scheduler would cost platform engineers.\n\n### Core capabilities added over cron\n\n- **Explicit task dependencies.** Jobs are declared as a graph, so a downstream task starts only after its upstream tasks succeed. Cron starts every job at its scheduled time whether or not its inputs are ready.\n- **Automatic retries with backoff.** A failed task is retried a configured number of times, with increasing delays between attempts. Cron has no retry logic; a failed run stays failed until someone reruns it by hand.\n- **Centralized run history.** Every run, its status, duration, and logs are recorded in one place that engineers can query. With cron, history is scattered across per-host logs, if it exists at all.\n- **Alerting on failure.** A failed run or a missed deadline triggers a notification to a configured channel. With cron, failures are often noticed only when a downstream consumer breaks.\n\n### Cron compared with Apache Airflow\n\nApache Airflow is used here as a reference example of a workflow scheduler. The brief does not name a product, so this comparison illustrates the general capabilities and is not a product selection.\n\n| Capability | Cron | Apache Airflow (example) |\n|---|---|---|\n| Dependencies | None. Each job starts at its scheduled time regardless of upstream jobs. | Declared in a DAG (for example `task_a >> task_b`). A task runs only after its upstream tasks succeed. |\n| Retries | None. A failed run stays failed until rerun by hand. | Configurable per task: retry count, delay between attempts, and optional exponential backoff. |\n| Monitoring and history | Per-host logs, if any. No central view of run status. | Web UI with run status, duration, and logs for each task; failure callbacks can send alerts to email or chat. |\n\n### Mapping failure causes to scheduler features\n\nThe first section identified the causes of nightly job failures. Each cause maps to the scheduler feature that addresses it:\n\n- **Jobs starting before their inputs are ready** maps to explicit dependencies, because a task waits for its upstream tasks to finish.\n- **Transient errors such as network timeouts or temporary resource limits** map to automatic retries with backoff, because the task is rerun without manual intervention.\n- **Failures that go unnoticed until the next day** map to alerting on failure, because the on-call engineer is told when the run fails.\n- **Difficulty finding out what happened on a given night** maps to centralized run history, because status and logs for every run are in one place.\n\nNote: this mapping assumes the causes listed in the first section are of these kinds. If that section names other causes, they need their own mapping; the scheduler does not fix problems in the job logic itself.\n\n### Trade-offs and migration effort\n\n- **A new system to operate.** The scheduler is itself a service with its own upgrades, capacity, high-availability setup, access control, and monitoring. Platform engineers take on that operational load.\n- **Job rewrites.** Existing cron entries are shell commands or scripts. To fit the scheduler's model, each job must be split into tasks with declared inputs, outputs, and dependencies, and made safe to retry (idempotent). This is the largest part of the effort.\n- **A phased cutover.** Jobs can be moved in groups rather than all at once. A reasonable approach is to run each migrated job alongside its cron entry for a period, compare outputs, and then disable the cron entry. This keeps the nightly run working during the transition.\n\nAssumption: the choice of scheduler product is not specified in the brief, so this section describes capabilities in general terms; the Airflow column is an illustrative example only.\n"
+ },
+ "vars": {
+  "brief": {
+   "subject": "Moving the nightly cron jobs to a workflow scheduler",
+   "audience": "platform engineers",
+   "questions": [
+    "Why do the cron jobs fail at night?",
+    "What would a workflow scheduler change?"
+   ]
+  },
+  "briefNote": "",
+  "outlineTries": 0,
+  "outline": {
+   "title": "Moving the Nightly Cron Jobs to a Workflow Scheduler: Why They Fail and What Changes for Platform Engineers",
+   "sections": [
+    {
+     "heading": "Why the cron jobs fail at night",
+     "bullets": [
+      "Explain the failure pattern the brief points to: nightly cron jobs run unattended with no retries, no dependency ordering, and limited visibility into failures.",
+      "Name the likely causes to verify against logs: overlapping runs, upstream jobs not finished, resource contention in the night window, and silent non-zero exits. (Assumption: the specific causes are not given in the brief and must be confirmed from run data.)",
+      "Close with what evidence would confirm each cause, such as job logs, exit codes, and timestamps of failures."
+     ]
+    },
+    {
+     "heading": "What a workflow scheduler would change",
+     "bullets": [
+      "Describe the core capabilities a workflow scheduler adds over cron: explicit task dependencies, automatic retries with backoff, centralized run history, and alerting on failure.",
+      "Map each failing-job cause from the first section to the scheduler feature that addresses it, so platform engineers can see the direct link.",
+      "Note the trade-offs and migration effort for platform engineers: a new system to operate, job rewrites to fit the scheduler's model, and a phased cutover. (Assumption: the choice of scheduler product is not specified in the brief.)"
+     ]
+    }
+   ]
+  },
+  "plan": {
+   "title": "Moving the Nightly Cron Jobs to a Workflow Scheduler: Why They Fail and What Changes for Platform Engineers",
+   "sections": [
+    {
+     "heading": "Why the cron jobs fail at night",
+     "bullets": [
+      "Explain the failure pattern the brief points to: nightly cron jobs run unattended with no retries, no dependency ordering, and limited visibility into failures.",
+      "Name the likely causes to verify against logs: overlapping runs, upstream jobs not finished, resource contention in the night window, and silent non-zero exits. (Assumption: the specific causes are not given in the brief and must be confirmed from run data.)",
+      "Close with what evidence would confirm each cause, such as job logs, exit codes, and timestamps of failures."
+     ]
+    },
+    {
+     "heading": "What a workflow scheduler would change",
+     "bullets": [
+      "Describe the core capabilities a workflow scheduler adds over cron: explicit task dependencies, automatic retries with backoff, centralized run history, and alerting on failure.",
+      "Map each failing-job cause from the first section to the scheduler feature that addresses it, so platform engineers can see the direct link.",
+      "Note the trade-offs and migration effort for platform engineers: a new system to operate, job rewrites to fit the scheduler's model, and a phased cutover. (Assumption: the choice of scheduler product is not specified in the brief.)"
+     ]
+    }
+   ]
+  },
+  "toWrite": [
+   2
+  ],
+  "round": 2,
+  "outlineNote": "",
+  "pending": [
+   "section-2-r2"
+  ],
+  "appendix": [],
+  "introduction": "This report examines why the nightly cron jobs fail and what moving them to a workflow scheduler would change. It is written for platform engineers who run these jobs and will carry out the migration. The brief frames the subject as moving the nightly cron jobs to a workflow scheduler, and it asks two questions: why the cron jobs fail at night, and what a workflow scheduler would change.\n\nThe first part addresses the failure pattern. Nightly cron jobs run unattended, with no retries, no ordering between dependent jobs, and little visibility into failures, so an overnight failure often goes unnoticed until the missing output appears the next morning. The brief does not name the specific causes, so the report lists candidate causes to verify against run data: overlapping runs, upstream jobs that have not finished, resource contention in the night window, and silent non-zero exits.\n\nThe second part covers what a workflow scheduler adds over cron. It describes explicit task dependencies, automatic retries with backoff, centralized run history, and alerting on failure. It maps each candidate cause to the feature that addresses it, and it notes the costs: a new system to operate, job rewrites to fit the scheduler's model, and a phased cutover. The report uses Apache Airflow only as an illustrative example, since no product has been selected.",
+  "conclusion": "The nightly cron jobs fail because they run unattended with no retries, no dependency ordering, and limited visibility into failures. The specific causes are not confirmed by the brief. The candidate causes are overlapping runs, upstream jobs that have not finished, resource contention during the night window, and silent non-zero exits. Each can be checked against job timestamps, host and database metrics, and captured exit codes and logs.\n\nA workflow scheduler addresses these failure modes directly. Explicit dependencies keep downstream jobs from starting before their inputs are ready. Automatic retries with backoff handle transient errors without manual reruns. Alerting on failure shortens the time to notice a problem, and centralized run history makes it possible to see what happened on a given night. A scheduler does not fix faults in the job logic itself, so any cause that the logs show to be in the job code needs a separate fix.\n\nThe move has real costs. Platform engineers would operate a new service, rewrite cron entries as tasks with declared inputs and outputs that are safe to retry, and run migrated jobs alongside their cron entries during a phased cutover. Before the design is fixed, the log review should confirm which causes apply, and the choice of scheduler product remains open.",
+  "changeRequest": "Add a short Markdown table comparing cron with Apache Airflow on retries, dependencies and monitoring",
+  "finalNote": "",
+  "status": "approved"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.3": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the report be about? Give the subject, the audience, and up to eight questions it must answer, one per line."
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve this outline, or reject it with comments to send it back.\n\n# Moving the Nightly Cron Jobs to a Workflow Scheduler: Why They Fail and What Changes for Platform Engineers\n\n## 1. Why the cron jobs fail at night\n- Explain the failure pattern the brief points to: nightly cron jobs run unattended with no retries, no dependency ordering, and limited visibility into failures.\n- Name the likely causes to verify against logs: overlapping runs, upstream jobs not finished, resource contention in the night window, and silent non-zero exits. (Assumption: the specific causes are not given in the brief and must be confirmed from run data.)\n- Close with what evidence would confirm each cause, such as job logs, exit codes, and timestamps of failures.\n\n## 2. What a workflow scheduler would change\n- Describe the core capabilities a workflow scheduler adds over cron: explicit task dependencies, automatic retries with backoff, centralized run history, and alerting on failure.\n- Map each failing-job cause from the first section to the scheduler feature that addresses it, so platform engineers can see the direct link.\n- Note the trade-offs and migration effort for platform engineers: a new system to operate, job rewrites to fit the scheduler's model, and a phased cutover. (Assumption: the choice of scheduler product is not specified in the brief.)\n"
+  },
+  {
+   "instance": "root",
+   "id": "report",
+   "message": "Approve the report, or ask for changes: name the sections (headings or numbers, comma-separated) and say what to change."
+  },
+  {
+   "instance": "root",
+   "id": "report",
+   "message": "Approve the report, or ask for changes: name the sections (headings or numbers, comma-separated) and say what to change."
+  }
+ ],
+ "errors": []
+}

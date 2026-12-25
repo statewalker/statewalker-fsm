@@ -1,0 +1,617 @@
+{
+  "key": "Report",
+  "roles": [
+    "requester",
+    "assistant",
+    "writer",
+    "reviewer"
+  ],
+  "description": "Take a requester's brief to a technical report the requester approves.",
+  "outcome": "report.md holds the title, an introduction, one reviewed section per question in outline order, a conclusion and an appendix of remaining reviewer notes, and the requester approved it; or the report is abandoned because the requester cancelled at the outline or the final approval (or withdrew the brief).",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Brief"
+    ],
+    [
+      "Brief",
+      "briefed",
+      "Outline"
+    ],
+    [
+      "Brief",
+      "unusable",
+      "Brief"
+    ],
+    [
+      "Brief",
+      "abandoned",
+      ""
+    ],
+    [
+      "Outline",
+      "outlineApproved",
+      "WriteSections"
+    ],
+    [
+      "Outline",
+      "abandoned",
+      ""
+    ],
+    [
+      "Outline",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Outline",
+      "failed",
+      ""
+    ],
+    [
+      "WriteSections",
+      "written",
+      "Collect"
+    ],
+    [
+      "WriteSections",
+      "childFailed",
+      ""
+    ],
+    [
+      "Collect",
+      "collected",
+      "Frame"
+    ],
+    [
+      "Frame",
+      "framed",
+      "Assemble"
+    ],
+    [
+      "Frame",
+      "failed",
+      ""
+    ],
+    [
+      "Assemble",
+      "assembled",
+      "FinalApproval"
+    ],
+    [
+      "FinalApproval",
+      "approved",
+      ""
+    ],
+    [
+      "FinalApproval",
+      "changesAsked",
+      "WriteSections"
+    ],
+    [
+      "FinalApproval",
+      "unclear",
+      "FinalApproval"
+    ],
+    [
+      "FinalApproval",
+      "abandoned",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Brief",
+      "roles": [
+        "requester"
+      ],
+      "description": "Ask the requester for the subject, the audience and up to eight questions.",
+      "outcome": "brief holds a non-blank subject and audience and one to eight questions.",
+      "events": {
+        "briefed": "The requester gave a usable brief.",
+        "unusable": "The requester's brief has no subject, no audience, or not one to eight questions: asked again.",
+        "abandoned": "The requester withdrew the brief."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "brief",
+            "required": false,
+            "description": "{ subject, audience, questions: string[] }."
+          },
+          {
+            "name": "briefNote",
+            "required": false,
+            "description": "Why the brief is asked again; \"\" once usable."
+          },
+          {
+            "name": "outlineTries",
+            "required": false,
+            "description": "Outline checks failed so far: 0."
+          },
+          {
+            "name": "status",
+            "required": false,
+            "description": "\"withdrawn\" when the requester declined."
+          }
+        ]
+      },
+      "asks": {
+        "brief": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "requester"
+            ]
+          },
+          "message": "What should the report be about? Give the subject, the audience, and up to eight questions it must answer, one per line.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "minLength": 1
+              },
+              "audience": {
+                "type": "string",
+                "minLength": 1
+              },
+              "questions": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One question per line, at most eight."
+              }
+            },
+            "required": [
+              "subject",
+              "audience",
+              "questions"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Outline",
+      "description": "Agree an outline with the requester.",
+      "outcome": "outline holds a title and one section per question, each with a heading and two or three bullet points, and the requester approved it; or the requester cancelled.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Propose"
+        ],
+        [
+          "Propose",
+          "proposed",
+          "ApproveOutline"
+        ],
+        [
+          "Propose",
+          "redo",
+          "Propose"
+        ],
+        [
+          "Propose",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Propose",
+          "failed",
+          ""
+        ],
+        [
+          "ApproveOutline",
+          "outlineApproved",
+          ""
+        ],
+        [
+          "ApproveOutline",
+          "sendBack",
+          "Propose"
+        ],
+        [
+          "ApproveOutline",
+          "unclear",
+          "ApproveOutline"
+        ],
+        [
+          "ApproveOutline",
+          "abandoned",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Propose",
+          "roles": [
+            "assistant"
+          ],
+          "description": "Propose an outline for the brief, or revise it for the requester's comments.",
+          "outcome": "outline has a title and, per question in order, a section with a unique heading and two or three bullet points of what it will say.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "brief",
+                "description": "{ subject, audience, questions }."
+              },
+              {
+                "name": "outline",
+                "required": false,
+                "description": "The outline the requester sent back."
+              },
+              {
+                "name": "outlineComments",
+                "required": false,
+                "description": "The requester's comments on that outline."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data"
+            ],
+            "model": "haiku"
+          },
+          "events": {
+            "proposed": "The assistant's outline passed the check.",
+            "redo": "The assistant's outline failed the check: it goes back with the problems.",
+            "checkFailed": "The assistant's outline failed the check three times.",
+            "failed": "The assistant's work failed."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "outline",
+                "description": "{ title, sections: [{ heading, bullets: string[] }] }, one section per question, in the questions' order."
+              }
+            ]
+          }
+        },
+        {
+          "key": "ApproveOutline",
+          "roles": [
+            "requester"
+          ],
+          "description": "Show the requester the outline: approve it, or send it back with comments.",
+          "outcome": "The requester approved the outline, or sent it back with a non-blank comment, or cancelled.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "plan",
+                "description": "The outline that passed the check (parsed)."
+              },
+              {
+                "name": "outlineNote",
+                "required": false,
+                "description": "Why the form is asked again."
+              }
+            ]
+          },
+          "events": {
+            "outlineApproved": "The requester approved the outline.",
+            "sendBack": "The requester sent the outline back with comments.",
+            "unclear": "The requester sent the outline back without a comment: asked again.",
+            "abandoned": "The requester cancelled at the outline."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "outlineComments",
+                "required": false,
+                "description": "The requester's comments."
+              },
+              {
+                "name": "outlineNote",
+                "required": false,
+                "description": "Why the form is asked again; \"\" otherwise."
+              },
+              {
+                "name": "outlineTries",
+                "required": false,
+                "description": "Reset to 0 on a send-back."
+              },
+              {
+                "name": "toWrite",
+                "required": false,
+                "description": "Section indexes to write this round: all of them."
+              },
+              {
+                "name": "round",
+                "required": false,
+                "description": "The writing round: 1."
+              },
+              {
+                "name": "status",
+                "required": false,
+                "description": "\"cancelled\" when the requester cancelled."
+              }
+            ]
+          },
+          "asks": {
+            "outline": {
+              "kind": "approval",
+              "addressee": {
+                "roles": [
+                  "requester"
+                ]
+              },
+              "message": "Approve this outline, or reject it with comments to send it back."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "WriteSections",
+      "roles": [
+        "writer",
+        "reviewer"
+      ],
+      "description": "Write every section of this round at the same time, each in its own Section child.",
+      "outcome": "Every section of this round is accepted and shared as sections/<index>.md with its notes.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "plan",
+            "description": "The approved outline (parsed)."
+          },
+          {
+            "name": "brief",
+            "description": "Subject and audience."
+          },
+          {
+            "name": "toWrite",
+            "description": "Section indexes to write this round."
+          },
+          {
+            "name": "round",
+            "description": "The writing round."
+          },
+          {
+            "name": "changeRequest",
+            "required": false,
+            "description": "The requester's change request, on later rounds."
+          }
+        ]
+      },
+      "spawns": [
+        "Section"
+      ],
+      "events": {
+        "written": "Every child of this round ended with its section shared."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pending",
+            "description": "This round's spawn keys."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Collect",
+      "description": "Join the shared sections in outline order and gather their remaining notes.",
+      "outcome": "body.md holds every section in outline order and appendix the remaining notes per section heading.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "plan",
+            "description": "The approved outline (parsed)."
+          }
+        ]
+      },
+      "events": {
+        "collected": "The handler joined every section."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "body.md",
+            "description": "The sections in outline order."
+          }
+        ],
+        "variables": [
+          {
+            "name": "appendix",
+            "description": "[{ heading, notes: string[] }] for sections accepted as they were."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Frame",
+      "roles": [
+        "assistant"
+      ],
+      "description": "Write the report's introduction and conclusion.",
+      "outcome": "introduction and conclusion are non-blank Markdown paragraphs without headings.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "brief",
+            "description": "Subject, audience, questions."
+          },
+          {
+            "name": "plan",
+            "description": "The approved outline (parsed)."
+          }
+        ],
+        "files": [
+          {
+            "path": "body.md",
+            "description": "The joined sections."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ],
+        "model": "haiku"
+      },
+      "events": {
+        "framed": "The assistant's introduction and conclusion passed the check.",
+        "failed": "The assistant's work failed."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "introduction",
+            "description": "Paragraphs, no headings."
+          },
+          {
+            "name": "conclusion",
+            "description": "Paragraphs, no headings."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Assemble",
+      "description": "Assemble the report: title, introduction, sections in outline order, conclusion, appendix of remaining notes.",
+      "outcome": "report.md holds `# <title>`, `## Introduction`, every section in outline order, `## Conclusion` and `## Appendix: remaining reviewer notes`.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "plan",
+            "description": "The approved outline (parsed)."
+          },
+          {
+            "name": "introduction",
+            "description": "From Frame."
+          },
+          {
+            "name": "conclusion",
+            "description": "From Frame."
+          },
+          {
+            "name": "appendix",
+            "description": "Remaining notes."
+          }
+        ],
+        "files": [
+          {
+            "path": "body.md",
+            "description": "The joined sections."
+          }
+        ]
+      },
+      "events": {
+        "assembled": "The handler wrote report.md."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The assembled report."
+          }
+        ]
+      }
+    },
+    {
+      "key": "FinalApproval",
+      "roles": [
+        "requester"
+      ],
+      "description": "Show the requester the report: approve it, or ask for changes to named sections.",
+      "outcome": "The requester approved the report, or named known sections with a change request, or cancelled.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "plan",
+            "description": "The approved outline (parsed)."
+          },
+          {
+            "name": "round",
+            "description": "The writing round."
+          },
+          {
+            "name": "finalNote",
+            "required": false,
+            "description": "Why the form is asked again."
+          }
+        ],
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report."
+          }
+        ]
+      },
+      "events": {
+        "approved": "The requester approved the report.",
+        "changesAsked": "The requester asked for changes to named sections.",
+        "unclear": "The requester asked for changes without naming known sections or saying what to change: asked again.",
+        "abandoned": "The requester cancelled at the final approval."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "toWrite",
+            "required": false,
+            "description": "The indexes of the sections named."
+          },
+          {
+            "name": "round",
+            "required": false,
+            "description": "The next writing round."
+          },
+          {
+            "name": "changeRequest",
+            "required": false,
+            "description": "What to change."
+          },
+          {
+            "name": "finalNote",
+            "required": false,
+            "description": "Why the form is asked again; \"\" otherwise."
+          },
+          {
+            "name": "status",
+            "required": false,
+            "description": "\"approved\" or \"cancelled\"."
+          }
+        ]
+      },
+      "asks": {
+        "report": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "requester"
+            ]
+          },
+          "message": "Approve the report, or ask for changes: name the sections (headings or numbers, comma-separated) and say what to change.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "changes"
+                ]
+              },
+              "sections": {
+                "type": "string",
+                "description": "Section headings or numbers, comma-separated."
+              },
+              "comment": {
+                "type": "string",
+                "description": "What to change."
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
