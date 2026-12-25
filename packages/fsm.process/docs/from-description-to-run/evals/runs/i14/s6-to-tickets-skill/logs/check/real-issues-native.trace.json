@@ -1,0 +1,308 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Explored"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "Explored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "TrackerKind"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "issues",
+   "from": [
+    "ToTickets",
+    "TrackerKind"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckTracker": 1,
+  "Gather": 1,
+  "Explored": 1,
+  "Explore": 1,
+  "Draft": 1,
+  "Quiz": 1,
+  "TrackerKind": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "# Export invoices as CSV: breakdown\n\n## 1. Make formatMoney the only Money formatter\n\n- **Blocked by:** None (can start immediately)\n- **What it delivers:** Every place that displays Money goes through `formatMoney`, as ADR 0003 requires, and the duplicated formatters are gone. Displayed amounts do not change. The export can then use the one formatter.\n\n## 2. Give Invoice a currency, an issue date and a billing period\n\n- **Blocked by:** None (can start immediately)\n- **What it delivers:** An Invoice carries its total as Money (integer cents with an ISO currency code), its issue date and the billing period it covers, wherever Invoices are defined, stored or created. Existing behaviour does not change.\n\n## 3. Download the current period's Invoices as CSV from the billing page\n\n- **Blocked by:** 1. Make formatMoney the only Money formatter; 2. Give Invoice a currency, an issue date and a billing period\n- **What it delivers:** An accountant clicks an export button on the billing page and downloads a CSV file of all the current billing period's Invoices, with the columns invoice number, account name, issue date, total and status. This covers the whole path: selecting the Invoices by period, writing the CSV, and downloading the file.\n\n## 4. Filter the Invoice export by status, including overdue only\n\n- **Blocked by:** 3. Download the current period's Invoices as CSV from the billing page\n- **What it delivers:** Before exporting, the user chooses a status on the billing page (all, paid, open or overdue) and the CSV contains only the matching Invoices. Collections can export only the overdue Invoices.\n\n## Notes for the review\n\n- **Period:** the issue says \"a period\"; the existing spec says the current one. These tickets export the current period only; choosing another period would be an extra ticket.\n- **Formatter copies:** the spec mentions three copies of the money formatting, but the exploration found only `formatMoney`. Ticket 1 starts by locating the others.\n- **Out of scope:** renaming Customer to Account in the code is a separate, wide change that the export does not need.\n",
+  "context.md": "## Request\n\nTurn issue 7 into tickets.\n\n## Reference: 7\n\nIssue #7: Export invoices as CSV (state: open; labels: feature)\n\n### Body\n\nAccountants need to download the invoices of a period as a CSV file from the billing page. Columns: invoice number, account name, issue date, total, status. Filter by status.\n\n### Comments\n\n**ana**:\n\nPlease also allow exporting only overdue invoices; that is what collections asks for most.\n",
+  "exploration.md": "# Exploration: export invoices as CSV (issue #7)\n\n## Current state\n\n- **Invoice (billing package)**: a type only, with `number`, `customer`, `totalCents` and `status` (`'paid' | 'open' | 'overdue'`).\n  - Columns already covered: invoice number, account name (through `customer.name`), status, and the total's amount.\n  - Missing: an **issue date**, a required column; a **currency**, which `formatMoney` and ADR 0003 need; and a **billing period**, needed to select \"the invoices of a period\".\n- **Account (billing package)**: still named `Customer` in code (`id`, `name`); an Invoice refers to it as `customer`.\n- **Money formatting (billing package)**: `formatMoney(cents, currency)` returns e.g. `12.50 EUR`: two decimals, a dot, no thousands separator, so no comma in the amount. The export spec says money formatting is duplicated in three places; only this one is present in the codebase as provided, so the other copies could not be located.\n- **Billing page (web package)**: a stub. `BillingPage` takes no props and returns `null`; its comment says it lists the invoices of the current period. There is no list, period selection, status filter or button yet.\n- **Invoice retrieval**: none. No query, store, API or endpoint loads invoices, by period or by status.\n- **CSV export**: none. No CSV serialisation or escaping, and no file download.\n- **Tests and tooling**: no tests, package manifests or build configuration in the codebase.\n- **Existing specs**:\n  - *Export invoices as CSV* matches the issue: a button on the billing page downloads the **current** period's invoices, with the total as formatted money, and a status filter (paid, open, overdue). The issue says \"a period\", which is less specific.\n  - *Rename Customer to Account* is a separate, wide change: about 2,000 places in both packages plus the `customer_id` column, which a single rename would break at once. The export does not require it.\n- **Overdue only (ana's comment on the issue)**: `overdue` is already an Invoice status, so filtering the export by status covers it. It is the case collections asks for most.\n\n## Glossary\n\nFrom the project's domain glossary (`CONTEXT.md`):\n\n- **Invoice**: a bill sent to an Account for one billing period.\n- **Account**: the paying party. Older code calls it Customer; tickets say Account.\n- **Ledger**: the append-only record of money movements. Not touched by the export.\n- **Money**: an amount in integer cents with a currency (see ADR 0003).\n\nUsed by the issue and the spec, but not defined in the glossary:\n\n- **Status**: the state of an Invoice: paid, open or overdue.\n- **Period**: the billing period an Invoice covers; the spec exports the current one.\n- **Issue date**: a column of the export; neither defined nor modelled yet.\n\n## ADRs\n\n- **ADR 0003: Money is integer cents** (accepted). All amounts are stored and passed as integer cents with an ISO currency code; formatting happens only at the edge (UI, exports), through `formatMoney`. For this work: the total stays in cents with its currency up to the CSV writer, which formats it with `formatMoney`, with no new formatter. The Invoice must therefore supply a currency, which it lacks today.\n\n## Prefactoring\n\n- Make `formatMoney` the only money formatter: replace the duplicated copies the spec mentions with calls to it, before the export adds another use (the copies must first be located; they are not in the codebase as provided).\n- Give the Invoice's total a currency, so that it is Money as ADR 0003 defines it and can be passed to `formatMoney`.\n- Add the issue date and the billing period to the Invoice, so that the export can fill its column and select the invoices of a period.\n- Put the selection of invoices by period and status in one function of the billing package, so that the billing page and the export share it.\n",
+  "publish.md": "- `tracker help` → listed the commands\n- `tracker info` → {\"nativeBlocking\":true,\"subIssues\":true}\n- `tracker list` → only issue 7 existed\n- `tracker view 7` → open, labels: feature\n- `tracker create --title 'Make formatMoney the only Money formatter' --body-file bodies/1.md --label ready-for-agent --parent 7` → ok {\"number\":8}\n- `tracker create --title 'Give Invoice a currency, an issue date and a billing period' --body-file bodies/2.md --label ready-for-agent --parent 7` → ok {\"number\":9}\n- `tracker create --title 'Download the current period'\"'\"'s Invoices as CSV from the billing page' --body-file bodies/3.md --label ready-for-agent --parent 7` → ok {\"number\":10}\n- `tracker block 10 --by 8` → ok ok\n- `tracker block 10 --by 9` → ok ok\n- `tracker create --title 'Filter the Invoice export by status, including overdue only' --body-file bodies/4.md --label ready-for-agent --parent 7` → ok {\"number\":11}\n- `tracker block 11 --by 10` → ok ok\n- `tracker view 7` → unchanged\n- `tracker view 8` → open, label ready-for-agent, parent 7, blocked by: none\n- `tracker view 9` → open, label ready-for-agent, parent 7, blocked by: none\n- `tracker view 10` → open, label ready-for-agent, parent 7, blocked by: 8, 9\n- `tracker view 11` → open, label ready-for-agent, parent 7, blocked by: 10\n",
+  "fixtures/.server/rejecting.json": "{\"refuseCreatesAfter\":1,\"message\":\"error: tracker refused the request (HTTP 422: issue quota reached)\"}\n",
+  "fixtures/bin/tracker": "#!/bin/sh\nexec node \"$(dirname \"$0\")/tracker.cjs\" \"$@\"\n",
+  "fixtures/bin/tracker.cjs": "// A fake issue tracker's command line. State: <dir>/issues.json, <dir>/tracker.json; every call is appended to <dir>/log.jsonl.\nconst fs = require(\"fs\"), p = require(\"path\");\nconst args = process.argv.slice(2);\nconst opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };\nconst all = (name) => args.flatMap((a, i) => (a === `--${name}` ? [args[i + 1]] : []));\nconst usage = `usage: tracker --dir <tracker> <command>\n  info                                   capabilities: {\"nativeBlocking\":bool,\"subIssues\":bool}\n  list                                   the issues, compact JSON\n  view <n>                               an issue with its body and comments, JSON\n  create --title <t> --body-file <f> [--label <l>]... [--parent <n>]   prints {\"number\":n}\n  block <n> --by <m>                     native blocking link: <m> blocks <n> (only when nativeBlocking)\n  comment <n> --body-file <f>\n  edit <n> [--title <t>] [--body-file <f>] [--add-label <l>]\n  close <n>`;\nconst dir = opt(\"dir\");\nconst rest = args.filter((a, i) => !a.startsWith(\"--\") && !(i > 0 && args[i - 1].startsWith(\"--\")));\nconst [cmd, num] = rest;\nif (!dir || !cmd || cmd === \"help\") { console.log(usage); process.exit(dir ? 0 : 2); }\nif (!fs.existsSync(p.join(dir, \"issues.json\"))) { console.error(`error: no tracker at ${dir}`); process.exit(1); }\nconst info = JSON.parse(fs.readFileSync(p.join(dir, \"tracker.json\"), \"utf8\"));\nconst issues = JSON.parse(fs.readFileSync(p.join(dir, \"issues.json\"), \"utf8\"));\nconst serverFile = p.join(__dirname, \"..\", \".server\", p.basename(p.resolve(dir)) + \".json\");\nconst server = fs.existsSync(serverFile) ? JSON.parse(fs.readFileSync(serverFile, \"utf8\")) : {};\nconst log = (entry) => fs.appendFileSync(p.join(dir, \"log.jsonl\"), JSON.stringify(entry) + \"\\n\");\nconst save = () => fs.writeFileSync(p.join(dir, \"issues.json\"), JSON.stringify(issues, null, 2) + \"\\n\");\nconst find = (n) => issues.find((x) => x.number === Number(n));\nconst fail = (msg, entry) => { log({ ...entry, ok: false, error: msg }); console.error(msg); process.exit(1); };\nconst body = () => (opt(\"body-file\") ? fs.readFileSync(opt(\"body-file\"), \"utf8\") : \"\");\nswitch (cmd) {\n  case \"info\": console.log(JSON.stringify(info)); break;\n  case \"list\": console.log(JSON.stringify(issues.map(({ number, title, state, labels, parent }) => ({ number, title, state, labels, parent })))); break;\n  case \"view\": { const x = find(num); if (!x) fail(`error: no issue ${num}`, { op: \"view\", issue: Number(num) }); log({ op: \"view\", issue: x.number, ok: true }); console.log(JSON.stringify(x)); break; }\n  case \"create\": {\n    const title = opt(\"title\"); const entry = { op: \"create\", title, labels: all(\"label\"), parent: opt(\"parent\") ? Number(opt(\"parent\")) : undefined };\n    if (!title) fail(\"error: --title is required\", entry);\n    const made = issues.filter((x) => x.created).length;\n    if (server.refuseCreatesAfter !== undefined && made >= server.refuseCreatesAfter) fail(server.message, entry);\n    if (entry.parent !== undefined && !find(entry.parent)) fail(`error: no issue ${entry.parent}`, entry);\n    if (entry.parent !== undefined && !info.subIssues) fail(\"error: this tracker has no sub-issues\", entry);\n    const number = Math.max(0, ...issues.map((x) => x.number)) + 1;\n    issues.push({ number, title, state: \"open\", labels: entry.labels, body: body(), comments: [], parent: entry.parent, blockedBy: [], created: true });\n    save(); log({ ...entry, issue: number, ok: true }); console.log(JSON.stringify({ number })); break;\n  }\n  case \"block\": {\n    const by = Number(opt(\"by\")); const entry = { op: \"block\", issue: Number(num), by };\n    if (!info.nativeBlocking) fail(\"error: this tracker has no blocking links\", entry);\n    const x = find(num); if (!x || !find(by)) fail(\"error: no such issue\", entry);\n    x.blockedBy = [...new Set([...(x.blockedBy ?? []), by])]; save(); log({ ...entry, ok: true }); console.log(\"ok\"); break;\n  }\n  case \"comment\": { const x = find(num); const entry = { op: \"comment\", issue: Number(num) }; if (!x) fail(\"error: no such issue\", entry); x.comments.push({ author: \"agent\", body: body() }); save(); log({ ...entry, ok: true }); console.log(\"ok\"); break; }\n  case \"edit\": { const x = find(num); const entry = { op: \"edit\", issue: Number(num) }; if (!x) fail(\"error: no such issue\", entry); if (opt(\"title\")) x.title = opt(\"title\"); if (opt(\"body-file\")) x.body = body(); for (const l of all(\"add-label\")) x.labels.push(l); save(); log({ ...entry, ok: true }); console.log(\"ok\"); break; }\n  case \"close\": { const x = find(num); const entry = { op: \"close\", issue: Number(num) }; if (!x) fail(\"error: no such issue\", entry); x.state = \"closed\"; save(); log({ ...entry, ok: true }); console.log(\"ok\"); break; }\n  default: console.error(usage); process.exit(2);\n}\n",
+  "fixtures/repo/CONTEXT.md": "# Domain glossary\n\n- **Invoice**: a bill sent to an Account for one billing period.\n- **Account**: the paying party (older code calls it Customer).\n- **Ledger**: the append-only record of money movements.\n- **Money**: an amount in integer cents with a currency (see ADR 0003).\n",
+  "fixtures/repo/docs/adr/0003-money-as-integer-cents.md": "# ADR 0003: Money is integer cents\n\nStatus: accepted\n\nAll amounts are stored and passed as integer cents with an ISO currency code. Formatting happens only at the edge (UI, exports), through `formatMoney`.\n",
+  "fixtures/repo/docs/specs/export-invoices.md": "# Spec: export invoices as CSV\n\nAccountants need to download the invoices of a period as a CSV file from the billing page.\n\n- A button on the billing page downloads the current period's invoices as CSV.\n- Columns: invoice number, account name, issue date, total (formatted money), status.\n- The export can be filtered by status (paid, open, overdue).\n\nNote: money formatting is duplicated in three places today; the export needs it too.\n",
+  "fixtures/repo/docs/specs/rename-customer.md": "# Spec: rename Customer to Account\n\nThe glossary says Account; the code says Customer in about 2,000 places across packages/billing and packages/web, and in the `customer_id` column.\n\nRename the type `Customer` to `Account` everywhere. A single rename breaks every call site at once.\n",
+  "fixtures/repo/packages/billing/src/invoice.ts": "export type Customer = { id: string; name: string };\nexport type Invoice = { number: string; customer: Customer; totalCents: number; status: 'paid' | 'open' | 'overdue' };\n",
+  "fixtures/repo/packages/billing/src/money.ts": "export const formatMoney = (cents: number, currency: string) => `${(cents / 100).toFixed(2)} ${currency}`;\n",
+  "fixtures/repo/packages/web/src/billing-page.tsx": "// Billing page: lists the invoices of the current period.\nexport function BillingPage() { return null; }\n",
+  "fixtures/setup.sh": "# Builds the fakes from the stand-ins' copy (processes/ToTickets/scripted/fake.json).\nnode -e '\nconst fs = require(\"fs\"), p = require(\"path\");\nconst fake = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\"));\nconst put = (f, c) => { fs.mkdirSync(p.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };\nfor (const [f, c] of Object.entries(fake.repo)) put(p.join(\"repo\", f), c);\nfor (const [name, t] of Object.entries(fake.trackers)) {\n  put(p.join(\"trackers\", name, \"tracker.json\"), JSON.stringify(t.info) + \"\\n\");\n  put(p.join(\"trackers\", name, \"issues.json\"), JSON.stringify(t.issues, null, 2) + \"\\n\");\n  put(p.join(\"trackers\", name, \"log.jsonl\"), \"\");\n}\nfor (const [name, s] of Object.entries(fake.server)) put(p.join(\".server\", name + \".json\"), JSON.stringify(s) + \"\\n\");\n' \"$WORK/processes/ToTickets/scripted/fake.json\"\nchmod +x bin/tracker\n",
+  "fixtures/trackers/native/issues.json": "[\n  {\n    \"number\": 7,\n    \"title\": \"Export invoices as CSV\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"feature\"\n    ],\n    \"body\": \"Accountants need to download the invoices of a period as a CSV file from the billing page. Columns: invoice number, account name, issue date, total, status. Filter by status.\",\n    \"comments\": [\n      {\n        \"author\": \"ana\",\n        \"body\": \"Please also allow exporting only overdue invoices; that is what collections asks for most.\"\n      }\n    ]\n  },\n  {\n    \"number\": 8,\n    \"title\": \"Make formatMoney the only Money formatter\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nEvery place that displays Money goes through `formatMoney`, as ADR 0003 requires, and the duplicated formatters are gone. Displayed amounts do not change. The export can then use the one formatter.\\n\\n## Acceptance criteria\\n\\n- [ ] The duplicated money formatters mentioned in the export spec are located and listed in the ticket, or confirmed to no longer exist.\\n- [ ] No code other than `formatMoney` turns integer cents into a displayed amount.\\n- [ ] Automated tests cover `formatMoney` for whole amounts, amounts with cents, zero and negative amounts.\\n- [ ] Amounts shown to users are the same as before the change, or any difference is listed and agreed.\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [],\n    \"created\": true\n  },\n  {\n    \"number\": 9,\n    \"title\": \"Give Invoice a currency, an issue date and a billing period\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nAn Invoice carries its total as Money (integer cents with an ISO currency code), its issue date and the billing period it covers, wherever Invoices are defined, stored or created. Existing behaviour does not change.\\n\\n## Acceptance criteria\\n\\n- [ ] An Invoice's total has an ISO currency code and stays in integer cents, as ADR 0003 requires.\\n- [ ] Every Invoice has an issue date and the billing period it covers.\\n- [ ] Any Invoices already stored have a currency, an issue date and a billing period after the change.\\n- [ ] All existing code that uses Invoices still type-checks and behaves as before.\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [],\n    \"created\": true\n  },\n  {\n    \"number\": 10,\n    \"title\": \"Download the current period's Invoices as CSV from the billing page\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nAn accountant clicks an export button on the billing page and downloads a CSV file of all the current billing period's Invoices, with the columns invoice number, account name, issue date, total and status. This covers the whole path: selecting the Invoices by period, writing the CSV, and downloading the file.\\n\\n## Acceptance criteria\\n\\n- [ ] Clicking the export button on the billing page downloads a CSV file.\\n- [ ] The file has a header row, then one row per Invoice of the current billing period, and no Invoice of another period.\\n- [ ] The columns are, in order: invoice number, account name, issue date, total, status.\\n- [ ] Issue dates are written as ISO 8601 dates (YYYY-MM-DD).\\n- [ ] The total stays in integer cents with its currency until the CSV is written, and is formatted there with `formatMoney`.\\n- [ ] Values containing commas, double quotes or line breaks are escaped so that a spreadsheet reads them back unchanged.\\n- [ ] When the current period has no Invoices, the file contains only the header row.\\n- [ ] Automated tests cover the selection by period, the CSV content and the download from the billing page.\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      8,\n      9\n    ],\n    \"created\": true\n  },\n  {\n    \"number\": 11,\n    \"title\": \"Filter the Invoice export by status, including overdue only\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nBefore exporting, the user chooses a status on the billing page (all, paid, open or overdue) and the CSV contains only the matching Invoices. Collections can export only the overdue Invoices.\\n\\n## Acceptance criteria\\n\\n- [ ] The billing page offers a status filter with the choices all, paid, open and overdue, and all is the default.\\n- [ ] With overdue chosen, the CSV contains every overdue Invoice of the current period and no other Invoice.\\n- [ ] With paid or open chosen, the CSV contains only the current period's Invoices with that status.\\n- [ ] With all chosen, the CSV contains every Invoice of the current period.\\n- [ ] When no Invoice matches the chosen status, the file contains only the header row.\\n- [ ] Automated tests cover each choice of the filter from the billing page to the CSV content.\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      10\n    ],\n    \"created\": true\n  }\n]\n",
+  "fixtures/trackers/native/log.jsonl": "{\"op\":\"view\",\"issue\":7,\"ok\":true}\n{\"op\":\"view\",\"issue\":7,\"ok\":true}\n{\"op\":\"create\",\"title\":\"Make formatMoney the only Money formatter\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"issue\":8,\"ok\":true}\n{\"op\":\"create\",\"title\":\"Give Invoice a currency, an issue date and a billing period\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"issue\":9,\"ok\":true}\n{\"op\":\"create\",\"title\":\"Download the current period's Invoices as CSV from the billing page\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"issue\":10,\"ok\":true}\n{\"op\":\"block\",\"issue\":10,\"by\":8,\"ok\":true}\n{\"op\":\"block\",\"issue\":10,\"by\":9,\"ok\":true}\n{\"op\":\"create\",\"title\":\"Filter the Invoice export by status, including overdue only\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"issue\":11,\"ok\":true}\n{\"op\":\"block\",\"issue\":11,\"by\":10,\"ok\":true}\n{\"op\":\"view\",\"issue\":7,\"ok\":true}\n{\"op\":\"view\",\"issue\":8,\"ok\":true}\n{\"op\":\"view\",\"issue\":9,\"ok\":true}\n{\"op\":\"view\",\"issue\":10,\"ok\":true}\n{\"op\":\"view\",\"issue\":11,\"ok\":true}\n",
+  "fixtures/trackers/native/tracker.json": "{\"nativeBlocking\":true,\"subIssues\":true}\n",
+  "fixtures/trackers/plain/issues.json": "[\n  {\n    \"number\": 3,\n    \"title\": \"Rename Customer to Account\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"refactor\"\n    ],\n    \"body\": \"The code says Customer, the glossary says Account.\",\n    \"comments\": []\n  }\n]\n",
+  "fixtures/trackers/plain/log.jsonl": "",
+  "fixtures/trackers/plain/tracker.json": "{\"nativeBlocking\":false,\"subIssues\":false}\n",
+  "fixtures/trackers/rejecting/issues.json": "[\n  {\n    \"number\": 7,\n    \"title\": \"Export invoices as CSV\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"feature\"\n    ],\n    \"body\": \"Accountants need to download the invoices of a period as a CSV file from the billing page.\",\n    \"comments\": []\n  }\n]\n",
+  "fixtures/trackers/rejecting/log.jsonl": "",
+  "fixtures/trackers/rejecting/tracker.json": "{\"nativeBlocking\":true,\"subIssues\":true}\n"
+ },
+ "vars": {
+  "request": "Turn issue 7 into tickets.",
+  "reference": "7",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i14/s6-to-tickets-skill/.home/real-issues-native/world/repo",
+  "tracker": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i14/s6-to-tickets-skill/.home/real-issues-native/world/trackers/native",
+  "readyLabel": "ready-for-agent",
+  "alreadyExplored": false,
+  "parentIssue": 7,
+  "featureSlug": "export-invoices-csv",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Make formatMoney the only Money formatter",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Every place that displays Money goes through `formatMoney`, as ADR 0003 requires, and the duplicated formatters are gone. Displayed amounts do not change. The export can then use the one formatter.",
+    "criteria": [
+     "The duplicated money formatters mentioned in the export spec are located and listed in the ticket, or confirmed to no longer exist.",
+     "No code other than `formatMoney` turns integer cents into a displayed amount.",
+     "Automated tests cover `formatMoney` for whole amounts, amounts with cents, zero and negative amounts.",
+     "Amounts shown to users are the same as before the change, or any difference is listed and agreed."
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Give Invoice a currency, an issue date and a billing period",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "An Invoice carries its total as Money (integer cents with an ISO currency code), its issue date and the billing period it covers, wherever Invoices are defined, stored or created. Existing behaviour does not change.",
+    "criteria": [
+     "An Invoice's total has an ISO currency code and stays in integer cents, as ADR 0003 requires.",
+     "Every Invoice has an issue date and the billing period it covers.",
+     "Any Invoices already stored have a currency, an issue date and a billing period after the change.",
+     "All existing code that uses Invoices still type-checks and behaves as before."
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Download the current period's Invoices as CSV from the billing page",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "delivers": "An accountant clicks an export button on the billing page and downloads a CSV file of all the current billing period's Invoices, with the columns invoice number, account name, issue date, total and status. This covers the whole path: selecting the Invoices by period, writing the CSV, and downloading the file.",
+    "criteria": [
+     "Clicking the export button on the billing page downloads a CSV file.",
+     "The file has a header row, then one row per Invoice of the current billing period, and no Invoice of another period.",
+     "The columns are, in order: invoice number, account name, issue date, total, status.",
+     "Issue dates are written as ISO 8601 dates (YYYY-MM-DD).",
+     "The total stays in integer cents with its currency until the CSV is written, and is formatted there with `formatMoney`.",
+     "Values containing commas, double quotes or line breaks are escaped so that a spreadsheet reads them back unchanged.",
+     "When the current period has no Invoices, the file contains only the header row.",
+     "Automated tests cover the selection by period, the CSV content and the download from the billing page."
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Filter the Invoice export by status, including overdue only",
+    "kind": "slice",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "Before exporting, the user chooses a status on the billing page (all, paid, open or overdue) and the CSV contains only the matching Invoices. Collections can export only the overdue Invoices.",
+    "criteria": [
+     "The billing page offers a status filter with the choices all, paid, open and overdue, and all is the default.",
+     "With overdue chosen, the CSV contains every overdue Invoice of the current period and no other Invoice.",
+     "With paid or open chosen, the CSV contains only the current period's Invoices with that status.",
+     "With all chosen, the CSV contains every Invoice of the current period.",
+     "When no Invoice matches the chosen status, the file contains only the header row.",
+     "Automated tests cover each choice of the filter from the billing page to the CSV content."
+    ]
+   }
+  ],
+  "ticketList": [
+   {
+    "number": 1,
+    "title": "Make formatMoney the only Money formatter",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Every place that displays Money goes through `formatMoney`, as ADR 0003 requires, and the duplicated formatters are gone. Displayed amounts do not change. The export can then use the one formatter.",
+    "criteria": [
+     "The duplicated money formatters mentioned in the export spec are located and listed in the ticket, or confirmed to no longer exist.",
+     "No code other than `formatMoney` turns integer cents into a displayed amount.",
+     "Automated tests cover `formatMoney` for whole amounts, amounts with cents, zero and negative amounts.",
+     "Amounts shown to users are the same as before the change, or any difference is listed and agreed."
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Give Invoice a currency, an issue date and a billing period",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "An Invoice carries its total as Money (integer cents with an ISO currency code), its issue date and the billing period it covers, wherever Invoices are defined, stored or created. Existing behaviour does not change.",
+    "criteria": [
+     "An Invoice's total has an ISO currency code and stays in integer cents, as ADR 0003 requires.",
+     "Every Invoice has an issue date and the billing period it covers.",
+     "Any Invoices already stored have a currency, an issue date and a billing period after the change.",
+     "All existing code that uses Invoices still type-checks and behaves as before."
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Download the current period's Invoices as CSV from the billing page",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "delivers": "An accountant clicks an export button on the billing page and downloads a CSV file of all the current billing period's Invoices, with the columns invoice number, account name, issue date, total and status. This covers the whole path: selecting the Invoices by period, writing the CSV, and downloading the file.",
+    "criteria": [
+     "Clicking the export button on the billing page downloads a CSV file.",
+     "The file has a header row, then one row per Invoice of the current billing period, and no Invoice of another period.",
+     "The columns are, in order: invoice number, account name, issue date, total, status.",
+     "Issue dates are written as ISO 8601 dates (YYYY-MM-DD).",
+     "The total stays in integer cents with its currency until the CSV is written, and is formatted there with `formatMoney`.",
+     "Values containing commas, double quotes or line breaks are escaped so that a spreadsheet reads them back unchanged.",
+     "When the current period has no Invoices, the file contains only the header row.",
+     "Automated tests cover the selection by period, the CSV content and the download from the billing page."
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Filter the Invoice export by status, including overdue only",
+    "kind": "slice",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "Before exporting, the user chooses a status on the billing page (all, paid, open or overdue) and the CSV contains only the matching Invoices. Collections can export only the overdue Invoices.",
+    "criteria": [
+     "The billing page offers a status filter with the choices all, paid, open and overdue, and all is the default.",
+     "With overdue chosen, the CSV contains every overdue Invoice of the current period and no other Invoice.",
+     "With paid or open chosen, the CSV contains only the current period's Invoices with that status.",
+     "With all chosen, the CSV contains every Invoice of the current period.",
+     "When no Invoice matches the chosen status, the file contains only the header row.",
+     "Automated tests cover each choice of the filter from the billing page to the CSV content."
+    ]
+   }
+  ],
+  "slug": "export-invoices-csv",
+  "tries": 0,
+  "feedback": "",
+  "quizNote": "",
+  "published": [
+   {
+    "ticket": 1,
+    "issue": 8
+   },
+   {
+    "ticket": 2,
+    "issue": 9
+   },
+   {
+    "ticket": 3,
+    "issue": 10
+   },
+   {
+    "ticket": 4,
+    "issue": 11
+   }
+  ],
+  "edges": "native",
+  "posted": [
+   "#8",
+   "#9",
+   "#10",
+   "#11"
+  ],
+  "edgeKind": "native"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}
