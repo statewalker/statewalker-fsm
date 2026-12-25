@@ -1,0 +1,97 @@
+{
+  "key": "Section",
+  "roles": ["writer", "reviewer"],
+  "description": "Write one section of the report and get it accepted by a reviewer.",
+  "outcome": "shared sections/<index>.md holds the section's accepted text and sections/<index>.notes.md the reviewer's remaining notes (empty when none); or the section's writing failed.",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Draft", "revise", "Draft"],
+    ["Draft", "checkFailed", "GaveUp"],
+    ["Draft", "failed", ""],
+    ["Draft", "timedOut", "TimedOut"],
+    ["Review", "fix", "Draft"],
+    ["Review", "accepted", "Publish"],
+    ["Review", "invalid", "Review"],
+    ["Review", "checkFailed", "GaveUp"],
+    ["Review", "failed", ""],
+    ["Review", "timedOut", "TimedOut"],
+    ["GaveUp", "failed", ""],
+    ["TimedOut", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "roles": ["writer"],
+      "description": "Draft the section from its heading and bullet points for the audience; revise it after the reviewer's fixes or the requester's changes.",
+      "outcome": "draft.md holds the section's text without # or ## headings; after a fix or a requested change it differs from the text it replaces.",
+      "timeout": "10m",
+      "agent": {"tools": ["read_data", "Read", "Write"]},
+      "inputs": {
+        "variables": [
+          {"name": "heading"},
+          {"name": "bullets"},
+          {"name": "subject"},
+          {"name": "audience"},
+          {"name": "previous", "required": false},
+          {"name": "changes", "required": false}
+        ],
+        "files": [{"path": "draft.md", "required": false}]
+      },
+      "events": {
+        "drafted": "The writer's draft passed the check.",
+        "revise": "The check found the draft empty, with a heading, or unchanged, and sent it back.",
+        "checkFailed": "The check sent the section back a third time."
+      },
+      "outputs": {"files": [{"path": "draft.md", "description": "The section's text, no # or ## headings."}]}
+    },
+    {
+      "key": "Review",
+      "roles": ["reviewer"],
+      "description": "Check the draft against its bullet points and the audience: accept it or list what to fix.",
+      "outcome": "verdict is accept or fix, and a fix lists in notes what to change; keptNotes holds the remaining notes of the accepting review (on the third review, two rounds of fixes done, the section is accepted as it is).",
+      "timeout": "10m",
+      "agent": {"tools": ["read_data", "Read"]},
+      "inputs": {
+        "variables": [{"name": "heading"}, {"name": "bullets"}, {"name": "audience"}],
+        "files": [{"path": "draft.md"}]
+      },
+      "events": {
+        "fix": "The reviewer listed what to fix.",
+        "accepted": "The reviewer accepted the draft, or two rounds of fixes were done.",
+        "invalid": "The check found the verdict neither accept nor fix, or a fix without notes, and sent it back.",
+        "checkFailed": "The check sent the section back a third time."
+      },
+      "outputs": {
+        "variables": [
+          {"name": "verdict", "description": "accept or fix."},
+          {"name": "notes", "required": false, "description": "What to fix, one per line."}
+        ]
+      }
+    },
+    {
+      "key": "GaveUp",
+      "description": "Fail the section after three check failures, so the parent does not read it as done.",
+      "outcome": "The child ended failed.",
+      "events": {"failed": "The section's work failed its checks three times."}
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the section after its agent ran out of time, so the parent does not read it as done.",
+      "outcome": "The child ended failed.",
+      "events": {"failed": "The work ran out of time."}
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the accepted section and its remaining reviewer notes to the shared data.",
+      "outcome": "shared sections/<index>.md holds draft.md and sections/<index>.notes.md holds keptNotes (empty when none).",
+      "inputs": {
+        "variables": [{"name": "index"}, {"name": "keptNotes", "required": false}],
+        "files": [{"path": "draft.md"}]
+      },
+      "events": {"published": "The handler copied the section and its notes to the shared data."},
+      "outputs": {"variables": [{"name": "published"}]}
+    }
+  ]
+}

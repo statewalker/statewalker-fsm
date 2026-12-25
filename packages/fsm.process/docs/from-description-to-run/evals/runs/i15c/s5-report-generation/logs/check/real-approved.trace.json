@@ -1,0 +1,256 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Outline"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "OutlineReview"
+   ],
+   "event": "outlined",
+   "from": [
+    "Report",
+    "Outline"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "outlineApproved",
+   "from": [
+    "Report",
+    "OutlineReview"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalReview"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalReview"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "Outline": 1,
+  "OutlineReview": 1,
+  "Sections": 1,
+  "Collect": 1,
+  "Frame": 1,
+  "Assemble": 1,
+  "FinalReview": 1
+ },
+ "children": {
+  "Section": 2
+ },
+ "files": {
+  "body.md": "## When is SQLite enough?\n\nSQLite is enough when the app runs on one server, traffic is modest, and few requests write at the same moment. Under those conditions a single database file can serve the whole app, and the team has no database server to run. If any of them stops holding, PostgreSQL becomes the safer choice.\n\nThis section rests on two assumptions, which the team should confirm:\n\n- **Workload:** the app runs on a single server, with modest traffic and few simultaneous writes.\n- **Priorities:** the team values low operational effort over features it does not yet need.\n\n### Conditions to check\n\n**One server.** SQLite is a library that runs inside the application process and reads and writes a local file. Several processes on the same machine can share that file, but several machines should not: file locking over network filesystems is often unreliable, and write-ahead logging (WAL) mode does not work across hosts. The disk must also be persistent, which matters if the app is deployed in containers.\n\n**Few simultaneous writes.** SQLite allows one writer at a time per database file. In WAL mode, readers continue while a write is in progress, but a second writer has to wait. With short transactions, each wait is typically brief, so occasional form submissions and status updates fit well. Long write transactions, bulk imports during working hours, or many background jobs writing constantly do not.\n\n**Simple access needs.** Only the app needs to reach the data. SQLite has no network access and no user accounts or roles of its own; anyone who can read the file can read everything in it. If reporting tools or other services must connect directly, that points to PostgreSQL.\n\n### What the team gains and gives up\n\n| Without a database server | The limit that comes with it |\n|---|---|\n| No service to install, patch, monitor or tune | The app and its data share one machine; if it fails, both are down |\n| No connection settings, credentials or pool to manage | Access control relies on file permissions and the app itself |\n| The database is one main file, easy to copy into development and tests | No built-in replication or failover |\n| Queries avoid a network round trip | Only one write proceeds at a time |\n\nLow effort does not mean none. Backups still need to be scheduled, stored on another machine and test-restored. They should use SQLite's online backup API or `VACUUM INTO`, because a plain copy of a live database file can be inconsistent.\n\n### Settings to adopt from the start\n\n- **Turn on WAL mode** (`PRAGMA journal_mode=WAL`), so reads and writes block each other less. The setting persists in the file.\n- **Set a busy timeout** on each connection (for example, `PRAGMA busy_timeout=5000`), so a waiting writer retries instead of failing immediately with `SQLITE_BUSY`.\n- **Enable foreign keys** on each connection (`PRAGMA foreign_keys=ON`); enforcement is normally off by default.\n- **Consider `STRICT` tables** (SQLite 3.37 or later), since ordinary tables accept values that do not match the declared column type.\n- **Keep write transactions short**, with no external calls inside them.\n\n### When it stops being enough\n\nThe team should plan a move to PostgreSQL when any of these appears:\n\n- the app needs a second server, for load or availability;\n- `SQLITE_BUSY` errors or write delays persist despite the settings above;\n- other systems or people need direct, separately controlled access to the data;\n- losing the changes made since the last backup is no longer acceptable.\n\nMoving later takes work: the data must be migrated, and SQL that depends on SQLite's types or date functions must be revised. Keeping queries portable and schema changes in migration scripts limits that cost. If the team already expects one of these triggers soon, starting with PostgreSQL avoids the migration altogether.\n\n## What would make us switch to PostgreSQL?\n\nSwitch when SQLite's design conflicts with something the app needs, not when the app merely grows. Data size or user count alone is rarely the reason for a small internal tool. This section assumes the app may start on SQLite and that the likeliest triggers are concurrent writes, several app servers, and access control or high availability. We have not measured the app, so treat the checks below as questions to answer, not findings.\n\n### Signals to check\n\nAny \"yes\" in the first table is enough to plan a switch, because no SQLite tuning removes the limit.\n\n| Signal | How to check it in our app |\n|---|---|\n| Several servers need the same database | Will the app, a worker or a scheduled job run on a different machine and open the same data? SQLite is a local file, and sharing it over a network filesystem risks locking failures and corruption. |\n| The database must enforce who sees what | Do we need separate database accounts, read-only access for some people, or per-row rules? SQLite has no users or grants; access is decided by file permissions and our own code. |\n| The service must survive losing its machine | Would restoring a backup onto a new server take longer, or lose more data, than the app's users can accept? SQLite has no built-in replication or failover. |\n\nPostgreSQL makes the last item possible but not automatic: we would still have to run a standby and a failover mechanism, or pay for a managed service that does.\n\nWrite contention is a matter of degree. SQLite allows one writer at a time per database file, so look for these symptoms:\n\n- `database is locked` (`SQLITE_BUSY`) errors appear in the logs in normal use.\n- Write requests slow down at busy times while reads stay fast.\n- Imports or batch jobs block users who are trying to save.\n\nBefore treating these as a trigger, try the cheap fixes:\n\n1. Enable write-ahead logging (`PRAGMA journal_mode=WAL`), so readers and the writer do not block each other.\n2. Set a `busy_timeout`, so a blocked write waits instead of failing at once.\n3. Keep transactions short: no network calls inside them, and large imports split into batches.\n4. Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that starts with a read and then writes can fail without waiting for the timeout.\n\nIf the symptoms persist after that, switch.\n\n### What a later migration would involve\n\n1. **Port the schema.** Choose real types for dates, booleans, decimals and JSON, and replace SQLite's rowid-based keys with identity columns.\n2. **Clean the data.** Unless tables are declared `STRICT`, SQLite accepts text in an integer column; PostgreSQL rejects it. Foreign keys may also have gone unchecked, since SQLite enforces them only when each connection turns them on.\n3. **Fix the queries.** Typical differences are date functions, case sensitivity of `LIKE`, and `GROUP BY` queries that select non-aggregated columns.\n4. **Copy and verify.** Load the data with a tool such as pgloader or our own script, reset the sequences, then compare row counts and spot-check key tables.\n5. **Set up operations.** Provision the server, credentials, connection pooling, backups and monitoring.\n6. **Cut over.** Rehearse on a copy, then stop writes, run the final copy, switch the connection setting and keep the SQLite file as a fallback. Once users write to PostgreSQL, going back means losing or re-entering those changes.\n\nFor a small internal app, a short planned outage is probably acceptable (assumption: to confirm with its users). That avoids the hardest part of many migrations, keeping two databases in sync.\n\n### How to keep it cheap\n\nThese habits cost little if adopted from the first commit:\n\n- Put database access behind one module, ORM or query builder, and read the connection string from configuration.\n- Manage every schema change with a migration tool that supports both databases.\n- Declare tables `STRICT` where our tooling allows it, and run `PRAGMA foreign_keys=ON` on every connection.\n- Store timestamps in UTC in one consistent format, and money as integer minor units.\n- Isolate SQLite-specific SQL, and mark it so it is easy to find.\n- Run the test suite against PostgreSQL in CI, at least periodically, so incompatibilities surface early.\n\nIf we already expect a \"yes\" in the table within the first few months, starting on PostgreSQL is simpler than planning a migration. Otherwise, start on SQLite and review these signals whenever the deployment changes or lock errors appear.\n",
+  "conclusion.md": "SQLite is enough while the app runs on one server with a persistent disk, few requests write at the same moment, and only the app needs to reach the data. In return for having no database server to run, we accept that the app and its data share one machine, with no built-in replication or failover. Backups still have to be scheduled, stored on another machine and test-restored.\n\nThree needs justify planning a switch to PostgreSQL on their own, because no SQLite tuning removes the limit: several servers using the same database, access rules enforced by the database itself, and a service that must survive losing its machine. For the last, PostgreSQL also needs a standby and a failover mechanism, or a managed service that provides them. Write contention is a matter of degree: switch only if lock errors or slow writes persist after enabling WAL mode, setting a busy timeout, keeping transactions short and using `BEGIN IMMEDIATE` for transactions that will write. Growth in data size or user count alone is rarely a reason.\n\nIf we already expect one of those three needs within the first few months, we should start on PostgreSQL and avoid the migration. Otherwise, we should start on SQLite, keep queries portable and schema changes in migration scripts, and review the signals whenever the deployment changes or lock errors appear. This recommendation holds only if the assumptions about workload and priorities are confirmed for our app.\n",
+  "intro.md": "This report helps our team of three backend developers choose between SQLite and PostgreSQL for a small internal web app. The choice decides how much infrastructure we run from the first day, and how much work a change of database would take later.\n\nThe first section, \"When is SQLite enough?\", sets out the conditions under which SQLite suits the app, what we gain and give up by having no database server, and the settings to adopt from the start. The second, \"What would make us switch to PostgreSQL?\", lists the signals that should trigger a switch and how to check them, then covers what a migration would involve and how to keep it cheap.\n\nThe report assumes an app on a single server, with modest traffic and few simultaneous writes, and a team that values low operational effort. The app has not been measured, so these assumptions should be confirmed before the decision is made.\n",
+  "notes.md": "### When is SQLite enough?\n\n- Minor: \"modest traffic\" is named as a condition but, unlike the other conditions, never explained; one sentence saying reads are rarely the limit and writes matter more would help.\n- Minor: in the gains/limits table, rows 3 and 4 pair unrelated items (easy copying / no replication; no network round trip / one writer), although the header \"The limit that comes with it\" implies a direct link.\n- Minor: the table calls the file \"easy to copy\", while the next paragraph warns against plain copies of a live file; a short qualifier in the table would avoid the apparent contradiction.\n\n### What would make us switch to PostgreSQL?\n\n- \"Any 'yes' in the first table\": there is only one table, so say \"the table below\".\n- \"If the symptoms persist after that, switch\": optionally add a rough threshold (e.g. lock errors recurring weekly) so the three developers judge it the same way.\n- STRICT tables have no date, boolean or decimal types: optionally say so, since the migration step on real types still applies to them.\n",
+  "outline.md": "# Choosing between SQLite and PostgreSQL for a small internal web app\n\n## When is SQLite enough?\n\n- Describes the conditions under which SQLite suits a small internal web app, written for a team of three backend developers.\n- Assumption: the app runs on a single server with modest traffic and few simultaneous writes, so one database file can serve it.\n- Assumption: the team values low operational effort, so the section weighs having no database server to run against the limits that come with it.\n\n## What would make us switch to PostgreSQL?\n\n- Lists the signals that should trigger a switch, phrased so the three developers can check them against their own app.\n- Assumption: the likely triggers are many concurrent writes, several app servers sharing one database, and a need for finer access control or high availability.\n- Assumption: the app may start on SQLite, so the section also covers what a later migration would involve and how to keep it cheap.\n",
+  "report.md": "# Choosing between SQLite and PostgreSQL for a small internal web app\n\n## Introduction\n\nThis report helps our team of three backend developers choose between SQLite and PostgreSQL for a small internal web app. The choice decides how much infrastructure we run from the first day, and how much work a change of database would take later.\n\nThe first section, \"When is SQLite enough?\", sets out the conditions under which SQLite suits the app, what we gain and give up by having no database server, and the settings to adopt from the start. The second, \"What would make us switch to PostgreSQL?\", lists the signals that should trigger a switch and how to check them, then covers what a migration would involve and how to keep it cheap.\n\nThe report assumes an app on a single server, with modest traffic and few simultaneous writes, and a team that values low operational effort. The app has not been measured, so these assumptions should be confirmed before the decision is made.\n\n## When is SQLite enough?\n\nSQLite is enough when the app runs on one server, traffic is modest, and few requests write at the same moment. Under those conditions a single database file can serve the whole app, and the team has no database server to run. If any of them stops holding, PostgreSQL becomes the safer choice.\n\nThis section rests on two assumptions, which the team should confirm:\n\n- **Workload:** the app runs on a single server, with modest traffic and few simultaneous writes.\n- **Priorities:** the team values low operational effort over features it does not yet need.\n\n### Conditions to check\n\n**One server.** SQLite is a library that runs inside the application process and reads and writes a local file. Several processes on the same machine can share that file, but several machines should not: file locking over network filesystems is often unreliable, and write-ahead logging (WAL) mode does not work across hosts. The disk must also be persistent, which matters if the app is deployed in containers.\n\n**Few simultaneous writes.** SQLite allows one writer at a time per database file. In WAL mode, readers continue while a write is in progress, but a second writer has to wait. With short transactions, each wait is typically brief, so occasional form submissions and status updates fit well. Long write transactions, bulk imports during working hours, or many background jobs writing constantly do not.\n\n**Simple access needs.** Only the app needs to reach the data. SQLite has no network access and no user accounts or roles of its own; anyone who can read the file can read everything in it. If reporting tools or other services must connect directly, that points to PostgreSQL.\n\n### What the team gains and gives up\n\n| Without a database server | The limit that comes with it |\n|---|---|\n| No service to install, patch, monitor or tune | The app and its data share one machine; if it fails, both are down |\n| No connection settings, credentials or pool to manage | Access control relies on file permissions and the app itself |\n| The database is one main file, easy to copy into development and tests | No built-in replication or failover |\n| Queries avoid a network round trip | Only one write proceeds at a time |\n\nLow effort does not mean none. Backups still need to be scheduled, stored on another machine and test-restored. They should use SQLite's online backup API or `VACUUM INTO`, because a plain copy of a live database file can be inconsistent.\n\n### Settings to adopt from the start\n\n- **Turn on WAL mode** (`PRAGMA journal_mode=WAL`), so reads and writes block each other less. The setting persists in the file.\n- **Set a busy timeout** on each connection (for example, `PRAGMA busy_timeout=5000`), so a waiting writer retries instead of failing immediately with `SQLITE_BUSY`.\n- **Enable foreign keys** on each connection (`PRAGMA foreign_keys=ON`); enforcement is normally off by default.\n- **Consider `STRICT` tables** (SQLite 3.37 or later), since ordinary tables accept values that do not match the declared column type.\n- **Keep write transactions short**, with no external calls inside them.\n\n### When it stops being enough\n\nThe team should plan a move to PostgreSQL when any of these appears:\n\n- the app needs a second server, for load or availability;\n- `SQLITE_BUSY` errors or write delays persist despite the settings above;\n- other systems or people need direct, separately controlled access to the data;\n- losing the changes made since the last backup is no longer acceptable.\n\nMoving later takes work: the data must be migrated, and SQL that depends on SQLite's types or date functions must be revised. Keeping queries portable and schema changes in migration scripts limits that cost. If the team already expects one of these triggers soon, starting with PostgreSQL avoids the migration altogether.\n\n## What would make us switch to PostgreSQL?\n\nSwitch when SQLite's design conflicts with something the app needs, not when the app merely grows. Data size or user count alone is rarely the reason for a small internal tool. This section assumes the app may start on SQLite and that the likeliest triggers are concurrent writes, several app servers, and access control or high availability. We have not measured the app, so treat the checks below as questions to answer, not findings.\n\n### Signals to check\n\nAny \"yes\" in the first table is enough to plan a switch, because no SQLite tuning removes the limit.\n\n| Signal | How to check it in our app |\n|---|---|\n| Several servers need the same database | Will the app, a worker or a scheduled job run on a different machine and open the same data? SQLite is a local file, and sharing it over a network filesystem risks locking failures and corruption. |\n| The database must enforce who sees what | Do we need separate database accounts, read-only access for some people, or per-row rules? SQLite has no users or grants; access is decided by file permissions and our own code. |\n| The service must survive losing its machine | Would restoring a backup onto a new server take longer, or lose more data, than the app's users can accept? SQLite has no built-in replication or failover. |\n\nPostgreSQL makes the last item possible but not automatic: we would still have to run a standby and a failover mechanism, or pay for a managed service that does.\n\nWrite contention is a matter of degree. SQLite allows one writer at a time per database file, so look for these symptoms:\n\n- `database is locked` (`SQLITE_BUSY`) errors appear in the logs in normal use.\n- Write requests slow down at busy times while reads stay fast.\n- Imports or batch jobs block users who are trying to save.\n\nBefore treating these as a trigger, try the cheap fixes:\n\n1. Enable write-ahead logging (`PRAGMA journal_mode=WAL`), so readers and the writer do not block each other.\n2. Set a `busy_timeout`, so a blocked write waits instead of failing at once.\n3. Keep transactions short: no network calls inside them, and large imports split into batches.\n4. Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that starts with a read and then writes can fail without waiting for the timeout.\n\nIf the symptoms persist after that, switch.\n\n### What a later migration would involve\n\n1. **Port the schema.** Choose real types for dates, booleans, decimals and JSON, and replace SQLite's rowid-based keys with identity columns.\n2. **Clean the data.** Unless tables are declared `STRICT`, SQLite accepts text in an integer column; PostgreSQL rejects it. Foreign keys may also have gone unchecked, since SQLite enforces them only when each connection turns them on.\n3. **Fix the queries.** Typical differences are date functions, case sensitivity of `LIKE`, and `GROUP BY` queries that select non-aggregated columns.\n4. **Copy and verify.** Load the data with a tool such as pgloader or our own script, reset the sequences, then compare row counts and spot-check key tables.\n5. **Set up operations.** Provision the server, credentials, connection pooling, backups and monitoring.\n6. **Cut over.** Rehearse on a copy, then stop writes, run the final copy, switch the connection setting and keep the SQLite file as a fallback. Once users write to PostgreSQL, going back means losing or re-entering those changes.\n\nFor a small internal app, a short planned outage is probably acceptable (assumption: to confirm with its users). That avoids the hardest part of many migrations, keeping two databases in sync.\n\n### How to keep it cheap\n\nThese habits cost little if adopted from the first commit:\n\n- Put database access behind one module, ORM or query builder, and read the connection string from configuration.\n- Manage every schema change with a migration tool that supports both databases.\n- Declare tables `STRICT` where our tooling allows it, and run `PRAGMA foreign_keys=ON` on every connection.\n- Store timestamps in UTC in one consistent format, and money as integer minor units.\n- Isolate SQLite-specific SQL, and mark it so it is easy to find.\n- Run the test suite against PostgreSQL in CI, at least periodically, so incompatibilities surface early.\n\nIf we already expect a \"yes\" in the table within the first few months, starting on PostgreSQL is simpler than planning a migration. Otherwise, start on SQLite and review these signals whenever the deployment changes or lock errors appear.\n\n## Conclusion\n\nSQLite is enough while the app runs on one server with a persistent disk, few requests write at the same moment, and only the app needs to reach the data. In return for having no database server to run, we accept that the app and its data share one machine, with no built-in replication or failover. Backups still have to be scheduled, stored on another machine and test-restored.\n\nThree needs justify planning a switch to PostgreSQL on their own, because no SQLite tuning removes the limit: several servers using the same database, access rules enforced by the database itself, and a service that must survive losing its machine. For the last, PostgreSQL also needs a standby and a failover mechanism, or a managed service that provides them. Write contention is a matter of degree: switch only if lock errors or slow writes persist after enabling WAL mode, setting a busy timeout, keeping transactions short and using `BEGIN IMMEDIATE` for transactions that will write. Growth in data size or user count alone is rarely a reason.\n\nIf we already expect one of those three needs within the first few months, we should start on PostgreSQL and avoid the migration. Otherwise, we should start on SQLite, keep queries portable and schema changes in migration scripts, and review the signals whenever the deployment changes or lock errors appear. This recommendation holds only if the assumptions about workload and priorities are confirmed for our app.\n\n## Appendix: reviewer notes\n\n### When is SQLite enough?\n\n- Minor: \"modest traffic\" is named as a condition but, unlike the other conditions, never explained; one sentence saying reads are rarely the limit and writes matter more would help.\n- Minor: in the gains/limits table, rows 3 and 4 pair unrelated items (easy copying / no replication; no network round trip / one writer), although the header \"The limit that comes with it\" implies a direct link.\n- Minor: the table calls the file \"easy to copy\", while the next paragraph warns against plain copies of a live file; a short qualifier in the table would avoid the apparent contradiction.\n\n### What would make us switch to PostgreSQL?\n\n- \"Any 'yes' in the first table\": there is only one table, so say \"the table below\".\n- \"If the symptoms persist after that, switch\": optionally add a rough threshold (e.g. lock errors recurring weekly) so the three developers judge it the same way.\n- STRICT tables have no date, boolean or decimal types: optionally say so, since the migration step on real types still applies to them.\n",
+  "root.1/draft.md": "SQLite is enough when the app runs on one server, traffic is modest, and few requests write at the same moment. Under those conditions a single database file can serve the whole app, and the team has no database server to run. If any of them stops holding, PostgreSQL becomes the safer choice.\n\nThis section rests on two assumptions, which the team should confirm:\n\n- **Workload:** the app runs on a single server, with modest traffic and few simultaneous writes.\n- **Priorities:** the team values low operational effort over features it does not yet need.\n\n### Conditions to check\n\n**One server.** SQLite is a library that runs inside the application process and reads and writes a local file. Several processes on the same machine can share that file, but several machines should not: file locking over network filesystems is often unreliable, and write-ahead logging (WAL) mode does not work across hosts. The disk must also be persistent, which matters if the app is deployed in containers.\n\n**Few simultaneous writes.** SQLite allows one writer at a time per database file. In WAL mode, readers continue while a write is in progress, but a second writer has to wait. With short transactions, each wait is typically brief, so occasional form submissions and status updates fit well. Long write transactions, bulk imports during working hours, or many background jobs writing constantly do not.\n\n**Simple access needs.** Only the app needs to reach the data. SQLite has no network access and no user accounts or roles of its own; anyone who can read the file can read everything in it. If reporting tools or other services must connect directly, that points to PostgreSQL.\n\n### What the team gains and gives up\n\n| Without a database server | The limit that comes with it |\n|---|---|\n| No service to install, patch, monitor or tune | The app and its data share one machine; if it fails, both are down |\n| No connection settings, credentials or pool to manage | Access control relies on file permissions and the app itself |\n| The database is one main file, easy to copy into development and tests | No built-in replication or failover |\n| Queries avoid a network round trip | Only one write proceeds at a time |\n\nLow effort does not mean none. Backups still need to be scheduled, stored on another machine and test-restored. They should use SQLite's online backup API or `VACUUM INTO`, because a plain copy of a live database file can be inconsistent.\n\n### Settings to adopt from the start\n\n- **Turn on WAL mode** (`PRAGMA journal_mode=WAL`), so reads and writes block each other less. The setting persists in the file.\n- **Set a busy timeout** on each connection (for example, `PRAGMA busy_timeout=5000`), so a waiting writer retries instead of failing immediately with `SQLITE_BUSY`.\n- **Enable foreign keys** on each connection (`PRAGMA foreign_keys=ON`); enforcement is normally off by default.\n- **Consider `STRICT` tables** (SQLite 3.37 or later), since ordinary tables accept values that do not match the declared column type.\n- **Keep write transactions short**, with no external calls inside them.\n\n### When it stops being enough\n\nThe team should plan a move to PostgreSQL when any of these appears:\n\n- the app needs a second server, for load or availability;\n- `SQLITE_BUSY` errors or write delays persist despite the settings above;\n- other systems or people need direct, separately controlled access to the data;\n- losing the changes made since the last backup is no longer acceptable.\n\nMoving later takes work: the data must be migrated, and SQL that depends on SQLite's types or date functions must be revised. Keeping queries portable and schema changes in migration scripts limits that cost. If the team already expects one of these triggers soon, starting with PostgreSQL avoids the migration altogether.\n",
+  "root.2/draft.md": "Switch when SQLite's design conflicts with something the app needs, not when the app merely grows. Data size or user count alone is rarely the reason for a small internal tool. This section assumes the app may start on SQLite and that the likeliest triggers are concurrent writes, several app servers, and access control or high availability. We have not measured the app, so treat the checks below as questions to answer, not findings.\n\n### Signals to check\n\nAny \"yes\" in the first table is enough to plan a switch, because no SQLite tuning removes the limit.\n\n| Signal | How to check it in our app |\n|---|---|\n| Several servers need the same database | Will the app, a worker or a scheduled job run on a different machine and open the same data? SQLite is a local file, and sharing it over a network filesystem risks locking failures and corruption. |\n| The database must enforce who sees what | Do we need separate database accounts, read-only access for some people, or per-row rules? SQLite has no users or grants; access is decided by file permissions and our own code. |\n| The service must survive losing its machine | Would restoring a backup onto a new server take longer, or lose more data, than the app's users can accept? SQLite has no built-in replication or failover. |\n\nPostgreSQL makes the last item possible but not automatic: we would still have to run a standby and a failover mechanism, or pay for a managed service that does.\n\nWrite contention is a matter of degree. SQLite allows one writer at a time per database file, so look for these symptoms:\n\n- `database is locked` (`SQLITE_BUSY`) errors appear in the logs in normal use.\n- Write requests slow down at busy times while reads stay fast.\n- Imports or batch jobs block users who are trying to save.\n\nBefore treating these as a trigger, try the cheap fixes:\n\n1. Enable write-ahead logging (`PRAGMA journal_mode=WAL`), so readers and the writer do not block each other.\n2. Set a `busy_timeout`, so a blocked write waits instead of failing at once.\n3. Keep transactions short: no network calls inside them, and large imports split into batches.\n4. Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that starts with a read and then writes can fail without waiting for the timeout.\n\nIf the symptoms persist after that, switch.\n\n### What a later migration would involve\n\n1. **Port the schema.** Choose real types for dates, booleans, decimals and JSON, and replace SQLite's rowid-based keys with identity columns.\n2. **Clean the data.** Unless tables are declared `STRICT`, SQLite accepts text in an integer column; PostgreSQL rejects it. Foreign keys may also have gone unchecked, since SQLite enforces them only when each connection turns them on.\n3. **Fix the queries.** Typical differences are date functions, case sensitivity of `LIKE`, and `GROUP BY` queries that select non-aggregated columns.\n4. **Copy and verify.** Load the data with a tool such as pgloader or our own script, reset the sequences, then compare row counts and spot-check key tables.\n5. **Set up operations.** Provision the server, credentials, connection pooling, backups and monitoring.\n6. **Cut over.** Rehearse on a copy, then stop writes, run the final copy, switch the connection setting and keep the SQLite file as a fallback. Once users write to PostgreSQL, going back means losing or re-entering those changes.\n\nFor a small internal app, a short planned outage is probably acceptable (assumption: to confirm with its users). That avoids the hardest part of many migrations, keeping two databases in sync.\n\n### How to keep it cheap\n\nThese habits cost little if adopted from the first commit:\n\n- Put database access behind one module, ORM or query builder, and read the connection string from configuration.\n- Manage every schema change with a migration tool that supports both databases.\n- Declare tables `STRICT` where our tooling allows it, and run `PRAGMA foreign_keys=ON` on every connection.\n- Store timestamps in UTC in one consistent format, and money as integer minor units.\n- Isolate SQLite-specific SQL, and mark it so it is easy to find.\n- Run the test suite against PostgreSQL in CI, at least periodically, so incompatibilities surface early.\n\nIf we already expect a \"yes\" in the table within the first few months, starting on PostgreSQL is simpler than planning a migration. Otherwise, start on SQLite and review these signals whenever the deployment changes or lock errors appear.\n",
+  "shared/sections/1.md": "SQLite is enough when the app runs on one server, traffic is modest, and few requests write at the same moment. Under those conditions a single database file can serve the whole app, and the team has no database server to run. If any of them stops holding, PostgreSQL becomes the safer choice.\n\nThis section rests on two assumptions, which the team should confirm:\n\n- **Workload:** the app runs on a single server, with modest traffic and few simultaneous writes.\n- **Priorities:** the team values low operational effort over features it does not yet need.\n\n### Conditions to check\n\n**One server.** SQLite is a library that runs inside the application process and reads and writes a local file. Several processes on the same machine can share that file, but several machines should not: file locking over network filesystems is often unreliable, and write-ahead logging (WAL) mode does not work across hosts. The disk must also be persistent, which matters if the app is deployed in containers.\n\n**Few simultaneous writes.** SQLite allows one writer at a time per database file. In WAL mode, readers continue while a write is in progress, but a second writer has to wait. With short transactions, each wait is typically brief, so occasional form submissions and status updates fit well. Long write transactions, bulk imports during working hours, or many background jobs writing constantly do not.\n\n**Simple access needs.** Only the app needs to reach the data. SQLite has no network access and no user accounts or roles of its own; anyone who can read the file can read everything in it. If reporting tools or other services must connect directly, that points to PostgreSQL.\n\n### What the team gains and gives up\n\n| Without a database server | The limit that comes with it |\n|---|---|\n| No service to install, patch, monitor or tune | The app and its data share one machine; if it fails, both are down |\n| No connection settings, credentials or pool to manage | Access control relies on file permissions and the app itself |\n| The database is one main file, easy to copy into development and tests | No built-in replication or failover |\n| Queries avoid a network round trip | Only one write proceeds at a time |\n\nLow effort does not mean none. Backups still need to be scheduled, stored on another machine and test-restored. They should use SQLite's online backup API or `VACUUM INTO`, because a plain copy of a live database file can be inconsistent.\n\n### Settings to adopt from the start\n\n- **Turn on WAL mode** (`PRAGMA journal_mode=WAL`), so reads and writes block each other less. The setting persists in the file.\n- **Set a busy timeout** on each connection (for example, `PRAGMA busy_timeout=5000`), so a waiting writer retries instead of failing immediately with `SQLITE_BUSY`.\n- **Enable foreign keys** on each connection (`PRAGMA foreign_keys=ON`); enforcement is normally off by default.\n- **Consider `STRICT` tables** (SQLite 3.37 or later), since ordinary tables accept values that do not match the declared column type.\n- **Keep write transactions short**, with no external calls inside them.\n\n### When it stops being enough\n\nThe team should plan a move to PostgreSQL when any of these appears:\n\n- the app needs a second server, for load or availability;\n- `SQLITE_BUSY` errors or write delays persist despite the settings above;\n- other systems or people need direct, separately controlled access to the data;\n- losing the changes made since the last backup is no longer acceptable.\n\nMoving later takes work: the data must be migrated, and SQL that depends on SQLite's types or date functions must be revised. Keeping queries portable and schema changes in migration scripts limits that cost. If the team already expects one of these triggers soon, starting with PostgreSQL avoids the migration altogether.\n",
+  "shared/sections/1.notes.md": "Minor: \"modest traffic\" is named as a condition but, unlike the other conditions, never explained; one sentence saying reads are rarely the limit and writes matter more would help.\nMinor: in the gains/limits table, rows 3 and 4 pair unrelated items (easy copying / no replication; no network round trip / one writer), although the header \"The limit that comes with it\" implies a direct link.\nMinor: the table calls the file \"easy to copy\", while the next paragraph warns against plain copies of a live file; a short qualifier in the table would avoid the apparent contradiction.",
+  "shared/sections/2.md": "Switch when SQLite's design conflicts with something the app needs, not when the app merely grows. Data size or user count alone is rarely the reason for a small internal tool. This section assumes the app may start on SQLite and that the likeliest triggers are concurrent writes, several app servers, and access control or high availability. We have not measured the app, so treat the checks below as questions to answer, not findings.\n\n### Signals to check\n\nAny \"yes\" in the first table is enough to plan a switch, because no SQLite tuning removes the limit.\n\n| Signal | How to check it in our app |\n|---|---|\n| Several servers need the same database | Will the app, a worker or a scheduled job run on a different machine and open the same data? SQLite is a local file, and sharing it over a network filesystem risks locking failures and corruption. |\n| The database must enforce who sees what | Do we need separate database accounts, read-only access for some people, or per-row rules? SQLite has no users or grants; access is decided by file permissions and our own code. |\n| The service must survive losing its machine | Would restoring a backup onto a new server take longer, or lose more data, than the app's users can accept? SQLite has no built-in replication or failover. |\n\nPostgreSQL makes the last item possible but not automatic: we would still have to run a standby and a failover mechanism, or pay for a managed service that does.\n\nWrite contention is a matter of degree. SQLite allows one writer at a time per database file, so look for these symptoms:\n\n- `database is locked` (`SQLITE_BUSY`) errors appear in the logs in normal use.\n- Write requests slow down at busy times while reads stay fast.\n- Imports or batch jobs block users who are trying to save.\n\nBefore treating these as a trigger, try the cheap fixes:\n\n1. Enable write-ahead logging (`PRAGMA journal_mode=WAL`), so readers and the writer do not block each other.\n2. Set a `busy_timeout`, so a blocked write waits instead of failing at once.\n3. Keep transactions short: no network calls inside them, and large imports split into batches.\n4. Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that starts with a read and then writes can fail without waiting for the timeout.\n\nIf the symptoms persist after that, switch.\n\n### What a later migration would involve\n\n1. **Port the schema.** Choose real types for dates, booleans, decimals and JSON, and replace SQLite's rowid-based keys with identity columns.\n2. **Clean the data.** Unless tables are declared `STRICT`, SQLite accepts text in an integer column; PostgreSQL rejects it. Foreign keys may also have gone unchecked, since SQLite enforces them only when each connection turns them on.\n3. **Fix the queries.** Typical differences are date functions, case sensitivity of `LIKE`, and `GROUP BY` queries that select non-aggregated columns.\n4. **Copy and verify.** Load the data with a tool such as pgloader or our own script, reset the sequences, then compare row counts and spot-check key tables.\n5. **Set up operations.** Provision the server, credentials, connection pooling, backups and monitoring.\n6. **Cut over.** Rehearse on a copy, then stop writes, run the final copy, switch the connection setting and keep the SQLite file as a fallback. Once users write to PostgreSQL, going back means losing or re-entering those changes.\n\nFor a small internal app, a short planned outage is probably acceptable (assumption: to confirm with its users). That avoids the hardest part of many migrations, keeping two databases in sync.\n\n### How to keep it cheap\n\nThese habits cost little if adopted from the first commit:\n\n- Put database access behind one module, ORM or query builder, and read the connection string from configuration.\n- Manage every schema change with a migration tool that supports both databases.\n- Declare tables `STRICT` where our tooling allows it, and run `PRAGMA foreign_keys=ON` on every connection.\n- Store timestamps in UTC in one consistent format, and money as integer minor units.\n- Isolate SQLite-specific SQL, and mark it so it is easy to find.\n- Run the test suite against PostgreSQL in CI, at least periodically, so incompatibilities surface early.\n\nIf we already expect a \"yes\" in the table within the first few months, starting on PostgreSQL is simpler than planning a migration. Otherwise, start on SQLite and review these signals whenever the deployment changes or lock errors appear.\n",
+  "shared/sections/2.notes.md": "\"Any 'yes' in the first table\": there is only one table, so say \"the table below\".\n\"If the symptoms persist after that, switch\": optionally add a rough threshold (e.g. lock errors recurring weekly) so the three developers judge it the same way.\nSTRICT tables have no date, boolean or decimal types: optionally say so, since the migration step on real types still applies to them."
+ },
+ "vars": {
+  "brief": {
+   "subject": "Choosing between SQLite and PostgreSQL for a small internal web app",
+   "audience": "a team of three backend developers",
+   "questions": [
+    "When is SQLite enough?",
+    "What would make us switch to PostgreSQL?"
+   ]
+  },
+  "note": "",
+  "plan": {
+   "title": "Choosing between SQLite and PostgreSQL for a small internal web app",
+   "sections": [
+    {
+     "heading": "When is SQLite enough?",
+     "bullets": [
+      "Describes the conditions under which SQLite suits a small internal web app, written for a team of three backend developers.",
+      "Assumption: the app runs on a single server with modest traffic and few simultaneous writes, so one database file can serve it.",
+      "Assumption: the team values low operational effort, so the section weighs having no database server to run against the limits that come with it."
+     ]
+    },
+    {
+     "heading": "What would make us switch to PostgreSQL?",
+     "bullets": [
+      "Lists the signals that should trigger a switch, phrased so the three developers can check them against their own app.",
+      "Assumption: the likely triggers are many concurrent writes, several app servers sharing one database, and a need for finer access control or high availability.",
+      "Assumption: the app may start on SQLite, so the section also covers what a later migration would involve and how to keep it cheap."
+     ]
+    }
+   ]
+  },
+  "lastOutline": "# Choosing between SQLite and PostgreSQL for a small internal web app\n\n## When is SQLite enough?\n\n- Describes the conditions under which SQLite suits a small internal web app, written for a team of three backend developers.\n- Assumption: the app runs on a single server with modest traffic and few simultaneous writes, so one database file can serve it.\n- Assumption: the team values low operational effort, so the section weighs having no database server to run against the limits that come with it.\n\n## What would make us switch to PostgreSQL?\n\n- Lists the signals that should trigger a switch, phrased so the three developers can check them against their own app.\n- Assumption: the likely triggers are many concurrent writes, several app servers sharing one database, and a need for finer access control or high availability.\n- Assumption: the app may start on SQLite, so the section also covers what a later migration would involve and how to keep it cheap.\n",
+  "feedback": "",
+  "pending": [
+   "section-1-r1",
+   "section-2-r1"
+  ],
+  "collected": "round-1",
+  "assembled": "round-1",
+  "decision": "approve"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the report cover? Give the subject, the audience and up to eight questions, one per line."
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve this outline, or reject it with your comments."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes: name the sections (1. When is SQLite enough?; 2. What would make us switch to PostgreSQL?) and say what to change."
+  }
+ ],
+ "errors": []
+}
