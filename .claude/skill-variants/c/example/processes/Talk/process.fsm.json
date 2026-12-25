@@ -1,0 +1,194 @@
+{
+  "key": "Talk",
+  "roles": ["speaker", "chair", "committee", "writer", "organiser"],
+  "description": "Take a talk proposal through selection and the speaker's reply to a slot in the programme.",
+  "outcome": "The talk has a slot and blurb.md names its level; or the speaker withdrew, the chair or committee declined, the speaker did not confirm in time, the organiser cancelled, or the blurb failed.",
+  "transitions": [
+    ["", "*", "Propose"],
+    ["Propose", "submitted", "Selection"],
+    ["Propose", "unusable", "Propose"],
+    ["Propose", "withdrawn", ""],
+    ["Selection", "sendBack", "Propose"],
+    ["Selection", "accepted", "Blurb"],
+    ["Selection", "decline", ""],
+    ["Blurb", "written", "Confirm"],
+    ["Blurb", "revise", "Blurb"],
+    ["Blurb", "checkFailed", ""],
+    ["Blurb", "failed", ""],
+    ["Blurb", "timedOut", ""],
+    ["Confirm", "confirmed", "Schedule"],
+    ["Confirm", "expired", ""],
+    ["Confirm", "withdrawn", ""],
+    ["Schedule", "scheduled", ""],
+    ["Schedule", "cancelled", ""]
+  ],
+  "states": [
+    {
+      "key": "Propose",
+      "roles": ["speaker"],
+      "description": "Ask the speaker for the talk's title, abstract and length.",
+      "outcome": "proposal names a title, an abstract and a length in minutes.",
+      "events": {
+        "submitted": "The speaker submitted a proposal with a title.",
+        "unusable": "The speaker submitted a title of spaces only.",
+        "withdrawn": "The speaker declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {"name": "proposal", "required": false},
+          {"name": "note", "required": false},
+          {"name": "status", "required": false}
+        ]
+      },
+      "asks": {
+        "abstract": {
+          "kind": "questions",
+          "addressee": {"roles": ["speaker"]},
+          "message": "What is your talk about?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "title": {"type": "string", "minLength": 1},
+              "abstract": {"type": "string", "minLength": 1},
+              "minutes": {"type": "integer", "minimum": 5, "maximum": 90}
+            },
+            "required": ["title", "abstract", "minutes"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Selection",
+      "description": "Get every acceptance the talk's length needs.",
+      "outcome": "The chair accepted the proposal, and the committee too when it is above 30 minutes; or one of them declined, or the chair asked a question.",
+      "transitions": [
+        ["", "*", "Chair"],
+        ["Chair", "accept", "Length"],
+        ["Chair", "decline", ""],
+        ["Chair", "sendBack", ""],
+        ["Length", "short", "Accepted"],
+        ["Length", "long", "Committee"],
+        ["Committee", "accept", "Accepted"],
+        ["Committee", "decline", ""],
+        ["Accepted", "accepted", ""]
+      ],
+      "states": [
+        {
+          "key": "Chair",
+          "roles": ["chair"],
+          "description": "Ask the chair to accept, decline or send the proposal back with a question.",
+          "outcome": "chairDecision is accept, decline or sendBack; a send-back carries its question.",
+          "inputs": {"variables": [{"name": "proposal"}]},
+          "events": {
+            "accept": "The chair accepted the proposal.",
+            "decline": "The chair did not accept the proposal.",
+            "sendBack": "The chair asked the speaker a question."
+          },
+          "outputs": {
+            "variables": [
+              {"name": "chairDecision", "required": false},
+              {"name": "question", "required": false},
+              {"name": "status", "required": false}
+            ]
+          },
+          "asks": {
+            "review": {
+              "kind": "questions",
+              "addressee": {"roles": ["chair"]},
+              "message": "Accept, decline, or send back with a question.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {"type": "string", "enum": ["accept", "decline", "sendBack"]},
+                  "question": {"type": "string"}
+                },
+                "required": ["decision"]
+              }
+            }
+          }
+        },
+        {
+          "key": "Length",
+          "description": "Route by length: the committee above 30 minutes.",
+          "outcome": "The proposal's length is known to be above or at most 30 minutes.",
+          "inputs": {"variables": [{"name": "proposal"}]},
+          "events": {"short": "The length read at most 30 minutes.", "long": "The length read above 30 minutes."},
+          "outputs": {"variables": [{"name": "route", "required": false}]}
+        },
+        {
+          "key": "Committee",
+          "roles": ["committee"],
+          "description": "Ask the committee to approve the long talk.",
+          "outcome": "committeeDecision is approve or reject.",
+          "inputs": {"variables": [{"name": "proposal"}]},
+          "events": {"accept": "The committee approved the talk.", "decline": "The committee did not approve the talk."},
+          "outputs": {"variables": [{"name": "committeeDecision", "required": false}, {"name": "status", "required": false}]},
+          "asks": {
+            "committee": {"kind": "approval", "addressee": {"roles": ["committee"]}, "message": "Approve this long talk?"}
+          }
+        },
+        {
+          "key": "Accepted",
+          "description": "Record the acceptance and go on to the blurb.",
+          "outcome": "Every acceptance the length needs was given, and tries is 0.",
+          "events": {"accepted": "The check found every acceptance the length needs."},
+          "outputs": {"variables": [{"name": "tries", "required": false}]}
+        }
+      ]
+    },
+    {
+      "key": "Blurb",
+      "roles": ["writer"],
+      "description": "Write the programme blurb for the accepted talk.",
+      "outcome": "blurb.md holds one paragraph without headings and a line Level: beginner or Level: advanced; level holds the same word.",
+      "timeout": "10m",
+      "agent": {"tools": ["read_data", "Read", "Write"]},
+      "inputs": {"variables": [{"name": "proposal"}]},
+      "events": {
+        "written": "The writer's blurb passed the check.",
+        "revise": "The check found the blurb breaking its format and sent it back.",
+        "checkFailed": "The check found the blurb breaking its format a third time."
+      },
+      "outputs": {
+        "files": [{"path": "blurb.md", "description": "One paragraph, then the Level line."}],
+        "variables": [{"name": "level", "description": "beginner or advanced."}]
+      }
+    },
+    {
+      "key": "Confirm",
+      "roles": ["speaker"],
+      "description": "Ask the speaker to confirm the talk within the reply window.",
+      "outcome": "The speaker confirmed, withdrew, or let the reply window pass.",
+      "inputs": {"variables": [{"name": "replyWindowMs"}], "files": [{"path": "blurb.md"}]},
+      "events": {
+        "confirmed": "The speaker confirmed the talk.",
+        "withdrawn": "The speaker did not confirm the talk.",
+        "expired": "The clock passed the reply window."
+      },
+      "outputs": {"variables": [{"name": "status", "required": false}]},
+      "asks": {
+        "confirm": {
+          "kind": "approval",
+          "addressee": {"roles": ["speaker"]},
+          "message": "Your talk is accepted. Confirm you will give it?"
+        }
+      }
+    },
+    {
+      "key": "Schedule",
+      "roles": ["organiser"],
+      "description": "Ask the organiser for the talk's slot.",
+      "outcome": "slot names the talk's day and time.",
+      "events": {"scheduled": "The organiser gave a slot.", "cancelled": "The organiser declined the form."},
+      "outputs": {"variables": [{"name": "slot", "required": false}, {"name": "status", "required": false}]},
+      "asks": {
+        "slot": {
+          "kind": "questions",
+          "addressee": {"roles": ["organiser"]},
+          "message": "Which slot?",
+          "schema": {"type": "object", "properties": {"slot": {"type": "string", "minLength": 1}}, "required": ["slot"]}
+        }
+      }
+    }
+  ]
+}
