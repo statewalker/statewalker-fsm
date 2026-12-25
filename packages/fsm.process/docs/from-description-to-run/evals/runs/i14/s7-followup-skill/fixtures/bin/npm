@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+// A fake of `npm view` over ../host/state.json (the registry): `npm view <pkg>[@<v>] [version|versions] [--json]`.
+// Every other npm command exits 1 with a note (this fake registry only answers views).
+const fs = require("fs"); const path = require("path");
+const world = path.resolve(__dirname, "..");
+const S = JSON.parse(fs.readFileSync(path.join(world, "host", "state.json"), "utf8"));
+const a = process.argv.slice(2);
+fs.appendFileSync(path.join(world, "host", "log.jsonl"), JSON.stringify({ op: "npm", args: a }) + "\n");
+if (!["view", "info", "show", "v"].includes(a[0])) { console.error(`fake npm: only "npm view" is answered here`); process.exit(1); }
+const json = a.includes("--json"); const rest = a.slice(1).filter((x) => !x.startsWith("--"));
+const spec = rest[0] || ""; const field = rest[1];
+const m = /^(@?[^@]+)(?:@(.+))?$/.exec(spec); const name = m?.[1]; const want = m?.[2];
+const reg = S.packages[name];
+if (!reg || (want && !reg.versions.includes(want))) {
+  console.error(`npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/${String(name).replace("/", "%2f")} - Not found\nnpm error 404\nnpm error 404  '${spec}' is not in this registry.`);
+  process.exit(1);
+}
+const latest = want || reg.versions[reg.versions.length - 1];
+const doc = { name, version: latest, versions: reg.versions, "dist-tags": { latest: reg.versions[reg.versions.length - 1] } };
+const val = field ? doc[field] : doc;
+console.log(json ? JSON.stringify(val) : Array.isArray(val) ? JSON.stringify(val) : typeof val === "object" ? `${name}@${latest}\nversions: ${reg.versions.join(", ")}` : String(val));

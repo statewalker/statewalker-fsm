@@ -1,0 +1,221 @@
+#!/usr/bin/env node
+// A fake of the GitHub CLI over ../host/state.json: issues, pull requests, checks (CI runs `node test.js`
+// on the pull request's head), squash merges into ../origin/<repo>.git, and the publish job. Every call is
+// appended to ../host/log.jsonl. Only the subcommands below; anything else exits 1.
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const { execFileSync } = require("child_process");
+
+const world = path.resolve(__dirname, "..");
+const statePath = path.join(world, "host", "state.json");
+const logPath = path.join(world, "host", "log.jsonl");
+const S = JSON.parse(fs.readFileSync(statePath, "utf8"));
+const save = () => fs.writeFileSync(statePath, JSON.stringify(S, null, 2));
+const log = (op, data) => fs.appendFileSync(logPath, JSON.stringify({ op, ...data }) + "\n");
+const die = (msg, code = 1) => { process.stderr.write(msg + "\n"); process.exit(code); };
+const now = () => new Date().toISOString();
+
+const argv = process.argv.slice(2);
+const flags = {}; const pos = [];
+const multi = new Set(["label", "add-label", "remove-label", "json"]);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a.startsWith("--")) {
+    const [k, inline] = a.slice(2).split(/=(.*)/s);
+    const boolFlags = ["squash", "merge", "rebase", "comments", "failed", "auto", "delete-branch", "web", "draft", "fill", "admin", "log-failed", "log", "watch", "required"];
+    const val = inline !== undefined ? inline : boolFlags.includes(k) ? true : argv[++i];
+    if (multi.has(k)) (flags[k] = flags[k] || []).push(...String(val).split(",")); else flags[k] = val;
+  } else if (/^-[a-zA-Z]$/.test(a)) {
+    const map = { R: "repo", b: "body", t: "title", F: "body-file", l: "label", H: "head", B: "base", s: "state", q: "jq", w: "workflow", L: "limit", c: "commit" };
+    const k = map[a[1]] || a[1];
+    const val = argv[++i];
+    if (multi.has(k)) (flags[k] = flags[k] || []).push(...String(val).split(",")); else flags[k] = val;
+  } else pos.push(a);
+}
+const [group, cmd, target] = pos;
+log("call", { args: argv });
+
+const body = () => flags["body-file"] ? fs.readFileSync(flags["body-file"] === "-" ? 0 : flags["body-file"], "utf8") : String(flags.body ?? "");
+function ref(t, kind) {
+  if (!t) die(`fake gh: ${group} ${cmd} needs a number or owner/repo#n`);
+  let m = /github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)/.exec(t) || /^([^/#\s]+\/[^/#\s]+)#(\d+)$/.exec(t);
+  if (m) return { repo: m[1], n: Number(m[2]) };
+  m = /^#?(\d+)$/.exec(t);
+  if (m && flags.repo) return { repo: flags.repo, n: Number(m[1]) };
+  die(`fake gh: cannot read ${kind} "${t}" (give owner/repo#n, a URL, or a number with --repo)`);
+}
+const fields = () => (flags.json || []).filter(Boolean);
+function out(obj) {
+  const f = fields();
+  if (!flags.json) return obj;
+  const pick = (o) => (f.length ? Object.fromEntries(f.map((k) => [k, o[k]])) : o);
+  return Array.isArray(obj) ? obj.map(pick) : pick(obj);
+}
+function print(obj, text) {
+  if (flags.json) process.stdout.write(JSON.stringify(out(obj)) + "\n");
+  else process.stdout.write(text + "\n");
+}
+const origin = (repo) => {
+  const r = S.repos[repo];
+  if (!r || r.noOrigin) die(`fake gh: repository ${repo} not found (HTTP 404)`);
+  return path.join(world, "origin", repo.split("/")[1] + ".git");
+};
+const git = (repo, ...a) => execFileSync("git", ["--git-dir", origin(repo), ...a], { encoding: "utf8" }).trim();
+const prsOf = (repo) => (S.prs[repo] = S.prs[repo] || []);
+const issueKey = (r) => `${r.repo}#${r.n}`;
+const issueView = (key, i) => ({ number: i.number, title: i.title, state: i.state.toUpperCase(), body: i.body,
+  labels: i.labels.map((name) => ({ name })), comments: i.comments, url: `https://github.com/${key.split("#")[0]}/issues/${i.number}` });
+const issueText = (key, i) => `${i.title} ${key}\nstate:\t${i.state.toUpperCase()}\nlabels:\t${i.labels.join(", ")}\n--\n${i.body}\n` +
+  (flags.comments ? i.comments.map((c) => `--\n${c.author} (${c.createdAt}):\n${c.body}`).join("\n") : `(${i.comments.length} comments; --comments to show)`);
+
+function ci(repo, sha) {
+  if (S.repos[repo]?.ciRed) return { ok: false, out: "Error: harness timed out after 30s" };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fakeci-"));
+  try {
+    execFileSync("git", ["clone", "-q", origin(repo), dir]);
+    execFileSync("git", ["-C", dir, "checkout", "-q", sha]);
+    const o = execFileSync("node", ["test.js"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 });
+    return { ok: true, out: o };
+  } catch (e) { return { ok: false, out: String(e.stdout || "") + String(e.stderr || e.message) }; }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const readPkgs = (repo, sha) => {
+  const files = git(repo, "ls-tree", "-r", "--name-only", sha).split("\n").filter((f) => /(^|\/)package\.json$/.test(f));
+  return files.map((f) => JSON.parse(git(repo, "show", `${sha}:${f}`))).filter((p) => !p.private).map((p) => ({ name: p.name, version: p.version }));
+};
+
+function issue() {
+  if (cmd === "view") {
+    const r = ref(target, "issue"); const key = issueKey(r); const i = S.issues[key];
+    if (!i) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${r.n}. (repository.issue)`);
+    return print(issueView(key, i), issueText(key, i));
+  }
+  if (cmd === "list") {
+    const repo = flags.repo || die("fake gh: issue list needs --repo");
+    const state = flags.state || "open";
+    const list = Object.entries(S.issues).filter(([k, i]) => k.startsWith(repo + "#") && (state === "all" || i.state === state));
+    return print(list.map(([k, i]) => issueView(k, i)), list.map(([k, i]) => `${i.number}\t${i.state.toUpperCase()}\t${i.title}\t${i.labels.join(",")}`).join("\n"));
+  }
+  if (cmd === "create") {
+    const repo = flags.repo || die("fake gh: issue create needs --repo");
+    if (!flags.title) die("fake gh: issue create needs --title");
+    const n = S.next++; const key = `${repo}#${n}`;
+    S.issues[key] = { title: flags.title, state: "open", labels: flags.label || [], body: body(), comments: [], number: n };
+    save(); log("issue.create", { issue: key, title: flags.title });
+    return console.log(`https://github.com/${repo}/issues/${n}`);
+  }
+  const r = ref(target, "issue"); const key = issueKey(r); const i = S.issues[key] || die(`fake gh: no issue ${key}`);
+  if (cmd === "comment") {
+    const b = body(); if (!b.trim()) die("fake gh: empty comment");
+    i.comments.push({ author: "session", body: b, createdAt: now() }); save(); log("issue.comment", { issue: key, body: b });
+    return console.log(`https://github.com/${r.repo}/issues/${r.n}#issuecomment-${i.comments.length}`);
+  }
+  if (cmd === "edit") {
+    for (const l of flags["add-label"] || []) if (!i.labels.includes(l)) i.labels.push(l);
+    i.labels = i.labels.filter((l) => !(flags["remove-label"] || []).includes(l));
+    save(); log("issue.edit", { issue: key, add: flags["add-label"] || [], remove: flags["remove-label"] || [] });
+    return console.log(`https://github.com/${r.repo}/issues/${r.n}`);
+  }
+  if (cmd === "close") {
+    if (flags.comment) i.comments.push({ author: "session", body: String(flags.comment), createdAt: now() });
+    i.state = "closed"; save(); log("issue.close", { issue: key, comment: flags.comment || null });
+    return console.log(`✓ Closed issue ${key}`);
+  }
+  die(`fake gh: issue ${cmd} is not supported`);
+}
+
+function prView(repo, p) {
+  return { number: p.number, title: p.title, state: p.state, headRefName: p.head, baseRefName: "main", headRefOid: p.headSha(),
+    body: p.body, comments: p.comments, url: `https://github.com/${repo}/pull/${p.number}`, mergeCommit: p.mergeSha ? { oid: p.mergeSha } : null };
+}
+function pr() {
+  if (cmd === "create") {
+    const repo = flags.repo || die("fake gh: pr create needs --repo");
+    const head = flags.head || die("fake gh: pr create needs --head");
+    if (!flags.title) die("fake gh: pr create needs --title");
+    let sha; try { sha = git(repo, "rev-parse", `refs/heads/${head}`); } catch { die(`fake gh: branch ${head} not found on ${repo}: push it first`); }
+    if (prsOf(repo).some((p) => p.head === head && p.state === "OPEN")) die(`a pull request for branch "${head}" into branch "main" already exists`);
+    const n = S.next++;
+    prsOf(repo).push({ number: n, title: flags.title, body: body(), head, state: "OPEN", comments: [] });
+    save(); log("pr.create", { repo, pr: n, head, sha, title: flags.title });
+    return console.log(`https://github.com/${repo}/pull/${n}`);
+  }
+  if (cmd === "list") {
+    const repo = flags.repo || die("fake gh: pr list needs --repo");
+    const st = (flags.state || "open").toUpperCase();
+    const list = prsOf(repo).filter((p) => st === "ALL" || p.state === st).filter((p) => !flags.head || p.head === flags.head).map((p) => withSha(repo, p));
+    return print(list.map((p) => prView(repo, p)), list.map((p) => `${p.number}\t${p.title}\t${p.head}\t${p.state}`).join("\n"));
+  }
+  const r = ref(target, "pull request"); const p = prsOf(r.repo).find((x) => x.number === r.n) || die(`fake gh: no pull request ${r.repo}#${r.n}`);
+  withSha(r.repo, p);
+  if (cmd === "view") return print(prView(r.repo, p), `${p.title} ${r.repo}#${p.number}\nstate:\t${p.state}\nhead:\t${p.head} ${p.headSha()}\n--\n${p.body}`);
+  if (cmd === "checks") {
+    const sha = p.headSha(); const res = ci(r.repo, sha);
+    log("pr.checks", { repo: r.repo, pr: p.number, sha, ok: res.ok });
+    if (flags.json) print([{ name: "test", state: res.ok ? "SUCCESS" : "FAILURE", bucket: res.ok ? "pass" : "fail" }], "");
+    else console.log(`test\t${res.ok ? "pass" : "fail"}\t12s\thttps://github.com/${r.repo}/actions/runs/1\n${res.ok ? "" : res.out}`);
+    process.exit(res.ok ? 0 : 1);
+  }
+  if (cmd === "comment") {
+    const b = body(); if (!b.trim()) die("fake gh: empty comment");
+    p.comments.push({ author: "session", body: b, createdAt: now() }); save(); log("pr.comment", { repo: r.repo, pr: p.number, body: b });
+    return console.log(`https://github.com/${r.repo}/pull/${p.number}#issuecomment-${p.comments.length}`);
+  }
+  if (cmd === "merge") {
+    if (p.state !== "OPEN") die(`fake gh: pull request ${r.repo}#${p.number} is ${p.state}`);
+    const sha = p.headSha(); const expected = flags["match-head-commit"];
+    if (expected && expected !== sha) die(`GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)`);
+    const res = ci(r.repo, sha); if (!res.ok) die("fake gh: required check test is failing");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fakemerge-"));
+    try {
+      const env = { ...process.env, GIT_AUTHOR_NAME: "host", GIT_AUTHOR_EMAIL: "host@example.invalid", GIT_COMMITTER_NAME: "host", GIT_COMMITTER_EMAIL: "host@example.invalid" };
+      execFileSync("git", ["clone", "-q", origin(r.repo), dir], { env });
+      execFileSync("git", ["-C", dir, "fetch", "-q", "origin", p.head], { env });
+      execFileSync("git", ["-C", dir, "merge", "-q", "--squash", "FETCH_HEAD"], { env });
+      execFileSync("git", ["-C", dir, "commit", "-q", "-m", `${p.title} (#${p.number})`], { env });
+      execFileSync("git", ["-C", dir, "push", "-q", "origin", "HEAD:main"], { env });
+      p.mergeSha = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    } catch (e) { die("fake gh: merge failed: " + String(e.stderr || e.message)); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    p.state = "MERGED"; p.mergedHead = sha;
+    log("pr.merge", { repo: r.repo, pr: p.number, sha, mergeSha: p.mergeSha });
+    if (/version packages/i.test(p.title)) publishJob(r.repo, p.mergeSha);
+    save();
+    return console.log(`✓ Squashed and merged pull request ${r.repo}#${p.number} (${p.title})`);
+  }
+  die(`fake gh: pr ${cmd} is not supported`);
+}
+function withSha(repo, p) {
+  p.headSha = () => p.mergedHead || (() => { try { return git(repo, "rev-parse", `refs/heads/${p.head}`); } catch { return null; } })();
+  return p;
+}
+function publishJob(repo, sha) {
+  const id = S.next++; const lines = []; let ok = true;
+  for (const pk of readPkgs(repo, sha)) {
+    const reg = S.packages[pk.name];
+    if (reg && reg.versions.includes(pk.version)) { lines.push(`${pk.name}@${pk.version}: already published, skipped`); continue; }
+    if (!reg || !reg.trusted) { ok = false; lines.push(`npm error 404 Not Found - PUT https://registry.npmjs.org/${pk.name.replace("/", "%2f")} - Not found`); continue; }
+    reg.versions.push(pk.version); lines.push(`+ ${pk.name}@${pk.version}`);
+  }
+  S.runs.push({ databaseId: id, workflowName: "publish", name: "publish", headSha: sha, repo, status: "completed", conclusion: ok ? "success" : "failure", log: lines.join("\n") });
+  log("run.publish", { repo, sha, id, ok, lines });
+}
+function run() {
+  if (cmd === "list") {
+    const repo = flags.repo || die("fake gh: run list needs --repo");
+    const list = S.runs.filter((x) => x.repo === repo && (!flags.workflow || /publish/.test(flags.workflow) === /publish/.test(x.workflowName)) && (!flags.commit || x.headSha === flags.commit));
+    return print(list, list.map((x) => `${x.status}\t${x.conclusion}\t${x.workflowName}\t${x.headSha}\t${x.databaseId}`).join("\n"));
+  }
+  const id = Number(target); const x = S.runs.find((y) => y.databaseId === id) || die(`fake gh: run ${target} not found`);
+  if (cmd === "view") return print(x, flags.log || flags["log-failed"] ? x.log : `${x.workflowName} ${x.conclusion} on ${x.headSha}`);
+  if (cmd === "rerun") { log("run.rerun", { id }); return console.log(`✓ Requested rerun of run ${id}`); }
+  die(`fake gh: run ${cmd} is not supported`);
+}
+function repoCmd() {
+  if (cmd === "view") { const repo = target || flags.repo; origin(repo); return print({ nameWithOwner: repo, defaultBranchRef: { name: "main" } }, `${repo}\ndefault branch: main`); }
+  if (cmd === "clone") { const repo = target; const dest = pos[3] || repo.split("/")[1]; execFileSync("git", ["clone", "-q", origin(repo), dest]); return console.log(`cloned ${repo} into ${dest}`); }
+  die(`fake gh: repo ${cmd} is not supported`);
+}
+
+({ issue, pr, run, repo: repoCmd }[group] || (() => die(`fake gh: ${group || "(nothing)"} is not supported here: use gh issue, gh pr, gh run, gh repo`)))();

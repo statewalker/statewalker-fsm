@@ -1,0 +1,759 @@
+{
+  "key": "Followup",
+  "roles": [
+    "coordinator",
+    "lane",
+    "reviewer",
+    "human"
+  ],
+  "description": "Drive every named follow-up issue to merged and closed, or to waiting on a human, and hand off.",
+  "outcome": "Every collected issue is merged and closed, set aside with a stated reason, or on the Waiting on human list; when a root ticket was named it carries a Progress comment and, when the list is not empty, the ready-for-human label or (a Wayfinder ticket) a Waiting on human comment; report.md leads with the Waiting on human list.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "Claim"
+    ],
+    [
+      "Collect",
+      "none",
+      "Checkpoint"
+    ],
+    [
+      "Collect",
+      "badCollect",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Collect",
+      "timedOut",
+      ""
+    ],
+    [
+      "Claim",
+      "claimed",
+      "Prepare"
+    ],
+    [
+      "Claim",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Claim",
+      "failed",
+      ""
+    ],
+    [
+      "Claim",
+      "timedOut",
+      ""
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "Lanes"
+    ],
+    [
+      "Prepare",
+      "badPrepare",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Prepare",
+      "failed",
+      ""
+    ],
+    [
+      "Prepare",
+      "timedOut",
+      ""
+    ],
+    [
+      "Lanes",
+      "joined",
+      "Gather"
+    ],
+    [
+      "Lanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "NextBlocked"
+    ],
+    [
+      "NextBlocked",
+      "ask",
+      "AskBranch"
+    ],
+    [
+      "NextBlocked",
+      "none",
+      "Checkpoint"
+    ],
+    [
+      "AskBranch",
+      "restart",
+      "Lanes"
+    ],
+    [
+      "AskBranch",
+      "unusable",
+      "AskBranch"
+    ],
+    [
+      "AskBranch",
+      "skipped",
+      "Gather"
+    ],
+    [
+      "Checkpoint",
+      "checkpointed",
+      "Flag"
+    ],
+    [
+      "Checkpoint",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Checkpoint",
+      "failed",
+      ""
+    ],
+    [
+      "Checkpoint",
+      "timedOut",
+      ""
+    ],
+    [
+      "Flag",
+      "clear",
+      "Report"
+    ],
+    [
+      "Flag",
+      "noTicket",
+      "Report"
+    ],
+    [
+      "Flag",
+      "mark",
+      "MarkTicket"
+    ],
+    [
+      "MarkTicket",
+      "marked",
+      "Report"
+    ],
+    [
+      "MarkTicket",
+      "checkFailed",
+      ""
+    ],
+    [
+      "MarkTicket",
+      "failed",
+      ""
+    ],
+    [
+      "MarkTicket",
+      "timedOut",
+      ""
+    ],
+    [
+      "Report",
+      "handedOff",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Collect the issues the request names, check each is open, unclaimed and no duplicate, and order them into one lane per repository.",
+      "outcome": "found lists every issue considered; each sits in exactly one lane of lanes (repository = its own, lanes ordered by layer, issues bugs first, an issue after the ones it builds on, then by number) or in setAside with a stated reason; rootTicket names the root ticket or is empty, and ticketKind is regular, wayfinder or none.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The human's words: a root ticket or a list of references."
+          },
+          {
+            "name": "docs",
+            "description": "The project's docs folder."
+          }
+        ]
+      },
+      "events": {
+        "collected": "The coordinator placed every issue, and at least one lane holds an issue.",
+        "none": "The coordinator placed every issue, and no lane holds one.",
+        "badCollect": "The placement breaks a rule; the reason says which.",
+        "checkFailed": "The placement broke a rule on the third try."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "found",
+            "description": "Every owner/repo#n reference considered."
+          },
+          {
+            "name": "lanes",
+            "description": "Array of { repo, layer, issues: [{ ref, kind: bug|feature, buildsOn: [ref], notes }] }, in landing order."
+          },
+          {
+            "name": "setAside",
+            "description": "Array of { ref, reason }."
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket's owner/repo#n, or an empty string when a list was given."
+          },
+          {
+            "name": "ticketKind",
+            "description": "regular, wayfinder or none."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "timeout": "30m"
+    },
+    {
+      "key": "Claim",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Claim every issue of the lanes as docs/agents/issue-tracker.md defines a claim.",
+      "outcome": "claims holds one claim per lane issue, with the comment posted on it.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The lanes, as Collect ordered them."
+          },
+          {
+            "name": "docs",
+            "description": "The project's docs folder."
+          }
+        ]
+      },
+      "events": {
+        "claimed": "The coordinator claimed every lane issue.",
+        "checkFailed": "A lane issue carries no claim."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "claims",
+            "description": "Array of { ref, comment }: one per lane issue."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "timeout": "30m"
+    },
+    {
+      "key": "Prepare",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "For each lane's repository, clone it from its origin, list its deferred bugs and note its release mechanics from PUBLISHING.md or ci.yml.",
+      "outcome": "repoNotes holds one entry per lane repository naming its deferred bugs, its version pull request, its publish job and how a first publish works.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The lanes."
+          },
+          {
+            "name": "origins",
+            "description": "The folder of origins (<origins>/<repo>.git)."
+          }
+        ]
+      },
+      "events": {
+        "prepared": "The coordinator noted every lane repository.",
+        "badPrepare": "A repository's notes are missing or incomplete; the reason says which.",
+        "checkFailed": "The notes were incomplete on the third try."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "repoNotes",
+            "description": "Array of { repo, deferredBugs: [string], release: { versionPr, publishJob, firstPublish } }."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "timeout": "30m"
+    },
+    {
+      "key": "Lanes",
+      "roles": [
+        "coordinator",
+        "lane"
+      ],
+      "description": "Start one lane per repository, all at once (on a later visit: the lane restarted on a new branch), and wait until this round's lanes have ended.",
+      "outcome": "Every lane of this round has ended and written its result to shared lanes/<key>.json.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The lanes."
+          },
+          {
+            "name": "repoNoteList",
+            "description": "Per-repository notes."
+          },
+          {
+            "name": "relaunch",
+            "description": "The blocked lane to restart, with its new branch.",
+            "required": false
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          },
+          {
+            "name": "docs",
+            "description": "Docs folder."
+          },
+          {
+            "name": "briefs",
+            "description": "Briefs folder."
+          },
+          {
+            "name": "origins",
+            "description": "Origins folder."
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "events": {
+        "joined": "Every lane of this round ended.",
+        "childFailed": "A lane failed on a code error."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pending",
+            "description": "The spawn keys of this round."
+          },
+          {
+            "name": "spawned",
+            "description": "Every spawn key so far."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gather",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Read every lane's result and build the issue → pull request → release table, the fixed gate findings, the filed issues and the Waiting on human list.",
+      "outcome": "table, fixedFindings, filedList and waitingList hold what every lane result (and every declined restart) says.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "spawned",
+            "description": "Every spawn key so far."
+          },
+          {
+            "name": "declined",
+            "description": "Blocked lanes whose restart the human declined.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "gathered": "The coordinator read every lane result."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "Every lane result, by key."
+          },
+          {
+            "name": "table",
+            "description": "Rows { issue, pr, release }."
+          },
+          {
+            "name": "fixedFindings",
+            "description": "Gate findings fixed before merging."
+          },
+          {
+            "name": "filedList",
+            "description": "Issues filed along the way."
+          },
+          {
+            "name": "waitingList",
+            "description": "Lines starting 'Waiting on human:'."
+          }
+        ]
+      }
+    },
+    {
+      "key": "NextBlocked",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Route by the lane results: the first blocked lane not yet asked about goes to the human, else on to the checkpoint.",
+      "outcome": "A blocked lane whose restart was not asked about is known to exist (blockedLane names it), or none is left.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "Every lane result."
+          },
+          {
+            "name": "asked",
+            "description": "Keys of blocked lanes already asked about.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "ask": "A blocked lane has not been asked about.",
+        "none": "No blocked lane is left to ask about."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "blockedLane",
+            "description": "The blocked lane's result.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskBranch",
+      "roles": [
+        "coordinator",
+        "human"
+      ],
+      "description": "Ask the human for another branch name for the rest of the blocked lane.",
+      "outcome": "relaunch names the blocked lane's remaining issues and a new branch other than the blocked one, or the human declined (declined names the lane).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "blockedLane",
+            "description": "The blocked lane's result."
+          }
+        ]
+      },
+      "events": {
+        "restart": "The human gave a usable new branch name.",
+        "unusable": "The human gave an empty name or the blocked branch again.",
+        "skipped": "The human declined to restart the lane."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "relaunch",
+            "description": "The lane to restart: { key, repo, issues, branch }.",
+            "required": false
+          },
+          {
+            "name": "asked",
+            "description": "Keys asked about.",
+            "required": false
+          },
+          {
+            "name": "declined",
+            "description": "Lanes whose restart was declined.",
+            "required": false
+          },
+          {
+            "name": "note",
+            "description": "Why the name was asked again.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "branchName": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "human"
+            ]
+          },
+          "message": "A pull request is left open on the lane's branch. Give another branch name for the rest of the lane.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "title": "New branch name",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branch"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Checkpoint",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Checkpoint the root ticket: post the Progress comment with the table and the Waiting on human lines; write and commit a handoff note only when the issues cannot hold what is left, and link it from the ticket.",
+      "outcome": "When a root ticket was named, it carries a comment starting 'Progress:' that holds every table row and every Waiting on human line; checkpoint.note is none, or a path under handoffs/ of a committed note (handoff.md: the table, the fixed findings, the filed issues, the numbered Waiting on human list) linked by a one-line comment.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket or empty."
+          },
+          {
+            "name": "table",
+            "description": "Issue → PR → release rows."
+          },
+          {
+            "name": "waitingList",
+            "description": "Waiting on human lines."
+          },
+          {
+            "name": "fixedFindings",
+            "description": "Gate findings fixed."
+          },
+          {
+            "name": "filedList",
+            "description": "Issues filed."
+          },
+          {
+            "name": "setAsideList",
+            "description": "Issues set aside, with reasons.",
+            "required": false
+          },
+          {
+            "name": "docs",
+            "description": "Docs folder (handoffs.md, issue-tracker.md)."
+          },
+          {
+            "name": "origins",
+            "description": "Origins folder (the root ticket's repository, for the note)."
+          }
+        ]
+      },
+      "events": {
+        "checkpointed": "The coordinator checkpointed the work.",
+        "checkFailed": "The Progress comment or the note link is missing or incomplete."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "checkpoint",
+            "description": "{ progressPosted, progressText, note, linkPosted }."
+          }
+        ],
+        "files": [
+          {
+            "path": "handoff.md",
+            "description": "The handoff note, when one is needed.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "30m"
+    },
+    {
+      "key": "Flag",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Route by the Waiting on human list and the root ticket: no ticket, an empty list, or a ticket to mark.",
+      "outcome": "It is known whether a root ticket was named and whether the Waiting on human list is empty.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket or empty."
+          },
+          {
+            "name": "waitingList",
+            "description": "Waiting on human lines."
+          }
+        ]
+      },
+      "events": {
+        "noTicket": "No root ticket was named.",
+        "clear": "The Waiting on human list is empty.",
+        "mark": "The list is not empty and a root ticket was named."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "noTicket, clear or mark.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "MarkTicket",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Label the root ticket ready-for-human; a Wayfinder ticket takes no triage label: comment its Waiting on human lines on it instead.",
+      "outcome": "A regular root ticket carries the ready-for-human label; a Wayfinder ticket carries a comment of the Waiting on human lines and no new label.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket."
+          },
+          {
+            "name": "ticketKind",
+            "description": "regular or wayfinder."
+          },
+          {
+            "name": "waitingList",
+            "description": "Waiting on human lines."
+          },
+          {
+            "name": "docs",
+            "description": "Docs folder."
+          }
+        ]
+      },
+      "events": {
+        "marked": "The coordinator marked the ticket.",
+        "checkFailed": "The ticket was marked the wrong way for its kind."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "marked",
+            "description": "{ ticket, how: label | comment }."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "timeout": "30m"
+    },
+    {
+      "key": "Report",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Report to the human, leading with what is blocked on them.",
+      "outcome": "report.md starts with the Waiting on human list (or says none), then the table, the fixed findings and the filed issues.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "waitingList",
+            "description": "Waiting on human lines.",
+            "required": false
+          },
+          {
+            "name": "table",
+            "description": "Rows.",
+            "required": false
+          },
+          {
+            "name": "fixedFindings",
+            "description": "Fixed findings.",
+            "required": false
+          },
+          {
+            "name": "filedList",
+            "description": "Filed issues.",
+            "required": false
+          },
+          {
+            "name": "setAsideList",
+            "description": "Set aside.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "handedOff": "The coordinator handed off."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reported",
+            "description": "The number of Waiting on human lines reported."
+          }
+        ],
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report to the human."
+          }
+        ]
+      }
+    }
+  ]
+}
