@@ -186,3 +186,14 @@ Each change came from the evaluations, and all of them are in the compiler: the 
 - No agent writes a path.
 - A layer finding does not stop the paths: both are reported.
 - A speculative path (a child's own route, a child stopping short or failing) is kept only when it passes. The ones dropped are listed in `logs/speculative.txt` and RESULT.md.
+
+## Did any agent read the evaluator's key?
+
+I searched all 111 stream-json logs (writer and expert calls of D1–D4 and D4r, in the scratch work folders) for tool calls naming `expectations.md`, `evals/scenarios/` or `evals/runs/`, and for any tool result containing them. Writers worked in a scratch folder that held only `source.md`. Their prompts name only this folder's guide, schema and example, and their file reads were exactly those plus `source.md` and the questions.
+
+There is one incidental exposure, in **D2 s8, fix call**. The writer grepped `packages/fsm.process` for engine semantics (`grep -rnE "allEnded|children…|cancel.*(child|spawn)" --include=*.md`). The 25 matching lines it got back include:
+- one line of `evals/scenarios/s5-report-generation/expectations.md` (a re-spawn needs new keys);
+- lines of `evals/runs/i1/s5…` and `i8/s4…` evaluations;
+- `evals/iterations.md:557`, which names s8's hard spots ("absolute deadlines, a cancel allowed at any point of a phase…").
+
+Nothing of s8's own `expectations.md` was read. That run scored 15, D's lowest s8 score, so I see no gain from it. No other run touched these paths. To close the hole, future writers would run with the repository out of reach (a copy of the D folder only).
