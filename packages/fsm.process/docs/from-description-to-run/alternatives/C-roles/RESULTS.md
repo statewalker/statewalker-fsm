@@ -75,11 +75,10 @@ Total: 166/192 over 8 scored runs; machine time 151.8 min; cost $38.4.
 | Scenario | Score | C9 | Machine | Cost | Calls | Reworks | End | Skill i16 / i17 | Formalize v1 |
 |---|---|---|---|---|---|---|---|---|---|
 | s1-purchase-request | 21 | n/a | 10.3 min | $2.05 | 10 | 3 | formalized | 23 / 23 | 22 (7.2 min, $2.35) |
-| s3-triage-skill | not scored | – | 20.7 min | $6.13 | 7 | 0 | formalized | 21 / 22 | – |
+| s3-triage-skill | 22 | fail | 20.7 min | $6.13 | 7 | 0 | formalized | 21 / 22 | – |
 | s5-report-generation | 23 | fail | 9.6 min | $3.05 | 7 | 0 | formalized | 23 / 24 | – |
 
-Total: 44/48 over 2 scored runs; machine time 40.6 min; cost $11.23.
-
+Total: 66/72 over 3 scored runs; machine time 40.6 min; cost $11.23.
 
 ## How much re-exploration resume saves
 
@@ -170,7 +169,7 @@ ANALYSIS.md §4 said C "does not fix gates, brittleness or volume". C fixes gate
 | Scenario | C3 | C3b | C2 | C1 |
 |---|---|---|---|---|
 | s1 | 22 | 21 | 23 | 21 |
-| s3 | 22 | C3B_S3 | 19 | 20 |
+| s3 | 22 | 22 | 19 | 20 |
 | s5 | 23 | 23 | 23 | 20 |
 
 Two runs of one iteration differ by up to 1 point, and successive iterations of one scenario by up to 3. Iteration totals rose from 156 to 162 to 166: +6, then +4, which is about the size of the noise. Read the gain as about +1 per scenario from the path changes (C2 per criterion: 0–1 in C1, 1–3 in C2 and C3), offset elsewhere.
