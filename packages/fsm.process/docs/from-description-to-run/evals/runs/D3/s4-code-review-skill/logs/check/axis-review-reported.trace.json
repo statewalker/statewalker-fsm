@@ -1,0 +1,207 @@
+{
+ "end": "reviewed",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "PinDiff"
+   ],
+   "event": "fixedPointGiven",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinDiff"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "specFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "ReviewAxes"
+   ],
+   "event": "standardsListed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "axesReviewed",
+   "from": [
+    "CodeReview",
+    "ReviewAxes"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckFixedPoint": 1,
+  "PinDiff": 1,
+  "FindSpec": 1,
+  "FindStandards": 1,
+  "ReviewAxes": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 2
+ },
+ "files": {
+  "review.md": "## Standards\n\n- [violation] src/discount.js: money in euros. CODING_STANDARDS.md: \"Money is held in integer cents\".\n- [judgement] src/discount.js: possible Mysterious Name, `calc(lines, p)`.\n\n\n## Spec\n\n- [missing] No rounding. Spec: \"rounded to the nearest cent\".\n\n\nSummary: Standards: 2 finding(s), worst: money held in euros; Spec: 1 finding(s), worst: the total is not rounded\n",
+  "spec.md": "Source: issue #12\n\nApply a percentage discount to an order's total.\n",
+  "root.1/report.md": "- [violation] src/discount.js: money in euros. CODING_STANDARDS.md: \"Money is held in integer cents\".\n- [judgement] src/discount.js: possible Mysterious Name, `calc(lines, p)`.\n",
+  "root.2/report.md": "- [missing] No rounding. Spec: \"rounded to the nearest cent\".\n",
+  "shared/spec-summary.txt": "1 finding(s), worst: the total is not rounded",
+  "shared/spec.md": "- [missing] No rounding. Spec: \"rounded to the nearest cent\".\n",
+  "shared/standards-summary.txt": "2 finding(s), worst: money held in euros",
+  "shared/standards.md": "- [violation] src/discount.js: money in euros. CODING_STANDARDS.md: \"Money is held in integer cents\".\n- [judgement] src/discount.js: possible Mysterious Name, `calc(lines, p)`.\n",
+  "fixtures/.server/gh.json": "{\n  \"tool\": \"gh\",\n  \"responses\": [\n    {\n      \"match\": \"issue view #?12.*--json\",\n      \"stdout\": \"{\\\"number\\\":12,\\\"title\\\":\\\"Discount on an order\\\",\\\"state\\\":\\\"OPEN\\\",\\\"body\\\":\\\"Apply a percentage discount to an order's total.\\\\n\\\\n- The discount is between 0 and 50 percent; anything else throws an error.\\\\n- The discounted total is rounded to the nearest cent.\\\",\\\"comments\\\":[]}\\n\"\n    },\n    {\n      \"match\": \"issue view #?12\",\n      \"stdout\": \"title:\\tDiscount on an order\\nstate:\\tOPEN\\nauthor:\\tdana\\nnumber:\\t12\\n--\\nApply a percentage discount to an order's total.\\n\\n- The discount is between 0 and 50 percent; anything else throws an error.\\n- The discounted total is rounded to the nearest cent.\\n\"\n    }\n  ]\n}\n",
+  "fixtures/.server/gh.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repo/CODING_STANDARDS.md": "# Coding standards\n\n- Every exported function has a JSDoc comment.\n- Money is held in integer cents, never in floating-point euros.\n- Throw an Error on invalid input; never return null for it.\n",
+  "fixtures/repo/README.md": "# Shop\n\nOrder totals for the shop.\n",
+  "fixtures/repo/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub Issues. Read one with `gh issue view <number>`.\n",
+  "fixtures/repo/src/discount.js": "import { total } from \"./order.js\";\n\nexport function calc(lines, p) {\n  if (p > 100) return null;\n  const t = total(lines) / 100;\n  return t - (t * p) / 100;\n}\n\nexport function calcWithCurrency(lines, p, currency) {\n  return `${calc(lines, p)} ${currency}`;\n}\n",
+  "fixtures/repo/src/order.js": "/** Total of an order's lines, in cents. */\nexport function total(lines) {\n  return lines.reduce((sum, line) => sum + line.cents * line.quantity, 0);\n}\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes each fake repository a git repository: its files as the first commit on main, then each further commit\n# on its branch, at fixed dates (so ids are fixed).\nset -e\nG=\"git -c user.name=fixture -c user.email=fixture@example.org\"\nOLDPWD_ROOT=\"$(pwd)\"\ncd \"repo\"\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z $G commit -q --allow-empty -m \"Initial state\"\ngit checkout -q -B \"order-discount\"\nmkdir -p \"$(dirname \"src/discount.js\")\"\nprintf '%s' 'import { total } from \"./order.js\";\n\nexport function calc(lines, p) {\n  if (p > 100) return null;\n  const t = total(lines) / 100;\n  return t - (t * p) / 100;\n}\n\nexport function calcWithCurrency(lines, p, currency) {\n  return `${calc(lines, p)} ${currency}`;\n}\n' > \"src/discount.js\"\ngit add -A\nGIT_AUTHOR_DATE=2026-01-01T00:01:00Z GIT_COMMITTER_DATE=2026-01-01T00:01:00Z $G commit -q --allow-empty -m 'Add order discount\n\nCloses #12'\ncd \"$OLDPWD_ROOT\"\n"
+ },
+ "vars": {
+  "repo": "/tmp/claude-0/s/803252319537/scratchpad/druns/D3/s4-code-review-skill/.home/axis-review-reported/world/repo",
+  "since": "main",
+  "specPath": "",
+  "trackerDoc": "docs/agents/issue-tracker.md",
+  "fixedPoint": "main",
+  "diffCommand": "git diff main...HEAD",
+  "event": "standardsListed",
+  "resolvedCommit": "3f2a9c1d5e7b8a604c1f2e3d4b5a69788796a5b4",
+  "diffStat": " src/discount.js | 11 +++++++++++",
+  "commits": "a1b2c3d Add order discount",
+  "specSource": "commitReference",
+  "trackerFound": true,
+  "axes": [
+   "standards",
+   "spec"
+  ],
+  "specText": "Source: issue #12\n\nApply a percentage discount to an order's total.\n",
+  "namedStandards": [
+   "CODING_STANDARDS.md"
+  ],
+  "standardsFiles": [
+   "CODING_STANDARDS.md"
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standardsAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "axisReported",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "reported",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewSpec"
+    ],
+    "event": "specAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "axisReported",
+    "from": [
+     "AxisReview",
+     "ReviewSpec"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "reported",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [],
+ "errors": []
+}

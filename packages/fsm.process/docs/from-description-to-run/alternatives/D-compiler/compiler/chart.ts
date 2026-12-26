@@ -332,12 +332,18 @@ export function compileProcess(m: Model, p: Process, problems: string[]): { mani
     const j: Json = { key: s.id, description: s.description, outcome: s.outcome };
     if (s.role) j.roles = [s.role];
     const reads = leafReads.get(s.id)!.filter((r) => cellOf(p, r.name));
-    const inputs = specs(p, reads.map((r) => r.name), (n) => ({ ...(must.get(s.id)?.has(n) ? {} : { required: false }) }));
+    const inputs = specs(p, reads.map((r) => r.name), (n) => ({ ...(must.get(s.id)?.has(n) ? {} : { required: false }) })) ?? {};
+    // start parameters a step reads are its inputs too (a parameter is a variable of the run): an agent is shown them
+    for (const r of s.reads ?? []) {
+      const prm = paramOf(p, bare(r));
+      if (!prm || cellOf(p, prm.name)) continue;
+      (inputs.variables ??= []).push({ name: prm.name, description: prm.description, ...(prm.default === undefined ? {} : { required: false }) });
+    }
     const isAgent = s.kind === "agent";
     let outNames = leafWrites.get(s.id)!;
     if (isAgent) outNames = outNames.filter((n) => (s.writes ?? []).includes(n)); // an agent's set targets stay undeclared (A2)
     const outputs = specs(p, outNames, (n) => ({ required: false, ...(creator.get(n) === s.id ? { creates: true } : {}) })) ?? {};
-    if (inputs) j.inputs = inputs;
+    if (Object.keys(inputs).length) j.inputs = inputs;
     if (isAgent) {
       const evs = (s.outcomes ?? []).map((o) => o.event);
       outputs.variables = [{ name: "event", description: (s.outcomes ?? []).map((o) => `${o.event}: ${o.description}`).join(" "), schema: { type: "string", enum: evs }, required: false }, ...(outputs.variables ?? [])];

@@ -1,0 +1,37 @@
+%% Report
+sequenceDiagram
+  participant Report as Report
+  actor Person
+  participant Report_agent as Report agent
+  participant Shared as Run's shared data
+  participant Section as Section
+  participant Section_agent as Section agent
+  Report->>Person: Brief: asks brief
+  Person-->>Report: answers brief
+  Report->>Report_agent: ProposeOutline (audience, outlineComments, questions, sections, subject, title)
+  Report_agent-->>Report: ProposeOutline_rounds, sections, title
+  Report->>Person: ApproveOutline: asks approveOutline
+  Person-->>Report: answers approveOutline
+  Shared-->>Report: WriteSections reads sections/*.md
+  loop each item of vars.sections
+    Report->>+Section: WriteSections spawns Section (id, heading, question, points, subject, audience, changes, previous)
+      Section->>Section_agent: Draft (section.md, reviewNotes)
+      Section_agent-->>Section: section.md, Draft_rounds
+      Section->>Section_agent: Review (section.md, fixRounds)
+      Section_agent-->>Section: Review_rounds, fixRounds, remainingNotes, reviewNotes
+      Section->>Shared: Publish writes sections/*.md
+      Section->>Shared: Publish writes notes/*.md
+      Note over Section: again: Review —acceptedAsIs→ Publish
+      Note over Section: again: Review —fixesNeeded→ Draft
+    Section-->>-Report: checkFailed | failed | accepted (WriteSections joins)
+  end
+  Note over Report: Assembly
+  Shared-->>Report: JoinSections reads sections/*.md
+  Report->>Report_agent: Frame (body.md, conclusion.md, introduction.md, audience, questions, subject, title)
+  Report_agent-->>Report: conclusion.md, introduction.md, Frame_rounds
+  Shared-->>Report: Compose reads notes/*.md
+  Report->>Person: FinalApproval: asks finalApproval
+  Person-->>Report: answers finalApproval
+  Note over Report: again: ApproveOutline —outlineSentBack→ ProposeOutline
+  Note over Report: again: FindSections —sectionUnknown→ FinalApproval
+  Note over Report: again: FindSections —sectionsFound→ WriteSections

@@ -100,6 +100,23 @@ export const durationMs = (d: string): number | undefined => {
   return m ? Number(m[1]) * ({ ms: 1, s: 1e3, m: 6e4, h: 36e5, d: 864e5 } as Json)[m[2]] : undefined;
 };
 
+/** The cells an event of a step sets to a literal (JSON text of the value). */
+function literalSets(s: Step, e: Edge): Record<string, string> {
+  const ev = e.how === "exhausted" ? e.loop!.event : e.event;
+  const sets = [...(s.answers ?? []).filter((a) => a.event === ev && !a.declined).map((a) => a.set), ...(s.outcomes ?? []).filter((o) => o.event === ev).map((o) => o.set), ...(s.kind === "write" ? [s.set] : [])].filter(Boolean);
+  if (sets.length !== 1) return {};
+  const out: Record<string, string> = {};
+  for (const [k, x] of Object.entries(sets[0] ?? {})) { const m = /^\s*("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)\s*$/.exec(x); if (m) out[k] = JSON.stringify(JSON.parse(m[1])); }
+  // a form answer's own condition fixes the fields it tests: a cell set from such a field is pinned to it
+  const a = (s.answers ?? []).find((x) => x.event === ev && !x.declined);
+  if (a && a.when && typeof a.when === "object") for (const [k, x] of Object.entries(a.set ?? {})) {
+    const f = /^\s*(?:trim\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(x)?.[1];
+    const v = f ? (a.when as Record<string, unknown>)[f] : undefined;
+    if (v !== undefined && !Array.isArray(v)) out[k] = JSON.stringify(v);
+  }
+  return out;
+}
+
 function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
   const s = stepOf(p, e.step)!;
   const counts = { ...n.counts };
@@ -130,6 +147,8 @@ function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
     const w = new Set(writesOf(p, s));
     for (const d of p.steps) if (d.kind === "decision" && memo[d.id] !== undefined && allReads(p, d).some((r) => w.has(r.name))) delete memo[d.id];
     for (const k of Object.keys(pins)) if (w.has(k)) delete pins[k];
+    // a value this event sets to a literal (an agent's outcome setting mode to "move") is pinned too
+    for (const [k, v] of Object.entries(literalSets(s, e))) pins[k] = v;
   }
   const visits = { ...n.visits, [s.id]: (n.visits[s.id] ?? 0) + 1 };
   const to = e.to ? entryStep(p, e.to)! : "";

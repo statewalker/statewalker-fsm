@@ -1,0 +1,793 @@
+{
+  "key": "Preparation",
+  "description": "Have one team prepare its part of the new hire's arrival and confirm it before the deadline.",
+  "outcome": "confirmations/<owner>.md in the shared data holds the team's confirmation, when it confirmed.",
+  "roles": [
+    "hiring manager",
+    "people ops",
+    "it",
+    "facilities",
+    "payroll"
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "model",
+        "description": "The laptop model to order.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "Mac",
+            "Linux"
+          ]
+        }
+      },
+      {
+        "name": "assetTag",
+        "description": "The laptop's asset tag.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "deskNumber",
+        "description": "The desk number.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "contract",
+        "description": "Where the signed contract file is; empty when not attached.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Route"
+    ],
+    [
+      "Route",
+      "itWork",
+      "Equip"
+    ],
+    [
+      "Route",
+      "facilitiesWork",
+      "PrepareDesk"
+    ],
+    [
+      "Route",
+      "payrollWork",
+      "Register"
+    ],
+    [
+      "Equip",
+      "equipped",
+      "ConfirmLaptop"
+    ],
+    [
+      "Equip",
+      "outOfStock",
+      "PickLaptop"
+    ],
+    [
+      "Equip",
+      "withdrawn",
+      "RecordWithdrawal"
+    ],
+    [
+      "Equip",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "PickLaptop",
+      "otherPicked",
+      "Equip"
+    ],
+    [
+      "PickLaptop",
+      "waitPicked",
+      "Equip"
+    ],
+    [
+      "PickLaptop",
+      "withdrawn",
+      "RecordWithdrawal"
+    ],
+    [
+      "PickLaptop",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "ConfirmLaptop",
+      "confirmed",
+      ""
+    ],
+    [
+      "PrepareDesk",
+      "deskReady",
+      "ConfirmDesk"
+    ],
+    [
+      "PrepareDesk",
+      "withdrawn",
+      "RecordWithdrawal"
+    ],
+    [
+      "PrepareDesk",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "ConfirmDesk",
+      "confirmed",
+      ""
+    ],
+    [
+      "Register",
+      "registered",
+      "ConfirmContract"
+    ],
+    [
+      "Register",
+      "fileMissing",
+      "AttachContract"
+    ],
+    [
+      "Register",
+      "withdrawn",
+      "RecordWithdrawal"
+    ],
+    [
+      "Register",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "AttachContract",
+      "attached",
+      "Register"
+    ],
+    [
+      "AttachContract",
+      "withdrawn",
+      "RecordWithdrawal"
+    ],
+    [
+      "AttachContract",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "ConfirmContract",
+      "confirmed",
+      ""
+    ],
+    [
+      "RecordWithdrawal",
+      "offerWithdrawn",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Route",
+      "description": "Route the preparation to the team that owns it.",
+      "outcome": "The owner's step is next.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "model",
+            "description": "The laptop model to order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux"
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "contract",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "itWork",
+          "description": "The decision read IT as the owner.",
+          "when": "params.owner == \"it\"",
+          "set": {
+            "model": "params.laptop"
+          }
+        },
+        {
+          "event": "facilitiesWork",
+          "description": "The decision read Facilities as the owner.",
+          "when": "params.owner == \"facilities\""
+        },
+        {
+          "event": "payrollWork",
+          "description": "The decision read Payroll as the owner.",
+          "when": "true",
+          "set": {
+            "contract": "has(params.contractFile) ? params.contractFile : \"\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Equip",
+      "description": "Order the laptop, create the email, chat and code hosting accounts, and confirm with the asset tag.",
+      "outcome": "assetTag holds the laptop's asset tag, or the laptop is out of stock.",
+      "roles": [
+        "it"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "model",
+            "description": "The laptop model to order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux"
+              ]
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "assetTag",
+            "description": "The laptop's asset tag.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "equip": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "it"
+            ]
+          },
+          "message": "For ${params.newHire} (${params.jobRole}, ${params.team}), starting ${params.startDate}: order a ${vars.model} laptop and create the accounts (email, chat, code hosting). Confirm with the laptop's asset tag, or say it is out of stock.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "description": "Laptop ordered and accounts created, laptop out of stock, or offer withdrawn.",
+                "enum": [
+                  "done",
+                  "outOfStock",
+                  "withdrawn"
+                ]
+              },
+              "assetTag": {
+                "type": "string",
+                "description": "The laptop's asset tag, when done."
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      },
+      "at": {
+        "confirmBy": "notConfirmed"
+      },
+      "events": [
+        {
+          "event": "equipped",
+          "description": "IT confirmed the laptop and the accounts.",
+          "when": "forms.equip.status == \"answered\" && forms.equip.value.status == \"done\" && has(forms.equip.value.assetTag) && trim(forms.equip.value.assetTag) != \"\"",
+          "message": "Give the laptop's asset tag.",
+          "set": {
+            "assetTag": "trim(forms.equip.value.assetTag)"
+          }
+        },
+        {
+          "event": "outOfStock",
+          "description": "IT found the chosen laptop out of stock.",
+          "when": "forms.equip.status == \"answered\" && forms.equip.value.status == \"outOfStock\""
+        },
+        {
+          "event": "withdrawn",
+          "description": "IT recorded the offer as withdrawn.",
+          "when": "forms.equip.status == \"answered\" && forms.equip.value.status == \"withdrawn\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "The confirmation deadline passed.",
+          "when": "forms.equip.status == \"expired\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "IT did not confirm.",
+          "when": "forms.equip.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "PickLaptop",
+      "description": "Pick the other laptop model, or wait for the chosen one.",
+      "outcome": "model holds the model IT orders next.",
+      "roles": [
+        "hiring manager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "model",
+            "description": "The laptop model to order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux"
+              ]
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "model",
+            "description": "The laptop model to order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "pickLaptop": {
+          "kind": "choice",
+          "addressee": {
+            "roles": [
+              "hiring manager"
+            ]
+          },
+          "message": "The ${vars.model} laptop for ${params.newHire} is out of stock. Take the other model, or wait: IT then tries again the next working day.",
+          "options": [
+            {
+              "value": "other",
+              "label": "Take the other model"
+            },
+            {
+              "value": "wait",
+              "label": "Wait for the chosen model"
+            },
+            {
+              "value": "withdrawn",
+              "label": "The offer was withdrawn"
+            }
+          ]
+        }
+      },
+      "at": {
+        "confirmBy": "notConfirmed"
+      },
+      "events": [
+        {
+          "event": "otherPicked",
+          "description": "The manager picked the other model.",
+          "when": "forms.pickLaptop.status == \"answered\" && forms.pickLaptop.value.choice == \"other\"",
+          "reason": "\"The manager picked the other model: order it instead.\"",
+          "set": {
+            "model": "has(vars.model) && vars.model == \"Linux\" ? \"Mac\" : \"Linux\""
+          }
+        },
+        {
+          "event": "waitPicked",
+          "description": "The manager chose to wait for the chosen model.",
+          "when": "forms.pickLaptop.status == \"answered\" && forms.pickLaptop.value.choice == \"wait\"",
+          "reason": "\"The manager waits for this model: try again the next working day.\""
+        },
+        {
+          "event": "withdrawn",
+          "description": "The manager recorded the offer as withdrawn.",
+          "when": "forms.pickLaptop.status == \"answered\" && forms.pickLaptop.value.choice == \"withdrawn\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "The confirmation deadline passed.",
+          "when": "forms.pickLaptop.status == \"expired\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "The manager's laptop choice did not confirm.",
+          "when": "forms.pickLaptop.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ConfirmLaptop",
+      "description": "Put the confirmation in the run's shared data.",
+      "outcome": "confirmations/<owner>.md in the shared data holds the confirmation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "model",
+            "description": "The laptop model to order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux"
+              ]
+            }
+          },
+          {
+            "name": "assetTag",
+            "description": "The laptop's asset tag.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"confirmations/\" + string(params.owner) + \".md\"",
+          "content": "\"Laptop: \" + string(vars.model) + \", asset tag \" + string(vars.assetTag) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote the confirmation to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "PrepareDesk",
+      "description": "Prepare the badge and the desk, and confirm with the desk number.",
+      "outcome": "deskNumber holds the desk number.",
+      "roles": [
+        "facilities"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "deskNumber",
+            "description": "The desk number.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "prepareDesk": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "facilities"
+            ]
+          },
+          "message": "Prepare the badge and the desk for ${params.newHire} (${params.jobRole}, ${params.team}), starting ${params.startDate}. Confirm with the desk number.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "description": "Done, or the offer was withdrawn.",
+                "enum": [
+                  "done",
+                  "withdrawn"
+                ]
+              },
+              "deskNumber": {
+                "type": "string",
+                "description": "The desk number."
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      },
+      "at": {
+        "confirmBy": "notConfirmed"
+      },
+      "events": [
+        {
+          "event": "deskReady",
+          "description": "Facilities confirmed the badge and the desk.",
+          "when": "forms.prepareDesk.status == \"answered\" && forms.prepareDesk.value.status == \"done\" && has(forms.prepareDesk.value.deskNumber) && trim(forms.prepareDesk.value.deskNumber) != \"\"",
+          "message": "Give the desk number.",
+          "set": {
+            "deskNumber": "trim(forms.prepareDesk.value.deskNumber)"
+          }
+        },
+        {
+          "event": "withdrawn",
+          "description": "Facilities recorded the offer as withdrawn.",
+          "when": "forms.prepareDesk.status == \"answered\" && forms.prepareDesk.value.status == \"withdrawn\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "The confirmation deadline passed.",
+          "when": "forms.prepareDesk.status == \"expired\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "Facilities did not confirm.",
+          "when": "forms.prepareDesk.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ConfirmDesk",
+      "description": "Put the confirmation in the run's shared data.",
+      "outcome": "confirmations/<owner>.md in the shared data holds the confirmation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "deskNumber",
+            "description": "The desk number.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"confirmations/\" + string(params.owner) + \".md\"",
+          "content": "\"Desk number: \" + string(vars.deskNumber) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote the confirmation to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Register",
+      "description": "Register the signed contract, or ask People Ops for the file when it is not attached.",
+      "outcome": "The contract is registered, or its file is asked for.",
+      "roles": [
+        "payroll"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "register": {
+          "kind": "choice",
+          "addressee": {
+            "roles": [
+              "payroll"
+            ]
+          },
+          "message": "Register the contract of ${params.newHire} (${params.jobRole}, ${params.team}), starting ${params.startDate}. Signed contract file: ${vars.contract == \"\" ? \"not attached\" : vars.contract}.",
+          "options": [
+            {
+              "value": "registered",
+              "label": "The contract is registered"
+            },
+            {
+              "value": "fileMissing",
+              "label": "The signed contract file is not attached: ask People Ops"
+            },
+            {
+              "value": "withdrawn",
+              "label": "The offer was withdrawn"
+            }
+          ]
+        }
+      },
+      "at": {
+        "confirmBy": "notConfirmed"
+      },
+      "events": [
+        {
+          "event": "registered",
+          "description": "Payroll registered the contract.",
+          "when": "forms.register.status == \"answered\" && forms.register.value.choice == \"registered\""
+        },
+        {
+          "event": "fileMissing",
+          "description": "Payroll found no signed contract file attached.",
+          "when": "forms.register.status == \"answered\" && forms.register.value.choice == \"fileMissing\"",
+          "reason": "\"Payroll needs the signed contract file.\""
+        },
+        {
+          "event": "withdrawn",
+          "description": "Payroll recorded the offer as withdrawn.",
+          "when": "forms.register.status == \"answered\" && forms.register.value.choice == \"withdrawn\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "The confirmation deadline passed.",
+          "when": "forms.register.status == \"expired\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "Payroll did not confirm.",
+          "when": "forms.register.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "AttachContract",
+      "description": "Give Payroll the signed contract file.",
+      "outcome": "contract says where the signed contract file is.",
+      "roles": [
+        "people ops"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "attachContract": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "people ops"
+            ]
+          },
+          "message": "Payroll needs the signed contract file of ${params.newHire} (${params.jobRole}, ${params.team}), starting ${params.startDate}. Say where it is.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "description": "Done, or the offer was withdrawn.",
+                "enum": [
+                  "done",
+                  "withdrawn"
+                ]
+              },
+              "contract": {
+                "type": "string",
+                "description": "The signed contract file's path or link."
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      },
+      "at": {
+        "confirmBy": "notConfirmed"
+      },
+      "events": [
+        {
+          "event": "attached",
+          "description": "People Ops gave the signed contract file.",
+          "when": "forms.attachContract.status == \"answered\" && forms.attachContract.value.status == \"done\" && has(forms.attachContract.value.contract) && trim(forms.attachContract.value.contract) != \"\"",
+          "message": "Give the file's path or link.",
+          "set": {
+            "contract": "trim(forms.attachContract.value.contract)"
+          }
+        },
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded the offer as withdrawn.",
+          "when": "forms.attachContract.status == \"answered\" && forms.attachContract.value.status == \"withdrawn\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "The confirmation deadline passed.",
+          "when": "forms.attachContract.status == \"expired\""
+        },
+        {
+          "event": "notConfirmed",
+          "description": "People Ops' contract file did not confirm.",
+          "when": "forms.attachContract.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ConfirmContract",
+      "description": "Put the confirmation in the run's shared data.",
+      "outcome": "confirmations/<owner>.md in the shared data holds the confirmation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"confirmations/\" + string(params.owner) + \".md\"",
+          "content": "\"Contract registered: \" + string(vars.contract) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote the confirmation to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "RecordWithdrawal",
+      "description": "Put the withdrawal in the run's shared data.",
+      "outcome": "withdrawals/<owner>.md in the shared data says the offer was withdrawn.",
+      "write": [
+        {
+          "path": "\"withdrawals/\" + string(params.owner) + \".md\"",
+          "content": "\"The offer to \" + string(params.newHire) + \" was withdrawn.\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "offerWithdrawn",
+          "description": "The handler wrote the withdrawal to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

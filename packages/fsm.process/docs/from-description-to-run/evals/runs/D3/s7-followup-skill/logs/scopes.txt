@@ -1,0 +1,176 @@
+process Followup
+cell                  scope             readers                                    writers
+file handoff.md       local WriteNote   WriteNote                                  WriteNote
+file lane-brief.md    Followup          RunLanes,WriteLaneBrief                    WriteLaneBrief
+file lane-reports.md  Followup          Summarize                                  Gather
+file report.md        local Report      -                                          Report
+var checkpointUrl     Followup          WriteNote                                  Checkpoint
+var filedList         Followup          Report,WriteNote                           Summarize
+var findingsFixed     Followup          Report,WriteNote                           Summarize
+var issueTable        Followup          Checkpoint,Report,WriteNote                Summarize
+var lanes             Followup          Gather,RunLanes,WriteLaneBrief             Collect
+var noteCommentUrl    local LinkNote    -                                          LinkNote
+var noteLink          Followup          LinkNote                                   WriteNote
+var rootTicket        Followup          Checkpoint,LinkNote,MarkTicket,RootTicket  Collect
+var setAside          Followup          Gather                                     Collect
+var ticketMark        local MarkTicket  -                                          MarkTicket
+var waiting           Followup          Finish,WaitingLeft                         Collect,RunLanes
+var waitingList       Followup          Checkpoint,MarkTicket,Report,WriteNote     Summarize
+imports: parameters request, workspace, sessionBranch; shared lanes/*.md
+exports: ends checkFailed, failed, childFailed, waitingOnHuman, resolved
+Followup: shares lane-brief.md, lane-reports.md, checkpointUrl, filedList, findingsFixed, issueTable, lanes, noteLink, rootTicket, setAside, waiting, waitingList; reads from outside -; writes up -
+flow WriteLaneBrief -> RunLanes: file lane-brief.md
+flow Gather -> Summarize: file lane-reports.md
+flow Checkpoint -> WriteNote: variable checkpointUrl
+flow Summarize -> Report: variable filedList
+flow Summarize -> WriteNote: variable filedList
+flow Summarize -> Report: variable findingsFixed
+flow Summarize -> WriteNote: variable findingsFixed
+flow Summarize -> Checkpoint: variable issueTable
+flow Summarize -> Report: variable issueTable
+flow Summarize -> WriteNote: variable issueTable
+flow Collect -> Gather: variable lanes
+flow Collect -> RunLanes: variable lanes
+flow Collect -> WriteLaneBrief: variable lanes
+flow WriteNote -> LinkNote: variable noteLink
+flow Collect -> Checkpoint: variable rootTicket
+flow Collect -> LinkNote: variable rootTicket
+flow Collect -> MarkTicket: variable rootTicket
+flow Collect -> RootTicket: variable rootTicket
+flow Collect -> Gather: variable setAside
+flow Collect -> Finish: variable waiting
+flow Collect -> WaitingLeft: variable waiting
+flow RunLanes -> Finish: variable waiting
+flow RunLanes -> WaitingLeft: variable waiting
+flow Summarize -> Checkpoint: variable waitingList
+flow Summarize -> MarkTicket: variable waitingList
+flow Summarize -> Report: variable waitingList
+flow Summarize -> WriteNote: variable waitingList
+
+process Gate
+cell                    scope        readers                                                  writers
+file findings.md        Gate         Judge,Review                                             Review
+file reviewer-brief.md  Gate         BriefReviewer,Review                                     BriefReviewer
+file verdict.md         Gate         ApplyFixes,Judge,PostRecord,ReportCleared,ReportWaiting  Judge
+var afterFix            Gate         AfterFixes                                               Judge
+var fixedSha            Gate         BriefReviewer,PostRecord,Review                          ApplyFixes
+var gateFiled           Gate         Judge,ReportCleared,ReportWaiting                        Judge
+var recordUrl           Gate         ReportCleared                                            PostRecord
+var reverifications     local Judge  Judge                                                    Judge
+var reviewedSha         Gate         BriefReviewer,Judge                                      Review
+var waitingUrl          Gate         ReportWaiting                                            CommentWaiting
+imports: parameters repo, pullRequest, headSha, ticket, checkout, workspace, key
+exports: shared gates/*.md (by key); ends checkFailed, failed, cleared, leftWaiting
+Gate: shares findings.md, reviewer-brief.md, verdict.md, afterFix, fixedSha, gateFiled, recordUrl, reviewedSha, waitingUrl; reads from outside -; writes up -
+flow Review -> Judge: file findings.md
+flow BriefReviewer -> Review: file reviewer-brief.md
+flow Judge -> ApplyFixes: file verdict.md
+flow Judge -> PostRecord: file verdict.md
+flow Judge -> ReportCleared: file verdict.md
+flow Judge -> ReportWaiting: file verdict.md
+flow Judge -> AfterFixes: variable afterFix
+flow ApplyFixes -> BriefReviewer: variable fixedSha
+flow ApplyFixes -> PostRecord: variable fixedSha
+flow ApplyFixes -> Review: variable fixedSha
+flow Judge -> ReportCleared: variable gateFiled
+flow Judge -> ReportWaiting: variable gateFiled
+flow PostRecord -> ReportCleared: variable recordUrl
+flow Review -> BriefReviewer: variable reviewedSha
+flow Review -> Judge: variable reviewedSha
+flow CommentWaiting -> ReportWaiting: variable waitingUrl
+
+process Lane
+cell                     scope           readers                                                                      writers
+file repository.md       Lane            CommentFirstPublish,CommentPublisher,ConfirmPublish,Fix,HandVersion,Prepare  Prepare
+file waiting-comment.md  Lane › Release  CommentFirstPublish,CommentPublisher                                         CommentFirstPublish,CommentPublisher
+var branch               Lane            AskBranch,Fix                                                                AskBranch
+var branchBlocked        Lane            NextIssue                                                                    AskBranch,GateIssue,Prepare
+var checkout             Lane            Fix,GateIssue,GateVersion,HandVersion                                        Prepare
+var claimUrl             local Claim     -                                                                            Claim
+var commentUrl           Lane › Release  -                                                                            CommentFirstPublish,CommentPublisher
+var filed                Lane            Fix,ReportLane                                                               Fix,Prepare
+var filedIssues          local Fix       -                                                                            Fix
+var gated                Lane            GateIssue,GateVersion,ReportLane                                             GateIssue,GateVersion,Prepare
+var headSha              Lane            GateIssue                                                                    Fix
+var issue                Lane            Claim,Fix,GateIssue,Merge                                                    NextIssue,Prepare
+var laneWaiting          Lane            LaneState                                                                    CommentFirstPublish,ConfirmPublish,GateIssue,GateVersion,Prepare
+var mergeSha             local Merge     -                                                                            Merge
+var newPackages          Lane › Release  CommentFirstPublish,FirstPublish                                             HandVersion
+var openPull             Lane            AskBranch                                                                    GateIssue,Prepare
+var packages             Lane › Release  ConfirmPublish                                                               HandVersion
+var pullRequest          Lane            GateIssue,Merge                                                              Fix
+var release              Lane            CommentPublisher,ReportLane                                                  CommentFirstPublish,CommentPublisher,ConfirmPublish,GateVersion,HandVersion
+var remaining            Lane            AskBranch,NextIssue,ReportLane                                               NextIssue,Prepare
+var versionMergeSha      Lane › Release  ConfirmPublish                                                               MergeVersion
+var versionPull          Lane › Release  CommentFirstPublish,CommentPublisher,GateVersion,MergeVersion                HandVersion
+var versionSha           Lane › Release  GateVersion                                                                  HandVersion
+imports: parameters repo, issues, notes, laneBrief, workspace, sessionBranch; shared gates/*.md
+exports: shared lanes/*.md (by repo); ends checkFailed, failed, childFailed, laneWaits, laneDone
+Lane: shares repository.md, branch, branchBlocked, checkout, filed, gated, headSha, issue, laneWaiting, openPull, pullRequest, release, remaining; reads from outside -; writes up -
+Lane › Release: shares waiting-comment.md, commentUrl, newPackages, packages, versionMergeSha, versionPull, versionSha; reads from outside repository.md, checkout, gated, release; writes up gated, laneWaiting, release
+flow Prepare -> CommentFirstPublish: file repository.md
+flow Prepare -> CommentPublisher: file repository.md
+flow Prepare -> ConfirmPublish: file repository.md
+flow Prepare -> Fix: file repository.md
+flow Prepare -> HandVersion: file repository.md
+flow CommentFirstPublish -> CommentPublisher: file waiting-comment.md
+flow CommentPublisher -> CommentFirstPublish: file waiting-comment.md
+flow AskBranch -> Fix: variable branch
+flow AskBranch -> NextIssue: variable branchBlocked
+flow GateIssue -> NextIssue: variable branchBlocked
+flow Prepare -> NextIssue: variable branchBlocked
+flow Prepare -> Fix: variable checkout
+flow Prepare -> GateIssue: variable checkout
+flow Prepare -> GateVersion: variable checkout
+flow Prepare -> HandVersion: variable checkout
+flow Fix -> ReportLane: variable filed
+flow Prepare -> Fix: variable filed
+flow Prepare -> ReportLane: variable filed
+flow GateIssue -> GateVersion: variable gated
+flow GateIssue -> ReportLane: variable gated
+flow GateVersion -> GateIssue: variable gated
+flow GateVersion -> ReportLane: variable gated
+flow Prepare -> GateIssue: variable gated
+flow Prepare -> GateVersion: variable gated
+flow Prepare -> ReportLane: variable gated
+flow Fix -> GateIssue: variable headSha
+flow NextIssue -> Claim: variable issue
+flow NextIssue -> Fix: variable issue
+flow NextIssue -> GateIssue: variable issue
+flow NextIssue -> Merge: variable issue
+flow Prepare -> Claim: variable issue
+flow Prepare -> Fix: variable issue
+flow Prepare -> GateIssue: variable issue
+flow Prepare -> Merge: variable issue
+flow CommentFirstPublish -> LaneState: variable laneWaiting
+flow ConfirmPublish -> LaneState: variable laneWaiting
+flow GateIssue -> LaneState: variable laneWaiting
+flow GateVersion -> LaneState: variable laneWaiting
+flow Prepare -> LaneState: variable laneWaiting
+flow HandVersion -> CommentFirstPublish: variable newPackages
+flow HandVersion -> FirstPublish: variable newPackages
+flow GateIssue -> AskBranch: variable openPull
+flow Prepare -> AskBranch: variable openPull
+flow HandVersion -> ConfirmPublish: variable packages
+flow Fix -> GateIssue: variable pullRequest
+flow Fix -> Merge: variable pullRequest
+flow CommentFirstPublish -> CommentPublisher: variable release
+flow CommentFirstPublish -> ReportLane: variable release
+flow CommentPublisher -> ReportLane: variable release
+flow ConfirmPublish -> CommentPublisher: variable release
+flow ConfirmPublish -> ReportLane: variable release
+flow GateVersion -> CommentPublisher: variable release
+flow GateVersion -> ReportLane: variable release
+flow HandVersion -> CommentPublisher: variable release
+flow HandVersion -> ReportLane: variable release
+flow NextIssue -> AskBranch: variable remaining
+flow NextIssue -> ReportLane: variable remaining
+flow Prepare -> AskBranch: variable remaining
+flow Prepare -> NextIssue: variable remaining
+flow Prepare -> ReportLane: variable remaining
+flow MergeVersion -> ConfirmPublish: variable versionMergeSha
+flow HandVersion -> CommentFirstPublish: variable versionPull
+flow HandVersion -> CommentPublisher: variable versionPull
+flow HandVersion -> GateVersion: variable versionPull
+flow HandVersion -> MergeVersion: variable versionPull
+flow HandVersion -> GateVersion: variable versionSha

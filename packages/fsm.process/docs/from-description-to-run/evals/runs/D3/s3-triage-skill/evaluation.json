@@ -1,0 +1,60 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "D3",
+  "scores": {
+    "C1": 3,
+    "C2": 0,
+    "C3": 3,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 19,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler D drops 83 generated paths as 'not realizable by the generated data' (RESULT.md, Notes) and still reports 'Verified' and 'check: ok'. Only 1 of the 4 expected ends keeps a path (readyForAgent, by a quick move with no brief). readyForHuman, waitingOnReporter, closedWontfix, leftInTriage, the grill loop, the role conflict and Pick have none: 114 of 148 pairs unproved. The routes are realizable: 12 paths written by the evaluator through them all pass on the unchanged chart. Cause: the route search does not know the values an edge fixes. It pairs Interpret:triageAsked (which sets mode to \"triage\") with StateCheck:movingToAgent (which needs mode \"move\"), and Direct:wontfixDirected (state wontfix) with a branch needing another targetState. witness() then finds no slot ('no writer of mode before it is read') or overwrites the answer.",
+      "fix": "alternatives/D-compiler/compiler/routes.ts, stepNext: after a non-decision step, instead of only deleting the pins of the cells it writes, pin each cell the edge sets to a literal (outcome or answer `set`) and each cell set from an answer field the answer's `when` fixes (state == \"wontfix\"; for `in [..]`, the allowed set). Refuse a decision branch whose example contradicts them. The search then picks moveAsked or the right Direct answer by itself."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The check passes with ends no path reaches: the writer stopped at 'check: ok' with 4 of the 5 state-role ends unproved, and its closing note calls this a leftover. RESULT.md opens with 'Verified'.",
+      "fix": "alternatives/D-compiler/check.sh and compiler/compile.ts (--report): print a finding (UNCOVERED end <e>, loop <l>) and exit 1 when an end of the model, or a loop through a person, has no kept path. Head RESULT.md with 'n of m ends covered', not 'Verified'."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The real-agent path cannot end as it expects. paths/real-listed.json asks \"Let's look at #42\" and expects listed. The agent rightly claimed triageAsked, and the filler answers then directed wontfix / already implemented for a live bug. The run ended failed. The generator chose the path because no path following first outcomes was kept.",
+      "fix": "alternatives/D-compiler/compiler/compile.ts, the real-agent block (const happy): never fall back to a path whose agent hops are not first outcomes. Build the path from the recommended first-outcome route, with form answers consistent with its end (state ready-for-agent), and report a finding when there is none."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "DraftImplemented has one outcome, drafted, so an agent that finds no existing implementation has no event to claim. In the C9 run it checked the repository, found the bug live, submitted nothing, and the run ended failed instead of returning to the maintainer.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md, agent paragraph: when a step's brief rests on a claim a person made (already implemented, rejected before), give it an outcome for the claim being false, routed to the form that made it (here notFound to Direct or AskWhy)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The chart is flat: 35 leaves under the root, no composite. The writer had an Evaluate and a Grilling phase. Grilling was dissolved ('it shares 2 cell(s) inside while 6 cross it') and the final model has \"phases\": []. An agent's 'Where this state sits' therefore shows only the root, nothing about evaluating, grilling or applying an outcome.",
+      "fix": "alternatives/D-compiler/compiler/chart.ts, prunePhases: keep a phase that shares at least one cell and has an outcome one of its steps writes (warn on a wide contract rather than dissolve). writer/GUIDE.md: ask for a phase per numbered stage of the source."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Path data that tells little or contradicts itself: every path but the setup one sends the request \"Let's look at #42\" even when its route is attentionAsked or readyAsked. list-ready-revised checks no file though ListReady writes ready.md. reply-cancelled pins wontfixWhy \"already implemented\" beside targetState ready-for-agent.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts: check every file a kept path's agents write, by a line of its example when it has no headings. In baseAnswer leave out optional fields the answer's `when` does not name. Let an outcome's example carry start parameters (request)."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "A real agent that calls submit_outputs with {} gets the run ended failed ('the agent produced none of its declared outputs (all optional): event, comment.md'), though the state has 3 rounds for a malformed answer.",
+      "fix": "packages/fsm.process: treat an empty submission of a state with an event table as a malformed answer (revise, with the rules' messages) before failing."
+    }
+  ]
+}

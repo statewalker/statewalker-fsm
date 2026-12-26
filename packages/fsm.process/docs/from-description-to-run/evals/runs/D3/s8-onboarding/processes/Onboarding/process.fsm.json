@@ -1,0 +1,2176 @@
+{
+  "key": "Onboarding",
+  "description": "Take a new employee from the signed offer to the end of their first week.",
+  "outcome": "The new hire was welcomed and met, and rating and comment hold their survey, followed up when low; else the onboarding is cancelled or closed incomplete.",
+  "roles": [
+    "hiring manager",
+    "people ops",
+    "head of people",
+    "buddy",
+    "new hire"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "send-on.txt",
+        "description": "The date the welcome email goes out (YYYY-MM-DD)."
+      }
+    ],
+    "variables": [
+      {
+        "name": "newHire",
+        "description": "The new hire's name.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "jobRole",
+        "description": "The new hire's role.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "team",
+        "description": "The team the new hire joins.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "startDate",
+        "description": "The start date (YYYY-MM-DD).",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "laptop",
+        "description": "The laptop choice: Mac or Linux; empty while missing.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "Mac",
+            "Linux",
+            ""
+          ]
+        }
+      },
+      {
+        "name": "buddy",
+        "description": "The buddy's name; empty while none is named.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "contractFile",
+        "description": "Where the signed contract file is; empty when not attached.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "missingNote",
+        "description": "What is missing from the request.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "withdrawn",
+        "description": "Whether a team recorded the offer as withdrawn.",
+        "schema": {
+          "type": "boolean"
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "welcome.md",
+        "description": "The welcome email: start time, desk number, reception contact and first-week schedule.",
+        "required": false
+      },
+      {
+        "path": "manager-notice.md",
+        "description": "The notice telling the manager the email is sent as it stands.",
+        "required": false
+      },
+      {
+        "path": "new-date.md",
+        "description": "The notice telling the teams the new start date.",
+        "required": false
+      }
+    ],
+    "variables": [
+      {
+        "name": "rating",
+        "description": "The new hire's survey rating, 1 to 5.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "required": false
+      },
+      {
+        "name": "comment",
+        "description": "The new hire's survey comment.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Request"
+    ],
+    [
+      "Request",
+      "requested",
+      "CheckRequest"
+    ],
+    [
+      "Request",
+      "cancelled",
+      ""
+    ],
+    [
+      "CheckRequest",
+      "incomplete",
+      "CompleteRequest"
+    ],
+    [
+      "CheckRequest",
+      "complete",
+      "Prepare"
+    ],
+    [
+      "CompleteRequest",
+      "completed",
+      "CheckRequest"
+    ],
+    [
+      "CompleteRequest",
+      "cancelled",
+      ""
+    ],
+    [
+      "Prepare",
+      "allConfirmed",
+      "WelcomeStage"
+    ],
+    [
+      "Prepare",
+      "unconfirmed",
+      "GatherWithdrawals"
+    ],
+    [
+      "Prepare",
+      "childFailed",
+      ""
+    ],
+    [
+      "GatherWithdrawals",
+      "gathered",
+      "CheckWithdrawal"
+    ],
+    [
+      "CheckWithdrawal",
+      "cancelled",
+      ""
+    ],
+    [
+      "CheckWithdrawal",
+      "stillOffered",
+      "Escalate"
+    ],
+    [
+      "Escalate",
+      "moved",
+      "TellTeams"
+    ],
+    [
+      "Escalate",
+      "cancelled",
+      ""
+    ],
+    [
+      "TellTeams",
+      "teamsTold",
+      "Prepare"
+    ],
+    [
+      "WelcomeStage",
+      "cancelled",
+      ""
+    ],
+    [
+      "WelcomeStage",
+      "approved",
+      "SendWelcome"
+    ],
+    [
+      "WelcomeStage",
+      "managerTold",
+      "SendWelcome"
+    ],
+    [
+      "SendWelcome",
+      "sent",
+      "CheckBuddy"
+    ],
+    [
+      "SendWelcome",
+      "cancelled",
+      ""
+    ],
+    [
+      "CheckBuddy",
+      "noBuddy",
+      "AssignBuddy"
+    ],
+    [
+      "CheckBuddy",
+      "buddyNamed",
+      "Meet"
+    ],
+    [
+      "AssignBuddy",
+      "assigned",
+      "Meet"
+    ],
+    [
+      "AssignBuddy",
+      "cancelled",
+      ""
+    ],
+    [
+      "Meet",
+      "met",
+      "SurveyStage"
+    ],
+    [
+      "Meet",
+      "incomplete",
+      ""
+    ],
+    [
+      "SurveyStage",
+      "incomplete",
+      ""
+    ],
+    [
+      "SurveyStage",
+      "complete",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Request",
+      "description": "Fill in the onboarding request.",
+      "outcome": "The request's cells hold what the manager gave, empty where missing.",
+      "roles": [
+        "hiring manager"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "laptop",
+            "description": "The laptop choice: Mac or Linux; empty while missing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux",
+                ""
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "buddy",
+            "description": "The buddy's name; empty while none is named.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "contractFile",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "hiring manager"
+            ]
+          },
+          "message": "Fill in the onboarding request for the new hire.\n\nDecline if the offer was withdrawn.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "newHire": {
+                "type": "string",
+                "description": "The new hire's name."
+              },
+              "jobRole": {
+                "type": "string",
+                "description": "The new hire's role."
+              },
+              "team": {
+                "type": "string",
+                "description": "The team they join."
+              },
+              "startDate": {
+                "type": "string",
+                "description": "Their start date, a working day (YYYY-MM-DD).",
+                "format": "date"
+              },
+              "laptop": {
+                "type": "string",
+                "description": "The laptop choice.",
+                "enum": [
+                  "Mac",
+                  "Linux"
+                ]
+              },
+              "buddy": {
+                "type": "string",
+                "description": "The buddy who meets them on day one, if you name one."
+              },
+              "contractFile": {
+                "type": "string",
+                "description": "Where the signed contract file is, if you have it."
+              }
+            },
+            "required": []
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "requested",
+          "description": "The manager submitted the request.",
+          "when": "forms.request.status == \"answered\"",
+          "set": {
+            "newHire": "has(forms.request.value.newHire) ? trim(forms.request.value.newHire) : \"\"",
+            "jobRole": "has(forms.request.value.jobRole) ? trim(forms.request.value.jobRole) : \"\"",
+            "team": "has(forms.request.value.team) ? trim(forms.request.value.team) : \"\"",
+            "startDate": "has(forms.request.value.startDate) ? trim(forms.request.value.startDate) : \"\"",
+            "laptop": "has(forms.request.value.laptop) ? trim(forms.request.value.laptop) : \"\"",
+            "buddy": "has(forms.request.value.buddy) ? trim(forms.request.value.buddy) : \"\"",
+            "contractFile": "has(forms.request.value.contractFile) ? trim(forms.request.value.contractFile) : \"\""
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The manager recorded the offer as withdrawn.",
+          "when": "forms.request.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "CheckRequest",
+      "description": "Check that the request has its name, role, team, start date and laptop choice.",
+      "outcome": "A complete request goes on; else missingNote says what is missing.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "laptop",
+            "description": "The laptop choice: Mac or Linux; empty while missing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux",
+                ""
+              ]
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "missingNote",
+            "description": "What is missing from the request.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "incomplete",
+          "description": "The decision read a required item of the request empty.",
+          "when": "vars.newHire == \"\" || vars.jobRole == \"\" || vars.team == \"\" || vars.startDate == \"\" || vars.laptop == \"\"",
+          "reason": "\"Missing from the request: \" + join([vars.newHire == \"\" ? \"name\" : \"\", vars.jobRole == \"\" ? \"role\" : \"\", vars.team == \"\" ? \"team\" : \"\", vars.startDate == \"\" ? \"start date\" : \"\", vars.laptop == \"\" ? \"laptop choice\" : \"\"].filter(m, m != \"\"), \", \")",
+          "set": {
+            "missingNote": "join([vars.newHire == \"\" ? \"name\" : \"\", vars.jobRole == \"\" ? \"role\" : \"\", vars.team == \"\" ? \"team\" : \"\", vars.startDate == \"\" ? \"start date\" : \"\", vars.laptop == \"\" ? \"laptop choice\" : \"\"].filter(m, m != \"\"), \", \")"
+          }
+        },
+        {
+          "event": "complete",
+          "description": "The decision read every required item of the request filled in.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "CompleteRequest",
+      "description": "Complete the returned request.",
+      "outcome": "The request's cells hold the completed request.",
+      "roles": [
+        "hiring manager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "missingNote",
+            "description": "What is missing from the request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "laptop",
+            "description": "The laptop choice: Mac or Linux; empty while missing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux",
+                ""
+              ]
+            }
+          },
+          {
+            "name": "buddy",
+            "description": "The buddy's name; empty while none is named.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractFile",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "laptop",
+            "description": "The laptop choice: Mac or Linux; empty while missing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux",
+                ""
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "buddy",
+            "description": "The buddy's name; empty while none is named.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "contractFile",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "completeRequest": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "hiring manager"
+            ]
+          },
+          "message": "People Ops returned your onboarding request. Missing: ${vars.missingNote}.\n\nComplete it.\n\nDecline if the offer was withdrawn.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "newHire": {
+                "type": "string",
+                "description": "The new hire's name."
+              },
+              "jobRole": {
+                "type": "string",
+                "description": "The new hire's role."
+              },
+              "team": {
+                "type": "string",
+                "description": "The team they join."
+              },
+              "startDate": {
+                "type": "string",
+                "description": "Their start date, a working day (YYYY-MM-DD).",
+                "format": "date"
+              },
+              "laptop": {
+                "type": "string",
+                "description": "The laptop choice.",
+                "enum": [
+                  "Mac",
+                  "Linux"
+                ]
+              },
+              "buddy": {
+                "type": "string",
+                "description": "The buddy who meets them on day one, if you name one."
+              },
+              "contractFile": {
+                "type": "string",
+                "description": "Where the signed contract file is, if you have it."
+              }
+            },
+            "required": []
+          },
+          "defaults": {
+            "newHire": "vars.newHire",
+            "jobRole": "vars.jobRole",
+            "team": "vars.team",
+            "buddy": "vars.buddy",
+            "contractFile": "vars.contractFile",
+            "startDate": "vars.startDate",
+            "laptop": "vars.laptop"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "completed",
+          "description": "The manager submitted the completed request.",
+          "when": "forms.completeRequest.status == \"answered\"",
+          "set": {
+            "newHire": "has(forms.completeRequest.value.newHire) ? trim(forms.completeRequest.value.newHire) : \"\"",
+            "jobRole": "has(forms.completeRequest.value.jobRole) ? trim(forms.completeRequest.value.jobRole) : \"\"",
+            "team": "has(forms.completeRequest.value.team) ? trim(forms.completeRequest.value.team) : \"\"",
+            "startDate": "has(forms.completeRequest.value.startDate) ? trim(forms.completeRequest.value.startDate) : \"\"",
+            "laptop": "has(forms.completeRequest.value.laptop) ? trim(forms.completeRequest.value.laptop) : \"\"",
+            "buddy": "has(forms.completeRequest.value.buddy) ? trim(forms.completeRequest.value.buddy) : \"\"",
+            "contractFile": "has(forms.completeRequest.value.contractFile) ? trim(forms.completeRequest.value.contractFile) : \"\""
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The manager recorded the offer as withdrawn.",
+          "when": "forms.completeRequest.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Prepare",
+      "description": "Have IT, Facilities and Payroll prepare the arrival at the same time, asking only those that have not confirmed.",
+      "outcome": "Each team's confirmation is in the shared data, confirmations/<team>.md.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "laptop",
+            "description": "The laptop choice: Mac or Linux; empty while missing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux",
+                ""
+              ]
+            }
+          },
+          {
+            "name": "contractFile",
+            "description": "Where the signed contract file is; empty when not attached.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "spawns": [
+        "Preparation"
+      ],
+      "spawn": {
+        "forEach": "[\"it\", \"facilities\", \"payroll\"]",
+        "key": "\"preparation-\" + string(item) + \"-v\" + string(state.visit)",
+        "process": "Preparation",
+        "parameters": {
+          "owner": "item",
+          "newHire": "vars.newHire",
+          "jobRole": "vars.jobRole",
+          "team": "vars.team",
+          "startDate": "vars.startDate",
+          "laptop": "vars.laptop",
+          "contractFile": "vars.contractFile",
+          "confirmBy": "double(((timestamp(vars.startDate + \"T00:00:00Z\") - duration(string(24 * (int(params.confirmWorkingDays) + 2 * ((int(params.confirmWorkingDays) + 5 - timestamp(vars.startDate + \"T00:00:00Z\").getDayOfWeek()) / 5))) + \"h\")) - timestamp(\"1970-01-01T00:00:00Z\")).getSeconds()) * 1000.0"
+        },
+        "skipIf": "(\"confirmations/\" + item + \".md\") in shared"
+      },
+      "events": [
+        {
+          "event": "allConfirmed",
+          "description": "Every team confirmed.",
+          "when": "children.all(c, c.status == \"done\" && c.end in [\"confirmed\"])"
+        },
+        {
+          "event": "unconfirmed",
+          "description": "A team has not confirmed.",
+          "when": "children.all(c, c.status == \"done\") && children.exists(c, !(c.end in [\"confirmed\"]))"
+        }
+      ]
+    },
+    {
+      "key": "GatherWithdrawals",
+      "description": "Gather the withdrawals the teams recorded.",
+      "outcome": "withdrawn says whether a team recorded a withdrawal; withdrawals.md holds each one.",
+      "outputs": {
+        "files": [
+          {
+            "path": "withdrawals.md",
+            "description": "The withdrawals the teams recorded; empty when there is none.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "withdrawn",
+            "description": "Whether a team recorded the offer as withdrawn.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"withdrawals.md\"",
+          "content": "string(join([\"it\", \"facilities\", \"payroll\"].map(t, (\"withdrawals/\" + t + \".md\") in shared ? shared[\"withdrawals/\" + t + \".md\"] : \"\"), \"\"))"
+        }
+      ],
+      "events": [
+        {
+          "event": "gathered",
+          "description": "The handler wrote withdrawals.md.",
+          "when": "true",
+          "set": {
+            "withdrawn": "\"withdrawals/it.md\" in shared || \"withdrawals/facilities.md\" in shared || \"withdrawals/payroll.md\" in shared"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CheckWithdrawal",
+      "description": "Check whether a team recorded the offer as withdrawn.",
+      "outcome": "A withdrawn offer cancels the onboarding; else the late confirmation is escalated.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "withdrawn",
+            "description": "Whether a team recorded the offer as withdrawn.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "cancelled",
+          "description": "The decision read the offer as withdrawn.",
+          "when": "vars.withdrawn"
+        },
+        {
+          "event": "stillOffered",
+          "description": "The decision read no withdrawal of the offer.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Escalate",
+      "description": "Move the start date or cancel the onboarding, as a team has not confirmed in time.",
+      "outcome": "startDate holds the new date, or the onboarding is cancelled.",
+      "roles": [
+        "head of people"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "escalate": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "head of people"
+            ]
+          },
+          "message": "Not every team (IT, Facilities, Payroll) confirmed ${string(params.confirmWorkingDays)} working days before ${vars.newHire} (${vars.jobRole}, ${vars.team}) starts on ${vars.startDate}. Move the start date, or cancel the onboarding.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "verdict": {
+                "type": "string",
+                "description": "Move the start date, cancel the onboarding, or record that the offer was withdrawn.",
+                "enum": [
+                  "move",
+                  "cancel",
+                  "withdrawn"
+                ]
+              },
+              "newDate": {
+                "type": "string",
+                "description": "The new start date, a working day (YYYY-MM-DD), when you move it.",
+                "format": "date"
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "moved",
+          "description": "The Head of People moved the start date.",
+          "when": "forms.escalate.status == \"answered\" && forms.escalate.value.verdict == \"move\" && has(forms.escalate.value.newDate) && trim(forms.escalate.value.newDate) != \"\"",
+          "message": "Give the new start date.",
+          "set": {
+            "startDate": "has(forms.escalate.value.newDate) ? forms.escalate.value.newDate : \"\""
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The Head of People recorded the offer as withdrawn.",
+          "when": "forms.escalate.status == \"answered\" && forms.escalate.value.verdict == \"withdrawn\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The Head of People did not keep the onboarding.",
+          "when": "forms.escalate.status == \"answered\" && forms.escalate.value.verdict == \"cancel\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The Head of People did not keep the onboarding.",
+          "when": "forms.escalate.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "TellTeams",
+      "description": "Tell the three teams the new start date.",
+      "outcome": "new-date.md tells IT, Facilities and Payroll the new start date.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "new-date.md",
+            "description": "The notice telling the teams the new start date.",
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"new-date.md\"",
+          "content": "\"To IT, Facilities and Payroll: \" + string(vars.newHire) + \" now starts on \" + string(vars.startDate) + \". What you have confirmed still stands; what is not confirmed is asked again.\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "teamsTold",
+          "description": "The handler wrote new-date.md.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "WelcomeStage",
+      "description": "Write the welcome email and have the manager review it, for at most two rounds of changes.",
+      "outcome": "welcome.md holds the email to send and send-on.txt the date it goes out.",
+      "cells": {
+        "variables": [
+          {
+            "name": "startTime",
+            "description": "The start time on day one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "receptionContact",
+            "description": "Who to ask for at reception.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "schedule",
+            "description": "The first-week schedule.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "changes",
+            "description": "The changes the manager asks for in the welcome email.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "welcome.md",
+            "description": "The welcome email: start time, desk number, reception contact and first-week schedule.",
+            "required": false
+          },
+          {
+            "path": "send-on.txt",
+            "description": "The date the welcome email goes out (YYYY-MM-DD).",
+            "required": false
+          },
+          {
+            "path": "manager-notice.md",
+            "description": "The notice telling the manager the email is sent as it stands.",
+            "required": false
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "WriteWelcome"
+        ],
+        [
+          "WriteWelcome",
+          "written",
+          "ComposeWelcome"
+        ],
+        [
+          "WriteWelcome",
+          "cancelled",
+          ""
+        ],
+        [
+          "ComposeWelcome",
+          "composed",
+          "ReviewWelcome"
+        ],
+        [
+          "ReviewWelcome",
+          "approved",
+          ""
+        ],
+        [
+          "ReviewWelcome",
+          "roundsSpent",
+          "TellManager"
+        ],
+        [
+          "ReviewWelcome",
+          "changesAsked",
+          "WriteWelcome"
+        ],
+        [
+          "ReviewWelcome",
+          "cancelled",
+          ""
+        ],
+        [
+          "TellManager",
+          "managerTold",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "WriteWelcome",
+          "description": "Write the welcome email's start time, reception contact and first-week schedule, making the changes the manager asked for.",
+          "outcome": "startTime, receptionContact and schedule hold the email's content.",
+          "roles": [
+            "people ops"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "jobRole",
+                "description": "The new hire's role.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "team",
+                "description": "The team the new hire joins.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "startDate",
+                "description": "The start date (YYYY-MM-DD).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "changes",
+                "description": "The changes the manager asks for in the welcome email.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "startTime",
+                "description": "The start time on day one.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "receptionContact",
+                "description": "Who to ask for at reception.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "schedule",
+                "description": "The first-week schedule.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "startTime",
+                "description": "The start time on day one.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "receptionContact",
+                "description": "Who to ask for at reception.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "schedule",
+                "description": "The first-week schedule.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "asks": {
+            "writeWelcome": {
+              "kind": "questions",
+              "addressee": {
+                "roles": [
+                  "people ops"
+                ]
+              },
+              "message": "All three teams confirmed. Write the welcome email for ${vars.newHire} (${vars.jobRole}, ${vars.team}), starting ${vars.startDate}; the desk number is added from Facilities' confirmation.${has(vars.changes) ? \"\\n\\nThe manager asks for: \" + vars.changes : \"\"}\n\nDecline if the offer was withdrawn.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "startTime": {
+                    "type": "string",
+                    "description": "The start time on day one.",
+                    "minLength": 1
+                  },
+                  "receptionContact": {
+                    "type": "string",
+                    "description": "Who to ask for at reception.",
+                    "minLength": 1
+                  },
+                  "schedule": {
+                    "type": "string",
+                    "description": "The first-week schedule.",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "startTime",
+                  "receptionContact",
+                  "schedule"
+                ]
+              },
+              "defaults": {
+                "startTime": "has(vars.startTime) ? vars.startTime : \"\"",
+                "receptionContact": "has(vars.receptionContact) ? vars.receptionContact : \"\"",
+                "schedule": "has(vars.schedule) ? vars.schedule : \"\""
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "written",
+              "description": "People Ops submitted the email's content.",
+              "when": "forms.writeWelcome.status == \"answered\" && trim(forms.writeWelcome.value.startTime) != \"\" && trim(forms.writeWelcome.value.receptionContact) != \"\" && trim(forms.writeWelcome.value.schedule) != \"\"",
+              "message": "The email needs a start time, a reception contact and a schedule.",
+              "set": {
+                "startTime": "trim(forms.writeWelcome.value.startTime)",
+                "receptionContact": "trim(forms.writeWelcome.value.receptionContact)",
+                "schedule": "trim(forms.writeWelcome.value.schedule)"
+              }
+            },
+            {
+              "event": "cancelled",
+              "description": "People Ops recorded the offer as withdrawn.",
+              "when": "forms.writeWelcome.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "ComposeWelcome",
+          "description": "Put the welcome email together with the desk number Facilities confirmed, and work out its sending date.",
+          "outcome": "welcome.md holds the email and send-on.txt its sending date.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "jobRole",
+                "description": "The new hire's role.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "team",
+                "description": "The team the new hire joins.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "startDate",
+                "description": "The start date (YYYY-MM-DD).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "startTime",
+                "description": "The start time on day one.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "receptionContact",
+                "description": "Who to ask for at reception.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "schedule",
+                "description": "The first-week schedule.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "welcome.md",
+                "description": "The welcome email: start time, desk number, reception contact and first-week schedule.",
+                "required": false,
+                "creates": true
+              },
+              {
+                "path": "send-on.txt",
+                "description": "The date the welcome email goes out (YYYY-MM-DD).",
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"welcome.md\"",
+              "content": "\"Welcome, \" + string(vars.newHire) + \"!\\n\\nYou start on \" + string(vars.startDate) + \" as \" + string(vars.jobRole) + \" in \" + string(vars.team) + \".\\n\\n- Start time: \" + string(vars.startTime) + \"\\n- \" + string(\"confirmations/facilities.md\" in shared ? trim(shared[\"confirmations/facilities.md\"]) : \"\") + \"\\n- At reception, ask for: \" + string(vars.receptionContact) + \"\\n\\nYour first week:\\n\\n\" + string(vars.schedule) + \"\\n\""
+            },
+            {
+              "path": "\"send-on.txt\"",
+              "content": "string(string((timestamp(vars.startDate + \"T00:00:00Z\") - duration(string(24 * (int(params.sendWorkingDays) + 2 * ((int(params.sendWorkingDays) + 5 - timestamp(vars.startDate + \"T00:00:00Z\").getDayOfWeek()) / 5))) + \"h\")).getFullYear()) + \"-\" + (((timestamp(vars.startDate + \"T00:00:00Z\") - duration(string(24 * (int(params.sendWorkingDays) + 2 * ((int(params.sendWorkingDays) + 5 - timestamp(vars.startDate + \"T00:00:00Z\").getDayOfWeek()) / 5))) + \"h\")).getMonth() + 1) < 10 ? \"0\" : \"\") + string(((timestamp(vars.startDate + \"T00:00:00Z\") - duration(string(24 * (int(params.sendWorkingDays) + 2 * ((int(params.sendWorkingDays) + 5 - timestamp(vars.startDate + \"T00:00:00Z\").getDayOfWeek()) / 5))) + \"h\")).getMonth() + 1)) + \"-\" + ((timestamp(vars.startDate + \"T00:00:00Z\") - duration(string(24 * (int(params.sendWorkingDays) + 2 * ((int(params.sendWorkingDays) + 5 - timestamp(vars.startDate + \"T00:00:00Z\").getDayOfWeek()) / 5))) + \"h\")).getDate() < 10 ? \"0\" : \"\") + string((timestamp(vars.startDate + \"T00:00:00Z\") - duration(string(24 * (int(params.sendWorkingDays) + 2 * ((int(params.sendWorkingDays) + 5 - timestamp(vars.startDate + \"T00:00:00Z\").getDayOfWeek()) / 5))) + \"h\")).getDate()))"
+            }
+          ],
+          "events": [
+            {
+              "event": "composed",
+              "description": "The handler wrote the welcome email's files.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "ReviewWelcome",
+          "description": "Review the welcome email: approve it or ask for changes.",
+          "outcome": "The email is approved, or changes holds what to change.",
+          "roles": [
+            "hiring manager"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "welcome.md",
+                "description": "The welcome email: start time, desk number, reception contact and first-week schedule."
+              }
+            ],
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "changes",
+                "description": "The changes the manager asks for in the welcome email.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "changeRounds",
+                "description": "The rounds of changes asked so far.",
+                "schema": {
+                  "type": "integer"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "asks": {
+            "reviewWelcome": {
+              "kind": "questions",
+              "addressee": {
+                "roles": [
+                  "hiring manager"
+                ]
+              },
+              "message": "Review the welcome email for ${vars.newHire}:\n\n${((\"welcome.md\" in files) ? files[\"welcome.md\"] : \"\")}\n\nDecline if the offer was withdrawn.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "verdict": {
+                    "type": "string",
+                    "description": "Approve the email or ask for changes.",
+                    "enum": [
+                      "approve",
+                      "change"
+                    ]
+                  },
+                  "changes": {
+                    "type": "string",
+                    "description": "What to change, when you ask for changes."
+                  }
+                },
+                "required": [
+                  "verdict"
+                ]
+              },
+              "display": {
+                "kind": "file",
+                "path": "welcome.md"
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "approved",
+              "description": "The manager approved the welcome email.",
+              "when": "forms.reviewWelcome.status == \"answered\" && forms.reviewWelcome.value.verdict == \"approve\""
+            },
+            {
+              "event": "roundsSpent",
+              "description": "The check found two rounds of changes spent.",
+              "when": "forms.reviewWelcome.status == \"answered\" && forms.reviewWelcome.value.verdict == \"change\" && has(forms.reviewWelcome.value.changes) && trim(forms.reviewWelcome.value.changes) != \"\" && (has(vars.changeRounds) ? int(vars.changeRounds) : 0) >= 2",
+              "set": {}
+            },
+            {
+              "event": "changesAsked",
+              "description": "The manager asked for changes to the welcome email.",
+              "when": "forms.reviewWelcome.status == \"answered\" && forms.reviewWelcome.value.verdict == \"change\" && has(forms.reviewWelcome.value.changes) && trim(forms.reviewWelcome.value.changes) != \"\" && (has(vars.changeRounds) ? int(vars.changeRounds) : 0) < 2",
+              "message": "Say what to change.",
+              "reason": "forms.reviewWelcome.value.changes",
+              "set": {
+                "changes": "has(forms.reviewWelcome.value.changes) ? forms.reviewWelcome.value.changes : \"\"",
+                "changeRounds": "(has(vars.changeRounds) ? int(vars.changeRounds) : 0) + 1"
+              }
+            },
+            {
+              "event": "cancelled",
+              "description": "The manager recorded the offer as withdrawn.",
+              "when": "forms.reviewWelcome.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "TellManager",
+          "description": "Tell the manager the email is sent as it stands.",
+          "outcome": "manager-notice.md tells the manager the email goes out as it stands.",
+          "inputs": {
+            "files": [
+              {
+                "path": "send-on.txt",
+                "description": "The date the welcome email goes out (YYYY-MM-DD)."
+              }
+            ],
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "manager-notice.md",
+                "description": "The notice telling the manager the email is sent as it stands.",
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"manager-notice.md\"",
+              "content": "\"To the hiring manager: the two rounds of changes are used, so the welcome email for \" + string(vars.newHire) + \" goes out as it stands on \" + string(((\"send-on.txt\" in files) ? files[\"send-on.txt\"] : \"\")) + \".\\n\""
+            }
+          ],
+          "events": [
+            {
+              "event": "managerTold",
+              "description": "The handler wrote manager-notice.md.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "SendWelcome",
+      "description": "Send the welcome email on its sending date.",
+      "outcome": "The welcome email went out, or the offer is recorded as withdrawn.",
+      "roles": [
+        "people ops"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "welcome.md",
+            "description": "The welcome email: start time, desk number, reception contact and first-week schedule."
+          },
+          {
+            "path": "send-on.txt",
+            "description": "The date the welcome email goes out (YYYY-MM-DD)."
+          },
+          {
+            "path": "manager-notice.md",
+            "description": "The notice telling the manager the email is sent as it stands.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "sendWelcome": {
+          "kind": "choice",
+          "addressee": {
+            "roles": [
+              "people ops"
+            ]
+          },
+          "message": "Send this welcome email to ${vars.newHire} on ${((\"send-on.txt\" in files) ? files[\"send-on.txt\"] : \"\")}, then confirm here:\n\n${((\"welcome.md\" in files) ? files[\"welcome.md\"] : \"\")}\n\n${((\"manager-notice.md\" in files) ? files[\"manager-notice.md\"] : \"\")}",
+          "options": [
+            {
+              "value": "sent",
+              "label": "The email is sent"
+            },
+            {
+              "value": "withdrawn",
+              "label": "The offer was withdrawn"
+            }
+          ],
+          "display": {
+            "kind": "file",
+            "path": "welcome.md"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "sent",
+          "description": "People Ops sent the welcome email.",
+          "when": "forms.sendWelcome.status == \"answered\" && forms.sendWelcome.value.choice == \"sent\""
+        },
+        {
+          "event": "cancelled",
+          "description": "People Ops recorded the offer as withdrawn.",
+          "when": "forms.sendWelcome.status == \"answered\" && forms.sendWelcome.value.choice == \"withdrawn\""
+        },
+        {
+          "event": "cancelled",
+          "description": "People Ops recorded the offer as withdrawn.",
+          "when": "forms.sendWelcome.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "CheckBuddy",
+      "description": "Check whether the manager named a buddy.",
+      "outcome": "A named buddy meets the new hire; else People Ops assigns one.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "buddy",
+            "description": "The buddy's name; empty while none is named.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "noBuddy",
+          "description": "The decision read no buddy in the request.",
+          "when": "vars.buddy == \"\""
+        },
+        {
+          "event": "buddyNamed",
+          "description": "The decision read a buddy in the request.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "AssignBuddy",
+      "description": "Assign a buddy from the new hire's team.",
+      "outcome": "buddy holds the assigned buddy's name.",
+      "roles": [
+        "people ops"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "buddy",
+            "description": "The buddy's name; empty while none is named.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "assignBuddy": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "people ops"
+            ]
+          },
+          "message": "No buddy was named for ${vars.newHire}. Assign one from the team ${vars.team}.\n\nDecline if the offer was withdrawn.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "buddy": {
+                "type": "string",
+                "description": "The buddy's name, from the team.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "buddy"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "assigned",
+          "description": "People Ops assigned a buddy.",
+          "when": "forms.assignBuddy.status == \"answered\" && trim(forms.assignBuddy.value.buddy) != \"\"",
+          "message": "Name the buddy.",
+          "set": {
+            "buddy": "trim(forms.assignBuddy.value.buddy)"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "People Ops recorded the offer as withdrawn.",
+          "when": "forms.assignBuddy.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Meet",
+      "description": "Meet the new hire on day one.",
+      "outcome": "The buddy confirmed meeting the new hire.",
+      "roles": [
+        "buddy"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "buddy",
+            "description": "The buddy's name; empty while none is named.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobRole",
+            "description": "The new hire's role.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "description": "The start date (YYYY-MM-DD).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "meet": {
+          "kind": "choice",
+          "addressee": {
+            "roles": [
+              "buddy"
+            ]
+          },
+          "message": "${vars.buddy}, you are the buddy of ${vars.newHire} (${vars.jobRole}, ${vars.team}). Meet them on day one, ${vars.startDate}, then confirm here.",
+          "options": [
+            {
+              "value": "met",
+              "label": "We met"
+            }
+          ]
+        }
+      },
+      "events": [
+        {
+          "event": "met",
+          "description": "The buddy met the new hire.",
+          "when": "forms.meet.status == \"answered\" && forms.meet.value.choice == \"met\""
+        },
+        {
+          "event": "incomplete",
+          "description": "The buddy did not meet the new hire.",
+          "when": "forms.meet.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "SurveyStage",
+      "description": "Collect the new hire's survey and follow up on a low rating.",
+      "outcome": "rating and comment hold the survey; a low rating was followed up.",
+      "cells": {
+        "variables": [
+          {
+            "name": "rating",
+            "description": "The new hire's survey rating, 1 to 5.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          {
+            "name": "comment",
+            "description": "The new hire's survey comment.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "Survey"
+        ],
+        [
+          "Survey",
+          "answered",
+          "CheckRating"
+        ],
+        [
+          "Survey",
+          "surveyRefused",
+          "RemindSurvey"
+        ],
+        [
+          "RemindSurvey",
+          "reminded",
+          "Survey"
+        ],
+        [
+          "RemindSurvey",
+          "incomplete",
+          ""
+        ],
+        [
+          "CheckRating",
+          "lowRating",
+          "FollowUp"
+        ],
+        [
+          "CheckRating",
+          "complete",
+          ""
+        ],
+        [
+          "FollowUp",
+          "complete",
+          ""
+        ],
+        [
+          "FollowUp",
+          "incomplete",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Survey",
+          "description": "Answer the survey at the end of the first week.",
+          "outcome": "rating and comment hold the survey.",
+          "roles": [
+            "new hire"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "rating",
+                "description": "The new hire's survey rating, 1 to 5.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "comment",
+                "description": "The new hire's survey comment.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "asks": {
+            "survey": {
+              "kind": "questions",
+              "addressee": {
+                "roles": [
+                  "new hire"
+                ]
+              },
+              "message": "${vars.newHire}, at the end of your first week: how did it go?",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rating": {
+                    "type": "integer",
+                    "description": "Your rating, 1 (poor) to 5 (great).",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "A comment on your first week.",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "rating",
+                  "comment"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "answered",
+              "description": "The new hire submitted the survey.",
+              "when": "forms.survey.status == \"answered\" && trim(forms.survey.value.comment) != \"\" && has(forms.survey.value.rating)",
+              "message": "Add a comment.",
+              "set": {
+                "rating": "forms.survey.value.rating",
+                "comment": "trim(forms.survey.value.comment)"
+              }
+            },
+            {
+              "event": "surveyRefused",
+              "description": "The new hire did not answer the survey.",
+              "when": "forms.survey.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "RemindSurvey",
+          "description": "Remind the new hire of the survey, or close the onboarding as incomplete.",
+          "outcome": "The new hire is reminded, or the onboarding is closed incomplete.",
+          "roles": [
+            "people ops"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "remindSurvey": {
+              "kind": "choice",
+              "addressee": {
+                "roles": [
+                  "people ops"
+                ]
+              },
+              "message": "${vars.newHire} did not answer the first-week survey. Remind them; if there is still no answer after a reminder, close the onboarding as incomplete.",
+              "options": [
+                {
+                  "value": "reminded",
+                  "label": "I reminded the new hire"
+                },
+                {
+                  "value": "close",
+                  "label": "Close as incomplete"
+                }
+              ]
+            }
+          },
+          "events": [
+            {
+              "event": "reminded",
+              "description": "People Ops reminded the new hire of the survey.",
+              "when": "forms.remindSurvey.status == \"answered\" && forms.remindSurvey.value.choice == \"reminded\"",
+              "reason": "\"People Ops reminds you to answer the survey.\""
+            },
+            {
+              "event": "incomplete",
+              "description": "People Ops closed the onboarding without a survey.",
+              "when": "forms.remindSurvey.status == \"answered\" && forms.remindSurvey.value.choice == \"close\""
+            },
+            {
+              "event": "incomplete",
+              "description": "People Ops closed the onboarding without a survey.",
+              "when": "forms.remindSurvey.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "CheckRating",
+          "description": "Route the survey by its rating.",
+          "outcome": "A rating at or below followUpRating gets a follow-up; any other completes the onboarding.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "rating",
+                "description": "The new hire's survey rating, 1 to 5.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "lowRating",
+              "description": "The decision read the rating within followUpRating.",
+              "when": "vars.rating <= params.followUpRating"
+            },
+            {
+              "event": "complete",
+              "description": "The decision read the rating above followUpRating.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "FollowUp",
+          "description": "Hold a follow-up conversation with the new hire.",
+          "outcome": "People Ops confirmed the follow-up was held.",
+          "roles": [
+            "people ops"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "rating",
+                "description": "The new hire's survey rating, 1 to 5.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              {
+                "name": "comment",
+                "description": "The new hire's survey comment.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "followUp": {
+              "kind": "choice",
+              "addressee": {
+                "roles": [
+                  "people ops"
+                ]
+              },
+              "message": "${vars.newHire} rated the first week ${string(vars.rating)} of 5:\n\n${vars.comment}\n\nHold a follow-up conversation, then confirm here.",
+              "options": [
+                {
+                  "value": "held",
+                  "label": "The follow-up was held"
+                }
+              ]
+            }
+          },
+          "events": [
+            {
+              "event": "complete",
+              "description": "People Ops held the follow-up conversation.",
+              "when": "forms.followUp.status == \"answered\" && forms.followUp.value.choice == \"held\""
+            },
+            {
+              "event": "incomplete",
+              "description": "People Ops did not hold the follow-up conversation.",
+              "when": "forms.followUp.status == \"declined\""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

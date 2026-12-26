@@ -298,12 +298,22 @@ export function generatePaths(m: Model, root: Process, decide?: Decide): { paths
         const start = { step: entryStep(child, child.start ?? child.steps[0].id)!, counts: {}, visits: {} };
         if (h.e.how === "missing") {
           const short = searchRoute(child, start, (e) => !e.to && !sp.join.ends.includes(e.end ?? e.event) && !["failed", "childFailed", "timedOut"].includes(e.end ?? e.event));
-          const normal = childRoute(child, sp.join.ends);
+          // the other items go their own way (each item's parameters decide its branches)
+          const ipOf = (k: number): Json => {
+            const item = Array.isArray(list) ? list[k] : undefined;
+            const out: Json = {};
+            for (const prm of child.parameters ?? []) if (prm.default !== undefined) out[prm.name] = prm.default;
+            for (const [name, expr] of Object.entries(sp.parameters ?? {})) { const e2 = expr.trim(); const mm = /^item(?:\.(\w+))?$/.exec(e2); if (mm) out[name] = mm[1] ? item?.[mm[1]] : item; else if (/^vars\.(\w+)$/.test(e2)) out[name] = env[e2.slice(5)]; else if (/^params\.(\w+)$/.test(e2)) out[name] = params[e2.slice(7)] ?? paramOf(root, e2.slice(7))?.default; }
+            for (const cs of child.steps) for (const set of [cs.set, ...(cs.answers ?? []).map((a) => a.set), ...(cs.branches ?? []).map((b) => b.set)]) for (const [cell, x] of Object.entries(set ?? {})) { const pm = /^\s*params\.(\w+)\s*$/.exec(x); if (pm && out[pm[1]] !== undefined) out[cell] = out[pm[1]]; }
+            return out;
+          };
+          const normalFor = (k: number) => childRoute(child, sp.join.ends, decide ? (st) => decide(child.name, st, ipOf(k)) : undefined);
+          const normal = normalFor(Math.min(1, n - 1));
           if (!short || !normal) { notes.push(`${r.name}: no route of ${child.name} ends outside the join`); broken = true; }
           else {
             ps.childEnds = [];
             for (let k = 0; k < n; k++) {
-              const hops = k === 0 ? short : normal;
+              const hops = k === 0 ? short : normalFor(k) ?? normal;
               const last = hops[hops.length - 1].e; ps.childEnds.push(last.end ?? last.event);
               const cenv: Json = {}; const cslot: Record<string, Slot> = {};
               for (const ch of hops) { const cs = stepOf(child, ch.e.step)!; if (cs.kind === "form") { const { answer } = formAnswers(child, cs, ch.e, ch.visit, cenv, cslot, {}); if (answer) answers.push(answer); } }

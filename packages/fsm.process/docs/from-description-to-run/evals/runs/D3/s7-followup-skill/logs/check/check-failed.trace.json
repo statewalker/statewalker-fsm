@@ -1,0 +1,76 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "Followup",
+    "Collect"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "revise",
+   "from": [
+    "Followup",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "revise",
+   "from": [
+    "Followup",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "Followup",
+    "Collect"
+   ]
+  }
+ ],
+ "visits": {
+  "Followup": 1,
+  "Collect": 3
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/gh.json": "{\n  \"tool\": \"gh\",\n  \"responses\": [\n    {\n      \"match\": \"issue view 40\",\n      \"stdout\": \"{\\\"number\\\":40,\\\"title\\\":\\\"Research: token handling\\\",\\\"state\\\":\\\"OPEN\\\",\\\"labels\\\":[],\\\"body\\\":\\\"Root ticket.\\\",\\\"comments\\\":[{\\\"body\\\":\\\"Follow-ups: acme/core#12\\\"}]}\\n\"\n    },\n    {\n      \"match\": \"issue view 12\",\n      \"stdout\": \"{\\\"number\\\":12,\\\"title\\\":\\\"Token parser accepts an empty token\\\",\\\"state\\\":\\\"OPEN\\\",\\\"labels\\\":[{\\\"name\\\":\\\"bug\\\"}],\\\"body\\\":\\\"parseToken(\\\\\\\"\\\\\\\") returns a token instead of throwing.\\\",\\\"comments\\\":[]}\\n\"\n    },\n    {\n      \"match\": \"issue list\",\n      \"stdout\": \"12\\tOPEN\\tToken parser accepts an empty token\\tbug\\n\"\n    },\n    {\n      \"match\": \"issue create\",\n      \"stdout\": \"https://github.com/acme/core/issues/31\\n\"\n    },\n    {\n      \"match\": \"issue comment|pr comment\",\n      \"stdout\": \"https://github.com/acme/core/issues/12#issuecomment-1001\\n\"\n    },\n    {\n      \"match\": \"issue close\",\n      \"stdout\": \"Closed issue acme/core#12\\n\"\n    },\n    {\n      \"match\": \"issue edit\",\n      \"stdout\": \"https://github.com/acme/tracker/issues/40\\n\"\n    },\n    {\n      \"match\": \"pr create\",\n      \"stdout\": \"https://github.com/acme/core/pull/21\\n\"\n    },\n    {\n      \"match\": \"pr checks\",\n      \"stdout\": \"build\\tpass\\t1m2s\\thttps://github.com/acme/core/actions/runs/501\\n\"\n    },\n    {\n      \"match\": \"pr list\",\n      \"stdout\": \"22\\tversion packages\\tchangeset-release/main\\tOPEN\\n\"\n    },\n    {\n      \"match\": \"pr view 22\",\n      \"stdout\": \"{\\\"number\\\":22,\\\"title\\\":\\\"version packages\\\",\\\"state\\\":\\\"OPEN\\\",\\\"headRefOid\\\":\\\"b2c3d4e\\\",\\\"body\\\":\\\"@acme/core 1.2.1\\\"}\\n\"\n    },\n    {\n      \"match\": \"pr view\",\n      \"stdout\": \"{\\\"number\\\":21,\\\"title\\\":\\\"Reject empty tokens\\\",\\\"state\\\":\\\"OPEN\\\",\\\"headRefOid\\\":\\\"a1b2c3d\\\",\\\"body\\\":\\\"Fixes #12\\\"}\\n\"\n    },\n    {\n      \"match\": \"pr diff\",\n      \"stdout\": \"diff --git a/src/token.js b/src/token.js\\n+  if (text === \\\"\\\") throw new Error(\\\"empty token\\\");\\n\"\n    },\n    {\n      \"match\": \"pr merge|pulls/.*/merge\",\n      \"stdout\": \"{\\\"sha\\\":\\\"c3d4e5f\\\",\\\"merged\\\":true,\\\"message\\\":\\\"Pull Request successfully merged\\\"}\\n\"\n    },\n    {\n      \"match\": \"run (list|view|watch)\",\n      \"stdout\": \"completed\\tsuccess\\tpublish\\tmain\\t502\\n\"\n    },\n    {\n      \"match\": \".*\",\n      \"stdout\": \"\"\n    }\n  ]\n}\n",
+  "fixtures/.server/gh.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/.server/npm.json": "{\n  \"tool\": \"npm\",\n  \"responses\": [\n    {\n      \"match\": \"view\",\n      \"stdout\": \"1.2.1\\n\"\n    },\n    {\n      \"match\": \".*\",\n      \"stdout\": \"\"\n    }\n  ]\n}\n",
+  "fixtures/.server/npm.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/bin/npm": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/npm.mjs\" \"$@\"\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes each fake repository a git repository: its files as the first commit on main, then each further commit\n# on its branch, at fixed dates (so ids are fixed).\nset -e\nG=\"git -c user.name=fixture -c user.email=fixture@example.org\"\nOLDPWD_ROOT=\"$(pwd)\"\ncd \"workspace/repos/core\"\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z $G commit -q --allow-empty -m \"Initial state\"\ncd \"$OLDPWD_ROOT\"\n",
+  "fixtures/workspace/docs/agents/issue-tracker.md": "# Issue tracker\n\nClaim with a comment `Claim: <session>`. A claim is live for 24 hours.\n\n## Checkpoints\n\nA `Progress:` comment, and `Waiting on human:` lines.\n",
+  "fixtures/workspace/docs/process/README.md": "# Process\n\nLand and release lower layers first. Every change goes issue, pull request, gate, merge, release.\n",
+  "fixtures/workspace/docs/process/handoffs.md": "# Handoffs\n\n## When to write a note\n\nOnly when the issues cannot hold what is left.\n",
+  "fixtures/workspace/docs/process/merging.md": "# Merging\n\nOne fresh reviewer per pull request. Severity: critical, high, medium, low. Classes: b published APIs, c storage formats, d authority, e release path. High and critical block. Record: a table `| finding | severity | reason | fix |` and a line `<!-- gate: pass=<n> head=<sha> decision=<decision> -->`.\n",
+  "fixtures/workspace/docs/process/prevention.md": "# Prevention\n\nWrite the failing test before the fix.\n",
+  "fixtures/workspace/docs/projects.md": "# Projects\n\n| layer | repository |\n|---|---|\n| 1 | acme/core |\n| 2 | acme/app |\n",
+  "fixtures/workspace/repos/core/PUBLISHING.md": "# Publishing\n\nThe `version packages` pull request releases on merge through the `publish` job. A human publishes a first version.\n",
+  "fixtures/workspace/repos/core/package.json": "{ \"name\": \"@acme/core\", \"version\": \"1.2.0\", \"type\": \"module\" }\n",
+  "fixtures/workspace/repos/core/src/token.js": "export function parseToken(text) {\n  return { value: text };\n}\n",
+  "fixtures/workspace/skill/LANE-BRIEF.md": "# Lane brief\n\nWork your issues in order. Test first, one pull request per issue, hand back repository, pull request, head SHA and ticket once CI is green.\n",
+  "fixtures/workspace/skill/REVIEWER-BRIEF.md": "# Reviewer brief\n\nReview the diff, try to break the named risk, and return the findings as text.\n"
+ },
+ "vars": {
+  "request": "Root ticket acme/tracker#40",
+  "workspace": "/tmp/claude-0/s/803252319537/scratchpad/druns/D3/s7-followup-skill/.home/check-failed/world/workspace",
+  "sessionBranch": "claude/followup",
+  "event": "collected",
+  "Collect_rounds": 0
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

@@ -1,0 +1,33 @@
+process TicketFile
+cell  scope  readers  writers
+imports: parameters ticket, blockers, featureSlug, status
+exports: shared .scratch/*/issues/*-*.md (by featureSlug, ticket); ends written
+
+process ToTickets
+cell              scope                readers                                writers
+file codebase.md  ToTickets            Draft,Explore                          Explore,TakeNotes
+file setup.md     local TellSetup      -                                      TellSetup
+file source.md    ToTickets            Draft,Explore,Fetch                    Fetch,TakeConversation
+var featureSlug   ToTickets            PublishFiles                           Draft
+var feedback      ToTickets            Draft                                  Quiz
+var fetchNote     local Fetch          -                                      Fetch
+var issues        local PublishIssues  -                                      PublishIssues
+var sourceIssue   ToTickets            PublishIssues                          Fetch
+var tickets       ToTickets            Draft,PublishFiles,PublishIssues,Quiz  Draft
+imports: parameters request, reference, tracker, trackerDoc, readyLabel, codebaseNotes, repository
+exports: ends setupNeeded, referenceUnreadable, checkFailed, failed, cancelled, published, childFailed
+ToTickets: shares codebase.md, source.md, featureSlug, feedback, sourceIssue, tickets; reads from outside -; writes up -
+flow Explore -> Draft: file codebase.md
+flow TakeNotes -> Draft: file codebase.md
+flow TakeNotes -> Explore: file codebase.md
+flow Fetch -> Draft: file source.md
+flow Fetch -> Explore: file source.md
+flow TakeConversation -> Draft: file source.md
+flow TakeConversation -> Explore: file source.md
+flow TakeConversation -> Fetch: file source.md
+flow Draft -> PublishFiles: variable featureSlug
+flow Quiz -> Draft: variable feedback
+flow Fetch -> PublishIssues: variable sourceIssue
+flow Draft -> PublishFiles: variable tickets
+flow Draft -> PublishIssues: variable tickets
+flow Draft -> Quiz: variable tickets

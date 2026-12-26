@@ -1,0 +1,325 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff on one axis, apart from the other.",
+  "outcome": "<axis>.md in the shared data holds the axis's report, and <axis>-summary.txt its total and worst issue.",
+  "roles": [
+    "user",
+    "standards reviewer",
+    "spec reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "report.md",
+        "description": "The axis's report: one line per finding, starting with its label in brackets, and no ## heading."
+      }
+    ],
+    "variables": [
+      {
+        "name": "findings",
+        "description": "The number of findings in report.md.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      {
+        "name": "worst",
+        "description": "The axis's worst issue, in a few words on one line; empty when there is no finding.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PickAxis"
+    ],
+    [
+      "PickAxis",
+      "standardsAxis",
+      "ReviewStandards"
+    ],
+    [
+      "PickAxis",
+      "specAxis",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewStandards",
+      "axisReported",
+      "Publish"
+    ],
+    [
+      "ReviewStandards",
+      "revise",
+      "ReviewStandards"
+    ],
+    [
+      "ReviewStandards",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReviewStandards",
+      "failed",
+      ""
+    ],
+    [
+      "ReviewSpec",
+      "axisReported",
+      "Publish"
+    ],
+    [
+      "ReviewSpec",
+      "revise",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewSpec",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReviewSpec",
+      "failed",
+      ""
+    ],
+    [
+      "Publish",
+      "reported",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Route to the axis's reviewer.",
+      "outcome": "The axis's own reviewer takes the diff.",
+      "events": [
+        {
+          "event": "standardsAxis",
+          "description": "The decision read the Standards axis.",
+          "when": "params.axis == \"standards\""
+        },
+        {
+          "event": "specAxis",
+          "description": "The decision read the Spec axis.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff against the documented standards and the smell baseline.",
+      "outcome": "report.md holds the violations and the smells, told apart, in under 400 words; findings counts them and worst names the worst.",
+      "roles": [
+        "standards reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report: one line per finding, starting with its label in brackets, and no ## heading.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report: one line per finding, starting with its label in brackets, and no ## heading.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "axisReported: The axis's report passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "axisReported"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "findings",
+            "description": "The number of findings in report.md.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "worst",
+            "description": "The axis's worst issue, in a few words on one line; empty when there is no finding.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "axisReported",
+          "description": "The axis's report passed the check.",
+          "when": "outputs.event == \"axisReported\" && \"report.md\" in files && files[\"report.md\"] != \"\" && has(outputs.findings) && (lines(((\"report.md\" in files) ? files[\"report.md\"] : \"\")).filter(l, l.startsWith(\"- [violation]\") || l.startsWith(\"- [judgement]\")).size() == outputs.findings && (outputs.findings == 0 || (has(outputs.worst) && trim(outputs.worst) != \"\")) && size(join(lines(((\"report.md\" in files) ? files[\"report.md\"] : \"\")), \" \").split(\" \").filter(w, trim(w) != \"\")) < 400)",
+          "message": "report.md needs under 400 words and one line per finding starting with `- [violation]` or `- [judgement]`; findings is the number of those lines, and worst names the worst one when there is any."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review the diff against the spec.",
+      "outcome": "report.md holds what is missing, not asked for or wrong, each with its spec line, in under 400 words; findings counts them and worst names the worst.",
+      "roles": [
+        "spec reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report: one line per finding, starting with its label in brackets, and no ## heading.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report: one line per finding, starting with its label in brackets, and no ## heading.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "axisReported: The axis's report passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "axisReported"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "findings",
+            "description": "The number of findings in report.md.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "required": false
+          },
+          {
+            "name": "worst",
+            "description": "The axis's worst issue, in a few words on one line; empty when there is no finding.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "axisReported",
+          "description": "The axis's report passed the check.",
+          "when": "outputs.event == \"axisReported\" && \"report.md\" in files && files[\"report.md\"] != \"\" && has(outputs.findings) && (lines(((\"report.md\" in files) ? files[\"report.md\"] : \"\")).filter(l, l.startsWith(\"- [missing]\") || l.startsWith(\"- [scope creep]\") || l.startsWith(\"- [wrong]\")).size() == outputs.findings && (outputs.findings == 0 || (has(outputs.worst) && trim(outputs.worst) != \"\")) && size(join(lines(((\"report.md\" in files) ? files[\"report.md\"] : \"\")), \" \").split(\" \").filter(w, trim(w) != \"\")) < 400)",
+          "message": "report.md needs under 400 words and one line per finding starting with `- [missing]` or `- [scope creep]` or `- [wrong]`; findings is the number of those lines, and worst names the worst one when there is any."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Hand the axis's report and its summary to the review.",
+      "outcome": "<axis>.md and <axis>-summary.txt are in the shared data.",
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report: one line per finding, starting with its label in brackets, and no ## heading."
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The number of findings in report.md.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "worst",
+            "description": "The axis's worst issue, in a few words on one line; empty when there is no finding.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "string(params.axis) + \".md\"",
+          "content": "string(((\"report.md\" in files) ? files[\"report.md\"] : \"\"))",
+          "shared": true
+        },
+        {
+          "path": "string(params.axis) + \"-summary.txt\"",
+          "content": "string(string(vars.findings)) + \" finding(s)\" + string(vars.findings > 0 ? \", worst: \" + vars.worst : \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "reported",
+          "description": "The handler wrote the axis's report to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

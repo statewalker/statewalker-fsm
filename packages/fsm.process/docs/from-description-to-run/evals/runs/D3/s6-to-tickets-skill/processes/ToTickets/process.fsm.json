@@ -1,0 +1,1122 @@
+{
+  "key": "ToTickets",
+  "description": "Break a plan, spec or conversation into tracer-bullet tickets, each declaring the tickets that block it, and publish them to the configured tracker.",
+  "outcome": "The tickets the user approved are published, as files or issues; else nothing is published.",
+  "roles": [
+    "user",
+    "ticket writer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "source.md",
+        "description": "The source of the work: the reference's full body and comments, or the conversation context."
+      },
+      {
+        "path": "codebase.md",
+        "description": "The current state of the code, its vocabulary, ADRs and prefactoring opportunities, explored now or noted earlier."
+      }
+    ],
+    "variables": [
+      {
+        "name": "sourceIssue",
+        "description": "The source issue's identifier, or `none` when the reference is not an issue.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "feedback",
+        "description": "What the user asks to change in the breakdown.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "setup.md",
+        "description": "The notice telling the user to run the setup skill.",
+        "required": false
+      }
+    ],
+    "variables": [
+      {
+        "name": "fetchNote",
+        "description": "Where the agent looked for a reference it could not read.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      },
+      {
+        "name": "tickets",
+        "description": "The tickets in dependency order, with blocking edges by ticket id.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "slug",
+              "blockedBy",
+              "delivers",
+              "criteria"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "blockedBy": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "delivers": {
+                "type": "string"
+              },
+              "criteria": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": false
+      },
+      {
+        "name": "featureSlug",
+        "description": "The feature's kebab-case name.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      },
+      {
+        "name": "issues",
+        "description": "The issue created for each ticket, and the issues blocking it.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ticket",
+              "issue",
+              "blockedBy"
+            ],
+            "properties": {
+              "ticket": {
+                "type": "string"
+              },
+              "issue": {
+                "type": "string"
+              },
+              "blockedBy": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": false
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "TrackerKnown"
+    ],
+    [
+      "TrackerKnown",
+      "trackerMissing",
+      "TellSetup"
+    ],
+    [
+      "TrackerKnown",
+      "trackerFound",
+      "ReferenceGiven"
+    ],
+    [
+      "TellSetup",
+      "setupNeeded",
+      ""
+    ],
+    [
+      "ReferenceGiven",
+      "referencePassed",
+      "Fetch"
+    ],
+    [
+      "ReferenceGiven",
+      "noReference",
+      "TakeConversation"
+    ],
+    [
+      "Fetch",
+      "fetched",
+      "ExplorationNeeded"
+    ],
+    [
+      "Fetch",
+      "referenceUnreadable",
+      ""
+    ],
+    [
+      "Fetch",
+      "revise",
+      "Fetch"
+    ],
+    [
+      "Fetch",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Fetch",
+      "failed",
+      ""
+    ],
+    [
+      "TakeConversation",
+      "conversationTaken",
+      "ExplorationNeeded"
+    ],
+    [
+      "ExplorationNeeded",
+      "unexplored",
+      "Explore"
+    ],
+    [
+      "ExplorationNeeded",
+      "explored",
+      "TakeNotes"
+    ],
+    [
+      "Explore",
+      "surveyed",
+      "Draft"
+    ],
+    [
+      "Explore",
+      "revise",
+      "Explore"
+    ],
+    [
+      "Explore",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Explore",
+      "failed",
+      ""
+    ],
+    [
+      "TakeNotes",
+      "notesTaken",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "drafted",
+      "Quiz"
+    ],
+    [
+      "Draft",
+      "revise",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Draft",
+      "failed",
+      ""
+    ],
+    [
+      "Quiz",
+      "approved",
+      "TrackerKind"
+    ],
+    [
+      "Quiz",
+      "changesAsked",
+      "Draft"
+    ],
+    [
+      "Quiz",
+      "cancelled",
+      ""
+    ],
+    [
+      "TrackerKind",
+      "localTracker",
+      "PublishFiles"
+    ],
+    [
+      "TrackerKind",
+      "realTracker",
+      "PublishIssues"
+    ],
+    [
+      "PublishFiles",
+      "published",
+      ""
+    ],
+    [
+      "PublishFiles",
+      "childFailed",
+      ""
+    ],
+    [
+      "PublishIssues",
+      "published",
+      ""
+    ],
+    [
+      "PublishIssues",
+      "revise",
+      "PublishIssues"
+    ],
+    [
+      "PublishIssues",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PublishIssues",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "TrackerKnown",
+      "description": "Check that the issue tracker is configured.",
+      "outcome": "A run whose tracker is none goes to the setup notice; any other goes on.",
+      "events": [
+        {
+          "event": "trackerMissing",
+          "description": "The decision read no configured tracker.",
+          "when": "params.tracker == \"none\""
+        },
+        {
+          "event": "trackerFound",
+          "description": "The decision read a configured tracker.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "TellSetup",
+      "description": "Tell the user to run the setup skill.",
+      "outcome": "setup.md tells the user to run /setup-matt-pocock-skills.",
+      "outputs": {
+        "files": [
+          {
+            "path": "setup.md",
+            "description": "The notice telling the user to run the setup skill.",
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"setup.md\"",
+          "content": "\"No issue tracker or triage label vocabulary is configured. Run `/setup-matt-pocock-skills`, then ask for the tickets again.\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "setupNeeded",
+          "description": "The handler wrote setup.md.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReferenceGiven",
+      "description": "Route on whether the user passed a reference.",
+      "outcome": "A passed reference is fetched; without one the work goes on from the conversation.",
+      "events": [
+        {
+          "event": "referencePassed",
+          "description": "The decision read a reference.",
+          "when": "params.reference != \"\""
+        },
+        {
+          "event": "noReference",
+          "description": "The decision read no reference.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Fetch",
+      "description": "Fetch the reference with its full body and comments.",
+      "outcome": "source.md holds the reference's full body and comments; sourceIssue holds its issue identifier, or none.",
+      "roles": [
+        "ticket writer"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash",
+          "WebFetch"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The source of the work: the reference's full body and comments, or the conversation context.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "fetched: The agent's copy of the reference passed the check. referenceUnreadable: The agent found nothing readable at the reference.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fetched",
+                "referenceUnreadable"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "sourceIssue",
+            "description": "The source issue's identifier, or `none` when the reference is not an issue.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "fetchNote",
+            "description": "Where the agent looked for a reference it could not read.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fetched",
+          "description": "The agent's copy of the reference passed the check.",
+          "when": "outputs.event == \"fetched\" && \"source.md\" in files && files[\"source.md\"] != \"\" && has(outputs.sourceIssue) && trim(outputs.sourceIssue) != \"\"",
+          "message": "Return event fetched with source.md, sourceIssue (string)."
+        },
+        {
+          "event": "referenceUnreadable",
+          "description": "The agent found nothing readable at the reference.",
+          "when": "outputs.event == \"referenceUnreadable\" && has(outputs.fetchNote) && trim(outputs.fetchNote) != \"\"",
+          "message": "Return event referenceUnreadable with fetchNote (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "TakeConversation",
+      "description": "Take the conversation context as the source of the work.",
+      "outcome": "source.md holds the request.",
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The source of the work: the reference's full body and comments, or the conversation context.",
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"source.md\"",
+          "content": "string(params.request) + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "conversationTaken",
+          "description": "The handler wrote source.md from the request.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ExplorationNeeded",
+      "description": "Route on whether the codebase is already explored.",
+      "outcome": "An unexplored codebase is explored; an explored one goes straight to the draft.",
+      "events": [
+        {
+          "event": "unexplored",
+          "description": "The decision read no notes of an earlier exploration.",
+          "when": "params.codebaseNotes == \"\""
+        },
+        {
+          "event": "explored",
+          "description": "The decision read the notes of an earlier exploration.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Explore",
+      "description": "Explore the codebase the work touches.",
+      "outcome": "codebase.md holds the current state of the code, the glossary vocabulary, the ADRs of the area and the prefactoring opportunities.",
+      "roles": [
+        "ticket writer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The source of the work: the reference's full body and comments, or the conversation context."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "codebase.md",
+            "description": "The current state of the code, its vocabulary, ADRs and prefactoring opportunities, explored now or noted earlier.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "surveyed: The agent's codebase notes passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "surveyed"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "surveyed",
+          "description": "The agent's codebase notes passed the check.",
+          "when": "outputs.event == \"surveyed\" && \"codebase.md\" in files && files[\"codebase.md\"] != \"\" && hasHeading(files[\"codebase.md\"], \"Current state\") && hasHeading(files[\"codebase.md\"], \"Glossary\") && hasHeading(files[\"codebase.md\"], \"ADRs\") && hasHeading(files[\"codebase.md\"], \"Prefactoring\")",
+          "message": "Return event surveyed with codebase.md with ## Current state, ## Glossary, ## ADRs, ## Prefactoring."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "TakeNotes",
+      "description": "Take the notes of the earlier exploration.",
+      "outcome": "codebase.md holds the notes.",
+      "outputs": {
+        "files": [
+          {
+            "path": "codebase.md",
+            "description": "The current state of the code, its vocabulary, ADRs and prefactoring opportunities, explored now or noted earlier.",
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"codebase.md\"",
+          "content": "string(params.codebaseNotes) + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "notesTaken",
+          "description": "The handler wrote codebase.md from the earlier notes.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Draft",
+      "description": "Break the work into tickets with their blocking edges, or revise the breakdown from the user's feedback.",
+      "outcome": "tickets lists the tickets blockers first, each with its title, what it delivers, its acceptance criteria and the tickets blocking it; featureSlug names the feature.",
+      "roles": [
+        "ticket writer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The source of the work: the reference's full body and comments, or the conversation context."
+          },
+          {
+            "path": "codebase.md",
+            "description": "The current state of the code, its vocabulary, ADRs and prefactoring opportunities, explored now or noted earlier."
+          }
+        ],
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The tickets in dependency order, with blocking edges by ticket id.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "slug",
+                  "blockedBy",
+                  "delivers",
+                  "criteria"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "delivers": {
+                    "type": "string"
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "feedback",
+            "description": "What the user asks to change in the breakdown.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "drafted: The agent's breakdown passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "drafted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "tickets",
+            "description": "The tickets in dependency order, with blocking edges by ticket id.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "slug",
+                  "blockedBy",
+                  "delivers",
+                  "criteria"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "delivers": {
+                    "type": "string"
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "featureSlug",
+            "description": "The feature's kebab-case name.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The agent's breakdown passed the check.",
+          "when": "outputs.event == \"drafted\" && has(outputs.tickets) && size(outputs.tickets) > 0 && has(outputs.featureSlug) && trim(outputs.featureSlug) != \"\" && (size(outputs.tickets) > 0 && outputs.tickets.all(t, size(t.criteria) > 0 && outputs.tickets.filter(u, u.id == t.id).size() == 1 && t.blockedBy.all(b, b < t.id && outputs.tickets.exists(u, u.id == b))))",
+          "message": "tickets needs at least one ticket; each a unique two-digit id, at least one acceptance criterion, and blockedBy naming only ids of earlier tickets."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Quiz",
+      "description": "Review the proposed breakdown: approve it or say what to change.",
+      "outcome": "The user's verdict is approve, or feedback holds the granularity, blocking-edge and merge or split changes asked.",
+      "roles": [
+        "user"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The tickets in dependency order, with blocking edges by ticket id.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "slug",
+                  "blockedBy",
+                  "delivers",
+                  "criteria"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "delivers": {
+                    "type": "string"
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "feedback",
+            "description": "What the user asks to change in the breakdown.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "quiz": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "user"
+            ]
+          },
+          "message": "Proposed breakdown:\n\n${join(vars.tickets.map(t, t.id + \". **Title**: \" + t.title + \"\\n   **Blocked by**: \" + (size(t.blockedBy) == 0 ? \"None (can start immediately)\" : join(t.blockedBy, \", \")) + \"\\n   **What it delivers**: \" + t.delivers), \"\\n\")}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "granularity": {
+                "type": "string",
+                "description": "Does the granularity feel right?",
+                "enum": [
+                  "right",
+                  "too coarse",
+                  "too fine"
+                ]
+              },
+              "edges": {
+                "type": "string",
+                "description": "Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?",
+                "enum": [
+                  "correct",
+                  "wrong"
+                ]
+              },
+              "changes": {
+                "type": "string",
+                "description": "Should any tickets be merged or split further? Say that and any other change you want."
+              },
+              "verdict": {
+                "type": "string",
+                "description": "Approve the breakdown, or have it changed.",
+                "enum": [
+                  "approve",
+                  "change"
+                ]
+              }
+            },
+            "required": [
+              "granularity",
+              "edges",
+              "verdict"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The user approved the breakdown.",
+          "when": "forms.quiz.status == \"answered\" && forms.quiz.value.verdict == \"approve\""
+        },
+        {
+          "event": "changesAsked",
+          "description": "The user asked for changes to the breakdown.",
+          "when": "forms.quiz.status == \"answered\" && forms.quiz.value.verdict == \"change\" && has(forms.quiz.value.changes) && trim(forms.quiz.value.changes) != \"\" && has(forms.quiz.value.granularity) && has(forms.quiz.value.edges)",
+          "message": "Say what to change in the breakdown.",
+          "reason": "forms.quiz.value.changes",
+          "set": {
+            "feedback": "\"Granularity: \" + forms.quiz.value.granularity + \"\\nBlocking edges: \" + forms.quiz.value.edges + \"\\nChanges: \" + forms.quiz.value.changes"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The user dropped the breakdown.",
+          "when": "forms.quiz.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "TrackerKind",
+      "description": "Route the approved tickets by the configured tracker.",
+      "outcome": "Local tickets go to files; any other tracker gets issues.",
+      "events": [
+        {
+          "event": "localTracker",
+          "description": "The decision read local files as the tracker.",
+          "when": "params.tracker == \"local\""
+        },
+        {
+          "event": "realTracker",
+          "description": "The decision read a real issue tracker.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "PublishFiles",
+      "description": "Write one file per approved ticket.",
+      "outcome": "Every ticket has its file .scratch/<featureSlug>/issues/<NN>-<slug>.md in the shared data.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The tickets in dependency order, with blocking edges by ticket id.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "slug",
+                  "blockedBy",
+                  "delivers",
+                  "criteria"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "delivers": {
+                    "type": "string"
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "featureSlug",
+            "description": "The feature's kebab-case name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "spawns": [
+        "TicketFile"
+      ],
+      "spawn": {
+        "forEach": "vars.tickets",
+        "key": "\"ticket-file-\" + string(item.id) + \"-v\" + string(state.visit)",
+        "process": "TicketFile",
+        "parameters": {
+          "ticket": "item",
+          "blockers": "vars.tickets.filter(b, b.id in item.blockedBy).map(b, b.id + \": \" + b.title)",
+          "featureSlug": "vars.featureSlug",
+          "status": "params.readyLabel"
+        }
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "Every ticket's file was written.",
+          "when": "children.all(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "PublishIssues",
+      "description": "Publish one issue per approved ticket on the tracker.",
+      "outcome": "issues records, for each ticket, the issue created and the issues blocking it.",
+      "roles": [
+        "ticket writer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The tickets in dependency order, with blocking edges by ticket id.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "slug",
+                  "blockedBy",
+                  "delivers",
+                  "criteria"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "delivers": {
+                    "type": "string"
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "sourceIssue",
+            "description": "The source issue's identifier, or `none` when the reference is not an issue.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "published: The agent's record of created issues passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "issues",
+            "description": "The issue created for each ticket, and the issues blocking it.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "ticket",
+                  "issue",
+                  "blockedBy"
+                ],
+                "properties": {
+                  "ticket": {
+                    "type": "string"
+                  },
+                  "issue": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The agent's record of created issues passed the check.",
+          "when": "outputs.event == \"published\" && has(outputs.issues) && size(outputs.issues) > 0 && (size(outputs.issues) == size(vars.tickets) && vars.tickets.all(t, outputs.issues.exists(i, i.ticket == t.id && i.issue != \"\" && size(i.blockedBy) == size(t.blockedBy) && t.blockedBy.all(b, outputs.issues.exists(j, j.ticket == b && j.issue in i.blockedBy)))))",
+          "message": "issues needs one entry per ticket, with the created issue's identifier and the identifiers of exactly the issues of its blockedBy tickets."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    }
+  ]
+}

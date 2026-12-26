@@ -1,0 +1,37 @@
+%% CodeReview
+sequenceDiagram
+  participant CodeReview as CodeReview
+  participant CodeReview_agent as CodeReview agent
+  actor Person
+  participant AxisReview as AxisReview
+  participant AxisReview_agent as AxisReview agent
+  participant Shared as Run's shared data
+  CodeReview->>CodeReview_agent: PinDiff (diffCommand, fixedPoint)
+  CodeReview_agent-->>CodeReview: PinDiff_rounds, commits, diffStat, failure, resolvedCommit
+  CodeReview->>Person: AskFixedPoint: asks askFixedPoint
+  Person-->>CodeReview: answers askFixedPoint
+  CodeReview->>CodeReview_agent: FindSpec (spec.md, commits, fixedPoint, specLocation)
+  CodeReview_agent-->>CodeReview: spec.md, FindSpec_rounds, axes, specSearch, specSource, specText, trackerFound
+  CodeReview->>CodeReview_agent: FindStandards
+  CodeReview_agent-->>CodeReview: FindStandards_rounds, namedStandards, standardsFiles
+  CodeReview->>Person: AskSpec: asks askSpec
+  Person-->>CodeReview: answers askSpec
+  loop each item of vars.axes
+    CodeReview->>+AxisReview: ReviewAxes spawns AxisReview (axis, repo, diffCommand, commits, standardsFiles, smellBaseline, spec)
+      AxisReview->>AxisReview_agent: ReviewStandards (report.md)
+      AxisReview_agent-->>AxisReview: report.md, ReviewStandards_rounds, findings, worst
+      AxisReview->>AxisReview_agent: ReviewSpec (report.md)
+      AxisReview_agent-->>AxisReview: report.md, ReviewSpec_rounds, findings, worst
+      AxisReview->>Shared: Publish writes *.md
+      AxisReview->>Shared: Publish writes *-summary.txt
+      Note over AxisReview: again: ReviewSpec —axisReported→ Publish
+    AxisReview-->>-CodeReview: checkFailed | failed | reported (ReviewAxes joins)
+  end
+  Shared-->>CodeReview: Aggregate reads spec-summary.txt
+  Shared-->>CodeReview: Aggregate reads spec.md
+  Shared-->>CodeReview: Aggregate reads standards-summary.txt
+  Shared-->>CodeReview: Aggregate reads standards.md
+  Note over CodeReview: again: AskFixedPoint —fixedPointNamed→ PinDiff
+  Note over CodeReview: again: AskSpec —specLocated→ FindSpec
+  Note over CodeReview: again: AskSpec —noSpec→ FindStandards
+  Note over CodeReview: again: ReviewAxes —axisMissing→ Aggregate

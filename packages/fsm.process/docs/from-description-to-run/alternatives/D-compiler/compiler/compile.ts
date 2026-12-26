@@ -97,6 +97,8 @@ export async function compile(m0: Model, work: string, source: string): Promise<
   const sim = simulate(engine, m, raw, proposed.paths);
   const gen = { ...proposed, paths: sim.kept, notes: [...proposed.notes, ...sim.notes] };
   simFindings = sim.findings;
+  // every end of the root has a kept path, or the model is told which ends its examples leave unreached
+  for (const e of root.ends) if (!gen.paths.some((g) => g.json.expect === e.event)) simFindings.push(`COVER   ${root.name}: the end ${e.event} has no generated path the replay realizes (see logs/compile.json notes: give the decisions and outcomes on its route examples that agree, or order outcomes so the first leads there)`);
   for (const p of m.processes) {
     const agents = p.steps.filter((s) => s.kind === "agent");
     if (agents.length) {
@@ -121,7 +123,7 @@ export async function compile(m0: Model, work: string, source: string): Promise<
   const success = gen.paths.filter((g) => root.ends.some((e) => e.event === g.json.expect && e.success !== false));
   const firstOutcomes = (g: (typeof success)[0]) => g.plan.every((ps) => { const st = root.steps.find((x) => x.id === ps.step); return st?.kind !== "agent" || ps.event === st.outcomes?.[0]?.event; });
   const baseParams = (g: (typeof success)[0]) => (root.parameters ?? []).every((prm) => prm.example === undefined || JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example));
-  const happy = success.find((g) => firstOutcomes(g) && baseParams(g)) ?? success.find(baseParams) ?? success.find(firstOutcomes) ?? success[0];
+  const happy = success.find((g) => firstOutcomes(g) && baseParams(g)) ?? success.find(firstOutcomes) ?? success.find(baseParams) ?? success[0];
   if (hasAgents && happy) {
     // and an answer for every other form it may open, should the real agent go another way
     const answers = [...happy.json.answers];
@@ -265,9 +267,9 @@ if (args[0] === "--check") {
   clean(work);
   writeTree(work, out.files);
   const c = JSON.parse(out.files["logs/compile.json"]);
-  const data = c.data.filter((d: string) => /^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE)/.test(d));
+  const data = c.data.filter((d: string) => /^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE|COVER)/.test(d));
   writeFileSync(join(work, "logs/data.txt"), data.join("\n") + (data.length ? "\n" : ""));
-  writeFileSync(join(work, "logs/phases.txt"), c.data.filter((d: string) => !/^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE)/.test(d)).join("\n") + "\n");
+  writeFileSync(join(work, "logs/phases.txt"), c.data.filter((d: string) => !/^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE|COVER)/.test(d)).join("\n") + "\n");
   for (const d of c.data) console.log(d);
   console.log(`compiled: ${c.stats.processes} process(es), ${c.stats.leaves} leaves, ${c.stats.paths} paths, ${c.stats.generatedFiles} files (${relative(process.cwd(), work) || "."})`);
 } else {

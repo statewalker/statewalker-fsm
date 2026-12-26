@@ -1,0 +1,167 @@
+TOOL Bash: {"command":"cat answers.json; ls","description":"Read the owner's answers"}
+RESULT: {"answers":[
+{"id":"offerWithdrawn","answer":"People Ops records the withdrawal, and can do so at any moment before day one, not only at the welcome email steps (the hiring manager or anyone else who hears of it tells People Ops). The text says 'cancelled if the offer is withdrawn at any point before day one', so the first option is too narrow: it would miss a withdrawal while IT, Facilities or Payroll are still working. If only the two listed options are possible, take 'Any participant, at any step'. Who records it is practice, not text.","kind":"assume"},
+{"id":"movedDate","answer":"No, only
+TOOL Bash: {"command":"cat > /tmp/patch-s8.mjs <<'E'\nimport fs from \"fs\";\nconst m=JSON.parse(fs.readFileSync(\"model.json\"));const [R,C]=m.processes;\nconst g=(p,id)=>p.steps.find(s=>s.id==id);const after=(p,id,...n)=>p.steps.splice(p.steps.findIndex(s=>s.id==id)+1,0,...n);\nconst src=\"The onboarding is cancelled if the offer is withdrawn at any point before day one\";\n// root forms: withdrawal\nfor(c
+RESULT: PHASE   Onboarding/RequestStage: dissolved into its parent: it shares 1 cell(s) inside while 9 cross it (a composite groups states that share cells)
+EVENT   Onboarding/Request: withdrawn → the end cancelled: sent as cancelled
+EVENT   Onboarding/CompleteRequest: withdrawn → the end cancelled: sent as cancelled
+EVENT   Onboarding/CheckWithdrawal: withdrawn → the end cancelled: sent as cancelled
+EVENT   Onboarding/Escalate: withdrawn → the end cancelled: sent as cancelled
+EVENT   Onboarding/Escalate: dropped → the end cancelled: sent as cancelled
+EVENT   Onboarding/WriteWelcome: withdrawn → the e
+TOOL Bash: {"command":"cat > /tmp/p2.mjs <<'E'\nimport fs from \"fs\";\nlet m=JSON.parse(fs.readFileSync(\"model.json\"));const [R,C]=m.processes;\nfor(const s of C.steps)if(s.kind==\"write\"){const w=s.id==\"RecordWithdrawal\";s.files[0].path=(w?\"withdrawals\":\"confirmations\")+\"/${params.owner}.md\";s.outcome=(w?\"withdrawals/<owner>.md in the shared data says the offer was withdrawn.\":\"confirmations/
+RESULT: PHASE   Onboarding/RequestStage: dissolved into its parent: it shares 1 cell(s) inside while 9 cross it (a composite groups states that share cells)
+compiled: 2 process(es), 29 leaves, 21 paths, 29 files (.)
+strict: error E1 Onboarding Onboarding/CheckWithdrawal/events[0].when: reads shared[...] by a computed path, which a rule cannot watch: read it in a write or a spawn (on entry), or name a literal path
+VALIDATE FAILED (logs/check/validate.txt):
+error E1 Onboarding Onboarding/CheckWithdrawal/events[0].when: reads shared[...] by a computed path, which a rule cannot watch: read it in a write o
+TOOL Bash: {"command":"cat > /tmp/p3.mjs <<'E'\nimport fs from \"fs\";\nlet m=JSON.parse(fs.readFileSync(\"model.json\"));\nm.processes[0].steps.find(s=>s.id==\"CheckWithdrawal\").branches[0].when=[\"it\",\"facilities\",\"payroll\"].map(t=>`\"withdrawals/${t}.md\" in shared`).join(\" || \");\nfs.writeFileSync(\"model.json\",JSON.stringify(m,null,2)+\"\\n\");\nE\nnode /tmp/p3.mjs && /home/user/statewalker-fsm
+RESULT: PHASE   Onboarding/RequestStage: dissolved into its parent: it shares 1 cell(s) inside while 9 cross it (a composite groups states that share cells)
+compiled: 2 process(es), 29 leaves, 21 paths, 29 files (.)
+strict: valid: Onboarding, Preparation
+dropped speculative path tell-teams-teams-told: FAIL       tell-teams-teams-told (route Prepare:unconfirmed: not found after TellTeams;route CheckWithdrawal:stillOffered: not found after TellTeams;route Escalate:moved: not found after TellTeams)
+dropped speculative path escalate-cancelled: NOT ENDED  escalate-cancelled (expected cancelled; it waits on
+TOOL Bash: {"command":"cat /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/alternatives/D-compiler/check.sh; nproc; cat RESULT.md | head -40","description":"See how the check runs its layers and what can run in parallel"}
+RESULT: #!/usr/bin/env bash
+# check.sh <model.json> <work> [<source name>]: compile the model into <work>, then verify the library statically
+# and with one stand-in run of the generated paths, and write RESULT.md. Nothing in <work> is edited by hand.
+#   1. compile.ts: the model's schema and semantics (a problem stops here: fix the model), the library, the data check
+#   2. cli validate --strict (logs/validate-strict.txt), cli scopes --flows, cli sequence (logs/sequence.txt)
+#   3. the skill's check.sh: validate, build, layer 1 (routes), layer 2 (rules), then every generated path, stand-ins
+#   4. co
+TOOL Bash: {"command":"cat > /tmp/p4.mjs <<'E'\nimport fs from \"fs\";\nlet m=JSON.parse(fs.readFileSync(\"model.json\"));const [R,C]=m.processes;\nconst g=(p,id)=>p.steps.find(s=>s.id==id);const cell=(p,n)=>p.cells.find(c=>c.name==n);\ng(R,\"CheckRating\").branches[0].description=\"The decision read the rating within followUpRating.\";\n// sending date: composed by the handler into a file, not by a rule\nco
+RESULT: model: ok
+ASSISTANT: I've put the owner's three answers into the model and fixed the findings from the first three check runs. Now I'm running the fourth of six, timed, to see where it's slow.
+TOOL Bash: {"command":"D=/home/user/statewalker-fsm; grep -nE 'CHECK_[A-Z]+|xargs|wait|-P|jobs|&$' $D/.claude/skills/fsm-process-from-description/scripts/check.sh | head -40\ntime $D/packages/fsm.process/docs/from-description-to-run/alternatives/D-compiler/check.sh model.json . 2>&1 | grep -v '^EVENT' | tail -c 12000","description":"Look for parallel settings, then run the timed check","timeout":600000}
+RESULT: 3:# Validates, builds and runs the paths of a work folder, CHECK_JOBS paths at a time (default: the CPUs less one).
+16:# CHECK_LAYERS=0 skips the layers. Their JSON goes to logs/check/{routes,cases,paths-needed}.json.
+27:# CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); a path waiting on a form
+28:# its scripted answers no longer reach (every one played) stops after 6 quiet seconds, and so does a scripted run waiting
+29:# on an answered form no rule left (NOT ENDED: answered form <id> matched no rule), and so does a run that waits on nothing
+TOOL Bash: {"command":"for p in complete complete-request-completed; do echo \"== $p\"; node -e 'console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(process.argv[1])),null,1))' paths/$p.json; done; tail -c 2500 logs/check/complete-request-completed.txt; cat logs/dropped-paths/tell-teams-teams-told.json | head -c 3500","description":"Compare the stuck path with a passing one"}
+RESULT: == complete
+{
+ "process": "Onboarding",
+ "expect": "complete",
+ "route": [
+  "Request:requested",
+  "CheckRequest:complete",
+  "Prepare:allConfirmed",
+  "WriteWelcome:written",
+  "ComposeWelcome:composed",
+  "ReviewWelcome:approved",
+  "SendWelcome:sent",
+  "CheckBuddy:buddyNamed",
+  "Meet:met",
+  "Survey:answered",
+  "CheckRating:complete"
+ ],
+ "visits": {
+  "CheckRequest": 1,
+  "Prepare": 1,
+  "WriteWelcome": 1,
+  "ComposeWelcome": 1,
+  "ReviewWelcome": 1,
+  "Survey": 1,
+  "root.1/Equip": 1,
+  "root.1/PickLaptop": 0,
+  "root.1/Register": 0,
+  "root.1/AttachContract": 0
+ },
+ "forms": {
+  "wri
+TOOL Bash: {"command":"cat > /tmp/p5.mjs <<'E'\nimport fs from \"fs\";\nlet m=JSON.parse(fs.readFileSync(\"model.json\"));const [R,C]=m.processes;\nconst g=(p,id)=>p.steps.find(s=>s.id==id);\nconst w=g(R,\"GatherWithdrawals\");w.set={withdrawn:[\"it\",\"facilities\",\"payroll\"].map(t=>`\"withdrawals/${t}.md\" in shared`).join(\" || \")};w.writes=[\"withdrawals.md\",\"withdrawn\"];w.outcome=\"withdrawn says 
+RESULT: model: ok
+TOOL Bash: {"command":"cd /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/alternatives/D-compiler/compiler; wc -l *.ts; grep -nE 'spawn|forEach|child|edited|specul' *.ts | grep -iE 'path|walk|item|child|answer|edited|specul' | cut -c1-230 | head -90","description":"Find how generated paths answer the spawned children"}
+RESULT:    502 artifacts.ts
+   481 chart.ts
+   277 compile.ts
+   110 docs.ts
+   265 model.ts
+   289 routes.ts
+    46 schema-check.ts
+   183 simulate.ts
+  2153 total
+artifacts.ts:5:import { type Hop, type Route, cellSample, childCovering, childRoute, coveringRoutes, mustWritten, sample, searchRoute } from "./routes.ts";
+artifacts.ts:91:export type PlanStep = { step: string; event: string; how: string; visit: number; answer?: Json; row?: Row; childEnd?: string; childVisits?: Record<string, number>; childAt?: number; childRouteSteps?: string[]; sim
+artifacts.ts:92:export type GenPath = { name: string; wh
+TOOL Bash: {"command":"F=/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/alternatives/D-compiler/compiler/artifacts.ts; sed -n '171,205p;324,376p' $F | cut -c1-900; grep -n 'lookPast\\|cannot tell' $F | head; grep -nE 'decide\\b.*=' $(dirname $F)/*.ts | cut -c1-900 | head","description":"Read how each spawned item gets its route"}
+RESULT: /** The answers a spawn's children (and theirs) need on their own routes: each item along the route its parameters select. */
+function descendAnswers(m: Model, parent: Process, s: Step, vars: Json, decide: Decide | undefined, depth: number): Json[] {
+  const sp = s.spawn!;
+  const child = m.processes.find((x) => x.name === sp.process);
+  if (!child || depth > 3) return [];
+  const lv = /^\s*vars\.(\w+)\s*$/.exec(sp.forEach);
+  let list: Json = lv ? vars[lv[1]] ?? cellSample(parent, lv[1]) : undefined;
+  if (!lv && /^\s*\[/.test(sp.forEach)) { try { list = JSON.parse(sp.forEach); } catch { list
+TOOL Bash: {"command":"D=/home/user/statewalker-fsm; cat > /tmp/p6.mjs <<'E'\nimport fs from \"fs\";\nlet m=JSON.parse(fs.readFileSync(\"model.json\"));\nm.processes[1].steps.find(s=>s.id==\"Route\").branches[2].set.contract='has(params.contractFile) ? params.contractFile : \"\"';\nfs.writeFileSync(\"model.json\",JSON.stringify(m,null,2)+\"\\n\");\nE\nnode /tmp/p6.mjs\ntime CHECK_JOBS=4 $D/packages/fsm.proce
+RESULT: PHASE   Onboarding/RequestStage: dissolved into its parent: it shares 1 cell(s) inside while 9 cross it (a composite groups states that share cells)
+compiled: 2 process(es), 30 leaves, 22 paths, 30 files (.)
+strict: valid: Onboarding, Preparation
+dropped speculative path tell-teams-teams-told: FAIL       tell-teams-teams-told (route Prepare:unconfirmed: not found after TellTeams;route GatherWithdrawals:gathered: not found after TellTeams;route CheckWithdrawal:stillOffered: not found after TellTeams)
+dropped speculative path escalate-cancelled: NOT ENDED  escalate-cancelled (expected cancelled;
+TOOL Bash: {"command":"D=/home/user/statewalker-fsm; A=$D/packages/fsm.process/docs/from-description-to-run/alternatives/D-compiler\ncat > /tmp/p7.mjs <<'E'\nimport fs from \"fs\";\nlet m=JSON.parse(fs.readFileSync(\"model.json\"));\nconst s=m.processes[0].steps.find(s=>s.id==\"CompleteRequest\");\ns.answers[0].set=structuredClone(m.processes[0].steps.find(s=>s.id==\"Request\").answers[0].set);\ns.form.defau
+RESULT: /tmp/s8try.YJX4
+PHASE   Onboarding/RequestStage: dissolved into its parent: it shares 1 cell(s) inside while 9 cross it (a composite groups states that share cells)
+compiled: 2 process(es), 30 leaves, 21 paths, 29 files (../../../../../../../s8try.YJX4)
+
+Error: ENOENT: no such file or directory, open '/tmp/s8try.YJX4/paths//tmp/s8try.YJX4/paths/x-withdrawn.json.json'
+    at Object.readFileSync (node:fs:440:20)
+    at [eval]:1:35
+    at runScriptInThisContext (node:internal/vm:209:10)
+    at node:internal/process/execution:446:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:intern
+TOOL Bash: {"command":"D=/home/user/statewalker-fsm; W=/tmp/s8try.YJX4; ls $W/paths\nexport FSM_CLI=$D/packages/fsm.process/scripts/cli.mjs\ntime CHECK_LAYERS=0 CHECK_JOBS=3 CHECK_LIMIT=45 $D/.claude/skills/fsm-process-from-description/scripts/check.sh $W x-moved x-withdrawn complete-request-completed 2>&1 | tail -20","description":"Run the three targeted paths in parallel in the scratch copy","timeout":2000
+RESULT: assign-buddy-cancelled.json
+cancelled.json
+change-rounds-bound.json
+check-buddy-no-buddy.json
+check-rating-low-rating.json
+complete-request-cancelled.json
+complete.json
+escalate-cancelled.json
+follow-up-incomplete.json
+incomplete.json
+preparation-confirmed-2.json
+preparation-confirmed-3.json
+preparation-confirmed-4.json
+preparation-confirmed-5.json
+preparation-confirmed.json
+remind-survey-incomplete.json
+remind-survey-reminded.json
+review-welcome-cancelled.json
+send-welcome-cancelled.json
+tell-teams-teams-told.json
+write-welcome-cancelled.json
+x-moved.json
+x-withdrawn.json
+Error: ENOENT: no su
+TOOL Bash: {"command":"D=/home/user/statewalker-fsm; W=/tmp/s8try.YJX4; node -e 'const c=JSON.parse(require(\"fs\").readFileSync(process.argv[1]));console.log(c.notes,c.problems,c.data)' $W/logs/compile.json\ncat > /tmp/paths2-s8.mjs <<'E'\nimport fs from \"fs\";const W=process.argv[2];\nconst b=JSON.parse(fs.readFileSync(W+\"/paths/complete.json\"));const r=b.answers[0];\nb.route.splice(1,0,\"CheckRequest:i
+RESULT: [
+  'no writer of withdrawn before it is read',
+  'path complete-request-completed dropped: not realizable by the generated data (CheckRequest sends incomplete, not complete)',
+  'path check-withdrawal-cancelled dropped: not realizable by the generated data (CheckWithdrawal sends stillOffered, not cancelled)'
+] [] [
+  'PHASE   Onboarding/RequestStage: dissolved into its parent: it shares 1 cell(s) inside while 9 cross it (a composite groups states that share cells)',
+  'EVENT   Onboarding/Request: withdrawn → the end cancelled: sent as cancelled',
+  'EVENT   Onboarding/CompleteRequest: withdra
+TOOL Bash: {"command":"time CHECK_JOBS=4 /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/alternatives/D-compiler/check.sh model.json . 2>&1 | grep -vE '^EVENT|NEEDED|unproved'; node -e 'const m=JSON.parse(require(\"fs\").readFileSync(\"model.json\"));console.log(m.answers.map(a=>a.id+\": \"+a.applied))'","description":"Run the sixth and last check, four paths at once","timeout":6
+RESULT: PHASE   Onboarding/RequestStage: dissolved into its parent: it shares 1 cell(s) inside while 9 cross it (a composite groups states that share cells)
+compiled: 2 process(es), 30 leaves, 21 paths, 29 files (.)
+strict: valid: Onboarding, Preparation
+dropped speculative path tell-teams-teams-told: FAIL       tell-teams-teams-told (route Prepare:unconfirmed: not found after TellTeams;route GatherWithdrawals:gathered: not found after TellTeams;route CheckWithdrawal:stillOffered: not found after TellTeams)
+dropped speculative path escalate-cancelled: NOT ENDED  escalate-cancelled (expected cancelled;
+ASSISTANT: Last line: **`check: ok`**, on the sixth and last run. All 19 generated paths it kept pass, and the owner's three answers are recorded in the model and applied.
+
+**What's left:**
+- **Offer withdrawn (partly met):** People Ops can't cancel at any instant, because the model can't interrupt steps running at the same time. I used the owner's fallback: whoever has an open form before day one can record the withdrawal. If one of the three teams records it, the run is cancelled only once the other teams have answered or run out of time. This is in `departures`.
+- **Routes with no kept generated path:** the compiler or the check dropped its own paths for these four:
+  - **Tested separately:** I ran a completed request, a moved start date and a withdrawal recorded by IT as my own paths in a scratch copy of the same model, and all three pass. They aren't in this folder.
+  - **Not run end to end:** the Head of People cancelling. It is covered only by the route and rule checks.
+- **Confirmation deadline:** I didn't run a path where a team's deadline actually expires. My tests used a team declining or recording a withdrawal instead.
+- **Advisory only:** three `AMBIGUOUS` notes say some generated paths can't be told apart by their checks. The check also lists 11 values passed to or within the team process that no generated path verifies.
+
+**For the owner to confirm:** a day-one meeting that doesn't happen now also closes the onboarding as incomplete. The answer covered only the survey and the follow-up, so that part is my choice.
+END: {"cost":1.9015138000000005,"turns":17,"ms":487255}

@@ -1,0 +1,1856 @@
+{
+  "key": "Lane",
+  "description": "Work one repository's issues strictly in sequence, each through the gate, then release the repository.",
+  "outcome": "lanes/<repo>.md in the shared data says what merged, was released and waits on the human.",
+  "roles": [
+    "human",
+    "session",
+    "lane"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "repository.md",
+        "description": "The repository's deferred bugs and release mechanics."
+      }
+    ],
+    "variables": [
+      {
+        "name": "checkout",
+        "description": "The path of the repository's checkout.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "branch",
+        "description": "The other branch name the human gave, once the session branch is blocked.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "issue",
+        "description": "The issue being worked on.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "branchBlocked",
+        "description": "Whether an open pull request blocks the branch.",
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "laneWaiting",
+        "description": "Whether the lane left something waiting on the human.",
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "gated",
+        "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "pullRequest",
+        "description": "The issue's pull request number.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "headSha",
+        "description": "The head SHA handed back.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "filed",
+        "description": "Every issue the lane filed, one per line.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "release",
+        "description": "What was released, or why nothing was.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "openPull",
+        "description": "The number of the open pull request blocking the branch.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "remaining",
+        "description": "The issues not started yet, in order.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "Claim"
+    ],
+    [
+      "Prepare",
+      "revise",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Prepare",
+      "failed",
+      ""
+    ],
+    [
+      "NextIssue",
+      "noneLeft",
+      "Release"
+    ],
+    [
+      "NextIssue",
+      "branchIsBlocked",
+      "AskBranch"
+    ],
+    [
+      "NextIssue",
+      "issueLeft",
+      "Claim"
+    ],
+    [
+      "AskBranch",
+      "branchNamed",
+      "NextIssue"
+    ],
+    [
+      "AskBranch",
+      "branchRefused",
+      "Release"
+    ],
+    [
+      "Claim",
+      "claimed",
+      "Fix"
+    ],
+    [
+      "Claim",
+      "revise",
+      "Claim"
+    ],
+    [
+      "Claim",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Claim",
+      "failed",
+      ""
+    ],
+    [
+      "Fix",
+      "handedBack",
+      "GateIssue"
+    ],
+    [
+      "Fix",
+      "revise",
+      "Fix"
+    ],
+    [
+      "Fix",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Fix",
+      "failed",
+      ""
+    ],
+    [
+      "GateIssue",
+      "issueCleared",
+      "Merge"
+    ],
+    [
+      "GateIssue",
+      "issueWaiting",
+      "NextIssue"
+    ],
+    [
+      "GateIssue",
+      "childFailed",
+      ""
+    ],
+    [
+      "Merge",
+      "merged",
+      "NextIssue"
+    ],
+    [
+      "Merge",
+      "revise",
+      "Merge"
+    ],
+    [
+      "Merge",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Merge",
+      "failed",
+      ""
+    ],
+    [
+      "Release",
+      "nothingToRelease",
+      "ReportLane"
+    ],
+    [
+      "Release",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Release",
+      "failed",
+      ""
+    ],
+    [
+      "Release",
+      "versionWaiting",
+      "ReportLane"
+    ],
+    [
+      "Release",
+      "childFailed",
+      ""
+    ],
+    [
+      "Release",
+      "published",
+      "ReportLane"
+    ],
+    [
+      "Release",
+      "notServed",
+      "ReportLane"
+    ],
+    [
+      "Release",
+      "firstPublishAsked",
+      "ReportLane"
+    ],
+    [
+      "Release",
+      "publisherAsked",
+      "ReportLane"
+    ],
+    [
+      "ReportLane",
+      "laneReported",
+      "LaneState"
+    ],
+    [
+      "LaneState",
+      "laneWaits",
+      ""
+    ],
+    [
+      "LaneState",
+      "laneDone",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Prepare the repository: checkout, deferred bugs and release mechanics.",
+      "outcome": "checkout names the clone; repository.md holds the deferred bugs and the release mechanics.",
+      "roles": [
+        "session"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "repository.md",
+            "description": "The repository's deferred bugs and release mechanics.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "prepared: The session's repository notes passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "prepared"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "prepared",
+          "description": "The session's repository notes passed the check.",
+          "when": "outputs.event == \"prepared\" && has(outputs.checkout) && trim(outputs.checkout) != \"\" && \"repository.md\" in files && files[\"repository.md\"] != \"\" && hasHeading(files[\"repository.md\"], \"Deferred bugs\") && hasHeading(files[\"repository.md\"], \"Release mechanics\")",
+          "message": "Return event prepared with checkout (string), repository.md with ## Deferred bugs, ## Release mechanics.",
+          "set": {
+            "branchBlocked": "false",
+            "laneWaiting": "false",
+            "gated": "[]",
+            "filed": "\"\"",
+            "openPull": "\"\"",
+            "issue": "has(params.issues) && size(params.issues) > 0 ? params.issues[0] : \"\"",
+            "remaining": "has(params.issues) && size(params.issues) > 0 ? params.issues.filter(i, i != params.issues[0]) : []"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "NextIssue",
+      "description": "Take the lane's next issue, unless the branch is blocked or none is left.",
+      "outcome": "issue holds the next issue, once the branch is free.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "remaining",
+            "description": "The issues not started yet, in order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "branchBlocked",
+            "description": "Whether an open pull request blocks the branch.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "issue",
+            "description": "The issue being worked on.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "remaining",
+            "description": "The issues not started yet, in order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "noneLeft",
+          "description": "The decision read no issue left to start.",
+          "when": "size(vars.remaining) == 0"
+        },
+        {
+          "event": "branchIsBlocked",
+          "description": "The decision read an open pull request blocking the branch.",
+          "when": "vars.branchBlocked"
+        },
+        {
+          "event": "issueLeft",
+          "description": "The decision read an issue left to start.",
+          "when": "true",
+          "set": {
+            "issue": "size(vars.remaining) > 0 ? vars.remaining[0] : \"\"",
+            "remaining": "vars.remaining.filter(i, i != vars.remaining[0])"
+          }
+        }
+      ]
+    },
+    {
+      "key": "AskBranch",
+      "description": "Name another branch for the rest of the lane.",
+      "outcome": "branch holds a branch name other than the blocked one.",
+      "roles": [
+        "human"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "branch",
+            "description": "The other branch name the human gave, once the session branch is blocked.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "openPull",
+            "description": "The number of the open pull request blocking the branch.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "remaining",
+            "description": "The issues not started yet, in order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "branch",
+            "description": "The other branch name the human gave, once the session branch is blocked.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "branchBlocked",
+            "description": "Whether an open pull request blocks the branch.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "askBranch": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "human"
+            ]
+          },
+          "message": "Pull request ${params.repo}#${vars.openPull} stays open and blocks the branch ${has(vars.branch) ? vars.branch : params.sessionBranch}. Name another branch for the remaining issues: ${join(vars.remaining, \", \")}.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "description": "A new branch name.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branch"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "branchNamed",
+          "description": "The human named another branch.",
+          "when": "forms.askBranch.status == \"answered\" && trim(forms.askBranch.value.branch) != \"\"",
+          "message": "Give a branch name.",
+          "set": {
+            "branch": "trim(forms.askBranch.value.branch)",
+            "branchBlocked": "false"
+          }
+        },
+        {
+          "event": "branchRefused",
+          "description": "The human gave no other branch name.",
+          "when": "forms.askBranch.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Claim",
+      "description": "Claim the issue.",
+      "outcome": "claimUrl names the claim on the issue.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "issue",
+            "description": "The issue being worked on.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "claimed: The session claimed the issue.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claimed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "claimUrl",
+            "description": "The claim's URL on the issue.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "claimed",
+          "description": "The session claimed the issue.",
+          "when": "outputs.event == \"claimed\" && has(outputs.claimUrl) && trim(outputs.claimUrl) != \"\"",
+          "message": "Return event claimed with claimUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Fix",
+      "description": "Fix the issue, tests first, in a pull request with green CI.",
+      "outcome": "pullRequest and headSha name the pull request whose CI is green on that head.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "repository.md",
+            "description": "The repository's deferred bugs and release mechanics."
+          }
+        ],
+        "variables": [
+          {
+            "name": "issue",
+            "description": "The issue being worked on.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch",
+            "description": "The other branch name the human gave, once the session branch is blocked.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "filed",
+            "description": "Every issue the lane filed, one per line.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "handedBack: The lane handed back a pull request with green CI.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "handedBack"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "pullRequest",
+            "description": "The issue's pull request number.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "headSha",
+            "description": "The head SHA handed back.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues the lane filed on this issue's way, one per line, or `none`.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "handedBack",
+          "description": "The lane handed back a pull request with green CI.",
+          "when": "outputs.event == \"handedBack\" && has(outputs.pullRequest) && has(outputs.headSha) && trim(outputs.headSha) != \"\" && has(outputs.filedIssues) && trim(outputs.filedIssues) != \"\"",
+          "message": "Return event handedBack with pullRequest (integer), headSha (string), filedIssues (string).",
+          "set": {
+            "filed": "(has(vars.filed) ? vars.filed : \"\") + outputs.filedIssues + \"\\n\""
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "GateIssue",
+      "description": "Run the gate on the issue's pull request.",
+      "outcome": "The gate's result is in the shared data and its key in gated; laneWaiting is true when the gate left the pull request open.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The issue's pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The head SHA handed back.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "gated",
+            "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issue",
+            "description": "The issue being worked on.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "gated",
+            "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "branchBlocked",
+            "description": "Whether an open pull request blocks the branch.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "name": "laneWaiting",
+            "description": "Whether the lane left something waiting on the human.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "name": "openPull",
+            "description": "The number of the open pull request blocking the branch.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "spawns": [
+        "Gate"
+      ],
+      "spawn": {
+        "forEach": "[vars.pullRequest]",
+        "key": "\"gate-\" + string(slug(params.repo + \"-\" + string(item))) + \"-v\" + string(state.visit)",
+        "process": "Gate",
+        "parameters": {
+          "repo": "params.repo",
+          "pullRequest": "item",
+          "headSha": "vars.headSha",
+          "ticket": "vars.issue",
+          "checkout": "vars.checkout",
+          "workspace": "params.workspace",
+          "key": "slug(params.repo + \"-\" + string(item))"
+        }
+      },
+      "events": [
+        {
+          "event": "issueCleared",
+          "description": "The gate cleared the pull request for merging.",
+          "when": "children.all(c, c.status == \"done\" && c.end in [\"cleared\"])",
+          "set": {
+            "gated": "vars.gated + [string(vars.pullRequest)]"
+          }
+        },
+        {
+          "event": "issueWaiting",
+          "description": "The gate left the pull request open, waiting on the human.",
+          "when": "children.all(c, c.status == \"done\") && children.exists(c, !(c.end in [\"cleared\"]))",
+          "set": {
+            "gated": "vars.gated + [string(vars.pullRequest)]",
+            "branchBlocked": "true",
+            "laneWaiting": "true",
+            "openPull": "string(vars.pullRequest)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Merge",
+      "description": "Merge the pull request and close the issue.",
+      "outcome": "mergeSha names the merge commit, and the issue is closed.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The issue's pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "issue",
+            "description": "The issue being worked on.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "merged: The lane merged the pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merged"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit of the issue's pull request.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "merged",
+          "description": "The lane merged the pull request.",
+          "when": "outputs.event == \"merged\" && has(outputs.mergeSha) && trim(outputs.mergeSha) != \"\"",
+          "message": "Return event merged with mergeSha (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Release",
+      "description": "Release the repository through its version pull request.",
+      "outcome": "release says what npm serves, or what the release waits for.",
+      "cells": {
+        "files": [
+          {
+            "path": "waiting-comment.md",
+            "description": "The posted Waiting on human comment about the release."
+          }
+        ],
+        "variables": [
+          {
+            "name": "versionPull",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "versionSha",
+            "description": "The version pull request's head SHA.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "packages",
+            "description": "The packages and versions it releases, one per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "newPackages",
+            "description": "The packages npm has never served, separated by commas, or `none`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionMergeSha",
+            "description": "The merge commit of the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentUrl",
+            "description": "The posted comment's URL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "repository.md",
+            "description": "The repository's deferred bugs and release mechanics.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "gated",
+            "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneWaiting",
+            "description": "Whether the lane left something waiting on the human.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "name": "gated",
+            "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "release",
+            "description": "What was released, or why nothing was.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "HandVersion"
+        ],
+        [
+          "HandVersion",
+          "versionHandedBack",
+          "GateVersion"
+        ],
+        [
+          "HandVersion",
+          "nothingToRelease",
+          ""
+        ],
+        [
+          "HandVersion",
+          "revise",
+          "HandVersion"
+        ],
+        [
+          "HandVersion",
+          "checkFailed",
+          ""
+        ],
+        [
+          "HandVersion",
+          "failed",
+          ""
+        ],
+        [
+          "GateVersion",
+          "versionCleared",
+          "FirstPublish"
+        ],
+        [
+          "GateVersion",
+          "versionWaiting",
+          ""
+        ],
+        [
+          "GateVersion",
+          "childFailed",
+          ""
+        ],
+        [
+          "FirstPublish",
+          "brandNew",
+          "CommentFirstPublish"
+        ],
+        [
+          "FirstPublish",
+          "allPublished",
+          "MergeVersion"
+        ],
+        [
+          "MergeVersion",
+          "versionMerged",
+          "ConfirmPublish"
+        ],
+        [
+          "MergeVersion",
+          "revise",
+          "MergeVersion"
+        ],
+        [
+          "MergeVersion",
+          "checkFailed",
+          ""
+        ],
+        [
+          "MergeVersion",
+          "failed",
+          ""
+        ],
+        [
+          "ConfirmPublish",
+          "published",
+          ""
+        ],
+        [
+          "ConfirmPublish",
+          "publisherMissing",
+          "CommentPublisher"
+        ],
+        [
+          "ConfirmPublish",
+          "notServed",
+          ""
+        ],
+        [
+          "ConfirmPublish",
+          "revise",
+          "ConfirmPublish"
+        ],
+        [
+          "ConfirmPublish",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ConfirmPublish",
+          "failed",
+          ""
+        ],
+        [
+          "CommentFirstPublish",
+          "firstPublishAsked",
+          ""
+        ],
+        [
+          "CommentFirstPublish",
+          "revise",
+          "CommentFirstPublish"
+        ],
+        [
+          "CommentFirstPublish",
+          "checkFailed",
+          ""
+        ],
+        [
+          "CommentFirstPublish",
+          "failed",
+          ""
+        ],
+        [
+          "CommentPublisher",
+          "publisherAsked",
+          ""
+        ],
+        [
+          "CommentPublisher",
+          "revise",
+          "CommentPublisher"
+        ],
+        [
+          "CommentPublisher",
+          "checkFailed",
+          ""
+        ],
+        [
+          "CommentPublisher",
+          "failed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "HandVersion",
+          "description": "Hand back the repository's version pull request.",
+          "outcome": "versionPull, versionSha, packages and newPackages describe the version pull request.",
+          "roles": [
+            "lane"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "repository.md",
+                "description": "The repository's deferred bugs and release mechanics."
+              }
+            ],
+            "variables": [
+              {
+                "name": "checkout",
+                "description": "The path of the repository's checkout.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "versionHandedBack: The lane handed back the version pull request. nothingToRelease: The lane found no version pull request.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "versionHandedBack",
+                    "nothingToRelease"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "versionPull",
+                "description": "The version pull request's number.",
+                "schema": {
+                  "type": "integer"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "versionSha",
+                "description": "The version pull request's head SHA.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "packages",
+                "description": "The packages and versions it releases, one per line.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "newPackages",
+                "description": "The packages npm has never served, separated by commas, or `none`.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "versionHandedBack",
+              "description": "The lane handed back the version pull request.",
+              "when": "outputs.event == \"versionHandedBack\" && has(outputs.versionPull) && has(outputs.versionSha) && trim(outputs.versionSha) != \"\" && has(outputs.packages) && trim(outputs.packages) != \"\" && has(outputs.newPackages) && trim(outputs.newPackages) != \"\"",
+              "message": "Return event versionHandedBack with versionPull (integer), versionSha (string), packages (string), newPackages (string)."
+            },
+            {
+              "event": "nothingToRelease",
+              "description": "The lane found no version pull request.",
+              "when": "outputs.event == \"nothingToRelease\"",
+              "message": "Return event nothingToRelease.",
+              "set": {
+                "release": "\"nothing to release\""
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "GateVersion",
+          "description": "Run the gate on the version pull request.",
+          "outcome": "The gate's result is in the shared data and its key in gated; laneWaiting is true when the gate left the pull request open.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "versionPull",
+                "description": "The version pull request's number.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "versionSha",
+                "description": "The version pull request's head SHA.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "gated",
+                "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "checkout",
+                "description": "The path of the repository's checkout.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "gated",
+                "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "required": false
+              },
+              {
+                "name": "laneWaiting",
+                "description": "Whether the lane left something waiting on the human.",
+                "schema": {
+                  "type": "boolean"
+                },
+                "required": false
+              },
+              {
+                "name": "release",
+                "description": "What was released, or why nothing was.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "spawns": [
+            "Gate"
+          ],
+          "spawn": {
+            "forEach": "[vars.versionPull]",
+            "key": "\"gate-\" + string(slug(params.repo + \"-\" + string(item))) + \"-v\" + string(state.visit)",
+            "process": "Gate",
+            "parameters": {
+              "repo": "params.repo",
+              "pullRequest": "item",
+              "headSha": "vars.versionSha",
+              "ticket": "params.repo + \"#\" + string(vars.versionPull)",
+              "checkout": "vars.checkout",
+              "workspace": "params.workspace",
+              "key": "slug(params.repo + \"-\" + string(item))"
+            }
+          },
+          "events": [
+            {
+              "event": "versionCleared",
+              "description": "The gate cleared the version pull request for merging.",
+              "when": "children.all(c, c.status == \"done\" && c.end in [\"cleared\"])",
+              "set": {
+                "gated": "vars.gated + [string(vars.versionPull)]"
+              }
+            },
+            {
+              "event": "versionWaiting",
+              "description": "The gate left the version pull request open, waiting on the human.",
+              "when": "children.all(c, c.status == \"done\") && children.exists(c, !(c.end in [\"cleared\"]))",
+              "set": {
+                "gated": "vars.gated + [string(vars.versionPull)]",
+                "laneWaiting": "true",
+                "release": "\"not released: the version pull request is waiting on human\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "FirstPublish",
+          "description": "Route on whether the version pull request would release a brand-new package.",
+          "outcome": "A version pull request with a brand-new package is left open; any other is merged.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "newPackages",
+                "description": "The packages npm has never served, separated by commas, or `none`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "brandNew",
+              "description": "The decision read a brand-new package.",
+              "when": "vars.newPackages != \"none\""
+            },
+            {
+              "event": "allPublished",
+              "description": "The decision read only packages npm already serves.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "MergeVersion",
+          "description": "Merge the version pull request.",
+          "outcome": "versionMergeSha names the merge commit.",
+          "roles": [
+            "session"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "versionPull",
+                "description": "The version pull request's number.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "versionMerged: The session merged the version pull request.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "versionMerged"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "versionMergeSha",
+                "description": "The merge commit of the version pull request.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "versionMerged",
+              "description": "The session merged the version pull request.",
+              "when": "outputs.event == \"versionMerged\" && has(outputs.versionMergeSha) && trim(outputs.versionMergeSha) != \"\"",
+              "message": "Return event versionMerged with versionMergeSha (string)."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ConfirmPublish",
+          "description": "Wait for the publish job and confirm that npm serves the new versions.",
+          "outcome": "release says which versions npm serves, or why it does not.",
+          "roles": [
+            "session"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "repository.md",
+                "description": "The repository's deferred bugs and release mechanics."
+              }
+            ],
+            "variables": [
+              {
+                "name": "versionMergeSha",
+                "description": "The merge commit of the version pull request.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "packages",
+                "description": "The packages and versions it releases, one per line.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "published: The session saw npm serve every new version. publisherMissing: The session saw a 404 for a package that already exists. notServed: The session saw a version npm does not serve for another reason.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "published",
+                    "publisherMissing",
+                    "notServed"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "release",
+                "description": "What was released, or why nothing was.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "published",
+              "description": "The session saw npm serve every new version.",
+              "when": "outputs.event == \"published\" && has(outputs.release) && trim(outputs.release) != \"\"",
+              "message": "Return event published with release (string)."
+            },
+            {
+              "event": "publisherMissing",
+              "description": "The session saw a 404 for a package that already exists.",
+              "when": "outputs.event == \"publisherMissing\" && has(outputs.release) && trim(outputs.release) != \"\"",
+              "message": "Return event publisherMissing with release (string).",
+              "set": {
+                "laneWaiting": "true"
+              }
+            },
+            {
+              "event": "notServed",
+              "description": "The session saw a version npm does not serve for another reason.",
+              "when": "outputs.event == \"notServed\" && has(outputs.release) && trim(outputs.release) != \"\"",
+              "message": "Return event notServed with release (string).",
+              "set": {
+                "laneWaiting": "true"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "CommentFirstPublish",
+          "description": "Ask the human for the first publish, leaving the version pull request open.",
+          "outcome": "waiting-comment.md holds the posted comment and commentUrl names it.",
+          "roles": [
+            "session"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "repository.md",
+                "description": "The repository's deferred bugs and release mechanics."
+              },
+              {
+                "path": "waiting-comment.md",
+                "description": "The posted Waiting on human comment about the release.",
+                "required": false
+              }
+            ],
+            "variables": [
+              {
+                "name": "versionPull",
+                "description": "The version pull request's number.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "newPackages",
+                "description": "The packages npm has never served, separated by commas, or `none`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "tier": "normal",
+            "effort": "low"
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "waiting-comment.md",
+                "description": "The posted Waiting on human comment about the release.",
+                "required": false,
+                "creates": true
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "description": "firstPublishAsked: The session posted the first-publish comment.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "firstPublishAsked"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "commentUrl",
+                "description": "The posted comment's URL.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "firstPublishAsked",
+              "description": "The session posted the first-publish comment.",
+              "when": "outputs.event == \"firstPublishAsked\" && \"waiting-comment.md\" in files && files[\"waiting-comment.md\"] != \"\" && has(outputs.commentUrl) && trim(outputs.commentUrl) != \"\" && (((\"waiting-comment.md\" in files) ? files[\"waiting-comment.md\"] : \"\").contains(\"Waiting on human: first publish of \"))",
+              "message": "waiting-comment.md needs `Waiting on human: first publish of <package>`.",
+              "set": {
+                "laneWaiting": "true",
+                "release": "\"not released: waiting on human for the first publish of \" + (has(vars.newPackages) ? vars.newPackages : \"\") + \"\\n\" + ((\"waiting-comment.md\" in files) ? files[\"waiting-comment.md\"] : \"\")"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "CommentPublisher",
+          "description": "Give the human the trusted-publisher commands.",
+          "outcome": "waiting-comment.md holds the posted comment and commentUrl names it.",
+          "roles": [
+            "session"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "repository.md",
+                "description": "The repository's deferred bugs and release mechanics."
+              },
+              {
+                "path": "waiting-comment.md",
+                "description": "The posted Waiting on human comment about the release.",
+                "required": false
+              }
+            ],
+            "variables": [
+              {
+                "name": "versionPull",
+                "description": "The version pull request's number.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "release",
+                "description": "What was released, or why nothing was.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "tier": "normal",
+            "effort": "low"
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "waiting-comment.md",
+                "description": "The posted Waiting on human comment about the release.",
+                "required": false
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "description": "publisherAsked: The session posted the trusted-publisher comment.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "publisherAsked"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "commentUrl",
+                "description": "The posted comment's URL.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "publisherAsked",
+              "description": "The session posted the trusted-publisher comment.",
+              "when": "outputs.event == \"publisherAsked\" && \"waiting-comment.md\" in files && files[\"waiting-comment.md\"] != \"\" && has(outputs.commentUrl) && trim(outputs.commentUrl) != \"\" && (((\"waiting-comment.md\" in files) ? files[\"waiting-comment.md\"] : \"\").contains(\"npm trust github\") && ((\"waiting-comment.md\" in files) ? files[\"waiting-comment.md\"] : \"\").contains(\"re-run the failed publish job\"))",
+              "message": "waiting-comment.md needs the `npm trust github` commands and `re-run the failed publish job`.",
+              "set": {
+                "release": "(has(vars.release) ? vars.release : \"\") + \"\\n\" + ((\"waiting-comment.md\" in files) ? files[\"waiting-comment.md\"] : \"\")"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReportLane",
+      "description": "Hand the lane's results back in the shared data.",
+      "outcome": "lanes/<repo>.md holds the gates' results, the issues filed, the issues not started and the release.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "gated",
+            "description": "The numbers of the pull requests gated, each with its result in the shared data.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "Every issue the lane filed, one per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "release",
+            "description": "What was released, or why nothing was.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "remaining",
+            "description": "The issues not started yet, in order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lanes/\" + string(slug(params.repo)) + \".md\"",
+          "content": "\"## \" + string(params.repo) + \"\\n\\nRelease: \" + string(vars.release) + \"\\n\\n\" + string(size(vars.remaining) == 0 ? \"Every issue was started.\" : \"Waiting on human: give another branch name for the issues set aside: \" + join(vars.remaining, \", \")) + \"\\n\\nFiled by the lane:\\n\" + string(vars.filed) + \"\\n\\n\" + string(join(vars.gated.map(k, (\"gates/\" + slug(params.repo + \"-\" + k) + \".md\") in shared ? shared[\"gates/\" + slug(params.repo + \"-\" + k) + \".md\"] : \"\"), \"\\n\")) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "laneReported",
+          "description": "The handler wrote the lane's report to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "LaneState",
+      "description": "End the lane by whether it left something for the human.",
+      "outcome": "The lane ends laneWaits when something waits on the human, else laneDone.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneWaiting",
+            "description": "Whether the lane left something waiting on the human.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "laneWaits",
+          "description": "The decision read something waiting on the human.",
+          "when": "vars.laneWaiting"
+        },
+        {
+          "event": "laneDone",
+          "description": "The decision read nothing waiting on the human.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

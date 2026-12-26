@@ -1,0 +1,93 @@
+processes/Lane/process.fsm.json: Merge.merged "The lane merged the pull request and closed its issue." joins two facts ("and closed"): one event per fact, or the fact they share (chart.md, An event is one fact)
+routes: ok (Followup 41 pairs, 19 covering routes; Gate 32 pairs, 14 covering routes; Lane 56 pairs, 28 covering routes; 17 ms)
+RULE  NO CASE     Lane/Prepare: prepared: no case makes its rule hold (when outputs.event == "prepared" && has(outputs.checkout) && trim(outputs.checkout) != "" && "repository.md" in files && file); it reads outputs.checkout, files["repository.md"] together: give a case in processes/cases.json, or fix the rule
+RULE  SET FAILS   Lane/Prepare: prepared: its when holds but its set or reason fails in 12 cases, e.g. event="prepared"; checkout="x"; sessionBranch=absent; repository.md: No such key: sessionBranch
+
+>    1 | params.sessionBranch
+                ^
+RULE  GAP         Lane/NextIssue: 16 of 19 cases match no rule with every form answered and no re-ask, e.g. handled=[]; branchBlocked=false; issues=absent
+RULE  SET FAILS   Lane/NextIssue: issueLeft: its when holds but its set or reason fails in 17 cases, e.g. handled=[]; branchBlocked=false; issues=absent: No such key: issues
+
+>    1 | params.issues.filter(i, !(i in vars.handled))[0]
+                ^
+RULE  NO CASE     Lane/Fix: handedBack: no case makes its rule hold (when outputs.event == "handedBack" && has(outputs.pullRequest) && has(outputs.headSha) && trim(outputs.headSha) != "" && has(); it reads outputs.pullRequest, outputs.headSha, outputs.filedIssues together: give a case in processes/cases.json, or fix the rule
+RULE  SET FAILS   Lane/Fix: handedBack: its when holds but its set or reason fails in 1 cases, e.g. event="handedBack"; pullRequest=21; headSha="a1b2c3d"; filedIssues="Filed issues 1"; filed=absent: No such key: filed
+
+>    1 | vars.filed + outputs.filedIssues + "\n"
+              ^
+RULE  NO CASE     Lane/GateIssue: issueCleared: no case makes its rule hold (when children.all(c, c.status == "done" && c.end in ["cleared"])); it reads children together: give a case in processes/cases.json, or fix the rule
+RULE  NO CASE     Lane/GateIssue: issueWaiting: no case makes its rule hold (when children.all(c, c.status == "done") && children.exists(c, !(c.end in ["cleared"]))); it reads children together: give a case in processes/cases.json, or fix the rule
+RULE  GAP         Lane/GateIssue: 960 of 991 cases match no rule with every form answered and no re-ask, e.g. gated=[]; pullRequest=0; repo=absent; children done:checkFailed
+RULE  SET FAILS   Lane/GateIssue: issueCleared: its when holds but its set or reason fails in 12 cases, e.g. gated=[]; pullRequest=0; repo=absent: No such key: repo
+
+>    1 | vars.gated + [slug(params.repo + "-" + string(vars.pullRequest))]
+                          
+RULE  SET FAILS   Lane/GateIssue: issueWaiting: its when holds but its set or reason fails in 952 cases, e.g. gated=[]; pullRequest=0; repo=absent; children done:checkFailed: No such key: repo
+
+>    1 | vars.gated + [slug(params.repo + "-" + string(vars.pullRequest))]
+                          
+RULE  NO CASE     Lane/Release/GateVersion: versionCleared: no case makes its rule hold (when children.all(c, c.status == "done" && c.end in ["cleared"])); it reads children together: give a case in processes/cases.json, or fix the rule
+RULE  NO CASE     Lane/Release/GateVersion: versionWaiting: no case makes its rule hold (when children.all(c, c.status == "done") && children.exists(c, !(c.end in ["cleared"]))); it reads children together: give a case in processes/cases.json, or fix the rule
+RULE  GAP         Lane/Release/GateVersion: 960 of 991 cases match no rule with every form answered and no re-ask, e.g. gated=[]; versionPull=0; repo=absent; children done:checkFailed
+RULE  SET FAILS   Lane/Release/GateVersion: versionCleared: its when holds but its set or reason fails in 12 cases, e.g. gated=[]; versionPull=0; repo=absent: No such key: repo
+
+>    1 | vars.gated + [slug(params.repo + "-" + string(vars.versionPull))]
+                          
+RULE  SET FAILS   Lane/Release/GateVersion: versionWaiting: its when holds but its set or reason fails in 952 cases, e.g. gated=[]; versionPull=0; repo=absent; children done:checkFailed: No such key: repo
+
+>    1 | vars.gated + [slug(params.repo + "-" + string(vars.versionPull))]
+                          
+RULE  SET FAILS   Lane/Release/CommentFirstPublish: firstPublishAsked: its when holds but its set or reason fails in 1 cases, e.g. event="firstPublishAsked"; commentUrl="https://github.com/acme/core/pull/22#issuecomment-1002"; newPackages=absent; waiting-comment.md: No such key: newPackages
+
+>    1 | "not released: waiting on human for the first publish of " + vars.newPackages + "\n" 
+RULE  SET FAILS   Lane/Release/CommentPublisher: publisherAsked: its when holds but its set or reason fails in 2 cases, e.g. event="publisherAsked"; commentUrl="https://github.com/acme/core/pull/22#issuecomment-1003"; release=absent; waiting-comment.md: No such key: release
+
+>    1 | vars.release + "\n" + (("waiting-comment.md" in files) ? files["waiting-comment.md"] : ""
+cases: 18 finding(s) (38 table leaves, 7393 cases, 24 from cases.json; 459 ms)
+  unreached Lane/Prepare: rule 1 (prepared) holds only where an earlier rule holds first in 97 cases
+  unreached Lane/Fix: rule 1 (handedBack) holds only where an earlier rule holds first in 160 cases
+  unreached Lane/GateIssue: rule 1 (issueCleared) holds only where an earlier rule holds first in 991 cases
+  unreached Lane/GateIssue: rule 2 (issueWaiting) holds only where an earlier rule holds first in 991 cases
+  unreached Lane/Release/GateVersion: rule 1 (versionCleared) holds only where an earlier rule holds first in 991 cases
+  unreached Lane/Release/GateVersion: rule 2 (versionWaiting) holds only where an earlier rule holds first in 991 cases
+  paths-needed: 51 crossings, 12 covered, 39 no path checks; keep 2 of 19 paths: link-note-note-linked, real-run-lanes-lanes-done
+  NEEDED      Followup: parameter repo of Lane (RunLanes → Lane/GateIssue, Lane/GateVersion, Lane/ReportLane): no path checks it where it is used
+  NEEDED      Followup: parameter issues of Lane (RunLanes → Lane/NextIssue, Lane/AskBranch, Lane/ReportLane, Lane/LaneState): no path checks it where it is used
+  NEEDED      Followup: parameter workspace of Lane (RunLanes → Lane/GateIssue, Lane/GateVersion): no path checks it where it is used
+  NEEDED      Followup: parameter sessionBranch of Lane (RunLanes → Lane/Prepare): no path checks it where it is used
+  NEEDED      Gate: var reviewedSha (Review → BriefReviewer, Judge): no path checks it where it is used
+  NEEDED      Gate: var afterFix (Judge → AfterFixes): no path checks it where it is used
+  NEEDED      Gate: var gateFiled (Judge → ReportCleared, ReportWaiting): no path checks it where it is used
+  NEEDED      Gate: var fixedSha (ApplyFixes → BriefReviewer, Review, PostRecord): no path checks it where it is used
+  NEEDED      Gate: var recordUrl (PostRecord → ReportCleared): no path checks it where it is used
+  NEEDED      Gate: var waitingUrl (CommentWaiting → ReportWaiting): no path checks it where it is used
+  NEEDED      Gate: file reviewer-brief.md (BriefReviewer → Review): no path checks it where it is used
+  NEEDED      Gate: file findings.md (Review → Judge): no path checks it where it is used
+  NEEDED      Gate: file verdict.md (Judge → BriefReviewer, ApplyFixes, PostRecord, CommentWaiting, ReportCleared, ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: var branch (Prepare, AskBranch → AskBranch, Fix): no path checks it where it is used
+  NEEDED      Lane: var handled (Prepare, NextIssue → NextIssue, AskBranch, ReportLane, LaneState): no path checks it where it is used
+  NEEDED      Lane: var branchBlocked (Prepare, AskBranch, GateIssue → NextIssue): no path checks it where it is used
+  NEEDED      Lane: var laneWaiting (Prepare, GateIssue, GateVersion, ConfirmPublish, CommentFirstPublish → LaneState): no path checks it where it is used
+  NEEDED      Lane: var gated (Prepare, GateIssue, GateVersion → GateIssue, GateVersion, ReportLane): no path checks it where it is used
+  NEEDED      Lane: var filed (Prepare, Fix → Fix, ReportLane): no path checks it where it is used
+  NEEDED      Lane: var openPull (Prepare, GateIssue → AskBranch): no path checks it where it is used
+  NEEDED      Lane: var checkout (Prepare → Fix, GateIssue, HandVersion, GateVersion): no path checks it where it is used
+  NEEDED      Lane: var issue (NextIssue → Claim, Fix, GateIssue, Merge): no path checks it where it is used
+  NEEDED      Lane: var pullRequest (Fix → GateIssue, Merge): no path checks it where it is used
+  NEEDED      Lane: var headSha (Fix → GateIssue): no path checks it where it is used
+  NEEDED      Lane: var release (HandVersion, GateVersion, ConfirmPublish, CommentFirstPublish, CommentPublisher → CommentPublisher, ReportLane): no path checks it where it is used
+  NEEDED      Lane: var versionPull (HandVersion → GateVersion, MergeVersion, CommentFirstPublish, CommentPublisher): no path checks it where it is used
+  NEEDED      Lane: var versionSha (HandVersion → GateVersion): no path checks it where it is used
+  NEEDED      Lane: var packages (HandVersion → ConfirmPublish): no path checks it where it is used
+  NEEDED      Lane: var newPackages (HandVersion → FirstPublish, CommentFirstPublish): no path checks it where it is used
+  NEEDED      Lane: var versionMergeSha (MergeVersion → ConfirmPublish): no path checks it where it is used
+  NEEDED      Lane: file repository.md (Prepare → Fix, HandVersion, ConfirmPublish, CommentFirstPublish, CommentPublisher): no path checks it where it is used
+  NEEDED      Lane: parameter repo of Gate (GateIssue → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: parameter pullRequest of Gate (GateIssue → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: parameter ticket of Gate (GateIssue → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: parameter key of Gate (GateIssue → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: parameter repo of Gate (GateVersion → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: parameter pullRequest of Gate (GateVersion → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: parameter ticket of Gate (GateVersion → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+  NEEDED      Lane: parameter key of Gate (GateVersion → Gate/ReportCleared, Gate/ReportWaiting): no path checks it where it is used
+LAYERS FAILED: a route or rule finding above (ROUTE/RULE lines); the paths did not run

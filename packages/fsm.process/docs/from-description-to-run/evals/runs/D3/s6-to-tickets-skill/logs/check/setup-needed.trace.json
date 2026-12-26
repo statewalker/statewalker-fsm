@@ -1,0 +1,61 @@
+{
+ "end": "setupNeeded",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "TrackerKnown"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "TellSetup"
+   ],
+   "event": "trackerMissing",
+   "from": [
+    "ToTickets",
+    "TrackerKnown"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "setupNeeded",
+   "from": [
+    "ToTickets",
+    "TellSetup"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "TrackerKnown": 1,
+  "TellSetup": 1
+ },
+ "children": {},
+ "files": {
+  "setup.md": "No issue tracker or triage label vocabulary is configured. Run `/setup-matt-pocock-skills`, then ask for the tickets again.\n",
+  "fixtures/.server/gh.json": "{\n  \"tool\": \"gh\",\n  \"responses\": [\n    {\n      \"match\": \"^issue view 1[3-9]\",\n      \"stdout\": \"title:\\tTicket\\nstate:\\tOPEN\\nlabels:\\tready-for-agent\\n\"\n    },\n    {\n      \"match\": \"^issue view\",\n      \"stdout\": \"title:\\tOrder emails\\nstate:\\tOPEN\\nnumber:\\t12\\n--\\nCustomers get an email when they order, and can mute it in their settings.\\n\\n--\\nauthor:\\tmaria\\n--\\nMute is per customer, not per order.\\n\"\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/13\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/14\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/15\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/16\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/17\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/18\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/19\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/20\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/21\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/22\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/23\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue create\",\n      \"stdout\": \"https://github.com/acme/shop/issues/24\\n\",\n      \"once\": true\n    },\n    {\n      \"match\": \"^issue list\",\n      \"stdout\": \"12\\tOPEN\\tOrder emails\\t\\t2026-01-10T09:00:00Z\\n\"\n    },\n    {\n      \"match\": \"^repo view\",\n      \"stdout\": \"acme/shop\\n\"\n    },\n    {\n      \"match\": \"^api .*(dependencies|sub_issues)\",\n      \"stdout\": \"{}\\n\"\n    },\n    {\n      \"match\": \"^api\",\n      \"stdout\": \"9001\\n\"\n    },\n    {\n      \"match\": \"^label\",\n      \"stdout\": \"ready-for-agent\\n\"\n    }\n  ]\n}\n",
+  "fixtures/.server/gh.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repo/CONTEXT.md": "# Glossary\n\n- **Customer**: a person who places orders (not \"user\").\n- **Order**: what a customer buys at once.\n",
+  "fixtures/repo/README.md": "# Shop\n\nCustomers place orders.\n",
+  "fixtures/repo/docs/adr/0001-outbox.md": "# Messages leave through the outbox\n\nNo request handler calls an outside service directly; it adds a message to the outbox.\n",
+  "fixtures/repo/src/orders.js": "import { outbox } from './outbox.js';\nexport function placeOrder(db, customer, items) {\n  const order = { id: db.orders.length + 1, customer, items };\n  db.orders.push(order);\n  outbox.add({ type: 'order-placed', order });\n  return order;\n}\n",
+  "fixtures/repo/src/outbox.js": "const messages = [];\nexport const outbox = { add: (m) => messages.push(m), all: () => messages };\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes each fake repository a git repository: its files as the first commit on main, then each further commit\n# on its branch, at fixed dates (so ids are fixed).\nset -e\nG=\"git -c user.name=fixture -c user.email=fixture@example.org\"\nOLDPWD_ROOT=\"$(pwd)\"\ncd \"repo\"\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z $G commit -q --allow-empty -m \"Initial state\"\ncd \"$OLDPWD_ROOT\"\n"
+ },
+ "vars": {
+  "request": "Customers should get an email when they place an order, and be able to mute these emails in their settings. Break this into tickets.",
+  "tracker": "none",
+  "trackerDoc": "Issues live on GitHub in acme/shop; use the `gh` CLI. Read: `gh issue view <n> --comments`. Create: `gh issue create --title <t> --body <b> --label <l>` (prints the URL). An issue's database id: `gh api repos/acme/shop/issues/<n> --jq .id`. Sub-issue: `gh api -X POST repos/acme/shop/issues/<parent>/sub_issues -F sub_issue_id=<id>`. Native blocking link: `gh api -X POST repos/acme/shop/issues/<n>/dependencies/blocked_by -F issue_id=<id of the blocker>`.",
+  "repository": "/tmp/claude-0/s/803252319537/scratchpad/druns/D3/s6-to-tickets-skill/.home/setup-needed/world/repo",
+  "reference": "",
+  "readyLabel": "ready-for-agent",
+  "codebaseNotes": ""
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

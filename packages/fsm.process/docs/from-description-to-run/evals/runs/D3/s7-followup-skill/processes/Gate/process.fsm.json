@@ -1,0 +1,850 @@
+{
+  "key": "Gate",
+  "description": "Run the merge gate on one pull request: a fresh review, the session's verdict, the fixes and the record.",
+  "outcome": "gates/<key>.md in the shared data holds the result: cleared for merging with the record posted, or waiting on the human.",
+  "roles": [
+    "human",
+    "session",
+    "lane",
+    "reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "reviewer-brief.md",
+        "description": "The reviewer's brief, naming the risk the change carries."
+      },
+      {
+        "path": "findings.md",
+        "description": "The reviewer's findings, or that there are none."
+      },
+      {
+        "path": "verdict.md",
+        "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision."
+      }
+    ],
+    "variables": [
+      {
+        "name": "reviewedSha",
+        "description": "The last commit reviewed.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "gateFiled",
+        "description": "The issues the session filed for out-of-scope findings, one per line, or `none`.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "afterFix",
+        "description": "What follows the fixes.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "reverify"
+          ]
+        }
+      },
+      {
+        "name": "fixedSha",
+        "description": "The head SHA after the fixes, with green CI.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "recordUrl",
+        "description": "The posted record's URL.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "waitingUrl",
+        "description": "The Waiting on human comment's URL.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "BriefReviewer"
+    ],
+    [
+      "BriefReviewer",
+      "reviewerBriefed",
+      "Review"
+    ],
+    [
+      "BriefReviewer",
+      "revise",
+      "BriefReviewer"
+    ],
+    [
+      "BriefReviewer",
+      "checkFailed",
+      ""
+    ],
+    [
+      "BriefReviewer",
+      "failed",
+      ""
+    ],
+    [
+      "Review",
+      "reviewed",
+      "Judge"
+    ],
+    [
+      "Review",
+      "revise",
+      "Review"
+    ],
+    [
+      "Review",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Judge",
+      "mergeDecided",
+      "PostRecord"
+    ],
+    [
+      "Judge",
+      "fixDecided",
+      "ApplyFixes"
+    ],
+    [
+      "Judge",
+      "criticalOpen",
+      "CommentWaiting"
+    ],
+    [
+      "Judge",
+      "reverifyDecided",
+      "ApplyFixes"
+    ],
+    [
+      "Judge",
+      "waitDecided",
+      "CommentWaiting"
+    ],
+    [
+      "Judge",
+      "revise",
+      "Judge"
+    ],
+    [
+      "Judge",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Judge",
+      "failed",
+      ""
+    ],
+    [
+      "ApplyFixes",
+      "fixed",
+      "AfterFixes"
+    ],
+    [
+      "ApplyFixes",
+      "revise",
+      "ApplyFixes"
+    ],
+    [
+      "ApplyFixes",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ApplyFixes",
+      "failed",
+      ""
+    ],
+    [
+      "AfterFixes",
+      "needsReverify",
+      "BriefReviewer"
+    ],
+    [
+      "AfterFixes",
+      "readyToMerge",
+      "PostRecord"
+    ],
+    [
+      "PostRecord",
+      "recordPosted",
+      "ReportCleared"
+    ],
+    [
+      "PostRecord",
+      "revise",
+      "PostRecord"
+    ],
+    [
+      "PostRecord",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PostRecord",
+      "failed",
+      ""
+    ],
+    [
+      "CommentWaiting",
+      "waitingPosted",
+      "ReportWaiting"
+    ],
+    [
+      "CommentWaiting",
+      "revise",
+      "CommentWaiting"
+    ],
+    [
+      "CommentWaiting",
+      "checkFailed",
+      ""
+    ],
+    [
+      "CommentWaiting",
+      "failed",
+      ""
+    ],
+    [
+      "ReportCleared",
+      "cleared",
+      ""
+    ],
+    [
+      "ReportWaiting",
+      "leftWaiting",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "BriefReviewer",
+      "description": "Brief a fresh reviewer, naming the risk the change carries.",
+      "outcome": "reviewer-brief.md names the risk and the diff to review.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "fixedSha",
+            "description": "The head SHA after the fixes, with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The last commit reviewed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "reviewer-brief.md",
+            "description": "The reviewer's brief, naming the risk the change carries.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewerBriefed: The session's reviewer brief passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewerBriefed"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewerBriefed",
+          "description": "The session's reviewer brief passed the check.",
+          "when": "outputs.event == \"reviewerBriefed\" && \"reviewer-brief.md\" in files && files[\"reviewer-brief.md\"] != \"\" && hasHeading(files[\"reviewer-brief.md\"], \"Risk\") && hasHeading(files[\"reviewer-brief.md\"], \"Scope\")",
+          "message": "Return event reviewerBriefed with reviewer-brief.md with ## Risk, ## Scope."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Review the pull request and try to break it.",
+      "outcome": "findings.md holds the findings and reviewedSha the commit reviewed.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "reviewer-brief.md",
+            "description": "The reviewer's brief, naming the risk the change carries."
+          }
+        ],
+        "variables": [
+          {
+            "name": "fixedSha",
+            "description": "The head SHA after the fixes, with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "findings.md",
+            "description": "The reviewer's findings, or that there are none.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewed: The reviewer's findings passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The last commit reviewed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer's findings passed the check.",
+          "when": "outputs.event == \"reviewed\" && \"findings.md\" in files && files[\"findings.md\"] != \"\" && has(outputs.reviewedSha) && trim(outputs.reviewedSha) != \"\"",
+          "message": "Return event reviewed with findings.md, reviewedSha (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric and decide what follows.",
+      "outcome": "verdict.md holds each finding's judged severity and reason, the record rows, the gate line and the decision.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "findings.md",
+            "description": "The reviewer's findings, or that there are none."
+          },
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "reviewedSha",
+            "description": "The last commit reviewed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "gateFiled",
+            "description": "The issues the session filed for out-of-scope findings, one per line, or `none`.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "mergeDecided: The session decided to merge the pull request as it is. fixDecided: The session decided to merge after a fix. reverifyDecided: The session decided to re-verify after a critical fix. waitDecided: The session decided that the pull request waits on the human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mergeDecided",
+                "fixDecided",
+                "reverifyDecided",
+                "waitDecided"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "gateFiled",
+            "description": "The issues the session filed for out-of-scope findings, one per line, or `none`.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "mergeDecided",
+          "description": "The session decided to merge the pull request as it is.",
+          "when": "outputs.event == \"mergeDecided\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Decision\") && has(outputs.gateFiled) && trim(outputs.gateFiled) != \"\" && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "verdict.md needs the exact record rows and the `<!-- gate: ... -->` line."
+        },
+        {
+          "event": "fixDecided",
+          "description": "The session decided to merge after a fix.",
+          "when": "outputs.event == \"fixDecided\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Decision\") && has(outputs.gateFiled) && trim(outputs.gateFiled) != \"\" && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "verdict.md needs the exact record rows and the `<!-- gate: ... -->` line.",
+          "set": {
+            "afterFix": "\"merge\""
+          },
+          "reason": "((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\")"
+        },
+        {
+          "event": "criticalOpen",
+          "description": "The check found a critical finding still open after three passes.",
+          "when": "outputs.event == \"reverifyDecided\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Decision\") && has(outputs.gateFiled) && trim(outputs.gateFiled) != \"\" && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\")) && (has(vars.reverifications) ? int(vars.reverifications) : 0) >= 2",
+          "set": {}
+        },
+        {
+          "event": "reverifyDecided",
+          "description": "The session decided to re-verify after a critical fix.",
+          "when": "outputs.event == \"reverifyDecided\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Decision\") && has(outputs.gateFiled) && trim(outputs.gateFiled) != \"\" && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\")) && (has(vars.reverifications) ? int(vars.reverifications) : 0) < 2",
+          "message": "verdict.md needs the exact record rows and the `<!-- gate: ... -->` line.",
+          "set": {
+            "afterFix": "\"reverify\"",
+            "reverifications": "(has(vars.reverifications) ? int(vars.reverifications) : 0) + 1"
+          },
+          "reason": "((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\")"
+        },
+        {
+          "event": "waitDecided",
+          "description": "The session decided that the pull request waits on the human.",
+          "when": "outputs.event == \"waitDecided\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Decision\") && has(outputs.gateFiled) && trim(outputs.gateFiled) != \"\" && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "verdict.md needs the exact record rows and the `<!-- gate: ... -->` line."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ApplyFixes",
+      "description": "Apply the verdict's fixes to the pull request.",
+      "outcome": "fixedSha names the fixed head whose CI is green.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "fixed: The lane pushed the fixes with green CI.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fixed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "fixedSha",
+            "description": "The head SHA after the fixes, with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The lane pushed the fixes with green CI.",
+          "when": "outputs.event == \"fixed\" && has(outputs.fixedSha) && trim(outputs.fixedSha) != \"\"",
+          "message": "Return event fixed with fixedSha (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AfterFixes",
+      "description": "Route the fixed pull request by the verdict's decision.",
+      "outcome": "A critical fix is reviewed again; any other fix goes to the record.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "afterFix",
+            "description": "What follows the fixes.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "reverify"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "needsReverify",
+          "description": "The decision read that the fix must be re-verified.",
+          "when": "vars.afterFix == \"reverify\""
+        },
+        {
+          "event": "readyToMerge",
+          "description": "The decision read that the fix needs no further review.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "PostRecord",
+      "description": "Post the gate record on the pull request.",
+      "outcome": "recordUrl names the posted record.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision."
+          }
+        ],
+        "variables": [
+          {
+            "name": "fixedSha",
+            "description": "The head SHA after the fixes, with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "recordPosted: The lane posted the gate record.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recordPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "recordUrl",
+            "description": "The posted record's URL.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "recordPosted",
+          "description": "The lane posted the gate record.",
+          "when": "outputs.event == \"recordPosted\" && has(outputs.recordUrl) && trim(outputs.recordUrl) != \"\"",
+          "message": "Return event recordPosted with recordUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "CommentWaiting",
+      "description": "Say on the issue what waits on the human.",
+      "outcome": "waitingUrl names the posted comment.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "waitingPosted: The session posted the Waiting on human comment.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waitingPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitingUrl",
+            "description": "The Waiting on human comment's URL.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "waitingPosted",
+          "description": "The session posted the Waiting on human comment.",
+          "when": "outputs.event == \"waitingPosted\" && has(outputs.waitingUrl) && trim(outputs.waitingUrl) != \"\"",
+          "message": "Return event waitingPosted with waitingUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReportCleared",
+      "description": "Hand the cleared gate's result back.",
+      "outcome": "gates/<key>.md holds the record.",
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision."
+          }
+        ],
+        "variables": [
+          {
+            "name": "gateFiled",
+            "description": "The issues the session filed for out-of-scope findings, one per line, or `none`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recordUrl",
+            "description": "The posted record's URL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + string(params.key) + \".md\"",
+          "content": "\"## Gate: \" + string(params.repo) + \"#\" + string(string(params.pullRequest)) + \" for \" + string(params.ticket) + \"\\n\\nResult: cleared for merging, record \" + string(vars.recordUrl) + \"\\n\\n\" + string(((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\")) + \"\\n\\nFiled by the gate:\\n\" + string(vars.gateFiled) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "cleared",
+          "description": "The handler wrote the cleared gate's result to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReportWaiting",
+      "description": "Hand the waiting gate's result back.",
+      "outcome": "gates/<key>.md holds the verdict and the comment's URL.",
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The session's verdict and record: each finding's severity and reason, each fix's record row, the gate line and the decision.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "gateFiled",
+            "description": "The issues the session filed for out-of-scope findings, one per line, or `none`.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "waitingUrl",
+            "description": "The Waiting on human comment's URL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + string(params.key) + \".md\"",
+          "content": "\"## Gate: \" + string(params.repo) + \"#\" + string(string(params.pullRequest)) + \" for \" + string(params.ticket) + \"\\n\\nResult: left open, Waiting on human: \" + string(vars.waitingUrl) + \"\\n\\n\" + string(((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\")) + \"\\n\\nFiled by the gate:\\n\" + string(has(vars.gateFiled) ? vars.gateFiled : \"none\") + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "leftWaiting",
+          "description": "The handler wrote the waiting gate's result to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
