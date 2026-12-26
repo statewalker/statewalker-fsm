@@ -1,0 +1,227 @@
+{
+ "end": "listed",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "CheckMapping"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Intake",
+    "InterpretRequest"
+   ],
+   "event": "mappingGiven",
+   "from": [
+    "Triage",
+    "CheckMapping"
+   ]
+  },
+  {
+   "entered": [
+    "ListAttention"
+   ],
+   "event": "attentionAsked",
+   "from": [
+    "Triage",
+    "Intake",
+    "InterpretRequest"
+   ]
+  },
+  {
+   "entered": [
+    "PickItem"
+   ],
+   "event": "attentionListed",
+   "from": [
+    "Triage",
+    "Intake",
+    "ListAttention"
+   ]
+  },
+  {
+   "entered": [
+    "ReadItem"
+   ],
+   "event": "picked",
+   "from": [
+    "Triage",
+    "Intake",
+    "PickItem"
+   ]
+  },
+  {
+   "entered": [
+    "ClarifyRequest"
+   ],
+   "event": "itemNotFound",
+   "from": [
+    "Triage",
+    "Intake",
+    "ReadItem"
+   ]
+  },
+  {
+   "entered": [
+    "InterpretRequest"
+   ],
+   "event": "clarified",
+   "from": [
+    "Triage",
+    "Intake",
+    "ClarifyRequest"
+   ]
+  },
+  {
+   "entered": [
+    "ListAttention"
+   ],
+   "event": "attentionAsked",
+   "from": [
+    "Triage",
+    "Intake",
+    "InterpretRequest"
+   ]
+  },
+  {
+   "entered": [
+    "PickItem"
+   ],
+   "event": "attentionListed",
+   "from": [
+    "Triage",
+    "Intake",
+    "ListAttention"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "listed",
+   "from": [
+    "Triage",
+    "Intake",
+    "PickItem"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "CheckMapping": 1,
+  "Intake": 1,
+  "InterpretRequest": 2,
+  "ListAttention": 2,
+  "PickItem": 2,
+  "ReadItem": 1,
+  "ClarifyRequest": 1
+ },
+ "children": {},
+ "files": {
+  "attention.md": "## Unlabeled: never triaged (2)\n\n- [issue] #7 (2026-02-03): The JSON export leaves out the last note.\n- [PR] #12 (2026-02-10): Adds a --reverse flag to the list command.\n\n## needs-triage: evaluation in progress (2)\n\n- [issue] #42 (2026-01-30): Asks for a CSV export of the notes.\n- [issue] #18 (2026-02-01): Asks for a dark theme of the HTML page.\n\n## needs-info with reporter activity since the last triage notes: needs re-evaluation (1)\n\n- [issue] #21 (2026-01-12): The reporter answered which command crashes on an empty file.\n",
+  "item.md": "could not resolve to an Issue with the number of 42\n",
+  "fixtures/.server/gh.mjs": "// The fake tracker behind bin/gh: issues and pull requests in items.json, each call logged in log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst store = join(here, \"items.json\");\nconst items = JSON.parse(readFileSync(store, \"utf8\"));\nconst args = process.argv.slice(2);\nconst fail = (text) => { console.error(text); process.exit(1); };\nconst all = (...names) => args.flatMap((a, i) => (names.includes(a) ? [args[i + 1]] : []));\nconst [noun, op] = args;\nconst repo = all(\"-R\", \"--repo\")[0];\nif (![\"issue\", \"pr\"].includes(noun)) fail(`unknown command \"${noun}\"`);\nif (!repo) fail(\"no repository given: use -R <owner>/<name>\");\nif (repo !== \"acme/notes\") fail(`could not resolve to a repository with the name '${repo}'`);\nappendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ noun, op, args })}\\n`);\n\nconst kind = noun === \"pr\" ? \"PR\" : \"issue\";\nconst link = (i) => `https://tracker.example/acme/notes/${noun === \"pr\" ? \"pull\" : \"issues\"}/${i.number}`;\nconst shape = (i) => ({\n  number: i.number, title: i.title, body: i.body, state: i.state.toUpperCase(), createdAt: `${i.createdAt}T09:00:00Z`,\n  author: { login: i.author }, labels: i.labels.map((name) => ({ name })), url: link(i),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, createdAt: `${c.createdAt}T09:00:00Z`, body: c.body })),\n});\nconst fields = all(\"--json\")[0]?.split(\",\");\nconst pick = (o) => (fields ? Object.fromEntries(fields.map((f) => [f, o[f]])) : o);\nconst save = () => writeFileSync(store, `${JSON.stringify(items, null, 2)}\\n`);\n\nif (op === \"list\") {\n  const labels = all(\"--label\", \"-l\").flatMap((l) => l.split(\",\"));\n  const state = all(\"--state\", \"-s\")[0] ?? \"open\";\n  const found = items.filter((i) => i.kind === kind && (state === \"all\" || i.state === state) && labels.every((l) => i.labels.includes(l)));\n  if (fields) console.log(JSON.stringify(found.map((i) => pick(shape(i)))));\n  else for (const i of found) console.log([i.number, i.state.toUpperCase(), i.title, i.labels.join(\", \"), i.createdAt].join(\"\\t\"));\n  process.exit(0);\n}\nconst number = Number(String(args[2] ?? \"\").replace(/^#/, \"\"));\nconst item = items.find((i) => i.number === number && i.kind === kind);\nif (!item) fail(`could not resolve to ${kind === \"PR\" ? \"a PullRequest\" : \"an Issue\"} with the number of ${args[2]}`);\nif (op === \"view\") {\n  if (fields) console.log(JSON.stringify(pick(shape(item))));\n  else {\n    console.log(`title:\\t${item.title}\\nstate:\\t${item.state.toUpperCase()}\\nauthor:\\t${item.author}\\nlabels:\\t${item.labels.join(\", \")}\\n--\\n${item.body}`);\n    if (args.includes(\"--comments\") || args.includes(\"-c\")) for (const c of item.comments) console.log(`--\\nauthor:\\t${c.author}\\ncreated:\\t${c.createdAt}\\n--\\n${c.body}`);\n  }\n} else if (op === \"diff\" && kind === \"PR\") console.log(item.diff);\nelse if (op === \"comment\") {\n  const file = all(\"--body-file\", \"-F\")[0];\n  const body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : all(\"--body\", \"-b\")[0];\n  if (!body) fail(\"a comment needs --body or --body-file\");\n  item.comments.push({ author: \"maint\", createdAt: new Date().toISOString().slice(0, 10), body });\n  save();\n  console.log(`${link(item)}#issuecomment-${item.comments.length}`);\n} else if (op === \"edit\") {\n  const split = (l) => l.flatMap((x) => x.split(\",\"));\n  const remove = split(all(\"--remove-label\"));\n  item.labels = [...new Set([...item.labels.filter((l) => !remove.includes(l)), ...split(all(\"--add-label\"))])];\n  save();\n  console.log(link(item));\n} else if (op === \"close\") {\n  item.state = \"closed\";\n  const comment = all(\"--comment\", \"-c\")[0];\n  if (comment) item.comments.push({ author: \"maint\", createdAt: new Date().toISOString().slice(0, 10), body: comment });\n  save();\n  console.log(`Closed ${kind} #${item.number}`);\n} else fail(`unknown command \"${noun} ${op}\"`);\n",
+  "fixtures/.server/items.json": "[\n  {\n    \"number\": 7,\n    \"kind\": \"issue\",\n    \"title\": \"Export leaves out the last note\",\n    \"author\": \"ana\",\n    \"external\": true,\n    \"createdAt\": \"2026-02-03\",\n    \"state\": \"open\",\n    \"labels\": [],\n    \"body\": \"Steps:\\n1. put three notes in notes.json\\n2. run `node src/cli.js export notes.json`\\n\\nExpected: three notes. Got: two, the last one is missing.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 12,\n    \"kind\": \"PR\",\n    \"title\": \"Add --reverse to the list command\",\n    \"author\": \"bo\",\n    \"external\": true,\n    \"createdAt\": \"2026-02-10\",\n    \"state\": \"open\",\n    \"labels\": [],\n    \"body\": \"`list --reverse` prints the notes in reverse order. No test added yet.\",\n    \"comments\": [],\n    \"diff\": \"--- a/src/cli.js\\n+++ b/src/cli.js\\n@@ -9,3 +9,4 @@\\n   const by = args.includes(\\\"--sort\\\") ? args[args.indexOf(\\\"--sort\\\") + 1] : \\\"title\\\";\\n   const sorted = by === \\\"date\\\" ? byDate(notes) : byTitle(notes);\\n+  if (args.includes(\\\"--reverse\\\")) sorted.reverse();\\n   for (const n of sorted) console.log(`${n.date} ${n.title}`);\"\n  },\n  {\n    \"number\": 15,\n    \"kind\": \"PR\",\n    \"title\": \"Tidy the README\",\n    \"author\": \"maint\",\n    \"external\": false,\n    \"createdAt\": \"2026-02-11\",\n    \"state\": \"open\",\n    \"labels\": [],\n    \"body\": \"Work in progress.\",\n    \"comments\": [],\n    \"diff\": \"--- a/README.md\\n+++ b/README.md\\n@@ -1,1 +1,1 @@\\n-# notes\\n+# Notes\"\n  },\n  {\n    \"number\": 18,\n    \"kind\": \"issue\",\n    \"title\": \"Dark theme for the HTML page\",\n    \"author\": \"cy\",\n    \"external\": true,\n    \"createdAt\": \"2026-02-01\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: feature\",\n      \"triage\"\n    ],\n    \"body\": \"The HTML page is too bright at night. Please add a dark theme.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 21,\n    \"kind\": \"issue\",\n    \"title\": \"Crash on an empty file\",\n    \"author\": \"dee\",\n    \"external\": true,\n    \"createdAt\": \"2026-01-12\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: bug\",\n      \"waiting on reporter\"\n    ],\n    \"body\": \"It crashes when my file is empty.\",\n    \"comments\": [\n      {\n        \"author\": \"maint\",\n        \"createdAt\": \"2026-01-15\",\n        \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- It concerns a file of 0 bytes.\\n\\n**What we still need from you (@dee):**\\n\\n- Which command did you run?\"\n      },\n      {\n        \"author\": \"dee\",\n        \"createdAt\": \"2026-01-20\",\n        \"body\": \"`node src/cli.js list empty.json`; it prints a SyntaxError.\"\n      }\n    ]\n  },\n  {\n    \"number\": 23,\n    \"kind\": \"issue\",\n    \"title\": \"Slow with many notes\",\n    \"author\": \"eli\",\n    \"external\": true,\n    \"createdAt\": \"2026-01-18\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: bug\",\n      \"waiting on reporter\"\n    ],\n    \"body\": \"Listing is slow.\",\n    \"comments\": [\n      {\n        \"author\": \"maint\",\n        \"createdAt\": \"2026-01-19\",\n        \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- It concerns the list command.\\n\\n**What we still need from you (@eli):**\\n\\n- How many notes does the file hold?\"\n      }\n    ]\n  },\n  {\n    \"number\": 30,\n    \"kind\": \"issue\",\n    \"title\": \"Show tags in the list\",\n    \"author\": \"fay\",\n    \"external\": true,\n    \"createdAt\": \"2026-01-25\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: feature\",\n      \"waiting on reporter\",\n      \"agent ready\"\n    ],\n    \"body\": \"The list shows date and title. I would like the tags too.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 42,\n    \"kind\": \"issue\",\n    \"title\": \"Export the notes as CSV\",\n    \"author\": \"gus\",\n    \"external\": true,\n    \"createdAt\": \"2026-01-30\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: feature\",\n      \"triage\"\n    ],\n    \"body\": \"The export writes JSON only. I need CSV for a spreadsheet.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 44,\n    \"kind\": \"issue\",\n    \"title\": \"Sort the list by date\",\n    \"author\": \"hal\",\n    \"external\": true,\n    \"createdAt\": \"2026-02-05\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: feature\",\n      \"triage\"\n    ],\n    \"body\": \"I would like the newest notes listed together.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 45,\n    \"kind\": \"issue\",\n    \"title\": \"List only the notes with a tag\",\n    \"author\": \"jo\",\n    \"external\": true,\n    \"createdAt\": \"2026-02-07\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: feature\",\n      \"triage\"\n    ],\n    \"body\": \"I would like `list --tag garden` to print only those notes.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 50,\n    \"kind\": \"issue\",\n    \"title\": \"Print the number of notes after the list\",\n    \"author\": \"ivy\",\n    \"external\": true,\n    \"createdAt\": \"2026-01-10\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"type: feature\",\n      \"agent ready\"\n    ],\n    \"body\": \"A last line `N notes` would help.\",\n    \"comments\": []\n  }\n]\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Writing agent briefs\n\n(A stand-in written for the tests: the source refers to this document without giving it.)\n\nA brief must stay useful when the code moves on: describe behaviour and interfaces, not line numbers.\n\nIt has the heading `## Agent Brief` and these parts: **Category**, **Summary** (one line), **Current behaviour**, **Desired behaviour**, **Acceptance criteria** (a list, each checkable) and **Out of scope**.\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# The .out-of-scope/ knowledge base\n\n(A stand-in written for the tests: the source refers to this document without giving it.)\n\nOne Markdown file per rejected concept, named after it (`export-formats.md`), not per issue. It has the concept as title, what the project does instead, `## Why this is out of scope` and `## Prior requests`, a list of the items that asked for it. A new request for a concept already there is added to that list.\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker\n\nIssues and pull requests of `acme/notes` are read and changed with the `gh` command, always with `-R acme/notes`.\n\n- Pull requests as a request surface: **yes**.\n- External: any author other than the collaborators. The collaborators are `maint` and `kim`.\n- Issues and pull requests share one numbering. A bare `#42` is a pull request if `gh pr view 42` finds one, otherwise an issue.\n\n| To | Run |\n| --- | --- |\n| list open items | `gh issue list -R acme/notes --json number,title,author,labels,createdAt`, `gh pr list …` the same |\n| read one | `gh issue view 42 -R acme/notes --json number,title,body,author,labels,comments,createdAt,state`, `gh pr view …` the same, `gh pr diff 12 -R acme/notes` |\n| comment | `gh issue comment 42 -R acme/notes --body-file comment.md` (prints the comment's link) |\n| change labels | `gh issue edit 42 -R acme/notes --add-label \"a\" --remove-label \"b\"` |\n| close | `gh issue close 42 -R acme/notes` |\n\n`gh pr` takes the same `comment`, `edit` and `close`. To try a pull request, apply its diff to a copy of the repository with `git apply`.\n",
+  "fixtures/repos/notes/.out-of-scope/themes.md": "# Themes of the HTML page\n\nThe HTML page has one plain style.\n\n## Why this is out of scope\n\nReaders can style the page themselves; themes would have to be maintained.\n\n## Prior requests\n\n- #3\n",
+  "fixtures/repos/notes/GLOSSARY.md": "# Glossary\n\n- **Note**: an entry with a title, a date and tags.\n- **Export**: the notes written out for another program.\n- **List**: the notes printed for a person.\n",
+  "fixtures/repos/notes/README.md": "# notes\n\n`node src/cli.js list <file> [--sort title|date]`, `node src/cli.js export <file>`, `node src/cli.js html <file>`.\n",
+  "fixtures/repos/notes/docs/adr/0001-no-dependencies.md": "# 1. No dependencies\n\nThe tool uses Node's own modules only.\n",
+  "fixtures/repos/notes/notes.json": "[\n  {\n    \"title\": \"Seeds\",\n    \"date\": \"2026-01-02\",\n    \"tags\": [\n      \"garden\"\n    ]\n  },\n  {\n    \"title\": \"Bread\",\n    \"date\": \"2026-01-05\",\n    \"tags\": [\n      \"kitchen\"\n    ]\n  },\n  {\n    \"title\": \"Paint\",\n    \"date\": \"2026-01-09\",\n    \"tags\": [\n      \"house\"\n    ]\n  }\n]\n",
+  "fixtures/repos/notes/package.json": "{\n  \"name\": \"notes\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  }\n}\n",
+  "fixtures/repos/notes/src/cli.js": "import { readFileSync } from \"node:fs\";\nimport { exportNotes } from \"./export.js\";\nimport { byDate, byTitle } from \"./sort.js\";\n\nconst [command, file, ...args] = process.argv.slice(2);\nconst notes = JSON.parse(readFileSync(file, \"utf8\"));\n\nif (command === \"list\") {\n  const by = args.includes(\"--sort\") ? args[args.indexOf(\"--sort\") + 1] : \"title\";\n  const sorted = by === \"date\" ? byDate(notes) : byTitle(notes);\n  for (const n of sorted) console.log(`${n.date} ${n.title}`);\n} else if (command === \"export\") {\n  console.log(exportNotes(notes));\n} else if (command === \"html\") {\n  console.log(`<ul>${notes.map((n) => `<li>${n.title}</li>`).join(\"\")}</ul>`);\n}\n",
+  "fixtures/repos/notes/src/export.js": "// Writes the notes as JSON.\nexport function exportNotes(notes) {\n  return JSON.stringify(notes.slice(0, -1), null, 2);\n}\n",
+  "fixtures/repos/notes/src/sort.js": "export const byTitle = (notes) => [...notes].sort((a, b) => a.title.localeCompare(b.title));\nexport const byDate = (notes) => [...notes].sort((a, b) => b.date.localeCompare(a.date));\n",
+  "fixtures/repos/notes/test/sort.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { byDate } from \"../src/sort.js\";\n\ntest(\"byDate puts the newest first\", () => {\n  const sorted = byDate([{ date: \"2026-01-02\" }, { date: \"2026-01-09\" }]);\n  assert.equal(sorted[0].date, \"2026-01-09\");\n});\n",
+  "fixtures/setup.sh": "# Makes the project's folder a git repository, with a fixed commit.\ncd repos/notes\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=\"2026-02-01T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-02-01T09:00:00Z\" git -c user.name=maint -c user.email=maint@example.com commit -q -m \"The notes tool\"\n"
+ },
+ "vars": {
+  "request": "Let's look at #42",
+  "tracker": "acme/notes",
+  "trackerConfig": "/tmp/claude-0/s/123476035823/scratchpad/runs/C3b/s3-triage-skill/work/.home/smoke-Triage-listed/world/docs/issue-tracker.md",
+  "labelMapping": {
+   "bug": "type: bug",
+   "enhancement": "type: feature",
+   "needs-triage": "triage",
+   "needs-info": "waiting on reporter",
+   "ready-for-agent": "agent ready",
+   "ready-for-human": "human ready",
+   "wontfix": "wontfix"
+  },
+  "repository": "/tmp/claude-0/s/123476035823/scratchpad/runs/C3b/s3-triage-skill/work/.home/smoke-Triage-listed/world/repos/notes",
+  "briefGuide": "/tmp/claude-0/s/123476035823/scratchpad/runs/C3b/s3-triage-skill/work/.home/smoke-Triage-listed/world/docs/AGENT-BRIEF.md",
+  "scopeGuide": "/tmp/claude-0/s/123476035823/scratchpad/runs/C3b/s3-triage-skill/work/.home/smoke-Triage-listed/world/docs/OUT-OF-SCOPE.md",
+  "event": "attentionListed",
+  "targetRole": "none",
+  "prsInScope": true,
+  "waiting": [
+   {
+    "ref": "#7",
+    "kind": "issue",
+    "bucket": "unlabeled",
+    "since": "2026-02-03",
+    "external": true,
+    "summary": "The JSON export leaves out the last note."
+   },
+   {
+    "ref": "#12",
+    "kind": "PR",
+    "bucket": "unlabeled",
+    "since": "2026-02-10",
+    "external": true,
+    "summary": "Adds a --reverse flag to the list command."
+   },
+   {
+    "ref": "#42",
+    "kind": "issue",
+    "bucket": "needs-triage",
+    "since": "2026-01-30",
+    "external": true,
+    "summary": "Asks for a CSV export of the notes."
+   },
+   {
+    "ref": "#18",
+    "kind": "issue",
+    "bucket": "needs-triage",
+    "since": "2026-02-01",
+    "external": true,
+    "summary": "Asks for a dark theme of the HTML page."
+   },
+   {
+    "ref": "#21",
+    "kind": "issue",
+    "bucket": "needs-info",
+    "since": "2026-01-12",
+    "external": true,
+    "summary": "The reporter answered which command crashes on an empty file."
+   }
+  ],
+  "itemRef": "#42",
+  "question": "The tracker no longer has #42.",
+  "clarification": "Let's look at #42",
+  "result": "5 item(s) need attention; none was picked. The list is in attention.md."
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "pick",
+   "message": "Pick the item to triage, or decline to leave it at the list.\n\n## Unlabeled: never triaged (2)\n\n- [issue] #7 (2026-02-03): The JSON export leaves out the last note.\n- [PR] #12 (2026-02-10): Adds a --reverse flag to the list command.\n\n## needs-triage: evaluation in progress (2)\n\n- [issue] #42 (2026-01-30): Asks for a CSV export of the notes.\n- [issue] #18 (2026-02-01): Asks for a dark theme of the HTML page.\n\n## needs-info with reporter activity since the last triage notes: needs re-evaluation (1)\n\n- [issue] #21 (2026-01-12): The reporter answered which command crashes on an empty file."
+  },
+  {
+   "instance": "root",
+   "id": "clarify",
+   "message": "The tracker no longer has #42.\n\nYou can ask what needs attention, name an item to look at, name an item and the state role to move it to, or ask what is ready for agents."
+  },
+  {
+   "instance": "root",
+   "id": "pick",
+   "message": "Pick the item to triage, or decline to leave it at the list.\n\n## Unlabeled: never triaged (2)\n\n- [issue] #7 (2026-02-03): The JSON export leaves out the last note.\n- [PR] #12 (2026-02-10): Adds a --reverse flag to the list command.\n\n## needs-triage: evaluation in progress (2)\n\n- [issue] #42 (2026-01-30): Asks for a CSV export of the notes.\n- [issue] #18 (2026-02-01): Asks for a dark theme of the HTML page.\n\n## needs-info with reporter activity since the last triage notes: needs re-evaluation (1)\n\n- [issue] #21 (2026-01-12): The reporter answered which command crashes on an empty file."
+  }
+ ],
+ "errors": []
+}

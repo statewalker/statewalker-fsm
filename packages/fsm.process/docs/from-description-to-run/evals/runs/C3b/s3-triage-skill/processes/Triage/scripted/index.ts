@@ -1,0 +1,14 @@
+import { play } from "../lib/standins.ts";
+export const InterpretRequest = play("InterpretRequest");
+export const ListReady = play("ListReady");
+export const ListAttention = play("ListAttention");
+export const ReadItem = play("ReadItem");
+export const GatherContext = play("GatherContext");
+export const VerifyClaim = play("VerifyClaim");
+export const GrillRequest = play("GrillRequest");
+export const PlanOverride = play("PlanOverride");
+export const WriteBrief = play("WriteBrief");
+export const WriteTriageNotes = play("WriteTriageNotes");
+export const WriteClosing = play("WriteClosing");
+export const WriteProgress = play("WriteProgress");
+export const ApplyOutcome = play("ApplyOutcome");
