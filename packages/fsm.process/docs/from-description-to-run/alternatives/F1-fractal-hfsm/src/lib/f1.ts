@@ -343,5 +343,10 @@ export function tidyProcess(name: string, root: any, files: Record<string, strin
     const keep = list(s.outputs.variables).filter((v: any) => !set.has(String(v?.name)) || String(v?.name) === "event");
     if (keep.length !== s.outputs.variables.length) { removed.push(...list(s.outputs.variables).filter((v: any) => !keep.includes(v)).map((v: any) => `${s.key} output ${v.name}`)); s.outputs.variables = keep; }
   }
+  // A form can always be declined: its leaf's outputs are optional (F1i2/s3: a decline failed the run).
+  for (const s of allStates(root)) {
+    if (!s?.asks || list(s?.states).length) continue;
+    for (const side of ["variables", "files"]) for (const o of list(s.outputs?.[side])) if (o.required !== false) { o.required = false; removed.push(`${s.key} output ${o.name ?? o.path} required`); }
+  }
   return removed;
 }
