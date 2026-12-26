@@ -60,9 +60,11 @@ loaded.engine = {
     const ev = r.proposal?.event;
     if (leaf && ev) {
       const byEv = (examples[leaf] ??= {});
-      const settled = Object.values(data.forms ?? {}).every((f) => ["answered", "declined"].includes(f.status));
+      // prefer a case whose forms were all answered (a person's choice), then one with a decline, then any
+      const fs = Object.values(data.forms ?? {});
+      const rank = fs.length && fs.every((f) => f.status === "answered") ? 2 : fs.every((f) => ["answered", "declined"].includes(f.status)) ? 1 : 0;
       const prev = byEv[ev];
-      if (!prev || (!prev.settled && settled)) byEv[ev] = { settled, forms: structuredClone(data.forms ?? {}), vars: structuredClone(data.vars ?? {}) };
+      if (!prev || prev.rank < rank) byEv[ev] = { rank, settled: rank > 0, forms: structuredClone(data.forms ?? {}), vars: structuredClone(data.vars ?? {}) };
     }
     return r;
   },
@@ -218,9 +220,27 @@ for (const pname of tops) {
   const all = (r.routes ?? []).map((x) => x.route ?? x).filter(Array.isArray);
   const loops = [];
   for (const cyc of r.cycles ?? []) {
-    const has = (rt) => { let i = 0; for (const p of rt) if (p.slice(pname.length + 1) === cyc[i] || p === cyc[i]) { i++; if (i === cyc.length) return true; } return false; };
-    const best = all.filter((rt) => okEnd(rt) && has(rt) && rt.filter((p) => cyc.includes(p) || cyc.includes(p.slice(pname.length + 1))).length >= cyc.length).sort((a, b) => a.length - b.length)[0];
-    if (best) loops.push(best);
+    const has = (rt) => cyc.every((c) => rt.includes(c) || rt.some((p) => p.slice(pname.length + 1) === c));
+    // the loop taken once round, then on to each end: a route through the loop up to where it re-enters, followed
+    // by the rest of any covering route from that state on (both are walks of the same chart: the join is a walk)
+    const st = (p) => p.slice(0, p.lastIndexOf(":"));
+    const byEnd = {};
+    for (const L of all.filter((rt) => has(rt))) {
+      const inCyc = (p) => cyc.includes(p) || cyc.includes(p?.slice(pname.length + 1));
+      const last = L.findIndex((p, i) => inCyc(p) && !inCyc(L[i + 1]) && L.slice(0, i).some(inCyc));
+      if (last < 0 || last + 1 >= L.length) continue;
+      const head = L.slice(0, last + 1);
+      const again = st(L[last + 1]);
+      for (const R of [...all, ...r.cover]) {
+        const j = R.findIndex((p) => st(p) === again);
+        if (j < 0) continue;
+        const rt = [...head, ...R.slice(j)];
+        if (!okEnd(rt)) continue;
+        const end = rt.at(-1).split(":").pop();
+        if (!byEnd[end] || rt.length < byEnd[end].length) byEnd[end] = rt;
+      }
+    }
+    loops.push(...Object.values(byEnd));
   }
   const picked = [...r.cover.filter(okEnd), ...loops].filter((rt) => { const k = rt.join(">"); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, MAX);
   const perEnd = {};

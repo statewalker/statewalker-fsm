@@ -44,7 +44,7 @@ if (roleMode) {
   // the engine's "## Your result" asks for the submit_outputs tool: ask for the file instead (the schema kept)
   const i = text.indexOf("## Your result");
   const schema = /```json\n([\s\S]*?)```/.exec(text.slice(i))?.[1] ?? "{}";
-  text = `${i >= 0 ? text.slice(0, i) : text}## Your result\n\nWhen you are done, write your outputs as one JSON object, of this JSON Schema, to the file \`${OUT}\` in your working directory (with the Write tool, as your last action):\n\n\`\`\`json\n${schema}\`\`\`\n`;
+  text = `${i >= 0 ? text.slice(0, i) : text}## Your working directory\n\nYour working directory, the folder of files this step is given, is \`${process.cwd()}\`: every relative path above (\`model/…\`) is in it, and the step's files are written there, never in the work folder or the repository.\n\n## Your result\n\nWhen you are done, write your outputs as one JSON object, of this JSON Schema, to the file \`${process.cwd()}/${OUT}\` (with the Write tool, as your last action):\n\n\`\`\`json\n${schema}\`\`\`\n`;
 }
 const own = (ownTools ?? "").split(",").filter(Boolean);
 const args = roleMode
@@ -181,6 +181,20 @@ async function submit(outputs) {
 let code = await runClaude(args, text);
 if (roleMode && code === 0 && !results.at(-1)?.is_error) {
   let outputs = readOutputs();
+  // a session that took an added folder for its working directory: take a file it wrote there during this call
+  if (!outputs)
+    for (const d of (process.env.C_ADD_DIRS ?? "").split(":").filter(Boolean)) {
+      const f = join(d, OUT);
+      try {
+        const { statSync, renameSync } = await import("node:fs");
+        if (statSync(f).mtimeMs >= t0) {
+          renameSync(f, OUT);
+          process.stderr.write(`took ${f}: the agent wrote it outside its working directory\n`);
+          outputs = readOutputs();
+          break;
+        }
+      } catch {}
+    }
   if (!outputs) {
     const again = args.filter((a, i) => a !== "--session-id" && args[i - 1] !== "--session-id" && a !== "--resume" && args[i - 1] !== "--resume");
     again.push("--resume", sessionId);

@@ -1,0 +1,19 @@
+{ "scenario": "s1-purchase-request", "iteration": "C2",
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 }, "total": 23, "C9": "n/a",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "Alternative C's generated smoke paths never run 'send back once, then approve' (an expected minimum path) nor the robustness path to a decision: static.mjs picks, for each loop, the shortest covering route holding the cycle, which ends at the nearest end (rejected by a decline), not at the main success end. static.txt lists no route sentBack→resubmitted→approved→…→ordered, so the layers do not cover it either.",
+      "fix": "alternatives/C-roles/tools/static.mjs (loop selection, ~line 216-224): for each cycle also generate the shortest route that holds the cycle and ends at each non-failure end of the top process (at least the success end), and a 'cycle twice' route, so loop-then-approve and send-back-twice paths exist." },
+    { "target": "skill", "severity": "high",
+      "text": "Every smoke path's answers come from one recorded case per leaf and event (static.mjs line 41-66: first settled case wins). For ReviewRequest:rejected and ApproveFinance:rejected that case is the declined form, so no path ever plays the manager's or finance's 'reject' choice (the source's actual rejection); it is proved only by cases.json. Paths also pin no vars, so 'rejectedByManager' vs 'rejectedByFinance' vs 'withdrawn' (all one `rejected` end) is not asserted by any path.",
+      "fix": "alternatives/C-roles/tools/static.mjs: record every distinct case per leaf×event (one per disjunct of `when`, preferring `answered` over `declined` and the hand cases of processes/cases.json), emit one smoke path per such case on its covering route, and copy the trace's end outputs (here `status`, `orderNumber`) into the path's `vars` so causes sharing one end are told apart." },
+    { "target": "skill", "severity": "medium",
+      "text": "The four NEEDED notes (item, reason, amount, question shown where used) stay open because alternative C forbids hand-written paths and generated answers are all 'x'; no path checks that the requester sees the manager's question or that an edited amount reaches CheckAmount. An evaluator-written path proved both work (edit to 1200 → financeNeeded; 'Your manager asks: Why?' shown twice), so the library is right but the check is blind.",
+      "fix": "alternatives/C-roles/tools/static.mjs: generate distinct values per form field (e.g. 'item-1', amounts on each side of a CEL threshold, an edit that crosses it) and add `forms` checks for each var a later message interpolates (`${vars.question}` in AnswerQuestion); or let alternatives/C-roles/processes/Roles/prompts/Design.md allow hand paths for the NEEDED crossings." },
+    { "target": "skill", "severity": "low",
+      "text": "routes.mjs reports ApproveFinance:reask as a reachable pair (check.sh: 'unproved PurchaseRequest: 1 of 18 pair(s) … ApproveFinance:reask'), though its form's enum [approve, reject] plus decline leaves no answer unmatched; the generated path rejected-4 names a reask step it never takes.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/routes.mjs: when every schema-valid answer and a decline match a rule (enum decisions), do not add the reask pair; or mark it 'schema-unreachable' instead of 'unproved'." },
+    { "target": "skill", "severity": "low",
+      "text": "FillRequest re-asks on spaces-only item/reason but its form has no `defaults`, so the requester types all fields again (the Reviewer's own minor finding, left open). AnswerQuestion has defaults (process.fsm.json:434).",
+      "fix": "alternatives/C-roles/processes/Roles/prompts/Design.md: say that a form that is asked again (a `message` rule) gets `defaults` from the vars it writes; or have the Report stage fix minor Reviewer findings that cost one line." }
+  ] }

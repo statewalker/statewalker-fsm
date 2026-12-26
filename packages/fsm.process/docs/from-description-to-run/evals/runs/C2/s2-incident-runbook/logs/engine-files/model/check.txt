@@ -1,0 +1,78 @@
+validate --strict: 0 error(s), 0 warning(s)
+build: ok
+routes: ok (IncidentRunbook 31 pairs, 15 covering routes)
+cases: ok (10 table leaves, 1992 cases, 0 from cases.json)
+paths-needed: 7 crossings, 7 no path checks
+dataflow: ok (17 required reads checked on every route)
+covering routes of IncidentRunbook (15; 15 smoke paths):
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:mitigate → Mitigate:mitigated → CheckSeverity:sev1 → ConfirmService:reask → ConfirmService:confirmed → DraftPostmortem:drafted → Resolve:resolved
+  PageOnCall:declined → PageBackup:reask → PageBackup:declined → Escalate:escalated
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:mitigate → Mitigate:stillDown → Mitigate:declined → Decide:falseAlarm
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:mitigate → Mitigate:mitigated → CheckSeverity:sev2 → DraftPostmortem:revise → DraftPostmortem:revise → DraftPostmortem:failed
+  PageOnCall:acknowledged → Diagnose:revise → Diagnose:revise → Diagnose:failed
+  PageOnCall:expired → PageBackup:declined → Escalate:escalated
+  PageOnCall:reask → PageOnCall:acknowledged → Diagnose:diagnosed → Decide:falseAlarm
+  PageOnCall:declined → PageBackup:acknowledged → Diagnose:diagnosed → Decide:falseAlarm
+  PageOnCall:declined → PageBackup:expired → Escalate:escalated
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:rediagnose → Diagnose:diagnosed → Decide:falseAlarm
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:declined → Escalate:escalated
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:reask → Decide:falseAlarm
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:mitigate → Mitigate:mitigated → CheckSeverity:sev3 → Resolve:resolved
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:mitigate → Mitigate:reask → Mitigate:declined → Decide:falseAlarm
+  PageOnCall:acknowledged → Diagnose:diagnosed → Decide:mitigate → Mitigate:mitigated → CheckSeverity:sev1 → ConfirmService:notBack → Mitigate:declined → Decide:falseAlarm
+rule cases (one per leaf and event):
+  IncidentRunbook/PageOnCall:acknowledged ← pageOnCall answered {"answer":"acknowledge"}
+  IncidentRunbook/PageOnCall:declined ← pageOnCall declined
+  IncidentRunbook/PageOnCall:expired ← pageOnCall expired
+  IncidentRunbook/PageBackup:acknowledged ← pageBackup answered {"answer":"acknowledge"}
+  IncidentRunbook/PageBackup:declined ← pageBackup declined
+  IncidentRunbook/PageBackup:expired ← pageBackup expired
+  IncidentRunbook/Diagnose:revise ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"diagnosed","status":"The on-call engineer declined to decide on t
+  IncidentRunbook/Diagnose:diagnosed ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"diagnosed","severity":"SEV2","status":"The on-call engineer decli
+  IncidentRunbook/Decide:mitigate ← decide answered {"choice":"mitigate","reason":""}
+  IncidentRunbook/Decide:declined ← decide declined
+  IncidentRunbook/Decide:falseAlarm ← decide answered {"choice":"falseAlarm","reason":""}
+  IncidentRunbook/Decide:reask ← decide answered {"choice":"rediagnose","reason":""}
+  IncidentRunbook/Decide:rediagnose ← decide answered {"choice":"rediagnose","reason":"x"}
+  IncidentRunbook/Mitigate:mitigated ← mitigation answered {"notes":"x","serviceBack":true}
+  IncidentRunbook/Mitigate:declined ← mitigation declined
+  IncidentRunbook/Mitigate:reask ← mitigation answered {"notes":"  ","serviceBack":true}
+  IncidentRunbook/Mitigate:stillDown ← mitigation answered {"notes":"x","serviceBack":false}
+  IncidentRunbook/CheckSeverity:sev1 ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"diagnosed","severity":"SEV1","status":"The on-call engineer decli
+  IncidentRunbook/CheckSeverity:sev3 ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"diagnosed","severity":"SEV1~","status":"The on-call engineer decl
+  IncidentRunbook/CheckSeverity:sev2 ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"diagnosed","severity":"SEV2","status":"The on-call engineer decli
+  IncidentRunbook/ConfirmService:confirmed ← confirmService answered {"service":"back","stillWrong":""}
+  IncidentRunbook/ConfirmService:notBack ← confirmService declined
+  IncidentRunbook/ConfirmService:reask ← confirmService answered {"service":"notBack","stillWrong":""}
+  IncidentRunbook/DraftPostmortem:revise ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"drafted","severity":"SEV1","status":"The on-call engineer decline
+  IncidentRunbook/DraftPostmortem:drafted ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"drafted","severity":"SEV1","status":"The on-call engineer decline
+  IncidentRunbook/Resolve:resolved ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"diagnosed","severity":"SEV1","status":"The on-call engineer decli
+  IncidentRunbook/Escalate:escalated ← {"alert":"checkout-api: 38% of requests answer 5xx since 10:42, pool timeouts in the log","acknowledgedBy":"on-call engineer","event":"diagnosed","severity":"SEV1","status":"The on-call engineer decli
+smoke: 15 path(s) generated: smoke-IncidentRunbook-resolved, smoke-IncidentRunbook-escalated, smoke-IncidentRunbook-falseAlarm, smoke-IncidentRunbook-escalated-2, smoke-IncidentRunbook-falseAlarm-2, smoke-IncidentRunbook-falseAlarm-3, smoke-IncidentRunbook-escalated-3, smoke-IncidentRunbook-falseAlarm-4, smoke-IncidentRunbook-escalated-4, smoke-IncidentRunbook-falseAlarm-5, smoke-IncidentRunbook-resolved-2, smoke-IncidentRunbook-falseAlarm-6, smoke-IncidentRunbook-falseAlarm-7, smoke-IncidentRunbook-resolved-3, smoke-IncidentRunbook-falseAlarm-8
+  NEEDED      IncidentRunbook: var acknowledgedBy (PageOnCall, PageBackup → Decide, Mitigate): no path checks it where it is used
+  NEEDED      IncidentRunbook: var status (PageBackup, Decide → Escalate): no path checks it where it is used
+  NEEDED      IncidentRunbook: var severity (Diagnose → Decide, CheckSeverity): no path checks it where it is used
+  NEEDED      IncidentRunbook: var rediagnoseReason (Decide → Diagnose): no path checks it where it is used
+  NEEDED      IncidentRunbook: var mitigationNotes (Mitigate → ConfirmService, DraftPostmortem): no path checks it where it is used
+  NEEDED      IncidentRunbook: var stillWrong (ConfirmService → Mitigate): no path checks it where it is used
+  NEEDED      IncidentRunbook: file diagnosis.md (Diagnose → Decide, Mitigate, ConfirmService, DraftPostmortem): no path checks it where it is used
+NOT ENDED  smoke-IncidentRunbook-escalated-2 (expected escalated; waits on nothing: IncidentRunbook/PageOnCall)
+NOT ENDED  smoke-IncidentRunbook-escalated-3 (expected escalated; waits on nothing: IncidentRunbook/PageBackup)
+PASS       smoke-IncidentRunbook-escalated-4 (escalated)
+PASS       smoke-IncidentRunbook-escalated (escalated)
+PASS       smoke-IncidentRunbook-falseAlarm-2 (falseAlarm)
+PASS       smoke-IncidentRunbook-falseAlarm-3 (falseAlarm)
+PASS       smoke-IncidentRunbook-falseAlarm-4 (falseAlarm)
+PASS       smoke-IncidentRunbook-falseAlarm-5 (falseAlarm)
+PASS       smoke-IncidentRunbook-falseAlarm-6 (falseAlarm)
+PASS       smoke-IncidentRunbook-falseAlarm-7 (falseAlarm)
+PASS       smoke-IncidentRunbook-falseAlarm-8 (falseAlarm)
+PASS       smoke-IncidentRunbook-falseAlarm (falseAlarm)
+PASS       smoke-IncidentRunbook-resolved-2 (resolved)
+PASS       smoke-IncidentRunbook-resolved-3 (resolved)
+PASS       smoke-IncidentRunbook-resolved (resolved)
+mapping: ok
+hard: 0
+advisory: 2
+  smoke: NOT ENDED  smoke-IncidentRunbook-escalated-2 (expected escalated; waits on nothing: IncidentRunbook/PageOnCall) (logs/check/smoke-IncidentRunbook-escalated-2.txt)
+  smoke: NOT ENDED  smoke-IncidentRunbook-escalated-3 (expected escalated; waits on nothing: IncidentRunbook/PageBackup) (logs/check/smoke-IncidentRunbook-escalated-3.txt)
