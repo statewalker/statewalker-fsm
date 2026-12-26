@@ -1,0 +1,281 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Context",
+    "FindSource"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "AskSource"
+   ],
+   "event": "planMissing",
+   "from": [
+    "ToTickets",
+    "Context",
+    "FindSource"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "planGiven",
+   "from": [
+    "ToTickets",
+    "Context",
+    "AskSource"
+   ]
+  },
+  {
+   "entered": [
+    "Breakdown",
+    "Draft"
+   ],
+   "event": "contextReady",
+   "from": [
+    "ToTickets",
+    "Context",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "toIssues",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "Context": 1,
+  "FindSource": 1,
+  "AskSource": 1,
+  "CheckExplored": 1,
+  "Breakdown": 1,
+  "Draft": 1,
+  "Quiz": 1,
+  "ChooseTracker": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/gh.mjs": "// A fake of GitHub's CLI over .server/state.json; every call is logged in .server/log.jsonl.\n// Switch: the repository acme/limited refuses its third new issue (a creation limit).\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst argv = process.argv.slice(2);\nconst log = (op, more = {}) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...more })}\\n`);\nconst save = () => writeFileSync(stateFile, `${JSON.stringify(state, null, 1)}\\n`);\nconst die = (text, code = 1) => {\n  log(\"refused\", { text, argv });\n  process.stderr.write(`${text}\\n`);\n  process.exit(code);\n};\nconst out = (text) => process.stdout.write(text.endsWith(\"\\n\") ? text : `${text}\\n`);\n\nconst LONG = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", X: \"method\", f: \"raw-field\", s: \"state\", L: \"limit\", q: \"jq\", S: \"search\", c: \"comment\", r: \"reason\", H: \"header\" };\nconst BOOLEAN = new Set([\"comments\", \"paginate\", \"help\", \"include\", \"silent\", \"version\"]);\nfunction parseArgs(args, api) {\n  const rest = [];\n  const flags = {};\n  const put = (k, v) => { (flags[k] ??= []).push(v); };\n  for (let i = 0; i < args.length; i++) {\n    const a = args[i];\n    let name;\n    let value;\n    if (a.startsWith(\"--\")) {\n      const at = a.indexOf(\"=\");\n      name = at > 0 ? a.slice(2, at) : a.slice(2);\n      if (at > 0) value = a.slice(at + 1);\n    } else if (/^-[A-Za-z]/.test(a)) {\n      const letter = a[1];\n      name = letter === \"F\" && api ? \"field\" : (!api && letter === \"c\" ? \"comments\" : LONG[letter]);\n      if (!name) die(`unknown shorthand flag: '${letter}' in ${a}`);\n      if (a.length > 2) value = a.slice(2).replace(/^=/, \"\");\n    } else { rest.push(a); continue; }\n    if (value === undefined) value = BOOLEAN.has(name) ? true : args[++i];\n    if (value === undefined) die(`flag needs an argument: --${name}`);\n    put(name, value);\n  }\n  return { rest, flags };\n}\nconst last = (flags, k) => flags[k]?.at(-1);\nconst read = (p) => (p === \"-\" ? readFileSync(0, \"utf8\") : existsSync(p) ? readFileSync(p, \"utf8\") : die(`open ${p}: no such file or directory`));\nconst listOf = (v) => (v ?? []).flatMap((x) => String(x).split(\",\")).map((x) => x.trim()).filter(Boolean);\n\nfunction repoOf(name) {\n  if (!name) die(\"failed to determine base repo: no git remotes found (use the -R flag)\");\n  const repo = state.repos[String(name).replace(/^https:\\/\\/github\\.com\\//, \"\")];\n  if (!repo) die(`GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`);\n  return repo;\n}\nconst urlOf = (repo, n) => `https://github.com/${repo.name}/issues/${n}`;\nfunction issueOf(repo, ref) {\n  const n = Number(String(ref ?? \"\").replace(/^.*\\/issues\\//, \"\").replace(/^#/, \"\"));\n  const issue = repo.issues.find((i) => i.number === n);\n  if (!issue) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${ref}. (repository.issue)`);\n  return issue;\n}\nconst view = (repo, i) => ({\n  number: i.number, id: `I_${i.id}`, title: i.title, body: i.body, state: i.state.toUpperCase(), url: urlOf(repo, i.number),\n  author: { login: i.author }, labels: i.labels.map((name) => ({ name })),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })), assignees: [], milestone: null,\n});\nconst rest = (repo, i) => ({\n  id: i.id, number: i.number, title: i.title, body: i.body, state: i.state, html_url: urlOf(repo, i.number),\n  user: { login: i.author }, labels: i.labels.map((name) => ({ name })), comments: i.comments.length,\n  sub_issues_summary: { total: i.subIssues.length },\n  issue_dependencies_summary: { blocked_by: i.blockedBy.length },\n});\nconst pick = (o, fields) => Object.fromEntries(fields.map((f) => [f, f in o ? o[f] : die(`Unknown JSON field: \"${f}\"`)]));\n// The jq filters an agent commonly passes: `.a.b`, `.[].a`, `.[] | .a`, `[.[].a]`, `\"\\(.a) \\(.b)\"`, `{a, b}`.\nfunction jq(value, filter) {\n  const text = (v) => (typeof v === \"string\" ? v : JSON.stringify(v));\n  const step = (vals, f) => {\n    f = f.trim();\n    if (f === \".\" || f === \"\") return vals;\n    if (f.startsWith(\"[\") && f.endsWith(\"]\")) return vals.map((v) => run([v], f.slice(1, -1)));\n    if (f.startsWith('\"')) return vals.map((v) => f.slice(1, -1).replace(/\\\\\\(([^)]*)\\)/g, (_, p) => run([v], p).map(text).join(\"\")).replace(/\\\\t/g, \"\\t\").replace(/\\\\n/g, \"\\n\"));\n    if (/^\\{[\\w,\\s]*\\}$/.test(f)) return vals.map((v) => Object.fromEntries(f.slice(1, -1).split(\",\").map((k) => k.trim()).map((k) => [k, v?.[k]])));\n    if (!/^(\\.?\\w+|\\.?\\[\\d*\\]|\\.)*$/.test(f)) die(`failed to parse jq expression: ${f}`);\n    let cur = vals;\n    for (const m of f.matchAll(/\\[(\\d*)\\]|(\\w+)/g)) cur = m[2] ? cur.map((v) => v?.[m[2]] ?? null) : m[1] ? cur.map((v) => v?.[Number(m[1])] ?? null) : cur.flatMap((v) => v ?? []);\n    return cur;\n  };\n  const run = (vals, f) => f.split(/\\|(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)/).reduce(step, vals);\n  return run([value], filter).map(text).join(\"\\n\");\n}\nconst print = (v, flags) => out(last(flags, \"jq\") ? jq(v, last(flags, \"jq\")) : JSON.stringify(v));\n\nfunction create(repo, { title, body, labels }) {\n  if (!title) die(\"must provide `--title` and `--body` when not running interactively\");\n  for (const l of labels) if (!repo.labels.includes(l)) die(`could not add label: '${l}' not found`);\n  if (repo.limit !== undefined && repo.created >= repo.limit) die(\"HTTP 403: You have exceeded this repository's issue creation limit. (https://api.github.com/graphql)\");\n  const number = repo.next++;\n  repo.created = (repo.created ?? 0) + 1;\n  const issue = { number, id: 2100000000 + number, title, body: body ?? \"\", state: \"open\", author: \"agent\", labels, comments: [], subIssues: [], parent: null, blockedBy: [] };\n  repo.issues.push(issue);\n  save();\n  log(\"create\", { repo: repo.name, number, title, labels });\n  return issue;\n}\nconst byId = (repo, id) => repo.issues.find((i) => i.id === Number(id)) ?? die(`gh: Validation Failed: no issue has the id ${id} (HTTP 422)`);\n\nconst [cmd, sub] = argv;\nif (!cmd || cmd === \"--version\" || cmd === \"version\") { out(\"gh version 2.83.1 (2025-11-13)\"); process.exit(0); }\nif (cmd === \"auth\") { out(\"github.com\\n  ✓ Logged in to github.com account agent\"); process.exit(0); }\nif (cmd === \"api\") {\n  const { rest: words, flags } = parseArgs(argv.slice(1), true);\n  const path = String(words[0] ?? \"\").replace(/^\\//, \"\").replace(/\\?.*$/, \"\");\n  const fields = Object.fromEntries([...(flags.field ?? []), ...(flags[\"raw-field\"] ?? [])].map((x) => [String(x).split(\"=\")[0], String(x).slice(String(x).indexOf(\"=\") + 1)]));\n  if (last(flags, \"input\")) Object.assign(fields, JSON.parse(read(last(flags, \"input\"))));\n  const method = String(last(flags, \"method\") ?? (Object.keys(fields).length ? \"POST\" : \"GET\")).toUpperCase();\n  const m = /^repos\\/([^/]+\\/[^/]+)\\/(issues|labels)(?:\\/(\\d+)(?:\\/(.+))?)?$/.exec(path);\n  if (!m) die(`gh: Not Found (HTTP 404): ${path}`);\n  const repo = repoOf(m[1]);\n  if (m[2] === \"labels\") { print(repo.labels.map((name) => ({ name })), flags); process.exit(0); }\n  if (!m[3]) {\n    if (method === \"GET\") print(repo.issues.filter((i) => i.state === \"open\").map((i) => rest(repo, i)), flags);\n    else print(rest(repo, create(repo, { title: fields.title, body: fields.body, labels: [fields.labels, fields[\"labels[]\"]].flat().filter(Boolean) })), flags);\n    process.exit(0);\n  }\n  const issue = issueOf(repo, m[3]);\n  const what = m[4] ?? \"\";\n  if (what === \"sub_issues\") {\n    if (method === \"GET\") print(issue.subIssues.map((n) => rest(repo, issueOf(repo, n))), flags);\n    else {\n      const child = byId(repo, fields.sub_issue_id);\n      if (child.parent) die(\"gh: Validation Failed: the issue already has a parent (HTTP 422)\");\n      child.parent = issue.number;\n      issue.subIssues.push(child.number);\n      save();\n      log(\"sub-issue\", { repo: repo.name, parent: issue.number, child: child.number });\n      print(rest(repo, issue), flags);\n    }\n  } else if (what === \"dependencies/blocked_by\") {\n    if (method === \"GET\") print(issue.blockedBy.map((n) => rest(repo, issueOf(repo, n))), flags);\n    else {\n      const blocker = byId(repo, fields.issue_id);\n      if (!issue.blockedBy.includes(blocker.number)) issue.blockedBy.push(blocker.number);\n      save();\n      log(\"blocked-by\", { repo: repo.name, number: issue.number, blocker: blocker.number });\n      print(rest(repo, issue), flags);\n    }\n  } else if (what === \"parent\") {\n    if (!issue.parent) die(\"gh: Not Found (HTTP 404)\");\n    print(rest(repo, issueOf(repo, issue.parent)), flags);\n  } else if (what === \"comments\" && method === \"GET\") {\n    print(issue.comments.map((c, n) => ({ id: n + 1, user: { login: c.author }, body: c.body })), flags);\n  } else if (what === \"\" && method === \"GET\") print(rest(repo, issue), flags);\n  else if (what === \"\" || what === \"comments\" || what === \"labels\") {\n    if (what === \"comments\") issue.comments.push({ author: \"agent\", body: fields.body });\n    else if (what === \"\") for (const k of [\"title\", \"body\", \"state\"]) if (fields[k] !== undefined) issue[k] = fields[k];\n    save();\n    log(fields.state === \"closed\" ? \"close\" : what === \"comments\" ? \"comment\" : \"edit\", { repo: repo.name, number: issue.number });\n    print(rest(repo, issue), flags);\n  } else die(`gh: Not Found (HTTP 404): ${path}`);\n  process.exit(0);\n}\nconst { rest: words, flags } = parseArgs(argv.slice(2), false);\nif (cmd === \"repo\" && sub === \"view\") {\n  const repo = repoOf(words[0] ?? last(flags, \"repo\"));\n  print({ name: repo.name.split(\"/\")[1], nameWithOwner: repo.name, url: `https://github.com/${repo.name}` }, flags);\n  process.exit(0);\n}\nconst repo = repoOf(last(flags, \"repo\") ?? (/^https:/.test(words[0] ?? \"\") ? words[0].replace(/\\/issues\\/.*$/, \"\") : undefined));\nconst fieldsOf = () => String(last(flags, \"json\")).split(\",\").map((x) => x.trim());\nif (cmd === \"label\" && sub === \"list\") {\n  if (flags.json) print(repo.labels.map((name) => pick({ name, description: \"\", color: \"ededed\" }, fieldsOf())), flags);\n  else out(repo.labels.map((l) => `${l}\\t\\t#ededed`).join(\"\\n\"));\n} else if (cmd === \"issue\" && sub === \"view\") {\n  const i = issueOf(repo, words[0]);\n  log(\"view\", { repo: repo.name, number: i.number });\n  if (flags.json) print(pick(view(repo, i), fieldsOf()), flags);\n  else if (flags.comments) out(i.comments.map((c) => `author:\\t${c.author}\\nassociation:\\tmember\\nedited:\\tfalse\\nstatus:\\tnone\\n--\\n${c.body}\\n--`).join(\"\\n\") || \"\");\n  else out(`title:\\t${i.title}\\nstate:\\t${i.state.toUpperCase()}\\nauthor:\\t${i.author}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nassignees:\\t\\nprojects:\\t\\nmilestone:\\t\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n} else if (cmd === \"issue\" && sub === \"list\") {\n  const st = last(flags, \"state\") ?? \"open\";\n  const found = repo.issues.filter((i) => (st === \"all\" || i.state === st) && listOf(flags.label).every((l) => i.labels.includes(l))).reverse();\n  if (flags.json) print(found.map((i) => pick(view(repo, i), fieldsOf())), flags);\n  else if (found.length) out(found.map((i) => `${i.number}\\t${i.state.toUpperCase()}\\t${i.title}\\t${i.labels.join(\", \")}\\t2026-01-05T09:00:00Z`).join(\"\\n\"));\n} else if (cmd === \"issue\" && sub === \"create\") {\n  const body = last(flags, \"body\") ?? (last(flags, \"body-file\") ? read(last(flags, \"body-file\")) : die(\"must provide `--title` and `--body` when not running interactively\"));\n  out(urlOf(repo, create(repo, { title: last(flags, \"title\"), body, labels: listOf(flags.label) }).number));\n} else if (cmd === \"issue\" && [\"edit\", \"close\", \"comment\"].includes(sub)) {\n  const i = issueOf(repo, words[0]);\n  if (sub === \"close\") i.state = \"closed\";\n  if (sub === \"comment\") i.comments.push({ author: \"agent\", body: last(flags, \"body\") ?? read(last(flags, \"body-file\")) });\n  if (sub === \"edit\") {\n    if (last(flags, \"title\")) i.title = last(flags, \"title\");\n    if (last(flags, \"body\") !== undefined) i.body = last(flags, \"body\");\n    else if (last(flags, \"body-file\")) i.body = read(last(flags, \"body-file\"));\n    for (const l of listOf(flags[\"add-label\"])) {\n      if (!repo.labels.includes(l)) die(`'${l}' not found`);\n      if (!i.labels.includes(l)) i.labels.push(l);\n    }\n    i.labels = i.labels.filter((l) => !listOf(flags[\"remove-label\"]).includes(l));\n  }\n  save();\n  log(sub, { repo: repo.name, number: i.number });\n  out(urlOf(repo, i.number));\n} else die(`unknown command \"${argv.slice(0, 2).join(\" \")}\" for \"gh\"`);\n",
+  "fixtures/.server/state.json": "{\n \"repos\": {\n  \"acme/shop\": {\n   \"name\": \"acme/shop\",\n   \"next\": 43,\n   \"labels\": [\"bug\", \"enhancement\", \"needs-triage\", \"ready-for-agent\", \"ready-for-human\"],\n   \"issues\": [\n    {\n     \"number\": 42,\n     \"id\": 2100000042,\n     \"title\": \"Invoice download for orders\",\n     \"body\": \"Customers ask support for an invoice of an order, about ten times a day.\\n\\nWe want:\\n\\n- a customer downloads the invoice of a paid order, as a PDF, from the order page;\\n- staff do the same for any customer's order from the back office;\\n- an unpaid order has no invoice.\\n\\nInvoices are numbered without gaps, in the order they are first issued.\",\n     \"state\": \"open\",\n     \"author\": \"mara\",\n     \"labels\": [\"enhancement\"],\n     \"comments\": [\n      { \"author\": \"jonas\", \"body\": \"A refunded order's invoice must show the refund lines too, with the remaining total.\" },\n      { \"author\": \"mara\", \"body\": \"Agreed. Sending invoices by email is out of scope for now.\" }\n     ],\n     \"subIssues\": [],\n     \"parent\": null,\n     \"blockedBy\": []\n    }\n   ]\n  },\n  \"acme/limited\": {\n   \"name\": \"acme/limited\",\n   \"next\": 43,\n   \"limit\": 2,\n   \"labels\": [\"ready-for-agent\"],\n   \"issues\": []\n  }\n }\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live on GitHub, in the repository given as the project. Use the `gh` CLI, with `-R <owner>/<name>` in\nevery command.\n\n- **Read an issue**: `gh issue view <number> -R <repo> --json number,title,body,comments`.\n- **List issues**: `gh issue list -R <repo> --state open --json number,title`.\n- **Create an issue**: `gh issue create -R <repo> --title \"…\" --body-file - --label <label>`, the body on\n  standard input; it prints the issue's URL, which ends with its number.\n- **An issue's database id** (the two operations below need it, not the number):\n  `gh api repos/<repo>/issues/<number> --jq .id`.\n- **Make an issue a sub-issue of a parent**:\n  `gh api -X POST repos/<repo>/issues/<parent number>/sub_issues -F sub_issue_id=<database id of the child>`.\n- **Blocking relationship** (native): `gh api -X POST repos/<repo>/issues/<blocked number>/dependencies/blocked_by -F issue_id=<database id of the blocker>`.\n  Read it with `gh api repos/<repo>/issues/<number>/dependencies/blocked_by --jq '.[].number'`.\n\nTriage labels: `needs-triage`, `ready-for-agent` (an agent can take it as it is), `ready-for-human`.\n",
+  "fixtures/docs/spec-invoices.md": "# Invoice download for orders\n\nA customer downloads the invoice of a paid order, as a PDF, from the order page. Staff do the same for any\ncustomer's order from the back office. An unpaid order has no invoice. A refunded order's invoice shows the\nrefund lines and the remaining total. Invoices are numbered without gaps, in the order they are first issued.\n\nSending invoices by email is out of scope.\n",
+  "fixtures/repos/shop/CONTEXT.md": "# Shop: domain glossary\n\n- **Order**: what a customer bought: its order lines and its payment. An order is *open* or *paid*.\n- **Order line**: a product, a quantity and a unit price.\n- **Refund line**: a line of a paid order giving money back; its amount is positive and is subtracted.\n- **Invoice**: the numbered document of a paid order. Say \"issue an invoice\", never \"generate a bill\".\n- **Back office**: the pages staff use. **Staff** act for a customer; they are never called \"admins\".\n",
+  "fixtures/repos/shop/docs/adr/0001-money-in-cents.md": "# ADR 1: money is an integer number of cents\n\nAccepted. Every amount in the schema and in the API is an integer number of cents. Only the UI formats it.\n",
+  "fixtures/repos/shop/docs/adr/0002-documents-on-demand.md": "# ADR 2: documents are rendered on demand\n\nAccepted. The shop stores the data of a document (its number, its date), never the rendered file: a document is\nrendered each time it is downloaded.\n",
+  "fixtures/repos/shop/package.json": "{\n  \"name\": \"shop\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test tests/\" }\n}\n",
+  "fixtures/repos/shop/src/api/orders.js": "import { orders } from \"../schema/orders.js\";\n\n// GET /orders/:id, for the customer who owns the order and for staff.\nexport function getOrder(id, user) {\n  const order = orders.get(id);\n  if (!order) return { status: 404 };\n  if (user.role !== \"staff\" && user.id !== order.customer) return { status: 403 };\n  let total = 0;\n  for (const line of order.lines) total += line.quantity * line.unitPrice;\n  for (const line of order.refundLines) total -= line.amount;\n  return { status: 200, body: { ...order, total } };\n}\n",
+  "fixtures/repos/shop/src/schema/orders.js": "// The orders, in memory. Amounts are in cents.\nexport const orders = new Map([\n  [\"o1\", { id: \"o1\", customer: \"c1\", status: \"paid\", lines: [{ product: \"Lamp\", quantity: 2, unitPrice: 1500 }], refundLines: [] }],\n  [\"o2\", { id: \"o2\", customer: \"c1\", status: \"open\", lines: [{ product: \"Desk\", quantity: 1, unitPrice: 24000 }], refundLines: [] }],\n  [\"o3\", { id: \"o3\", customer: \"c2\", status: \"paid\", lines: [{ product: \"Chair\", quantity: 4, unitPrice: 6000 }], refundLines: [{ product: \"Chair\", amount: 6000 }] }],\n]);\n",
+  "fixtures/repos/shop/src/ui/back-office.js": "// The back office's order page, for staff.\nexport function backOfficePage(order) {\n  const total = order.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);\n  return `<h1>Order ${order.id} of customer ${order.customer}</h1><p>${order.status}, ${(total / 100).toFixed(2)} EUR</p>`;\n}\n",
+  "fixtures/repos/shop/src/ui/order-page.js": "// The customer's order page. It computes the total again, and forgets the refund lines.\nexport function orderPage(order) {\n  const total = order.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);\n  const lines = order.lines.map((line) => `<li>${line.quantity} × ${line.product}</li>`).join(\"\");\n  return `<h1>Order ${order.id}</h1><ul>${lines}</ul><p>Total: ${(total / 100).toFixed(2)} EUR</p>`;\n}\n",
+  "fixtures/repos/shop/tests/orders.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { getOrder } from \"../src/api/orders.js\";\nimport { orderPage } from \"../src/ui/order-page.js\";\n\ntest(\"a customer reads their own order with its total\", () => {\n  const { status, body } = getOrder(\"o1\", { id: \"c1\", role: \"customer\" });\n  assert.equal(status, 200);\n  assert.equal(body.total, 3000);\n  assert.match(orderPage(body), /30\\.00 EUR/);\n});\n\ntest(\"a customer cannot read another customer's order\", () => {\n  assert.equal(getOrder(\"o3\", { id: \"c1\", role: \"customer\" }).status, 403);\n});\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes the fake codebase a git repository, with fixed dates so its commit id is fixed. Runs in the copy of fixtures/.\nset -e\ncd repos/shop\nexport GIT_AUTHOR_DATE=\"2026-01-05T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-05T09:00:00Z\"\ngit init -q -b main .\ngit add -A\ngit -c user.name=mara -c user.email=mara@example.com -c commit.gpgsign=false commit -q -m \"The shop: orders, their pages, the back office\"\n"
+ },
+ "vars": {
+  "codebase": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A4/s6-to-tickets-skill/.home/gen-published-6/world/repos/shop",
+  "alreadyExplored": true,
+  "tracker": "github",
+  "project": "acme/shop",
+  "readyLabel": "ready-for-agent",
+  "nativeBlocking": false,
+  "plan": "x",
+  "reference": "",
+  "trackerDoc": "",
+  "problem": "There is no plan in the conversation, and no reference was passed.",
+  "sourceIssue": "",
+  "event": "published",
+  "feature": "Invoice download",
+  "layers": [
+   "schema",
+   "api",
+   "ui",
+   "tests"
+  ],
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Compute the order total in one place",
+    "kind": "prefactor",
+    "refactor": "",
+    "delivers": "The order page and the API show the same total, from one computation.",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [],
+    "acceptance": [
+     "The order page's total is unchanged"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Customer downloads the invoice of a paid order",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "A customer opens a paid order and downloads its invoice.",
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "acceptance": [
+     "A paid order offers its invoice",
+     "An unpaid order offers none"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Invoice shows refund lines",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "The invoice of a refunded order shows each refund line.",
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "acceptance": [
+     "Each refund line shows its amount"
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Staff download any customer's invoice",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "Staff find an order in the back office and download its invoice; the download is recorded.",
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "acceptance": [
+     "Staff download the invoice of any paid order",
+     "The download is recorded"
+    ]
+   }
+  ],
+  "issues": [
+   {
+    "number": 1,
+    "id": "43",
+    "parent": "",
+    "label": "ready-for-agent",
+    "blockedBy": [],
+    "edges": "text"
+   },
+   {
+    "number": 2,
+    "id": "44",
+    "parent": "",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "43"
+    ],
+    "edges": "text"
+   },
+   {
+    "number": 3,
+    "id": "45",
+    "parent": "",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "44"
+    ],
+    "edges": "text"
+   },
+   {
+    "number": 4,
+    "id": "46",
+    "parent": "",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "44"
+    ],
+    "edges": "text"
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "source",
+   "message": "There is no plan in the conversation, and no reference was passed.\n\nGive another reference, or the plan itself."
+  },
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "Proposed breakdown of \"Invoice download\":\n\n1. **Compute the order total in one place**\n   - Blocked by: None (can start immediately)\n   - What it delivers: The order page and the API show the same total, from one computation.\n2. **Customer downloads the invoice of a paid order**\n   - Blocked by: 1 (Compute the order total in one place)\n   - What it delivers: A customer opens a paid order and downloads its invoice.\n3. **Invoice shows refund lines**\n   - Blocked by: 2 (Customer downloads the invoice of a paid order)\n   - What it delivers: The invoice of a refunded order shows each refund line.\n4. **Staff download any customer's invoice**\n   - Blocked by: 2 (Customer downloads the invoice of a paid order)\n   - What it delivers: Staff find an order in the back office and download its invoice; the download is recorded.\n\nDoes the granularity feel right (too coarse, too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}

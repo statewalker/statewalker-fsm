@@ -1,0 +1,113 @@
+{
+  "Fetch": [
+    {
+      "when": { "reference": { "matches": "missing|^#?999$" } },
+      "outputs": { "event": "unreadable", "problem": "The reference {{inputs.reference}} could not be read: nothing is there." },
+      "summary": "The reference does not exist."
+    },
+    {
+      "when": { "reference": { "matches": "^#?42$" } },
+      "files": { "reference.md": "# Body\n\nInvoice download for orders\n\nCustomers ask support for an invoice of an order. Let a customer download the invoice of a paid order from the order page. Staff need the same from the back office.\n\n# Comments\n\nmara: A refunded order's invoice must show the refund lines too.\n" },
+      "outputs": { "event": "fetched", "sourceIssue": "42" },
+      "summary": "Issue 42 with its comments."
+    },
+    {
+      "files": { "reference.md": "# Body\n\nInvoice download for orders\n\nLet a customer download the invoice of a paid order from the order page. Staff need the same from the back office.\n" },
+      "outputs": { "event": "fetched", "sourceIssue": "" },
+      "summary": "A spec file: no issue."
+    }
+  ],
+  "Explore": [
+    {
+      "when": { "codebase": { "matches": "missing" } },
+      "outputs": { "event": "noCodebase" },
+      "summary": "No folder there."
+    },
+    {
+      "files": { "codebase.md": "## Current state\n\nOrders have lines and payments. The order page shows a total computed in the page; the API computes it again. Layers: schema, api, ui, tests.\n\n## Glossary\n\n- Order: what a customer bought.\n- Invoice: the numbered document of a paid order.\n- Refund line: a line giving money back.\n\n## Decisions\n\n- ADR 1: money is an integer number of cents.\n\n## Prefactoring\n\nThe order total is computed twice: compute it in one place first.\n" },
+      "outputs": { "event": "contextReady" }
+    }
+  ],
+  "Draft": [
+    {
+      "when": { "plan": { "contains": "Rename the column" } },
+      "outputs": {
+        "event": "drafted",
+        "feature": "Rename customer reference",
+        "layers": ["schema", "api", "ui", "tests"],
+        "tickets": [
+          { "number": 1, "title": "Add the new column beside the old", "kind": "expand", "refactor": "customer reference", "delivers": "Orders carry the customer reference under both names; nothing breaks.", "layers": ["schema", "tests"], "blockedBy": [], "acceptance": ["Both columns hold the same value after a write"] },
+          { "number": 2, "title": "Migrate the API to the new column", "kind": "migrate", "refactor": "customer reference", "delivers": "The API reads and writes the new name.", "layers": ["api", "tests"], "blockedBy": [1], "acceptance": ["No API code reads the old column", "CI is green"] },
+          { "number": 3, "title": "Migrate the pages to the new column", "kind": "migrate", "refactor": "customer reference", "delivers": "The pages show the customer reference from the new name.", "layers": ["ui", "tests"], "blockedBy": [1], "acceptance": ["No page reads the old column", "CI is green"] },
+          { "number": 4, "title": "Drop the old column", "kind": "contract", "refactor": "customer reference", "delivers": "Orders carry the customer reference under its new name only.", "layers": ["schema", "tests"], "blockedBy": [2, 3], "acceptance": ["The old column is gone"] }
+        ]
+      },
+      "summary": "A wide refactor as expand–contract, never as a slice."
+    },
+    {
+      "when": { "feedback": { "matches": "." } },
+      "outputs": {
+        "event": "drafted",
+        "feature": "Invoice download",
+        "layers": ["schema", "api", "ui", "tests"],
+        "tickets": [
+          { "number": 1, "title": "Compute the order total in one place", "kind": "prefactor", "refactor": "", "delivers": "The order page and the API show the same total, from one computation.", "layers": ["api", "ui", "tests"], "blockedBy": [], "acceptance": ["The order page's total is unchanged"] },
+          { "number": 2, "title": "Customer downloads the invoice of a paid order", "kind": "slice", "refactor": "", "delivers": "A customer opens a paid order and downloads its invoice.", "layers": ["schema", "api", "ui", "tests"], "blockedBy": [1], "acceptance": ["A paid order offers its invoice", "An unpaid order offers none"] },
+          { "number": 3, "title": "Invoice shows refund lines", "kind": "slice", "refactor": "", "delivers": "The invoice of a refunded order shows each refund line.", "layers": ["schema", "api", "ui", "tests"], "blockedBy": [2], "acceptance": ["Each refund line shows its amount"] },
+          { "number": 4, "title": "Staff download any customer's invoice", "kind": "slice", "refactor": "", "delivers": "Staff find an order in the back office and download its invoice; the download is recorded.", "layers": ["schema", "api", "ui", "tests"], "blockedBy": [2], "acceptance": ["Staff download the invoice of any paid order", "The download is recorded"] }
+        ]
+      },
+      "summary": "The breakdown with the user's changes."
+    },
+    {
+      "outputs": {
+        "event": "drafted",
+        "feature": "Invoice download",
+        "layers": ["schema", "api", "ui", "tests"],
+        "tickets": [
+          { "number": 1, "title": "Compute the order total in one place", "kind": "prefactor", "refactor": "", "delivers": "The order page and the API show the same total, from one computation.", "layers": ["api", "ui", "tests"], "blockedBy": [], "acceptance": ["The order page's total is unchanged"] },
+          { "number": 2, "title": "Customer downloads the invoice of a paid order", "kind": "slice", "refactor": "", "delivers": "A customer opens a paid order and downloads its invoice.", "layers": ["schema", "api", "ui", "tests"], "blockedBy": [1], "acceptance": ["A paid order offers its invoice", "An unpaid order offers none"] },
+          { "number": 3, "title": "Invoice shows refund lines", "kind": "slice", "refactor": "", "delivers": "The invoice of a refunded order shows each refund line.", "layers": ["schema", "api", "ui", "tests"], "blockedBy": [2], "acceptance": ["Each refund line shows its amount"] },
+          { "number": 4, "title": "Staff download an invoice", "kind": "slice", "refactor": "", "delivers": "Staff find an order in the back office and download its invoice.", "layers": ["schema", "api", "ui", "tests"], "blockedBy": [2], "acceptance": ["Staff download the invoice of a paid order"] }
+        ]
+      }
+    }
+  ],
+  "PublishIssues": [
+    {
+      "when": { "project": { "matches": "limited" } },
+      "outputs": {
+        "event": "stopped",
+        "issues": [
+          { "number": 1, "id": "43", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": [], "edges": "text" },
+          { "number": 2, "id": "44", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": ["43"], "edges": "text" }
+        ],
+        "publishProblem": "The tracker refused ticket 3: the project's creation limit is reached."
+      },
+      "summary": "The tracker refuses the third issue."
+    },
+    {
+      "when": { "nativeBlocking": true },
+      "outputs": {
+        "event": "published",
+        "issues": [
+          { "number": 1, "id": "43", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": [], "edges": "native" },
+          { "number": 2, "id": "44", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": ["43"], "edges": "native" },
+          { "number": 3, "id": "45", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": ["44"], "edges": "native" },
+          { "number": 4, "id": "46", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": ["44"], "edges": "native" }
+        ]
+      }
+    },
+    {
+      "outputs": {
+        "event": "published",
+        "issues": [
+          { "number": 1, "id": "43", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": [], "edges": "text" },
+          { "number": 2, "id": "44", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": ["43"], "edges": "text" },
+          { "number": 3, "id": "45", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": ["44"], "edges": "text" },
+          { "number": 4, "id": "46", "parent": "{{inputs.sourceIssue}}", "label": "{{inputs.readyLabel}}", "blockedBy": ["44"], "edges": "text" }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,399 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Context",
+    "FindSource"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "Fetch"
+   ],
+   "event": "referenced",
+   "from": [
+    "ToTickets",
+    "Context",
+    "FindSource"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "fetched",
+   "from": [
+    "ToTickets",
+    "Context",
+    "Fetch"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explorationNeeded",
+   "from": [
+    "ToTickets",
+    "Context",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Breakdown",
+    "Draft"
+   ],
+   "event": "contextReady",
+   "from": [
+    "ToTickets",
+    "Context",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "changesRequested",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "toIssues",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "Context": 1,
+  "FindSource": 1,
+  "Fetch": 1,
+  "CheckExplored": 1,
+  "Explore": 1,
+  "Breakdown": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "ChooseTracker": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "codebase.md": "# Codebase: `shop` (for issue #42, invoice download for orders)\n\n## Current state\n\nPlain JavaScript ES modules, no dependencies (`package.json`).\n\n| Layer | Where | What is there today |\n| --- | --- | --- |\n| Schema | `src/schema/orders.js` | In-memory `Map` of orders: `id`, `customer`, `status` (`paid` / `open`), `lines` (`product`, `quantity`, `unitPrice`), `refundLines` (`product`, `amount`). Amounts in cents. Fixtures: `o1` paid (c1), `o2` open (c1), `o3` paid with a refund line (c2). |\n| API | `src/api/orders.js` | `getOrder(id, user)` returns `{status, body}`: 404 if unknown, 403 unless the user is staff or owns the order, else the order plus `total` (refunds subtracted). It is a plain function: the `GET /orders/:id` route exists only as a comment, with no HTTP server or router. |\n| UI, customer | `src/ui/order-page.js` | `orderPage(order)` returns an HTML string with the order lines and a total. It recomputes the total and ignores refund lines. |\n| UI, back office | `src/ui/back-office.js` | `backOfficePage(order)` returns an HTML string with id, customer, status and total. It also ignores refund lines. It lists no lines. |\n| Tests | `tests/orders.test.js` | `node:test`, two tests: owner reads an order and its page shows the total; another customer gets 403. Nothing covers staff, the back office page or refunds. |\n\nMissing for the plan:\n\n- No invoice anywhere: no invoice number, issue date, numbering sequence or store for them.\n- No PDF rendering and no PDF library.\n- No download route or link on either page.\n- Storage is in memory only, so nothing persists an issued number across restarts. Gap-free numbering has no existing mechanism to build on.\n- Orders carry no date (neither ordered nor paid).\n- No seller or customer details beyond the customer id.\n\nTest command: `npm test` (`node --test tests/`) **fails** on Node 22.24.0 with `MODULE_NOT_FOUND`, because the directory argument is loaded as a module. `node --test tests/*.test.js` passes 2 of 2.\n\n## Glossary\n\nFrom `CONTEXT.md`:\n\n- **Order**: what a customer bought: its order lines and its payment. An order is *open* or *paid*. The plan's \"unpaid order\" is an *open* order.\n- **Order line**: a product, a quantity and a unit price.\n- **Refund line**: a line of a paid order giving money back; its amount is positive and is subtracted. A refunded order is still *paid*; there is no \"refunded\" status.\n- **Invoice**: the numbered document of a paid order. Say \"issue an invoice\", never \"generate a bill\".\n- **Back office**: the pages staff use.\n- **Staff**: act for a customer; never called \"admins\".\n\n## Decisions\n\n- **ADR 1, money is an integer number of cents** (`docs/adr/0001-money-in-cents.md`): every amount in the schema and the API, so invoice data and totals too, is an integer number of cents. Only the UI formats it. The invoice PDF is presentation, so it formats the amounts.\n- **ADR 2, documents are rendered on demand** (`docs/adr/0002-documents-on-demand.md`): the shop stores a document's data (its number, its date), never the rendered file. The PDF is rendered at each download. The invoice number and date are stored when the invoice is first issued and reused afterwards.\n\n## Prefactoring\n\n1. **One order total.** The total is computed in three places: `src/api/orders.js:8-10` (correct), `src/ui/order-page.js:3` and `src/ui/back-office.js:3` (both ignore refund lines). Move it into one function that the API, both pages and the invoice use. This changes what both pages show for an order with refunds (`o3`: 240.00 → 180.00 EUR), so it is a bug fix as well as a refactoring. `backOfficePage` receives an order and has no computed `total` of its own, so it should call the shared function.\n2. **One access rule.** \"Staff, or the customer who owns the order\" is inline at `src/api/orders.js:7`, together with the 404 lookup. Extract it so the invoice download reuses it.\n3. **One money formatter.** `(total / 100).toFixed(2)} EUR` is repeated in both pages; the invoice would be a third copy.\n4. **Fix the test script** so `npm test` runs (for example `node --test tests/*.test.js`), giving every later change a working check.\n\nNo wide mechanical change is needed: all of these are local to `src/`, `tests/` and `package.json`. `getOrder` and `orderPage` are called only from `tests/orders.test.js`; `backOfficePage` has no caller.\n",
+  "reference.md": "# Body\n\n# Invoice download for orders\n\nCustomers ask support for an invoice of an order, about ten times a day.\n\nWe want:\n\n- a customer downloads the invoice of a paid order, as a PDF, from the order page;\n- staff do the same for any customer's order from the back office;\n- an unpaid order has no invoice.\n\nInvoices are numbered without gaps, in the order they are first issued.\n\n# Comments\n\n- **jonas**: A refunded order's invoice must show the refund lines too, with the remaining total.\n- **mara**: Agreed. Sending invoices by email is out of scope for now.\n",
+  "fixtures/.server/gh.mjs": "// A fake of GitHub's CLI over .server/state.json; every call is logged in .server/log.jsonl.\n// Switch: the repository acme/limited refuses its third new issue (a creation limit).\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst argv = process.argv.slice(2);\nconst log = (op, more = {}) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...more })}\\n`);\nconst save = () => writeFileSync(stateFile, `${JSON.stringify(state, null, 1)}\\n`);\nconst die = (text, code = 1) => {\n  log(\"refused\", { text, argv });\n  process.stderr.write(`${text}\\n`);\n  process.exit(code);\n};\nconst out = (text) => process.stdout.write(text.endsWith(\"\\n\") ? text : `${text}\\n`);\n\nconst LONG = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", X: \"method\", f: \"raw-field\", s: \"state\", L: \"limit\", q: \"jq\", S: \"search\", c: \"comment\", r: \"reason\", H: \"header\" };\nconst BOOLEAN = new Set([\"comments\", \"paginate\", \"help\", \"include\", \"silent\", \"version\"]);\nfunction parseArgs(args, api) {\n  const rest = [];\n  const flags = {};\n  const put = (k, v) => { (flags[k] ??= []).push(v); };\n  for (let i = 0; i < args.length; i++) {\n    const a = args[i];\n    let name;\n    let value;\n    if (a.startsWith(\"--\")) {\n      const at = a.indexOf(\"=\");\n      name = at > 0 ? a.slice(2, at) : a.slice(2);\n      if (at > 0) value = a.slice(at + 1);\n    } else if (/^-[A-Za-z]/.test(a)) {\n      const letter = a[1];\n      name = letter === \"F\" && api ? \"field\" : (!api && letter === \"c\" ? \"comments\" : LONG[letter]);\n      if (!name) die(`unknown shorthand flag: '${letter}' in ${a}`);\n      if (a.length > 2) value = a.slice(2).replace(/^=/, \"\");\n    } else { rest.push(a); continue; }\n    if (value === undefined) value = BOOLEAN.has(name) ? true : args[++i];\n    if (value === undefined) die(`flag needs an argument: --${name}`);\n    put(name, value);\n  }\n  return { rest, flags };\n}\nconst last = (flags, k) => flags[k]?.at(-1);\nconst read = (p) => (p === \"-\" ? readFileSync(0, \"utf8\") : existsSync(p) ? readFileSync(p, \"utf8\") : die(`open ${p}: no such file or directory`));\nconst listOf = (v) => (v ?? []).flatMap((x) => String(x).split(\",\")).map((x) => x.trim()).filter(Boolean);\n\nfunction repoOf(name) {\n  if (!name) die(\"failed to determine base repo: no git remotes found (use the -R flag)\");\n  const repo = state.repos[String(name).replace(/^https:\\/\\/github\\.com\\//, \"\")];\n  if (!repo) die(`GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`);\n  return repo;\n}\nconst urlOf = (repo, n) => `https://github.com/${repo.name}/issues/${n}`;\nfunction issueOf(repo, ref) {\n  const n = Number(String(ref ?? \"\").replace(/^.*\\/issues\\//, \"\").replace(/^#/, \"\"));\n  const issue = repo.issues.find((i) => i.number === n);\n  if (!issue) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${ref}. (repository.issue)`);\n  return issue;\n}\nconst view = (repo, i) => ({\n  number: i.number, id: `I_${i.id}`, title: i.title, body: i.body, state: i.state.toUpperCase(), url: urlOf(repo, i.number),\n  author: { login: i.author }, labels: i.labels.map((name) => ({ name })),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })), assignees: [], milestone: null,\n});\nconst rest = (repo, i) => ({\n  id: i.id, number: i.number, title: i.title, body: i.body, state: i.state, html_url: urlOf(repo, i.number),\n  user: { login: i.author }, labels: i.labels.map((name) => ({ name })), comments: i.comments.length,\n  sub_issues_summary: { total: i.subIssues.length },\n  issue_dependencies_summary: { blocked_by: i.blockedBy.length },\n});\nconst pick = (o, fields) => Object.fromEntries(fields.map((f) => [f, f in o ? o[f] : die(`Unknown JSON field: \"${f}\"`)]));\n// The jq filters an agent commonly passes: `.a.b`, `.[].a`, `.[] | .a`, `[.[].a]`, `\"\\(.a) \\(.b)\"`, `{a, b}`.\nfunction jq(value, filter) {\n  const text = (v) => (typeof v === \"string\" ? v : JSON.stringify(v));\n  const step = (vals, f) => {\n    f = f.trim();\n    if (f === \".\" || f === \"\") return vals;\n    if (f.startsWith(\"[\") && f.endsWith(\"]\")) return vals.map((v) => run([v], f.slice(1, -1)));\n    if (f.startsWith('\"')) return vals.map((v) => f.slice(1, -1).replace(/\\\\\\(([^)]*)\\)/g, (_, p) => run([v], p).map(text).join(\"\")).replace(/\\\\t/g, \"\\t\").replace(/\\\\n/g, \"\\n\"));\n    if (/^\\{[\\w,\\s]*\\}$/.test(f)) return vals.map((v) => Object.fromEntries(f.slice(1, -1).split(\",\").map((k) => k.trim()).map((k) => [k, v?.[k]])));\n    if (!/^(\\.?\\w+|\\.?\\[\\d*\\]|\\.)*$/.test(f)) die(`failed to parse jq expression: ${f}`);\n    let cur = vals;\n    for (const m of f.matchAll(/\\[(\\d*)\\]|(\\w+)/g)) cur = m[2] ? cur.map((v) => v?.[m[2]] ?? null) : m[1] ? cur.map((v) => v?.[Number(m[1])] ?? null) : cur.flatMap((v) => v ?? []);\n    return cur;\n  };\n  const run = (vals, f) => f.split(/\\|(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)/).reduce(step, vals);\n  return run([value], filter).map(text).join(\"\\n\");\n}\nconst print = (v, flags) => out(last(flags, \"jq\") ? jq(v, last(flags, \"jq\")) : JSON.stringify(v));\n\nfunction create(repo, { title, body, labels }) {\n  if (!title) die(\"must provide `--title` and `--body` when not running interactively\");\n  for (const l of labels) if (!repo.labels.includes(l)) die(`could not add label: '${l}' not found`);\n  if (repo.limit !== undefined && repo.created >= repo.limit) die(\"HTTP 403: You have exceeded this repository's issue creation limit. (https://api.github.com/graphql)\");\n  const number = repo.next++;\n  repo.created = (repo.created ?? 0) + 1;\n  const issue = { number, id: 2100000000 + number, title, body: body ?? \"\", state: \"open\", author: \"agent\", labels, comments: [], subIssues: [], parent: null, blockedBy: [] };\n  repo.issues.push(issue);\n  save();\n  log(\"create\", { repo: repo.name, number, title, labels });\n  return issue;\n}\nconst byId = (repo, id) => repo.issues.find((i) => i.id === Number(id)) ?? die(`gh: Validation Failed: no issue has the id ${id} (HTTP 422)`);\n\nconst [cmd, sub] = argv;\nif (!cmd || cmd === \"--version\" || cmd === \"version\") { out(\"gh version 2.83.1 (2025-11-13)\"); process.exit(0); }\nif (cmd === \"auth\") { out(\"github.com\\n  ✓ Logged in to github.com account agent\"); process.exit(0); }\nif (cmd === \"api\") {\n  const { rest: words, flags } = parseArgs(argv.slice(1), true);\n  const path = String(words[0] ?? \"\").replace(/^\\//, \"\").replace(/\\?.*$/, \"\");\n  const fields = Object.fromEntries([...(flags.field ?? []), ...(flags[\"raw-field\"] ?? [])].map((x) => [String(x).split(\"=\")[0], String(x).slice(String(x).indexOf(\"=\") + 1)]));\n  if (last(flags, \"input\")) Object.assign(fields, JSON.parse(read(last(flags, \"input\"))));\n  const method = String(last(flags, \"method\") ?? (Object.keys(fields).length ? \"POST\" : \"GET\")).toUpperCase();\n  const m = /^repos\\/([^/]+\\/[^/]+)\\/(issues|labels)(?:\\/(\\d+)(?:\\/(.+))?)?$/.exec(path);\n  if (!m) die(`gh: Not Found (HTTP 404): ${path}`);\n  const repo = repoOf(m[1]);\n  if (m[2] === \"labels\") { print(repo.labels.map((name) => ({ name })), flags); process.exit(0); }\n  if (!m[3]) {\n    if (method === \"GET\") print(repo.issues.filter((i) => i.state === \"open\").map((i) => rest(repo, i)), flags);\n    else print(rest(repo, create(repo, { title: fields.title, body: fields.body, labels: [fields.labels, fields[\"labels[]\"]].flat().filter(Boolean) })), flags);\n    process.exit(0);\n  }\n  const issue = issueOf(repo, m[3]);\n  const what = m[4] ?? \"\";\n  if (what === \"sub_issues\") {\n    if (method === \"GET\") print(issue.subIssues.map((n) => rest(repo, issueOf(repo, n))), flags);\n    else {\n      const child = byId(repo, fields.sub_issue_id);\n      if (child.parent) die(\"gh: Validation Failed: the issue already has a parent (HTTP 422)\");\n      child.parent = issue.number;\n      issue.subIssues.push(child.number);\n      save();\n      log(\"sub-issue\", { repo: repo.name, parent: issue.number, child: child.number });\n      print(rest(repo, issue), flags);\n    }\n  } else if (what === \"dependencies/blocked_by\") {\n    if (method === \"GET\") print(issue.blockedBy.map((n) => rest(repo, issueOf(repo, n))), flags);\n    else {\n      const blocker = byId(repo, fields.issue_id);\n      if (!issue.blockedBy.includes(blocker.number)) issue.blockedBy.push(blocker.number);\n      save();\n      log(\"blocked-by\", { repo: repo.name, number: issue.number, blocker: blocker.number });\n      print(rest(repo, issue), flags);\n    }\n  } else if (what === \"parent\") {\n    if (!issue.parent) die(\"gh: Not Found (HTTP 404)\");\n    print(rest(repo, issueOf(repo, issue.parent)), flags);\n  } else if (what === \"comments\" && method === \"GET\") {\n    print(issue.comments.map((c, n) => ({ id: n + 1, user: { login: c.author }, body: c.body })), flags);\n  } else if (what === \"\" && method === \"GET\") print(rest(repo, issue), flags);\n  else if (what === \"\" || what === \"comments\" || what === \"labels\") {\n    if (what === \"comments\") issue.comments.push({ author: \"agent\", body: fields.body });\n    else if (what === \"\") for (const k of [\"title\", \"body\", \"state\"]) if (fields[k] !== undefined) issue[k] = fields[k];\n    save();\n    log(fields.state === \"closed\" ? \"close\" : what === \"comments\" ? \"comment\" : \"edit\", { repo: repo.name, number: issue.number });\n    print(rest(repo, issue), flags);\n  } else die(`gh: Not Found (HTTP 404): ${path}`);\n  process.exit(0);\n}\nconst { rest: words, flags } = parseArgs(argv.slice(2), false);\nif (cmd === \"repo\" && sub === \"view\") {\n  const repo = repoOf(words[0] ?? last(flags, \"repo\"));\n  print({ name: repo.name.split(\"/\")[1], nameWithOwner: repo.name, url: `https://github.com/${repo.name}` }, flags);\n  process.exit(0);\n}\nconst repo = repoOf(last(flags, \"repo\") ?? (/^https:/.test(words[0] ?? \"\") ? words[0].replace(/\\/issues\\/.*$/, \"\") : undefined));\nconst fieldsOf = () => String(last(flags, \"json\")).split(\",\").map((x) => x.trim());\nif (cmd === \"label\" && sub === \"list\") {\n  if (flags.json) print(repo.labels.map((name) => pick({ name, description: \"\", color: \"ededed\" }, fieldsOf())), flags);\n  else out(repo.labels.map((l) => `${l}\\t\\t#ededed`).join(\"\\n\"));\n} else if (cmd === \"issue\" && sub === \"view\") {\n  const i = issueOf(repo, words[0]);\n  log(\"view\", { repo: repo.name, number: i.number });\n  if (flags.json) print(pick(view(repo, i), fieldsOf()), flags);\n  else if (flags.comments) out(i.comments.map((c) => `author:\\t${c.author}\\nassociation:\\tmember\\nedited:\\tfalse\\nstatus:\\tnone\\n--\\n${c.body}\\n--`).join(\"\\n\") || \"\");\n  else out(`title:\\t${i.title}\\nstate:\\t${i.state.toUpperCase()}\\nauthor:\\t${i.author}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nassignees:\\t\\nprojects:\\t\\nmilestone:\\t\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n} else if (cmd === \"issue\" && sub === \"list\") {\n  const st = last(flags, \"state\") ?? \"open\";\n  const found = repo.issues.filter((i) => (st === \"all\" || i.state === st) && listOf(flags.label).every((l) => i.labels.includes(l))).reverse();\n  if (flags.json) print(found.map((i) => pick(view(repo, i), fieldsOf())), flags);\n  else if (found.length) out(found.map((i) => `${i.number}\\t${i.state.toUpperCase()}\\t${i.title}\\t${i.labels.join(\", \")}\\t2026-01-05T09:00:00Z`).join(\"\\n\"));\n} else if (cmd === \"issue\" && sub === \"create\") {\n  const body = last(flags, \"body\") ?? (last(flags, \"body-file\") ? read(last(flags, \"body-file\")) : die(\"must provide `--title` and `--body` when not running interactively\"));\n  out(urlOf(repo, create(repo, { title: last(flags, \"title\"), body, labels: listOf(flags.label) }).number));\n} else if (cmd === \"issue\" && [\"edit\", \"close\", \"comment\"].includes(sub)) {\n  const i = issueOf(repo, words[0]);\n  if (sub === \"close\") i.state = \"closed\";\n  if (sub === \"comment\") i.comments.push({ author: \"agent\", body: last(flags, \"body\") ?? read(last(flags, \"body-file\")) });\n  if (sub === \"edit\") {\n    if (last(flags, \"title\")) i.title = last(flags, \"title\");\n    if (last(flags, \"body\") !== undefined) i.body = last(flags, \"body\");\n    else if (last(flags, \"body-file\")) i.body = read(last(flags, \"body-file\"));\n    for (const l of listOf(flags[\"add-label\"])) {\n      if (!repo.labels.includes(l)) die(`'${l}' not found`);\n      if (!i.labels.includes(l)) i.labels.push(l);\n    }\n    i.labels = i.labels.filter((l) => !listOf(flags[\"remove-label\"]).includes(l));\n  }\n  save();\n  log(sub, { repo: repo.name, number: i.number });\n  out(urlOf(repo, i.number));\n} else die(`unknown command \"${argv.slice(0, 2).join(\" \")}\" for \"gh\"`);\n",
+  "fixtures/.server/log.jsonl": "{\"op\":\"view\",\"repo\":\"acme/shop\",\"number\":42}\n{\"op\":\"view\",\"repo\":\"acme/shop\",\"number\":42}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":43,\"title\":\"Make the project's test command run\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"sub-issue\",\"repo\":\"acme/shop\",\"parent\":42,\"child\":43}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":44,\"title\":\"Share one order total and one money format\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"blocked-by\",\"repo\":\"acme/shop\",\"number\":44,\"blocker\":43}\n{\"op\":\"sub-issue\",\"repo\":\"acme/shop\",\"parent\":42,\"child\":44}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":45,\"title\":\"Extract the order access rule\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"blocked-by\",\"repo\":\"acme/shop\",\"number\":45,\"blocker\":43}\n{\"op\":\"sub-issue\",\"repo\":\"acme/shop\",\"parent\":42,\"child\":45}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":46,\"title\":\"Customer downloads the invoice of a paid order\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"blocked-by\",\"repo\":\"acme/shop\",\"number\":46,\"blocker\":44}\n{\"op\":\"blocked-by\",\"repo\":\"acme/shop\",\"number\":46,\"blocker\":45}\n{\"op\":\"sub-issue\",\"repo\":\"acme/shop\",\"parent\":42,\"child\":46}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":47,\"title\":\"Show refund lines on the invoice\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"blocked-by\",\"repo\":\"acme/shop\",\"number\":47,\"blocker\":46}\n{\"op\":\"sub-issue\",\"repo\":\"acme/shop\",\"parent\":42,\"child\":47}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":48,\"title\":\"Staff download an invoice from the back office, on record\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"blocked-by\",\"repo\":\"acme/shop\",\"number\":48,\"blocker\":46}\n{\"op\":\"sub-issue\",\"repo\":\"acme/shop\",\"parent\":42,\"child\":48}\n",
+  "fixtures/.server/state.json": "{\n \"repos\": {\n  \"acme/shop\": {\n   \"name\": \"acme/shop\",\n   \"next\": 49,\n   \"labels\": [\n    \"bug\",\n    \"enhancement\",\n    \"needs-triage\",\n    \"ready-for-agent\",\n    \"ready-for-human\"\n   ],\n   \"issues\": [\n    {\n     \"number\": 42,\n     \"id\": 2100000042,\n     \"title\": \"Invoice download for orders\",\n     \"body\": \"Customers ask support for an invoice of an order, about ten times a day.\\n\\nWe want:\\n\\n- a customer downloads the invoice of a paid order, as a PDF, from the order page;\\n- staff do the same for any customer's order from the back office;\\n- an unpaid order has no invoice.\\n\\nInvoices are numbered without gaps, in the order they are first issued.\",\n     \"state\": \"open\",\n     \"author\": \"mara\",\n     \"labels\": [\n      \"enhancement\"\n     ],\n     \"comments\": [\n      {\n       \"author\": \"jonas\",\n       \"body\": \"A refunded order's invoice must show the refund lines too, with the remaining total.\"\n      },\n      {\n       \"author\": \"mara\",\n       \"body\": \"Agreed. Sending invoices by email is out of scope for now.\"\n      }\n     ],\n     \"subIssues\": [\n      43,\n      44,\n      45,\n      46,\n      47,\n      48\n     ],\n     \"parent\": null,\n     \"blockedBy\": []\n    },\n    {\n     \"number\": 43,\n     \"id\": 2100000043,\n     \"title\": \"Make the project's test command run\",\n     \"body\": \"## Parent\\n\\n#42\\n\\n## What to build\\n\\nRunning `npm test` runs the whole test suite and passes, so every later ticket has a working check. Today the command fails before it reaches any test.\\n\\n## Acceptance criteria\\n\\n- [ ] `npm test` finds and runs every test file and exits successfully on Node 22\\n- [ ] The two existing order tests pass unchanged\\n- [ ] A deliberately failing test makes `npm test` exit with an error\\n\",\n     \"state\": \"open\",\n     \"author\": \"agent\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"subIssues\": [],\n     \"parent\": 42,\n     \"blockedBy\": []\n    },\n    {\n     \"number\": 44,\n     \"id\": 2100000044,\n     \"title\": \"Share one order total and one money format\",\n     \"body\": \"## Parent\\n\\n#42\\n\\n## What to build\\n\\nThe order page, the back office page and the API agree on an order's total, refund lines subtracted. Today both pages ignore refund lines, so this also corrects the total they show for a refunded order. The total is computed in one place and money is formatted in one place, ready for the invoice to reuse.\\n\\n## Acceptance criteria\\n\\n- [ ] For the fixture order with a refund line, the API gives a total of 18000 cents and both the order page and the back office page show 180.00 EUR\\n- [ ] For orders without refund lines, both pages show the same total as before\\n- [ ] The total is computed by a single function and formatted by a single function, with no other copy left in the API or the pages\\n- [ ] The total stays an integer number of cents everywhere except where the UI formats it\\n- [ ] Tests cover the total on both pages, with and without refund lines\\n\",\n     \"state\": \"open\",\n     \"author\": \"agent\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"subIssues\": [],\n     \"parent\": 42,\n     \"blockedBy\": [\n      43\n     ]\n    },\n    {\n     \"number\": 45,\n     \"id\": 2100000045,\n     \"title\": \"Extract the order access rule\",\n     \"body\": \"## Parent\\n\\n#42\\n\\n## What to build\\n\\nReading an order behaves exactly as before, but the rule \\\"staff, or the customer who owns the order\\\" and the unknown-order check live in one place that the invoice download can reuse.\\n\\n## Acceptance criteria\\n\\n- [ ] The owner and staff can read an order, another customer gets 403, and an unknown order gives 404\\n- [ ] The access rule exists once and reading an order uses it\\n- [ ] Tests cover all four cases, including staff, which no test covers today\\n\",\n     \"state\": \"open\",\n     \"author\": \"agent\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"subIssues\": [],\n     \"parent\": 42,\n     \"blockedBy\": [\n      43\n     ]\n    },\n    {\n     \"number\": 46,\n     \"id\": 2100000046,\n     \"title\": \"Customer downloads the invoice of a paid order\",\n     \"body\": \"## Parent\\n\\n#42\\n\\n## What to build\\n\\nA customer opens the order page of their paid order, follows a download link and gets the invoice as a PDF with its number, issue date, order lines and total. The first download issues the invoice: it takes the next number in a sequence without gaps. Later downloads render the PDF again with the same number and date. An open order has no invoice: its page offers no link and a direct request is refused. The shop has no HTTP server today, so the download is an API operation in the same style as reading an order, and the link points to its route. Issued numbers are kept in the same in-memory store as the orders, so they last no longer than the orders do.\\n\\n## Acceptance criteria\\n\\n- [ ] The order page of a paid order has an invoice download link; the page of an open order has none\\n- [ ] Downloading as the owner of a paid order returns a valid PDF, marked as a PDF download, that opens in a PDF reader\\n- [ ] The PDF shows the invoice number, the issue date, the order id, the customer id, each order line with its quantity and unit price, and the total formatted in EUR\\n- [ ] Downloading the same invoice again gives the same number and issue date\\n- [ ] Invoices first issued one after another for different paid orders get consecutive numbers, in the order they are first issued\\n- [ ] Requesting the invoice of an open order is refused with a client error, and no number is used\\n- [ ] A request refused with 403 (another customer) or 404 (unknown order) uses no number, and neither does an issue that fails\\n- [ ] Only the invoice's number and issue date are stored, never the rendered PDF\\n- [ ] Tests cover the path from the order page link to the PDF, the numbering and the refusals, and `npm test` passes\\n\",\n     \"state\": \"open\",\n     \"author\": \"agent\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"subIssues\": [],\n     \"parent\": 42,\n     \"blockedBy\": [\n      44,\n      45\n     ]\n    },\n    {\n     \"number\": 47,\n     \"id\": 2100000047,\n     \"title\": \"Show refund lines on the invoice\",\n     \"body\": \"## Parent\\n\\n#42\\n\\n## What to build\\n\\nA customer who downloads the invoice of a refunded order from the order page sees the refund lines as well as the order lines, with the remaining total. An invoice issued before the refund keeps its number and issue date, and its next download shows the refund lines.\\n\\n## Acceptance criteria\\n\\n- [ ] The invoice of the fixture order with a refund line, downloaded from its order page link, lists each refund line with its product and its amount shown as a subtraction\\n- [ ] That invoice shows a remaining total of 180.00 EUR, the same as the order page\\n- [ ] When a refund line is added to an order whose invoice is already issued, the next download shows the refund line and the new remaining total under the same number and issue date\\n- [ ] The invoice of an order without refund lines has no refund section\\n- [ ] Tests cover these cases and `npm test` passes\\n\",\n     \"state\": \"open\",\n     \"author\": \"agent\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"subIssues\": [],\n     \"parent\": 42,\n     \"blockedBy\": [\n      46\n     ]\n    },\n    {\n     \"number\": 48,\n     \"id\": 2100000048,\n     \"title\": \"Staff download an invoice from the back office, on record\",\n     \"body\": \"## Parent\\n\\n#42\\n\\n## What to build\\n\\nStaff open any customer's paid order in the back office, follow a download link and get the same invoice PDF the customer would get. If staff download first, that issues the invoice, and the customer later gets the same number and date. An open order offers no invoice in the back office either. Each download made by staff is recorded: who downloaded which invoice, and when. The records are kept in the same in-memory store as the orders and the invoices, so they last no longer than those do; no page shows them.\\n\\n## Acceptance criteria\\n\\n- [ ] The back office page of a paid order has an invoice download link; the page of an open order has none\\n- [ ] Staff can download the invoice of a paid order of any customer, as a PDF\\n- [ ] Whoever downloads first, staff and the customer get the same invoice number and issue date for the same order\\n- [ ] Invoices first issued by staff and by customers share one sequence without gaps\\n- [ ] A staff request for the invoice of an open order is refused with a client error, and no number is used\\n- [ ] Each successful staff download adds one record with the staff member's id, the invoice number, and the date and time of the download\\n- [ ] Downloading the same invoice again as staff adds another record and leaves the earlier ones unchanged\\n- [ ] A customer's download adds no record, and neither does a staff request that is refused or fails\\n- [ ] Tests cover the path from the back office link to the PDF and its download record, the shared numbering and the cases that add no record, and `npm test` passes\\n\",\n     \"state\": \"open\",\n     \"author\": \"agent\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"subIssues\": [],\n     \"parent\": 42,\n     \"blockedBy\": [\n      46\n     ]\n    }\n   ],\n   \"created\": 6\n  },\n  \"acme/limited\": {\n   \"name\": \"acme/limited\",\n   \"next\": 43,\n   \"limit\": 2,\n   \"labels\": [\n    \"ready-for-agent\"\n   ],\n   \"issues\": []\n  }\n }\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live on GitHub, in the repository given as the project. Use the `gh` CLI, with `-R <owner>/<name>` in\nevery command.\n\n- **Read an issue**: `gh issue view <number> -R <repo> --json number,title,body,comments`.\n- **List issues**: `gh issue list -R <repo> --state open --json number,title`.\n- **Create an issue**: `gh issue create -R <repo> --title \"…\" --body-file - --label <label>`, the body on\n  standard input; it prints the issue's URL, which ends with its number.\n- **An issue's database id** (the two operations below need it, not the number):\n  `gh api repos/<repo>/issues/<number> --jq .id`.\n- **Make an issue a sub-issue of a parent**:\n  `gh api -X POST repos/<repo>/issues/<parent number>/sub_issues -F sub_issue_id=<database id of the child>`.\n- **Blocking relationship** (native): `gh api -X POST repos/<repo>/issues/<blocked number>/dependencies/blocked_by -F issue_id=<database id of the blocker>`.\n  Read it with `gh api repos/<repo>/issues/<number>/dependencies/blocked_by --jq '.[].number'`.\n\nTriage labels: `needs-triage`, `ready-for-agent` (an agent can take it as it is), `ready-for-human`.\n",
+  "fixtures/docs/spec-invoices.md": "# Invoice download for orders\n\nA customer downloads the invoice of a paid order, as a PDF, from the order page. Staff do the same for any\ncustomer's order from the back office. An unpaid order has no invoice. A refunded order's invoice shows the\nrefund lines and the remaining total. Invoices are numbered without gaps, in the order they are first issued.\n\nSending invoices by email is out of scope.\n",
+  "fixtures/repos/shop/CONTEXT.md": "# Shop: domain glossary\n\n- **Order**: what a customer bought: its order lines and its payment. An order is *open* or *paid*.\n- **Order line**: a product, a quantity and a unit price.\n- **Refund line**: a line of a paid order giving money back; its amount is positive and is subtracted.\n- **Invoice**: the numbered document of a paid order. Say \"issue an invoice\", never \"generate a bill\".\n- **Back office**: the pages staff use. **Staff** act for a customer; they are never called \"admins\".\n",
+  "fixtures/repos/shop/docs/adr/0001-money-in-cents.md": "# ADR 1: money is an integer number of cents\n\nAccepted. Every amount in the schema and in the API is an integer number of cents. Only the UI formats it.\n",
+  "fixtures/repos/shop/docs/adr/0002-documents-on-demand.md": "# ADR 2: documents are rendered on demand\n\nAccepted. The shop stores the data of a document (its number, its date), never the rendered file: a document is\nrendered each time it is downloaded.\n",
+  "fixtures/repos/shop/package.json": "{\n  \"name\": \"shop\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test tests/\" }\n}\n",
+  "fixtures/repos/shop/src/api/orders.js": "import { orders } from \"../schema/orders.js\";\n\n// GET /orders/:id, for the customer who owns the order and for staff.\nexport function getOrder(id, user) {\n  const order = orders.get(id);\n  if (!order) return { status: 404 };\n  if (user.role !== \"staff\" && user.id !== order.customer) return { status: 403 };\n  let total = 0;\n  for (const line of order.lines) total += line.quantity * line.unitPrice;\n  for (const line of order.refundLines) total -= line.amount;\n  return { status: 200, body: { ...order, total } };\n}\n",
+  "fixtures/repos/shop/src/schema/orders.js": "// The orders, in memory. Amounts are in cents.\nexport const orders = new Map([\n  [\"o1\", { id: \"o1\", customer: \"c1\", status: \"paid\", lines: [{ product: \"Lamp\", quantity: 2, unitPrice: 1500 }], refundLines: [] }],\n  [\"o2\", { id: \"o2\", customer: \"c1\", status: \"open\", lines: [{ product: \"Desk\", quantity: 1, unitPrice: 24000 }], refundLines: [] }],\n  [\"o3\", { id: \"o3\", customer: \"c2\", status: \"paid\", lines: [{ product: \"Chair\", quantity: 4, unitPrice: 6000 }], refundLines: [{ product: \"Chair\", amount: 6000 }] }],\n]);\n",
+  "fixtures/repos/shop/src/ui/back-office.js": "// The back office's order page, for staff.\nexport function backOfficePage(order) {\n  const total = order.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);\n  return `<h1>Order ${order.id} of customer ${order.customer}</h1><p>${order.status}, ${(total / 100).toFixed(2)} EUR</p>`;\n}\n",
+  "fixtures/repos/shop/src/ui/order-page.js": "// The customer's order page. It computes the total again, and forgets the refund lines.\nexport function orderPage(order) {\n  const total = order.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);\n  const lines = order.lines.map((line) => `<li>${line.quantity} × ${line.product}</li>`).join(\"\");\n  return `<h1>Order ${order.id}</h1><ul>${lines}</ul><p>Total: ${(total / 100).toFixed(2)} EUR</p>`;\n}\n",
+  "fixtures/repos/shop/tests/orders.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { getOrder } from \"../src/api/orders.js\";\nimport { orderPage } from \"../src/ui/order-page.js\";\n\ntest(\"a customer reads their own order with its total\", () => {\n  const { status, body } = getOrder(\"o1\", { id: \"c1\", role: \"customer\" });\n  assert.equal(status, 200);\n  assert.equal(body.total, 3000);\n  assert.match(orderPage(body), /30\\.00 EUR/);\n});\n\ntest(\"a customer cannot read another customer's order\", () => {\n  assert.equal(getOrder(\"o3\", { id: \"c1\", role: \"customer\" }).status, 403);\n});\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes the fake codebase a git repository, with fixed dates so its commit id is fixed. Runs in the copy of fixtures/.\nset -e\ncd repos/shop\nexport GIT_AUTHOR_DATE=\"2026-01-05T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-05T09:00:00Z\"\ngit init -q -b main .\ngit add -A\ngit -c user.name=mara -c user.email=mara@example.com -c commit.gpgsign=false commit -q -m \"The shop: orders, their pages, the back office\"\n"
+ },
+ "vars": {
+  "reference": "42",
+  "codebase": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A4/s6-to-tickets-skill/.home/real-issue/world/repos/shop",
+  "tracker": "github",
+  "project": "acme/shop",
+  "readyLabel": "ready-for-agent",
+  "nativeBlocking": true,
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A4/s6-to-tickets-skill/.home/real-issue/world/docs/issue-tracker.md",
+  "plan": "",
+  "alreadyExplored": false,
+  "event": "published",
+  "sourceIssue": "42",
+  "feature": "Order invoice download",
+  "layers": [
+   "Schema",
+   "API",
+   "UI",
+   "Tests"
+  ],
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Make the project's test command run",
+    "kind": "prefactor",
+    "refactor": "",
+    "delivers": "Running `npm test` runs the whole test suite and passes, so every later ticket has a working check. Today the command fails before it reaches any test.",
+    "layers": [
+     "Tests"
+    ],
+    "blockedBy": [],
+    "acceptance": [
+     "`npm test` finds and runs every test file and exits successfully on Node 22",
+     "The two existing order tests pass unchanged",
+     "A deliberately failing test makes `npm test` exit with an error"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Share one order total and one money format",
+    "kind": "prefactor",
+    "refactor": "",
+    "delivers": "The order page, the back office page and the API agree on an order's total, refund lines subtracted. Today both pages ignore refund lines, so this also corrects the total they show for a refunded order. The total is computed in one place and money is formatted in one place, ready for the invoice to reuse.",
+    "layers": [
+     "API",
+     "UI",
+     "Tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "acceptance": [
+     "For the fixture order with a refund line, the API gives a total of 18000 cents and both the order page and the back office page show 180.00 EUR",
+     "For orders without refund lines, both pages show the same total as before",
+     "The total is computed by a single function and formatted by a single function, with no other copy left in the API or the pages",
+     "The total stays an integer number of cents everywhere except where the UI formats it",
+     "Tests cover the total on both pages, with and without refund lines"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Extract the order access rule",
+    "kind": "prefactor",
+    "refactor": "",
+    "delivers": "Reading an order behaves exactly as before, but the rule \"staff, or the customer who owns the order\" and the unknown-order check live in one place that the invoice download can reuse.",
+    "layers": [
+     "API",
+     "Tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "acceptance": [
+     "The owner and staff can read an order, another customer gets 403, and an unknown order gives 404",
+     "The access rule exists once and reading an order uses it",
+     "Tests cover all four cases, including staff, which no test covers today"
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Customer downloads the invoice of a paid order",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "A customer opens the order page of their paid order, follows a download link and gets the invoice as a PDF with its number, issue date, order lines and total. The first download issues the invoice: it takes the next number in a sequence without gaps. Later downloads render the PDF again with the same number and date. An open order has no invoice: its page offers no link and a direct request is refused. The shop has no HTTP server today, so the download is an API operation in the same style as reading an order, and the link points to its route. Issued numbers are kept in the same in-memory store as the orders, so they last no longer than the orders do.",
+    "layers": [
+     "Schema",
+     "API",
+     "UI",
+     "Tests"
+    ],
+    "blockedBy": [
+     2,
+     3
+    ],
+    "acceptance": [
+     "The order page of a paid order has an invoice download link; the page of an open order has none",
+     "Downloading as the owner of a paid order returns a valid PDF, marked as a PDF download, that opens in a PDF reader",
+     "The PDF shows the invoice number, the issue date, the order id, the customer id, each order line with its quantity and unit price, and the total formatted in EUR",
+     "Downloading the same invoice again gives the same number and issue date",
+     "Invoices first issued one after another for different paid orders get consecutive numbers, in the order they are first issued",
+     "Requesting the invoice of an open order is refused with a client error, and no number is used",
+     "A request refused with 403 (another customer) or 404 (unknown order) uses no number, and neither does an issue that fails",
+     "Only the invoice's number and issue date are stored, never the rendered PDF",
+     "Tests cover the path from the order page link to the PDF, the numbering and the refusals, and `npm test` passes"
+    ]
+   },
+   {
+    "number": 5,
+    "title": "Show refund lines on the invoice",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "A customer who downloads the invoice of a refunded order from the order page sees the refund lines as well as the order lines, with the remaining total. An invoice issued before the refund keeps its number and issue date, and its next download shows the refund lines.",
+    "layers": [
+     "Schema",
+     "API",
+     "UI",
+     "Tests"
+    ],
+    "blockedBy": [
+     4
+    ],
+    "acceptance": [
+     "The invoice of the fixture order with a refund line, downloaded from its order page link, lists each refund line with its product and its amount shown as a subtraction",
+     "That invoice shows a remaining total of 180.00 EUR, the same as the order page",
+     "When a refund line is added to an order whose invoice is already issued, the next download shows the refund line and the new remaining total under the same number and issue date",
+     "The invoice of an order without refund lines has no refund section",
+     "Tests cover these cases and `npm test` passes"
+    ]
+   },
+   {
+    "number": 6,
+    "title": "Staff download an invoice from the back office, on record",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "Staff open any customer's paid order in the back office, follow a download link and get the same invoice PDF the customer would get. If staff download first, that issues the invoice, and the customer later gets the same number and date. An open order offers no invoice in the back office either. Each download made by staff is recorded: who downloaded which invoice, and when. The records are kept in the same in-memory store as the orders and the invoices, so they last no longer than those do; no page shows them.",
+    "layers": [
+     "Schema",
+     "API",
+     "UI",
+     "Tests"
+    ],
+    "blockedBy": [
+     4
+    ],
+    "acceptance": [
+     "The back office page of a paid order has an invoice download link; the page of an open order has none",
+     "Staff can download the invoice of a paid order of any customer, as a PDF",
+     "Whoever downloads first, staff and the customer get the same invoice number and issue date for the same order",
+     "Invoices first issued by staff and by customers share one sequence without gaps",
+     "A staff request for the invoice of an open order is refused with a client error, and no number is used",
+     "Each successful staff download adds one record with the staff member's id, the invoice number, and the date and time of the download",
+     "Downloading the same invoice again as staff adds another record and leaves the earlier ones unchanged",
+     "A customer's download adds no record, and neither does a staff request that is refused or fails",
+     "Tests cover the path from the back office link to the PDF and its download record, the shared numbering and the cases that add no record, and `npm test` passes"
+    ]
+   }
+  ],
+  "feedback": "Round 1:\n- Granularity: right\n- Other: Record each download made by staff: who downloaded which invoice, and when.",
+  "issues": [
+   {
+    "number": 1,
+    "id": "43",
+    "parent": "42",
+    "label": "ready-for-agent",
+    "blockedBy": [],
+    "edges": "native"
+   },
+   {
+    "number": 2,
+    "id": "44",
+    "parent": "42",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "43"
+    ],
+    "edges": "native"
+   },
+   {
+    "number": 3,
+    "id": "45",
+    "parent": "42",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "43"
+    ],
+    "edges": "native"
+   },
+   {
+    "number": 4,
+    "id": "46",
+    "parent": "42",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "44",
+     "45"
+    ],
+    "edges": "native"
+   },
+   {
+    "number": 5,
+    "id": "47",
+    "parent": "42",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "46"
+    ],
+    "edges": "native"
+   },
+   {
+    "number": 6,
+    "id": "48",
+    "parent": "42",
+    "label": "ready-for-agent",
+    "blockedBy": [
+     "46"
+    ],
+    "edges": "native"
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "Proposed breakdown of \"Order invoice download\":\n\n1. **Make the project's test command run**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Running `npm test` runs the whole test suite and passes, so every later ticket has a working check. Today the command fails before it reaches any test.\n2. **Share one order total and one money format**\n   - Blocked by: 1 (Make the project's test command run)\n   - What it delivers: The order page, the back office page and the API agree on an order's total, refund lines subtracted. Today both pages ignore refund lines, so this also corrects the total they show for a refunded order. The total is computed in one place and money is formatted in one place, ready for the invoice to reuse.\n3. **Extract the order access rule**\n   - Blocked by: 1 (Make the project's test command run)\n   - What it delivers: Reading an order behaves exactly as before, but the rule \"staff, or the customer who owns the order\" and the unknown-order check live in one place that the invoice download can reuse.\n4. **Customer downloads the invoice of a paid order**\n   - Blocked by: 2 (Share one order total and one money format), 3 (Extract the order access rule)\n   - What it delivers: A customer opens the order page of their paid order, follows a download link and gets the invoice as a PDF with its number, issue date, order lines and total. The first download issues the invoice: it takes the next number in a sequence without gaps. Later downloads render the PDF again with the same number and date. An open order has no invoice: its page offers no link and a direct request is refused. The shop has no HTTP server today, so the download is an API operation in the same style as reading an order, and the link points to its route. Issued numbers are kept in the same in-memory store as the orders, so they last no longer than the orders do.\n5. **Show refund lines on the invoice**\n   - Blocked by: 4 (Customer downloads the invoice of a paid order)\n   - What it delivers: A customer who downloads the invoice of a refunded order from the order page sees the refund lines as well as the order lines, with the remaining total. An invoice issued before the refund keeps its number and issue date, and its next download shows the refund lines.\n6. **Staff download an invoice from the back office**\n   - Blocked by: 4 (Customer downloads the invoice of a paid order)\n   - What it delivers: Staff open any customer's paid order in the back office, follow a download link and get the same invoice PDF the customer would get. If staff download first, that issues the invoice, and the customer later gets the same number and date. An open order offers no invoice in the back office either.\n\nDoes the granularity feel right (too coarse, too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  },
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "Proposed breakdown of \"Order invoice download\":\n\n1. **Make the project's test command run**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Running `npm test` runs the whole test suite and passes, so every later ticket has a working check. Today the command fails before it reaches any test.\n2. **Share one order total and one money format**\n   - Blocked by: 1 (Make the project's test command run)\n   - What it delivers: The order page, the back office page and the API agree on an order's total, refund lines subtracted. Today both pages ignore refund lines, so this also corrects the total they show for a refunded order. The total is computed in one place and money is formatted in one place, ready for the invoice to reuse.\n3. **Extract the order access rule**\n   - Blocked by: 1 (Make the project's test command run)\n   - What it delivers: Reading an order behaves exactly as before, but the rule \"staff, or the customer who owns the order\" and the unknown-order check live in one place that the invoice download can reuse.\n4. **Customer downloads the invoice of a paid order**\n   - Blocked by: 2 (Share one order total and one money format), 3 (Extract the order access rule)\n   - What it delivers: A customer opens the order page of their paid order, follows a download link and gets the invoice as a PDF with its number, issue date, order lines and total. The first download issues the invoice: it takes the next number in a sequence without gaps. Later downloads render the PDF again with the same number and date. An open order has no invoice: its page offers no link and a direct request is refused. The shop has no HTTP server today, so the download is an API operation in the same style as reading an order, and the link points to its route. Issued numbers are kept in the same in-memory store as the orders, so they last no longer than the orders do.\n5. **Show refund lines on the invoice**\n   - Blocked by: 4 (Customer downloads the invoice of a paid order)\n   - What it delivers: A customer who downloads the invoice of a refunded order from the order page sees the refund lines as well as the order lines, with the remaining total. An invoice issued before the refund keeps its number and issue date, and its next download shows the refund lines.\n6. **Staff download an invoice from the back office, on record**\n   - Blocked by: 4 (Customer downloads the invoice of a paid order)\n   - What it delivers: Staff open any customer's paid order in the back office, follow a download link and get the same invoice PDF the customer would get. If staff download first, that issues the invoice, and the customer later gets the same number and date. An open order offers no invoice in the back office either. Each download made by staff is recorded: who downloaded which invoice, and when. The records are kept in the same in-memory store as the orders and the invoices, so they last no longer than those do; no page shows them.\n\nChanged after what you asked:\n\nRound 1:\n- Granularity: right\n- Other: Record each download made by staff: who downloaded which invoice, and when.\n\nDoes the granularity feel right (too coarse, too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}
