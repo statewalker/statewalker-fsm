@@ -1,0 +1,122 @@
+{
+ "end": "nothingWaiting",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "configured",
+   "from": [
+    "Triage",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "Clarify"
+   ],
+   "event": "unclear",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "restated",
+   "from": [
+    "Triage",
+    "Clarify"
+   ]
+  },
+  {
+   "entered": [
+    "ShowAttention",
+    "Survey"
+   ],
+   "event": "attention",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "nothingWaiting",
+   "from": [
+    "Triage",
+    "ShowAttention",
+    "Survey"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "CheckSetup": 1,
+  "Interpret": 2,
+  "Clarify": 1,
+  "ShowAttention": 1,
+  "Survey": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/gh.mjs": "// The project's tracker on the command line: the part of `gh` the triage uses, over items.json (state in state.json).\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nimport { spawnSync } from \"node:child_process\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst REPO = \"acme/reminders\";\nconst LABELS = [\"kind/bug\", \"kind/feature\", \"status/triage\", \"status/waiting-on-reporter\", \"status/agent\", \"status/human\", \"status/wontfix\"];\nconst file = join(here, \"state.json\");\nconst items = JSON.parse(readFileSync(existsSync(file) ? file : join(here, \"items.json\"), \"utf8\")).map((i) => ({ state: \"OPEN\", association: \"NONE\", ...i }));\nconst save = () => writeFileSync(file, JSON.stringify(items, null, 2));\nconst log = (o) => appendFileSync(join(here, \"log.jsonl\"), JSON.stringify(o) + \"\\n\");\nconst die = (m) => { process.stderr.write(m + \"\\n\"); process.exit(1); };\nconst url = (i) => `https://github.com/${REPO}/${i.pr ? \"pull\" : \"issues\"}/${i.number}`;\nconst SHORT = { R: \"repo\", b: \"body\", F: \"body-file\", l: \"label\", s: \"state\", L: \"limit\", S: \"search\", q: \"jq\", c: \"comment\", r: \"reason\", X: \"method\", A: \"author\" };\nconst BOOL = new Set([\"comments\", \"paginate\", \"patch\", \"name-only\"]);\nconst args = process.argv.slice(2), pos = [], flag = {};\nconst put = (k, val) => { (flag[k] ??= []).push(val); };\nfor (let n = 0; n < args.length; n++) {\n  const a = args[n];\n  const m = /^--([a-z-]+)(?:=([\\s\\S]*))?$/.exec(a) ?? (/^-([A-Za-z])$/.exec(a) && [a, SHORT[a[1]] ?? die(`unknown shorthand flag: '${a[1]}' in ${a}`)]);\n  if (!m) { pos.push(a); continue; }\n  if (m[1] === \"comment\" && pos[1] !== \"close\" && pos[1] !== \"reopen\" || BOOL.has(m[1])) put(m[1], true);\n  else if (m[1] === \"c\" ) put(\"comments\", true);\n  else put(m[1], m[2] ?? args[++n]);\n}\nconst one = (k) => flag[k]?.at(-1), many = (k) => (flag[k] ?? []).flatMap((x) => String(x).split(\",\")).map((x) => x.trim()).filter(Boolean);\nconst json = (i) => ({ number: i.number, title: i.title, body: i.body, state: i.state, url: url(i), createdAt: i.createdAt, updatedAt: i.comments.at(-1)?.createdAt ?? i.createdAt, closedAt: i.closedAt ?? null, stateReason: i.stateReason ?? \"\",\n  author: { login: i.author }, authorAssociation: i.association, assignees: [], labels: i.labels.map((name) => ({ name })), comments: i.comments.map((c, k) => ({ id: `${i.number}-${k + 1}`, author: { login: c.author }, authorAssociation: c.author === \"mira\" ? \"COLLABORATOR\" : \"NONE\", body: c.body, createdAt: c.createdAt, url: `${url(i)}#issuecomment-${i.number}${k + 1}` })),\n  ...(i.pr ? { headRefName: `patch-${i.number}`, baseRefName: \"main\", isDraft: false, mergeable: \"MERGEABLE\", files: [...i.diff.matchAll(/^\\+\\+\\+ b\\/(.*)$/gm)].map((m) => ({ path: m[1] })) } : {}) });\nconst print = (value) => {\n  const text = JSON.stringify(value);\n  if (!one(\"jq\")) return console.log(text);\n  const r = spawnSync(\"jq\", [\"-r\", one(\"jq\")], { input: text, encoding: \"utf8\" });\n  if (r.error) die(\"jq is not available: use --json alone\");\n  process.stdout.write(r.stdout); if (r.status) die(r.stderr.trim());\n};\nconst pick = (o) => { const keys = many(\"json\"); const no = keys.find((k) => !(k in o)); if (no) die(`Unknown JSON field: \"${no}\"\\nAvailable fields:\\n  ${Object.keys(o).join(\"\\n  \")}`); return Object.fromEntries(keys.map((k) => [k, o[k]])); };\nconst [group, verb, target] = pos;\nif (!group || flag.help) { console.log(\"usage: gh issue|pr list|view|edit|comment|close|reopen, gh pr diff, gh label list, gh api\"); process.exit(0); }\nif (group === \"auth\") { console.log(\"github.com\\n  Logged in to github.com account mira\"); process.exit(0); }\nif (group === \"api\") {\n  const m = /^\\/?repos\\/([^/]+\\/[^/]+)\\/(?:issues|pulls)\\/(\\d+)(\\/comments)?(?:\\?.*)?$/.exec(verb ?? \"\");\n  if (one(\"method\") && one(\"method\") !== \"GET\" || !m || m[1] !== REPO) die(`gh: Not Found (HTTP 404)`);\n  const i = items.find((x) => x.number === Number(m[2])) ?? die(\"gh: Not Found (HTTP 404)\");\n  const rest = (o) => ({ number: o.number, title: o.title, body: o.body, state: o.state.toLowerCase(), html_url: o.url, created_at: o.createdAt, user: { login: o.author.login }, author_association: o.authorAssociation, labels: o.labels, ...(i.pr ? { pull_request: { html_url: o.url } } : {}) });\n  print(m[3] ? json(i).comments.map((c) => ({ id: c.id, user: { login: c.author.login }, body: c.body, created_at: c.createdAt, html_url: c.url })) : rest(json(i)));\n  process.exit(0);\n}\nif (!flag.repo) die(\"fatal: not a git repository\\ngh: no repository named: use -R OWNER/REPO\");\nif (one(\"repo\") !== REPO) die(`GraphQL: Could not resolve to a Repository with the name '${one(\"repo\")}'. (repository)`);\nif (group === \"label\" && verb === \"list\") { LABELS.forEach((l) => console.log(l)); process.exit(0); }\nif (group !== \"issue\" && group !== \"pr\") die(`unknown command \"${group}\" for \"gh\"`);\nif (verb === \"list\") {\n  const st = (one(\"state\") ?? \"open\").toUpperCase(), search = one(\"search\") ?? \"\";\n  const want = [...many(\"label\"), ...[...search.matchAll(/(?:^|\\s)label:(?:\"([^\"]+)\"|(\\S+))/g)].map((m) => m[1] ?? m[2])];\n  const not = [...search.matchAll(/-label:(?:\"([^\"]+)\"|(\\S+))/g)].flatMap((m) => (m[1] ?? m[2]).split(\",\"));\n  let out = items.filter((i) => i.pr === (group === \"pr\") && (st === \"ALL\" || i.state === st) && want.every((l) => i.labels.includes(l)) && !not.some((l) => i.labels.includes(l)) && !(/no:label/.test(search) && i.labels.length));\n  out = out.sort((a, b) => (/sort:created-asc/.test(search) ? 1 : -1) * a.createdAt.localeCompare(b.createdAt)).slice(0, Number(one(\"limit\") ?? 30));\n  if (flag.json) print(out.map((i) => pick(json(i))));\n  else out.forEach((i) => console.log([i.number, i.state, i.title, i.labels.join(\", \"), i.createdAt].join(\"\\t\")));\n  process.exit(0);\n}\nconst number = Number(String(target ?? \"\").replace(/^.*\\//, \"\").replace(\"#\", \"\"));\nconst i = items.find((x) => x.number === number && (group === \"issue\" || x.pr));\nif (!i) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${number}. (repository.${group === \"pr\" ? \"pullRequest\" : \"issue\"})`);\nif (verb === \"view\") {\n  if (flag.json) print(pick(json(i)));\n  else {\n    if (!flag.comments) console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nauthor:\\t${i.author}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n    else i.comments.forEach((c) => console.log(`author:\\t${c.author}\\nassociation:\\t${c.author === \"mira\" ? \"collaborator\" : \"none\"}\\n--\\n${c.body}\\n--`));\n  }\n} else if (verb === \"diff\" && i.pr) console.log(flag[\"name-only\"] ? json(i).files.map((f) => f.path).join(\"\\n\") : i.diff);\nelse if (verb === \"edit\") {\n  const add = many(\"add-label\"), remove = many(\"remove-label\");\n  for (const l of [...add, ...remove]) if (!LABELS.includes(l)) die(`failed to update ${url(i)}: '${l}' not found`);\n  i.labels = [...new Set([...i.labels.filter((l) => !remove.includes(l)), ...add])];\n  log({ op: \"edit\", number, add, remove }); save(); console.log(url(i));\n} else if (verb === \"comment\") {\n  const from = one(\"body-file\"), body = from ? readFileSync(from === \"-\" ? 0 : from, \"utf8\") : one(\"body\");\n  if (!body?.trim()) die(\"must provide `--body` or `--body-file` when not running interactively\");\n  i.comments.push({ author: \"mira\", createdAt: new Date().toISOString(), body });\n  log({ op: \"comment\", number, body }); save(); console.log(json(i).comments.at(-1).url);\n} else if (verb === \"close\" || verb === \"reopen\") {\n  if (one(\"comment\")) { i.comments.push({ author: \"mira\", createdAt: new Date().toISOString(), body: one(\"comment\") }); log({ op: \"comment\", number, body: one(\"comment\") }); }\n  i.state = verb === \"close\" ? \"CLOSED\" : \"OPEN\"; i.closedAt = verb === \"close\" ? new Date().toISOString() : null; i.stateReason = verb === \"close\" ? (one(\"reason\") === \"not planned\" ? \"NOT_PLANNED\" : \"COMPLETED\") : \"\";\n  log({ op: verb, number, reason: one(\"reason\") }); save(); process.stderr.write(`✓ ${verb === \"close\" ? \"Closed\" : \"Reopened\"} ${group === \"pr\" ? \"pull request\" : \"issue\"} ${REPO}#${number} (${i.title})\\n`);\n} else die(`unknown command \"${verb}\" for \"gh ${group}\"`);\n",
+  "fixtures/.server/items.json": "[\n  { \"number\": 42, \"pr\": false, \"title\": \"Snooze a reminder\", \"author\": \"dana\", \"createdAt\": \"2026-10-02T09:12:00Z\", \"labels\": [], \"body\": \"It would be great to be able to snooze a reminder instead of having it stay overdue until I mark it done. Not sure how it should work exactly.\", \"comments\": [] },\n  { \"number\": 43, \"pr\": true, \"title\": \"Count a reminder due today as due, not overdue\", \"author\": \"kofi\", \"association\": \"CONTRIBUTOR\", \"createdAt\": \"2026-10-05T14:00:00Z\", \"labels\": [], \"body\": \"A reminder due today shows up in `overdue` already. This compares with `<` instead of `<=`.\", \"comments\": [],\n    \"diff\": \"diff --git a/src/overdue.js b/src/overdue.js\\n--- a/src/overdue.js\\n+++ b/src/overdue.js\\n@@ -1,4 +1,4 @@\\n // The reminders past their due date and not done, oldest first.\\n export function overdue(reminders, today) {\\n-  return reminders.filter((r) => !r.done && r.due <= today).sort((a, b) => a.due.localeCompare(b.due));\\n+  return reminders.filter((r) => !r.done && r.due < today).sort((a, b) => a.due.localeCompare(b.due));\\n }\\n\" },\n  { \"number\": 44, \"pr\": false, \"title\": \"See which reminders I missed\", \"author\": \"lena\", \"createdAt\": \"2026-10-07T08:30:00Z\", \"labels\": [], \"body\": \"I would like a list of the reminders whose date has passed and that I have not done, the oldest first.\", \"comments\": [] },\n  { \"number\": 45, \"pr\": false, \"title\": \"Reminders lost after a restart\", \"author\": \"omar\", \"createdAt\": \"2026-09-20T10:00:00Z\", \"labels\": [\"kind/bug\", \"status/waiting-on-reporter\"], \"body\": \"After a restart my reminders are gone.\",\n    \"comments\": [\n      { \"author\": \"mira\", \"createdAt\": \"2026-09-21T09:00:00Z\", \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- reminders are written by `save` in `src/store.js`\\n\\n**What we still need from you (@omar):**\\n\\n- Which path do you pass to `save`, and does the folder exist?\" },\n      { \"author\": \"omar\", \"createdAt\": \"2026-09-24T18:20:00Z\", \"body\": \"I pass `data/reminders.json`; the folder `data` does not exist.\" }\n    ] },\n  { \"number\": 46, \"pr\": false, \"title\": \"Crash when adding\", \"author\": \"ines\", \"createdAt\": \"2026-09-28T07:45:00Z\", \"labels\": [\"kind/bug\", \"status/waiting-on-reporter\"], \"body\": \"It crashes.\",\n    \"comments\": [ { \"author\": \"mira\", \"createdAt\": \"2026-09-29T09:00:00Z\", \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- nothing beyond the title\\n\\n**What we still need from you (@ines):**\\n\\n- What did you pass to `add`, and what did it print?\" } ] },\n  { \"number\": 47, \"pr\": false, \"title\": \"Reminder text is cut at a comma\", \"author\": \"sam\", \"createdAt\": \"2026-10-01T16:05:00Z\", \"labels\": [\"kind/bug\", \"status/triage\", \"status/agent\"], \"body\": \"`parse(\\\"milk, eggs @2026-11-01\\\")` returns the text `milk`.\", \"comments\": [] },\n  { \"number\": 48, \"pr\": false, \"title\": \"parse fails without a date\", \"author\": \"sam\", \"createdAt\": \"2026-10-03T11:00:00Z\", \"labels\": [\"kind/bug\", \"status/triage\"], \"body\": \"Steps: `node -e 'import(\\\"./src/parse.js\\\").then(m => console.log(m.parse(\\\"buy milk\\\")))'`. Expected: a reminder without a due date. Got: `TypeError: Cannot read properties of undefined (reading 'trim')`.\", \"comments\": [] },\n  { \"number\": 49, \"pr\": false, \"title\": \"Show reminders in Google Calendar\", \"author\": \"lena\", \"createdAt\": \"2026-10-09T12:00:00Z\", \"labels\": [\"kind/feature\", \"status/triage\"], \"body\": \"Please sync the reminders to Google Calendar.\", \"comments\": [] },\n  { \"number\": 50, \"pr\": false, \"title\": \"Remove a reminder by its id\", \"author\": \"dana\", \"createdAt\": \"2026-09-10T12:00:00Z\", \"labels\": [\"kind/feature\", \"status/agent\"], \"body\": \"`remove(reminders, id)` returns the list without it.\", \"comments\": [] },\n  { \"number\": 51, \"pr\": true, \"title\": \"Refactor the store\", \"author\": \"mira\", \"association\": \"COLLABORATOR\", \"createdAt\": \"2026-10-10T12:00:00Z\", \"labels\": [], \"body\": \"Work in progress.\", \"comments\": [], \"diff\": \"diff --git a/src/store.js b/src/store.js\\n--- a/src/store.js\\n+++ b/src/store.js\\n@@ -1,1 +1,1 @@\\n-// Reads and writes the reminders as JSON.\\n+// Reads and writes the reminders as a JSON file.\\n\" }\n]\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Writing an agent brief\n\nAn agent brief is the comment an agent works from alone, maybe weeks later. It must stay true when the code moves: name behaviour, types and commands, not line numbers.\n\nUnder the heading `## Agent Brief`:\n\n- **Category**: bug or enhancement, and a one-line **Summary**.\n- **Current behaviour**: what happens today. For a bug, the confirmed reproduction.\n- **Desired behaviour**: what happens once it is done, edge cases included.\n- **Key interfaces**: the functions, types and files the change goes through.\n- **Acceptance criteria**: a checklist (`- [ ] …`), each item testable on its own.\n- **Out of scope**: what not to change.\n\nLeave out steps to follow: the agent finds its own way. Leave no open question: a request with one is not ready for an agent.\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# The .out-of-scope/ knowledge base\n\n`.out-of-scope/` in the project's repository keeps the enhancements the project turned down, so the same request is recognised when it comes back. Bugs and requests already built never go there.\n\nOne file per concept, not per issue: `.out-of-scope/<concept>.md`, the name in lower case with hyphens. It holds:\n\n- a heading with the concept, and one sentence saying the project does not do it;\n- `## Why this is out of scope`: the lasting reason (scope, architecture, cost), not a passing one such as lack of time;\n- `## Prior requests`: one bullet per issue, with its number and title.\n\nA new request for a concept that already has a file is added to its `## Prior requests`.\n",
+  "fixtures/repo/.out-of-scope/calendar-sync.md": "# Calendar sync\n\nThe project does not sync reminders with outside calendars.\n\n## Why this is out of scope\n\nThe library has no network access and no accounts; a calendar needs both. Callers can export the JSON themselves.\n\n## Prior requests\n\n- #17 Sync with Outlook\n",
+  "fixtures/repo/GLOSSARY.md": "# Glossary\n\n- **Reminder**: a text with an optional due date.\n- **Due date**: the day a reminder is for, `YYYY-MM-DD`. A reminder has no time of day.\n- **Overdue**: past its due date and not done.\n- **Done**: the user marked the reminder; it is kept, never deleted.\n",
+  "fixtures/repo/README.md": "# reminders\n\nA small library for personal reminders. `node --test` runs the tests.\n",
+  "fixtures/repo/docs/adr/0001-days-not-times.md": "# 1. Due dates are days, not times\n\nReminders carry a day (`YYYY-MM-DD`) and no time of day: the library has no clock and callers pass `today`. Anything needing hours would need a new decision.\n",
+  "fixtures/repo/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues and pull requests live on GitHub, in the repository `acme/reminders`. Use the `gh` CLI and name the repository in every command: `gh … -R acme/reminders`.\n\n- List: `gh issue list -R acme/reminders --state open --json number,title,body,labels,author,createdAt,comments --limit 100`, and `gh pr list` with the same options plus `authorAssociation`.\n- Read one: `gh issue view <n> -R acme/reminders --json number,title,body,labels,author,createdAt,state,url,comments`; a pull request with `gh pr view <n>`, its diff with `gh pr diff <n>`.\n- Issues and pull requests share one numbering: a bare `#42` is a pull request when `gh pr view 42` finds it, an issue otherwise.\n- Change: `gh issue edit <n> --add-label <label> --remove-label <label>`, `gh issue comment <n> --body-file <file>`, `gh issue close <n> --reason \"not planned\"`, `gh issue reopen <n>`; the same with `gh pr` for a pull request (its close takes no reason).\n- Try a pull request: `gh pr diff <n> -R acme/reminders | git apply` in a copy of the repository.\n\n## Pull requests as a request surface\n\nYes: external pull requests are triaged like issues. External means `authorAssociation` other than `OWNER`, `MEMBER` or `COLLABORATOR`.\n",
+  "fixtures/repo/package.json": "{ \"name\": \"reminders\", \"version\": \"0.3.0\", \"type\": \"module\", \"scripts\": { \"test\": \"node --test\" } }\n",
+  "fixtures/repo/src/overdue.js": "// The reminders past their due date and not done, oldest first.\nexport function overdue(reminders, today) {\n  return reminders.filter((r) => !r.done && r.due <= today).sort((a, b) => a.due.localeCompare(b.due));\n}\n",
+  "fixtures/repo/src/parse.js": "// \"buy milk @2026-11-01\" → { text, due, done }\nexport function parse(line) {\n  const [text, due] = line.split(\"@\");\n  return { text: text.split(\",\")[0].trim(), due: due.trim(), done: false };\n}\n",
+  "fixtures/repo/src/reminders.js": "export { overdue } from \"./overdue.js\";\nexport { parse } from \"./parse.js\";\n\nexport const add = (reminders, reminder) => [...reminders, { id: reminders.length + 1, ...reminder }];\n\nexport const markDone = (reminders, id) => reminders.map((r) => (r.id === id ? { ...r, done: true } : r));\n",
+  "fixtures/repo/src/store.js": "// Reads and writes the reminders as JSON.\nimport { existsSync, readFileSync, writeFileSync } from \"node:fs\";\n\nexport const load = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, \"utf8\")) : []);\n\nexport function save(path, reminders) {\n  try {\n    writeFileSync(path, JSON.stringify(reminders));\n  } catch {\n    // the folder may be missing\n  }\n}\n",
+  "fixtures/repo/test/reminders.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { add, markDone, overdue, parse } from \"../src/reminders.js\";\n\ntest(\"parse reads the text and the due date\", () => {\n  assert.deepEqual(parse(\"buy milk @2026-11-01\"), { text: \"buy milk\", due: \"2026-11-01\", done: false });\n});\n\ntest(\"overdue lists past reminders not done, oldest first\", () => {\n  let list = add(add([], parse(\"b @2026-10-02\")), parse(\"a @2026-10-01\"));\n  assert.deepEqual(overdue(list, \"2026-11-01\").map((r) => r.text), [\"a\", \"b\"]);\n  list = markDone(list, 2);\n  assert.deepEqual(overdue(list, \"2026-11-01\").map((r) => r.text), [\"b\"]);\n});\n",
+  "fixtures/setup.sh": "# The project's clone: one commit with a fixed date.\ncd repo || exit 1\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=\"2026-10-11T00:00:00Z\" GIT_COMMITTER_DATE=\"2026-10-11T00:00:00Z\" git -c user.name=mira -c user.email=mira@example.com commit -qm \"reminders 0.3.0\"\n",
+  "fixtures/smoke-params.json": "{\n  \"params\": {\n    \"request\": \"Let's look at #42\",\n    \"repo\": \"$FIXTURES/repo\",\n    \"trackerConfig\": \"$FIXTURES/repo/docs/agents/issue-tracker.md\",\n    \"labels\": { \"bug\": \"kind/bug\", \"enhancement\": \"kind/feature\", \"needs-triage\": \"status/triage\", \"needs-info\": \"status/waiting-on-reporter\", \"ready-for-agent\": \"status/agent\", \"ready-for-human\": \"status/human\", \"wontfix\": \"status/wontfix\" },\n    \"agentBriefGuide\": \"$FIXTURES/docs/AGENT-BRIEF.md\",\n    \"outOfScopeGuide\": \"$FIXTURES/docs/OUT-OF-SCOPE.md\"\n  },\n  \"expect\": \"readyForAgent\"\n}\n"
+ },
+ "vars": {
+  "request": "x",
+  "repo": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3v/s3-triage-skill/work/.home/gen-nothingWaiting-2/world/repo",
+  "trackerConfig": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3v/s3-triage-skill/work/.home/gen-nothingWaiting-2/world/repo/docs/agents/issue-tracker.md",
+  "agentBriefGuide": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3v/s3-triage-skill/work/.home/gen-nothingWaiting-2/world/docs/AGENT-BRIEF.md",
+  "outOfScopeGuide": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3v/s3-triage-skill/work/.home/gen-nothingWaiting-2/world/docs/OUT-OF-SCOPE.md",
+  "labels": {
+   "bug": "kind/bug",
+   "enhancement": "kind/feature",
+   "needs-triage": "status/triage",
+   "needs-info": "status/waiting-on-reporter",
+   "ready-for-agent": "status/agent",
+   "ready-for-human": "status/human",
+   "wontfix": "status/wontfix"
+  },
+  "event": "nothingWaiting",
+  "requestedRef": "x",
+  "requestedOutcome": "needs-triage",
+  "unclearBecause": "x",
+  "items": []
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "clarify",
+   "message": "x\n\nWhat would you like to do?"
+  }
+ ],
+ "errors": []
+}
