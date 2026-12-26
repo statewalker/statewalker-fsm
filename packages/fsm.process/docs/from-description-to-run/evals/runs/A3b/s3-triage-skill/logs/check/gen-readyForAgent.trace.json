@@ -1,0 +1,171 @@
+{
+ "end": "readyForAgent",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "configured",
+   "from": [
+    "Triage",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "ReadItem"
+   ],
+   "event": "override",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "CheckRoles"
+   ],
+   "event": "read",
+   "from": [
+    "Triage",
+    "ReadItem"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmMove"
+   ],
+   "event": "move",
+   "from": [
+    "Triage",
+    "CheckRoles"
+   ]
+  },
+  {
+   "entered": [
+    "Gate"
+   ],
+   "event": "agreed",
+   "from": [
+    "Triage",
+    "ConfirmMove"
+   ]
+  },
+  {
+   "entered": [
+    "Apply"
+   ],
+   "event": "plain",
+   "from": [
+    "Triage",
+    "Gate"
+   ]
+  },
+  {
+   "entered": [
+    "Route"
+   ],
+   "event": "applied",
+   "from": [
+    "Triage",
+    "Apply"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "readyForAgent",
+   "from": [
+    "Triage",
+    "Route"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "Setup": 1,
+  "Interpret": 1,
+  "ReadItem": 1,
+  "CheckRoles": 1,
+  "ConfirmMove": 1,
+  "Gate": 1,
+  "Apply": 1,
+  "Route": 1
+ },
+ "children": {},
+ "files": {
+  "applied.md": "#42: labels bug, ready-for-agent; no comment.\n",
+  "fixtures/.server/gh.mjs": "// The fake of GitHub's CLI for one repository, acme/widgets: issues and pull requests kept in state.json beside this\n// file, every call logged in log.jsonl. It covers what the prompts use: issue|pr list, view, comment, edit, close;\n// pr diff; label list. It refuses a write naming no repository.\nimport { spawnSync } from \"node:child_process\";\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst db = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(entry)}\\n`);\nconst die = (text, code = 1) => {\n  process.stderr.write(`${text}\\n`);\n  process.exit(code);\n};\n\nconst argv = process.argv.slice(2);\nif (argv[0] === \"--version\") {\n  console.log(\"gh version 2.63.0 (2024-11-27)\");\n  process.exit(0);\n}\nif (argv[0] === \"auth\") {\n  console.log(\"github.com\\n  ✓ Logged in to github.com account lee\");\n  process.exit(0);\n}\nconst FLAGS = new Set([\"--comments\", \"-c\", \"--web\", \"--paginate\", \"--delete-branch\", \"--patch\", \"--name-only\", \"--detach\"]);\nconst SHORT = { \"-R\": \"--repo\", \"-b\": \"--body\", \"-F\": \"--body-file\", \"-s\": \"--state\", \"-l\": \"--label\", \"-L\": \"--limit\", \"-q\": \"--jq\", \"-r\": \"--reason\", \"-S\": \"--search\", \"-A\": \"--author\" };\nconst opt = {};\nconst pos = [];\nfor (let i = 0; i < argv.length; i++) {\n  let a = argv[i];\n  if (!a.startsWith(\"-\")) {\n    pos.push(a);\n    continue;\n  }\n  let v;\n  const eq = a.startsWith(\"--\") ? a.indexOf(\"=\") : -1;\n  if (eq > 0) [a, v] = [a.slice(0, eq), a.slice(eq + 1)];\n  if (FLAGS.has(a)) {\n    opt[a === \"-c\" && pos[1] === \"view\" ? \"--comments\" : a] = [true];\n    continue;\n  }\n  a = SHORT[a] ?? a;\n  v ??= argv[++i];\n  (opt[a] ??= []).push(v);\n}\nconst one = (k) => opt[k]?.at(-1);\nconst many = (k) => (opt[k] ?? []).flatMap((x) => String(x).split(\",\")).map((x) => x.trim()).filter(Boolean);\nconst [noun, verb, ref] = pos;\nif (![\"issue\", \"pr\", \"label\"].includes(noun)) die(`unknown command \"${noun ?? \"\"}\" for \"gh\"`);\nconst writing = [\"comment\", \"edit\", \"close\"].includes(verb);\nconst repo = one(\"--repo\");\nif (!repo) die(\"failed to run git: fatal: not a git repository (or any of the parent directories): .git\");\nif (repo !== \"acme/widgets\") die(`GraphQL: Could not resolve to a Repository with the name '${repo}'. (repository)`);\n\nconst save = () => writeFileSync(stateFile, JSON.stringify(db, null, 1));\nconst urlOf = (x) => `https://github.com/acme/widgets/${x.pr ? \"pull\" : \"issues\"}/${x.number}`;\nconst json = (value) => {\n  const text = JSON.stringify(value);\n  const q = one(\"--jq\");\n  if (!q) return console.log(text);\n  const r = spawnSync(\"jq\", [\"-r\", q], { input: text, encoding: \"utf8\" });\n  if (r.error) die(\"failed to parse jq expression\");\n  process.stdout.write(r.stdout);\n  if (r.status) die(r.stderr);\n};\nconst FIELDS = {\n  number: (x) => x.number,\n  title: (x) => x.title,\n  body: (x) => x.body,\n  state: (x) => x.state,\n  url: urlOf,\n  author: (x) => ({ login: x.author }),\n  labels: (x) => x.labels.map((name) => ({ name })),\n  createdAt: (x) => x.createdAt,\n  updatedAt: (x) => x.comments.at(-1)?.createdAt ?? x.createdAt,\n  closedAt: (x) => x.closedAt ?? null,\n  assignees: () => [],\n  comments: (x) => x.comments.map((c, i) => ({ id: `IC_${x.number}_${i + 1}`, author: { login: c.author }, authorAssociation: db.collaborators.includes(c.author) ? \"COLLABORATOR\" : \"NONE\", body: c.body, createdAt: c.createdAt, url: `${urlOf(x)}#issuecomment-${x.number}${String(i + 1).padStart(3, \"0\")}` })),\n  isCrossRepository: (x) => !!x.pr?.external,\n  isDraft: () => false,\n  headRefName: (x) => x.pr?.head,\n  baseRefName: () => \"main\",\n  files: (x) => (x.pr?.files ?? []).map((path) => ({ path })),\n};\nconst pickFields = (x) => {\n  const out = {};\n  for (const f of many(\"--json\")) {\n    if (!FIELDS[f]) die(`Unknown JSON field: \"${f}\"\\nAvailable fields:\\n  ${Object.keys(FIELDS).join(\"\\n  \")}`);\n    out[f] = FIELDS[f](x);\n  }\n  return out;\n};\n\nif (noun === \"label\") {\n  log({ op: \"labels\" });\n  if (one(\"--json\")) json(db.labels.map((name) => Object.fromEntries(many(\"--json\").map((f) => [f, f === \"name\" ? name : \"\"]))));\n  else console.log(db.labels.map((l) => `${l}\\t\\t#ededed`).join(\"\\n\"));\n  process.exit(0);\n}\nif (verb === \"list\") {\n  log({ op: \"list\", noun });\n  const want = (one(\"--state\") ?? \"open\").toUpperCase();\n  const labels = many(\"--label\");\n  const items = db.items\n    .filter((x) => !!x.pr === (noun === \"pr\"))\n    .filter((x) => want === \"ALL\" || x.state === want)\n    .filter((x) => labels.every((l) => x.labels.includes(l)))\n    .filter((x) => !one(\"--author\") || x.author === one(\"--author\"))\n    .filter((x) => !one(\"--search\") || String(one(\"--search\")).split(/\\s+/).filter((w) => !w.includes(\":\")).every((w) => `${x.title} ${x.body}`.toLowerCase().includes(w.toLowerCase())))\n    .sort((a, b) => b.number - a.number)\n    .slice(0, Number(one(\"--limit\") ?? 30));\n  if (one(\"--json\")) json(items.map(pickFields));\n  else for (const x of items) console.log([x.number, x.state, x.title, x.labels.join(\", \"), x.createdAt].join(\"\\t\"));\n  process.exit(0);\n}\nconst number = Number(String(ref ?? \"\").replace(/^#|^.*\\/(?=\\d+$)/g, \"\"));\nconst item = db.items.find((x) => x.number === number);\nif (!item) die(`GraphQL: Could not resolve to an ${noun === \"pr\" ? \"PullRequest\" : \"issue or pull request\"} with the number of ${ref}. (repository.${noun === \"pr\" ? \"pullRequest\" : \"issue\"})`);\nif (noun === \"pr\" && !item.pr) die(`GraphQL: Could not resolve to a PullRequest with the number of ${number}. (repository.pullRequest)`);\n\nif (verb === \"view\") {\n  log({ op: \"view\", number });\n  if (one(\"--json\")) json(pickFields(item));\n  else if (opt[\"--comments\"]) for (const c of FIELDS.comments(item)) console.log(`author:\\t${c.author.login}\\nassociation:\\t${c.authorAssociation.toLowerCase()}\\nedited:\\tfalse\\nstatus:\\tnone\\n--\\n${c.body}\\n--`);\n  else console.log(`title:\\t${item.title}\\nstate:\\t${item.state}\\nauthor:\\t${item.author}\\nlabels:\\t${item.labels.join(\", \")}\\ncomments:\\t${item.comments.length}\\nassignees:\\t\\nprojects:\\t\\nmilestone:\\t\\nnumber:\\t${item.number}\\n--\\n${item.body}`);\n} else if (verb === \"diff\") {\n  log({ op: \"diff\", number });\n  console.log(item.pr.diff);\n} else if (writing) {\n  const now = \"2026-03-20T10:00:00Z\";\n  const say = (body) => {\n    item.comments.push({ author: \"lee\", createdAt: now, body });\n    log({ op: \"comment\", number, body });\n    console.log(`${urlOf(item)}#issuecomment-${number}${String(item.comments.length).padStart(3, \"0\")}`);\n  };\n  if (verb === \"comment\") {\n    const file = one(\"--body-file\");\n    const body = file === \"-\" ? readFileSync(0, \"utf8\") : file ? readFileSync(file, \"utf8\") : one(\"--body\");\n    if (!body?.trim()) die(\"must provide `--body-text` or `--body-file` when not running interactively\");\n    say(body);\n  } else if (verb === \"edit\") {\n    const add = many(\"--add-label\");\n    const remove = many(\"--remove-label\");\n    for (const l of [...add, ...remove]) if (!db.labels.includes(l)) die(`failed to update ${urlOf(item)}: '${l}' not found\\nfailed to update 1 issue`);\n    item.labels = [...new Set([...item.labels.filter((l) => !remove.includes(l)), ...add])];\n    log({ op: \"edit\", number, add, remove, labels: item.labels });\n    console.log(urlOf(item));\n  } else {\n    if (one(\"--comment\")) say(one(\"--comment\"));\n    item.state = \"CLOSED\";\n    item.closedAt = now;\n    log({ op: \"close\", number, reason: one(\"--reason\") ?? \"\" });\n    process.stderr.write(`✓ Closed ${noun === \"pr\" ? \"pull request\" : \"issue\"} acme/widgets#${number} (${item.title})\\n`);\n  }\n  save();\n} else die(`unknown command \"${verb ?? \"\"}\" for \"gh ${noun}\"`);\n",
+  "fixtures/.server/state.json": "{\n  \"collaborators\": [\"lee\", \"sam\"],\n  \"labels\": [\"bug\", \"enhancement\", \"triage\", \"waiting-on-reporter\", \"ready-for-agent\", \"ready-for-human\", \"wontfix\", \"area:export\", \"area:list\"],\n  \"items\": [\n    {\n      \"number\": 18, \"state\": \"OPEN\", \"title\": \"Print the version with --version\", \"author\": \"sam\", \"createdAt\": \"2026-01-05T09:12:00Z\",\n      \"labels\": [\"enhancement\", \"ready-for-agent\"], \"body\": \"`widgets --version` should print the version of package.json.\", \"comments\": []\n    },\n    {\n      \"number\": 29, \"state\": \"OPEN\", \"title\": \"Import stops halfway\", \"author\": \"ravi\", \"createdAt\": \"2026-01-20T14:40:00Z\",\n      \"labels\": [\"bug\", \"waiting-on-reporter\"], \"body\": \"When I import my file only the first half of the widgets shows up.\",\n      \"comments\": [\n        { \"author\": \"lee\", \"createdAt\": \"2026-01-22T08:00:00Z\", \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- The import reads one widget per line.\\n\\n**What we still need from you (@ravi):**\\n\\n- Which version are you running?\\n- Can you attach the file?\" },\n        { \"author\": \"ravi\", \"createdAt\": \"2026-02-01T19:21:00Z\", \"body\": \"Here is the file: three widgets, the second one has an empty line after it.\" }\n      ]\n    },\n    {\n      \"number\": 33, \"state\": \"OPEN\", \"title\": \"Colours are hard to read\", \"author\": \"mina\", \"createdAt\": \"2026-02-04T11:00:00Z\",\n      \"labels\": [\"enhancement\", \"triage\", \"ready-for-agent\"], \"body\": \"Please add a dark theme to the table output.\", \"comments\": []\n    },\n    {\n      \"number\": 37, \"state\": \"OPEN\", \"title\": \"List widgets by price\", \"author\": \"noor\", \"createdAt\": \"2026-02-11T16:05:00Z\",\n      \"labels\": [], \"body\": \"I want the cheapest widget first when I list them.\", \"comments\": []\n    },\n    {\n      \"number\": 42, \"state\": \"OPEN\", \"title\": \"CSV export breaks widget names holding a comma\", \"author\": \"dana\", \"createdAt\": \"2026-03-02T10:30:00Z\",\n      \"labels\": [\"triage\", \"area:export\"],\n      \"body\": \"The CSV export is broken for some of our widgets.\\n\\n**Steps**\\n\\n1. In a checkout, run `node bin/widgets.js export data/widgets.json`\\n2. Look at the line of the widget named `Bolt, large`\\n\\n**Expected:** three columns (id, name, price), as on the other lines.\\n\\n**Actual:** `2,Bolt, large,0.4` has four, so our spreadsheet puts the price in the wrong column.\\n\\nWe open the file in a spreadsheet set to French, so something that works there would be great.\",\n      \"comments\": [\n        { \"author\": \"sam\", \"createdAt\": \"2026-03-04T08:15:00Z\", \"body\": \"French spreadsheets split on semicolons, not commas, so quoting alone may not be enough for them. Not sure we want to go there.\" }\n      ]\n    },\n    {\n      \"number\": 51, \"state\": \"OPEN\", \"title\": \"Add --limit to the list command\", \"author\": \"otis\", \"createdAt\": \"2026-03-09T13:00:00Z\",\n      \"labels\": [], \"body\": \"Adds `widgets list <file> --limit <n>`, printing only the first n widgets.\", \"comments\": [],\n      \"pr\": {\n        \"external\": true, \"head\": \"otis:limit\", \"files\": [\"src/list.js\"],\n        \"diff\": \"diff --git a/src/list.js b/src/list.js\\nindex 1111111..2222222 100644\\n--- a/src/list.js\\n+++ b/src/list.js\\n@@ -5,5 +5,5 @@ export function list(widgets, options = {}) {\\n   const rows = [...widgets];\\n   if (options.sort === \\\"price\\\") rows.sort((a, b) => a.price - b.price);\\n   if (options.sort === \\\"name\\\") rows.sort((a, b) => a.name.localeCompare(b.name));\\n-  return rows.map((w) => `${w.id}\\\\t${w.name}\\\\t${w.price}`).join(\\\"\\\\n\\\");\\n+  return rows.slice(0, options.limit || rows.length).map((w) => `${w.id}\\\\t${w.name}\\\\t${w.price}`).join(\\\"\\\\n\\\");\\n }\"\n      }\n    },\n    {\n      \"number\": 52, \"state\": \"OPEN\", \"title\": \"Refactor the command line parser\", \"author\": \"sam\", \"createdAt\": \"2026-03-10T09:00:00Z\",\n      \"labels\": [], \"body\": \"Work in progress.\", \"comments\": [],\n      \"pr\": { \"external\": false, \"head\": \"parser\", \"files\": [\"bin/widgets.js\"], \"diff\": \"\" }\n    }\n  ]\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Agent briefs\n\nAn agent brief is the comment an agent works from, with no one to ask. The issue is context; the brief is the\ncontract. It must stay true while the code moves: name behaviours, interfaces and types, not line numbers.\n\n```markdown\n## Agent Brief\n\n**Category:** bug / enhancement\n**Summary:** one line\n\n**Current behavior:** what happens now\n\n**Desired behavior:** what should happen, edge cases included\n\n**Key interfaces:** the functions, types or options that change, by name\n\n**Acceptance criteria:**\n\n- [ ] a specific criterion that can be tested\n\n**Out of scope:** what not to touch\n```\n\nFor work a human must do, keep the same structure and add a line `**Why a human:**` with the reason it cannot be\ndelegated. For a pull request, the brief says what remains to be done on the diff.\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# The `.out-of-scope/` knowledge base\n\nOne Markdown file per rejected concept, `.out-of-scope/<concept>.md`, the name in lower case with dashes. It keeps why\na feature was rejected, so the same request is recognised the next time. Only rejected enhancements go there, never\nbugs, never requests that are already built.\n\nEach file has a title (the concept), one paragraph saying it is out of scope, a section `## Why this is out of scope`\nwith the reason in terms of the project, and a section `## Prior requests` listing each issue (`- #12: its title`).\n\nWhen a request matches an existing file, add it to that file's `## Prior requests` instead of writing a new one.\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub Issues, reached with the `gh` command line tool. Name the repository in every command (`-R`).\n\nIssues and pull requests share one numbering: `#42` is a pull request when `gh pr view 42` finds it, an issue otherwise.\n\n**External pull requests are a request surface: yes.** They are triaged like issues. A pull request is external when\nits author is not a collaborator. The collaborators are `lee` and `sam`.\n",
+  "fixtures/repos/widgets/.out-of-scope/terminal-theming.md": "# Terminal theming\n\nColours and themes in the listing are out of scope.\n\n## Why this is out of scope\n\nThe listing is plain text that people pipe into other tools; colours belong to the terminal.\n\n## Prior requests\n\n- #12: Coloured prices\n",
+  "fixtures/repos/widgets/GLOSSARY.md": "# Glossary\n\n- **Widget**: a part we sell, with an id, a name and a price.\n- **Export**: the comma-separated text of all widgets, for other programs. Not to be confused with the listing.\n- **Listing**: the tab-separated text a person reads in the terminal.\n",
+  "fixtures/repos/widgets/bin/widgets.js": "#!/usr/bin/env node\nimport { readFileSync } from \"node:fs\";\nimport { toCsv } from \"../src/csv.js\";\nimport { list } from \"../src/list.js\";\n\nconst [command, file, ...rest] = process.argv.slice(2);\nconst option = (name) => (rest.includes(`--${name}`) ? rest[rest.indexOf(`--${name}`) + 1] : undefined);\nif (!file || ![\"list\", \"export\"].includes(command)) {\n  console.error(\"usage: widgets list <file> [--sort price|name]\\n       widgets export <file>\");\n  process.exit(2);\n}\nconst widgets = JSON.parse(readFileSync(file, \"utf8\"));\nconsole.log(command === \"export\" ? toCsv(widgets) : list(widgets, { sort: option(\"sort\"), limit: Number(option(\"limit\")) }));\n",
+  "fixtures/repos/widgets/data/widgets.json": "[\n  { \"id\": 1, \"name\": \"Nut\", \"price\": 0.2 },\n  { \"id\": 2, \"name\": \"Bolt, large\", \"price\": 0.4 },\n  { \"id\": 3, \"name\": \"Washer\", \"price\": 0.1 }\n]\n",
+  "fixtures/repos/widgets/docs/adr/0001-no-runtime-dependencies.md": "# 1. No runtime dependencies\n\nStatus: accepted\n\nThe tool runs from a checkout with Node alone. Formats (the export, the listing) are written by our own small functions,\nnot by a library.\n",
+  "fixtures/repos/widgets/package.json": "{\n  \"name\": \"widgets\",\n  \"version\": \"1.4.0\",\n  \"type\": \"module\",\n  \"bin\": { \"widgets\": \"bin/widgets.js\" },\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+  "fixtures/repos/widgets/src/csv.js": "const COLUMNS = [\"id\", \"name\", \"price\"];\n\n/** One line of the export: the record's fields in the order of COLUMNS. */\nfunction row(widget) {\n  return COLUMNS.map((column) => String(widget[column])).join(\",\");\n}\n\n/** The export: a header line, then one line per widget. */\nexport function toCsv(widgets) {\n  return [COLUMNS.join(\",\"), ...widgets.map(row)].join(\"\\n\");\n}\n",
+  "fixtures/repos/widgets/src/list.js": "/** The listing: one tab-separated line per widget, sorted by price (cheapest first) or by name when asked. */\nexport function list(widgets, options = {}) {\n  const rows = [...widgets];\n  if (options.sort === \"price\") rows.sort((a, b) => a.price - b.price);\n  if (options.sort === \"name\") rows.sort((a, b) => a.name.localeCompare(b.name));\n  return rows.map((w) => `${w.id}\\t${w.name}\\t${w.price}`).join(\"\\n\");\n}\n",
+  "fixtures/repos/widgets/test/csv.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { toCsv } from \"../src/csv.js\";\nimport { list } from \"../src/list.js\";\n\ntest(\"the export has a header line and one line per widget\", () => {\n  assert.equal(toCsv([{ id: 1, name: \"Nut\", price: 0.2 }]), \"id,name,price\\n1,Nut,0.2\");\n});\n\ntest(\"the listing sorts by price\", () => {\n  const widgets = [{ id: 1, name: \"Nut\", price: 2 }, { id: 2, name: \"Bolt\", price: 1 }];\n  assert.equal(list(widgets, { sort: \"price\" }).split(\"\\n\")[0], \"2\\tBolt\\t1\");\n});\n"
+ },
+ "vars": {
+  "request": "Let's look at #37",
+  "repo": "acme/widgets",
+  "folder": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3b/s3-triage-skill/.home/gen-readyForAgent/world/repos/widgets",
+  "docs": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3b/s3-triage-skill/.home/gen-readyForAgent/world/docs",
+  "labels": {
+   "bug": "bug",
+   "enhancement": "enhancement",
+   "needs-triage": "needs-triage",
+   "needs-info": "needs-info",
+   "ready-for-agent": "ready-for-agent",
+   "ready-for-human": "ready-for-human",
+   "wontfix": "wontfix"
+  },
+  "event": "applied",
+  "item": 42,
+  "askedState": "ready-for-agent",
+  "mode": "override",
+  "itemKind": "issue",
+  "title": "List widgets by price",
+  "stateRoles": [],
+  "currentCategory": "",
+  "replied": false,
+  "currentState": "unlabeled",
+  "category": "bug",
+  "target": "ready-for-agent",
+  "wontfixReason": "",
+  "guidance": "",
+  "grilled": false,
+  "brief": false,
+  "hasComment": false,
+  "labelsNow": [
+   "bug",
+   "ready-for-agent"
+  ],
+  "commentUrl": "",
+  "knowledgeWritten": false,
+  "closed": false,
+  "status": "#42 is ready for an agent."
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "move",
+   "message": "About to move #42 [issue] \"List widgets by price\" from unlabeled to ready-for-agent: every other state role is removed; no grilling was held: say whether you want an agent brief posted. Answer to go ahead; decline to leave the item as it is.",
+   "default": {}
+  }
+ ],
+ "errors": []
+}

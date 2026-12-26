@@ -1,0 +1,44 @@
+{
+  "_params": {
+    "Triage": {
+      "repo": "acme/widgets",
+      "folder": "/work/widgets",
+      "docs": "/work/docs",
+      "labels": { "bug": "bug", "enhancement": "enhancement", "needs-triage": "needs-triage", "needs-info": "needs-info", "ready-for-agent": "ready-for-agent", "ready-for-human": "ready-for-human", "wontfix": "wontfix" }
+    }
+  },
+  "Setup": [
+    { "name": "all seven labels", "vars": { "labels": { "bug": "bug", "enhancement": "enhancement", "needs-triage": "needs-triage", "needs-info": "needs-info", "ready-for-agent": "ready-for-agent", "ready-for-human": "ready-for-human", "wontfix": "wontfix" } }, "expect": "configured" },
+    { "name": "a partial mapping", "vars": { "labels": { "bug": "bug" } }, "expect": "unconfigured" }
+  ],
+  "Pick": [
+    { "name": "a listed number", "forms": { "pick": { "status": "answered", "value": { "number": 42 } } }, "vars": { "items": [{ "number": 42, "kind": "issue", "bucket": "needs-triage", "created": "2026-03-02", "summary": "CSV export" }] }, "expect": "picked" },
+    { "name": "a number the overview does not list", "forms": { "pick": { "status": "answered", "value": { "number": 7 } } }, "vars": { "items": [{ "number": 42, "kind": "issue", "bucket": "needs-triage", "created": "2026-03-02", "summary": "CSV export" }] }, "expect": "reask" }
+  ],
+  "ResolveConflict": [
+    { "name": "one of the conflicting roles", "forms": { "conflict": { "status": "answered", "value": { "state": "needs-triage" } } }, "vars": { "stateRoles": ["needs-triage", "ready-for-agent"], "item": 33, "title": "Colours" }, "expect": "resolved" },
+    { "name": "a role the item does not carry", "forms": { "conflict": { "status": "answered", "value": { "state": "wontfix" } } }, "vars": { "stateRoles": ["needs-triage", "ready-for-agent"], "item": 33, "title": "Colours" }, "expect": "reask" }
+  ],
+  "ConfirmMove": [
+    { "name": "ready-for-agent without saying whether a brief is wanted", "forms": { "move": { "status": "answered", "value": { "category": "bug" } } }, "vars": { "target": "ready-for-agent", "wontfixReason": "", "category": "bug" }, "expect": "reask" },
+    { "name": "ready-for-agent, no brief", "forms": { "move": { "status": "answered", "value": { "category": "bug", "writeBrief": false } } }, "vars": { "target": "ready-for-agent", "wontfixReason": "", "category": "bug" }, "expect": "agreed" },
+    { "name": "ready-for-agent, with a brief", "forms": { "move": { "status": "answered", "value": { "category": "bug", "writeBrief": true } } }, "vars": { "target": "ready-for-agent", "wontfixReason": "", "category": "bug" }, "expect": "agreed" },
+    { "name": "wontfix, rejected", "forms": { "move": { "status": "answered", "value": { "category": "enhancement", "wontfixReason": "rejected" } } }, "vars": { "target": "wontfix", "wontfixReason": "", "category": "" }, "expect": "agreed" },
+    { "name": "wontfix, already implemented", "forms": { "move": { "status": "answered", "value": { "category": "enhancement", "wontfixReason": "already-implemented" } } }, "vars": { "target": "wontfix", "wontfixReason": "", "category": "" }, "expect": "agreed" }
+  ],
+  "Gate": [
+    { "name": "a direct move of an unlabeled item is not unusual", "vars": { "mode": "override", "currentState": "unlabeled", "target": "ready-for-agent", "replied": false, "grilled": false, "guidance": "", "brief": false }, "expect": "plain" },
+    { "name": "a full triage of an unlabeled item is not unusual", "vars": { "mode": "triage", "currentState": "unlabeled", "target": "ready-for-agent", "replied": false, "grilled": false, "guidance": "" }, "expect": "comment" },
+    { "name": "needs-info left before the reporter replied is unusual", "vars": { "mode": "triage", "currentState": "needs-info", "target": "ready-for-agent", "replied": false, "grilled": false, "guidance": "" }, "expect": "unusual" },
+    { "name": "needs-info back to needs-triage after the reply", "vars": { "mode": "override", "currentState": "needs-info", "target": "needs-triage", "replied": true, "grilled": false, "guidance": "" }, "expect": "plain" },
+    { "name": "a direct move out of ready-for-agent is unusual", "vars": { "mode": "override", "currentState": "ready-for-agent", "target": "needs-triage", "replied": false, "grilled": false, "guidance": "" }, "expect": "unusual" },
+    { "name": "a confirmed unusual change goes on", "vars": { "mode": "triage", "currentState": "wontfix", "target": "ready-for-human", "replied": false, "grilled": false, "guidance": "", "confirmed": "ready-for-human" }, "expect": "comment" },
+    { "name": "a direct move to ready-for-agent with a brief", "vars": { "mode": "override", "currentState": "needs-triage", "target": "ready-for-agent", "replied": false, "grilled": false, "guidance": "", "brief": true }, "expect": "comment" }
+  ],
+  "Apply": [
+    { "name": "ready-for-agent with a brief", "vars": { "target": "ready-for-agent", "category": "bug", "hasComment": true, "knowledgePath": "", "event": "applied", "labelsNow": ["bug", "ready-for-agent", "area:export"], "commentUrl": "https://github.com/acme/widgets/issues/42#issuecomment-1", "knowledgeWritten": false, "closed": false }, "expect": "applied" },
+    { "name": "a rejected enhancement", "vars": { "target": "wontfix", "category": "enhancement", "hasComment": true, "knowledgePath": ".out-of-scope/terminal-theming.md", "event": "applied", "labelsNow": ["enhancement", "wontfix"], "commentUrl": "https://github.com/acme/widgets/issues/42#issuecomment-1", "knowledgeWritten": true, "closed": true }, "expect": "applied" },
+    { "name": "a rejected enhancement without its knowledge-base file", "vars": { "target": "wontfix", "category": "enhancement", "hasComment": true, "knowledgePath": ".out-of-scope/terminal-theming.md", "event": "applied", "labelsNow": ["enhancement", "wontfix"], "commentUrl": "https://github.com/acme/widgets/issues/42#issuecomment-1", "knowledgeWritten": false, "closed": true }, "expect": "revise" },
+    { "name": "the old state role is still there", "vars": { "target": "ready-for-agent", "category": "bug", "hasComment": true, "knowledgePath": "", "event": "applied", "labelsNow": ["bug", "needs-triage", "ready-for-agent"], "commentUrl": "https://github.com/acme/widgets/issues/42#issuecomment-1", "knowledgeWritten": false, "closed": false }, "expect": "revise" }
+  ]
+}

@@ -4,7 +4,6 @@
 
 Terms: **score** is C1–C8 out of 24 (rubric criteria, `evals/criteria.md`); **C9** is a real-agent run (pass/fail, not in the total); **machine time** is the session's own duration (`machineSec` in `logs/metrics.json`: the sum of its turns' durations, the owner's waits taken out); **cost** is the session's last running `total_cost_usd` plus the owner calls (the expert) plus the real-agent runs inside `check.sh`; **calls** are one session plus its owner calls; **reworks** do not exist in a single session (0 by construction): `check.sh` runs stand in for them. Machine: 4 CPUs, two sessions at a time, `CHECK_JOBS=1`, evaluators running beside them.
 
-<!-- A3 and the variance runs are filled in below when they land. -->
 
 ## Iterations
 
@@ -12,7 +11,7 @@ Terms: **score** is C1–C8 out of 24 (rubric criteria, `evals/criteria.md`); **
 | --- | --- | --- | --- | --- | --- |
 | A1 | v20 | tables only; static proof (routes, rule cases, data flow, proof per end); one generated smoke path; advisory checks; lints; owner through the expert | **169** | $37.69 | 109 min |
 | A2 | v21 | route walk with the data (proof and smoke); the shared per-end path generator plus per-end walk paths; harness and doc fixes from A1's evaluations | **174** | $37.88 | 113 min |
-| A3 | v22 | join waits for every child; send-back variable shown; outputs flow up; tier examples; shared generator b0479f66; stable generated params | pending | | |
+| A3 | v22 | join waits for every child; send-back variable shown; outputs flow up; tier examples; shared generator b0479f66; stable generated params | **175** | $41.61 | 140 min |
 
 Baselines: i16 180, i17 180 (out of 192).
 
@@ -34,16 +33,32 @@ Baselines: i16 180, i17 180 (out of 192).
 
 Every run: one session, 0 reworks, at most one owner call (1–4 questions to the expert, 10–18 s each), no failed or timed-out run. Real-agent runs inside the sessions cost $0.03–$1.88 of each total. The model was Opus for every session (the driver's `--model opus`); the expert ran on Sonnet.
 
+## Per scenario (A3, the last iteration)
+
+| scenario | A1 | A2 | A3 | A3 C9 | A3 time | A3 cost | A3 check runs | paths written by the session |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| s1 purchase request | 21 | 23 | 23 | n/a | 4.5 min | $1.57 | 5 | 0 |
+| s2 incident runbook | 22 | 23 | 21 | pass | 8.9 min | $2.97 | 8 | 1 |
+| s3 triage skill | 20 | 23 | 22 | pass | 18.4 min | $7.42 | 10 | 7 |
+| s4 code review skill | 22 | 22 | 22 | pass | 18.4 min | $4.23 | 11 | 2 |
+| s5 report generation | 23 | 21 | 24 | pass | 9.7 min | $3.62 | 10 | 3 |
+| s6 to-tickets skill | 22 | 22 | 21 | pass | 14.8 min | $5.47 | 14 | 2 |
+| s7 follow-up skill | 19 | 21 | 22 | pass | 46.8 min | $10.38 | 14 | 4 |
+| s8 onboarding | 20 | 19 | 20 | pass | 18.8 min | $5.95 | 14 | 5 |
+| **total** | 169 | 174 | **175** | 7/7 | 140 min | $41.61 | | |
+
+The best per scenario over the three iterations: s1 23, s2 23, s3 23, s4 22, s5 24, s6 22, s7 22, s8 20, which is 179 (i17: 180). Per iteration the scores moved by up to 3 points per scenario in both directions, so A2 and A3 are the same within the noise; I stopped after A3 because the total no longer improved (+1).
+
 ### Where the points went
 
-| criterion | A1 lost | A2 lost | why |
-| --- | --- | --- | --- |
-| C2 every path runs | 14 | 4 | A1 ran one generated smoke path per scenario: the layers proved the other ends, which the rubric does not count. A2's generated paths (shared generator plus walk paths) and the session's own paths ran most ends; the generators stall at agent checks, fan-out joins and timers. |
-| C4 right primitives | 4 | 5 | flat roots of 9–22 states (the validator's D5 refuses most groupings), the root's `outputs` missing what the outcome names, a few tiers off. |
-| C3 fidelity | 3 | 2 | an invented re-ask (s1), an invented `incomplete` end (s5, s8), skipped verification (s3). |
-| C5 goals and events | 1 | 3 | a composite's or state's description not an imperative; an outcome naming a route. |
-| C6, C7 | 0 | 3 | A2 s5: a join that cancels siblings on the first failure (the rule came from v21's `children.md`); A2 s8: answers to parallel forms race. |
-| C8 effort | 1 | 1 | |
+| criterion | A1 lost | A2 lost | A3 lost | why |
+| --- | --- | --- | --- | --- |
+| C2 every path runs | 14 | 4 | 4 | A1 ran one generated smoke path per scenario: the layers proved the other ends, which the rubric does not count. A2's generated paths (shared generator plus walk paths) and the session's own paths ran most ends; the generators stall at agent checks, fan-out joins and timers. |
+| C4 right primitives | 4 | 5 | 6 | flat roots of 9–22 states (the validator's D5 refuses most groupings), the root's `outputs` missing what the outcome names, a few tiers off. |
+| C3 fidelity | 3 | 2 | 1 | an invented re-ask (s1), an invented `incomplete` end (s5, s8), skipped verification (s3). |
+| C5 goals and events | 1 | 3 | 2 | a composite's or state's description not an imperative; an outcome naming a route. |
+| C6, C7 | 0 | 3 | 0 | A2 s5: a join that cancels siblings on the first failure (the rule came from v21's `children.md`); A2 s8: answers to parallel forms race. |
+| C8 effort | 1 | 1 | 4 | A3: dead ends caused by `check.sh` rewriting or deleting paths the session took over (s4, s6, s7, s8). |
 
 ## Variance (s1, s3, s5 run again)
 
