@@ -1,0 +1,108 @@
+{
+  "systems": [
+    {
+      "name": "issue tracker",
+      "from": ["I3"],
+      "actions": [
+        { "name": "list issues (and external PRs when in scope) with labels, dates, authors and comments", "writes": false, "how": "agent with the command-line tool named in the issue-tracker config (normally gh for GitHub), on the tracker the config names" },
+        { "name": "resolve a bare number to an issue or PR, or find that neither exists", "writes": false, "how": "agent with the tracker's CLI, per the tracker config" },
+        { "name": "read one issue or PR: body, comments, labels, author, dates, and the PR's diff", "writes": false, "how": "agent with the tracker's CLI" },
+        { "name": "post the agent brief comment", "writes": true, "step": "I60", "how": "agent posts the checked comment file, disclaimer first" },
+        { "name": "set category and state labels for ready-for-agent", "writes": true, "step": "I60", "how": "agent with the tracker's CLI, using the mapped label strings and removing other state labels" },
+        { "name": "post the ready-for-human brief", "writes": true, "step": "I62", "how": "agent posts the checked comment file, disclaimer first" },
+        { "name": "set category and state labels for ready-for-human", "writes": true, "step": "I62", "how": "agent with the tracker's CLI, using the mapped label strings" },
+        { "name": "post the triage notes", "writes": true, "step": "I63", "how": "agent posts the checked notes file, disclaimer first" },
+        { "name": "set category and state labels for needs-info", "writes": true, "step": "I63", "how": "agent with the tracker's CLI, using the mapped label strings" },
+        { "name": "post the wontfix comment", "writes": true, "step": "I64", "how": "agent posts the checked comment file (pointer to the implementation, polite explanation, or link to the .out-of-scope file), disclaimer first" },
+        { "name": "set category and state labels for wontfix and close", "writes": true, "step": "I64", "how": "agent with the tracker's CLI, closing after the comment is posted" },
+        { "name": "set category and state labels for needs-triage", "writes": true, "step": "I68", "how": "agent with the tracker's CLI, using the mapped label strings, only when needs-triage is the chosen outcome" },
+        { "name": "post an optional progress comment", "writes": true, "step": "I68", "how": "agent posts the checked comment file, disclaimer first" },
+        { "name": "apply a quick override: role labels, comment (with an agent brief if wanted), close", "writes": true, "step": "I70", "how": "agent with the tracker's CLI, only after the maintainer's go-ahead on the listed changes; any comment is checked first and starts with the disclaimer" }
+      ],
+      "capabilities": [
+        "external PRs are a request surface or not (per the tracker config); when not, a named PR is not covered: the maintainer is told and the run ends",
+        "who counts as an external PR author (per the tracker config); the filter applies to the attention list only",
+        "a bare number resolves to an issue, a PR or nothing; when nothing, the maintainer is told and the run ends",
+        "actual label strings may differ from the role names (per the provided mapping)"
+      ],
+      "fake": "a script standing in for the tracker's CLI, answering in the CLI's output format, with issues, PRs, diffs and labels in a state folder and every call logged"
+    },
+    {
+      "name": "issue-tracker config",
+      "from": ["I5"],
+      "actions": [
+        { "name": "read the tracker and its command-line tool, PR request surface, external author definition and label mapping", "writes": false, "how": "agent reads the config files in the repository, at paths given as a run parameter" }
+      ],
+      "capabilities": [
+        "names the command-line tool that reaches the tracker",
+        "says whether external PRs are triaged",
+        "may be missing the label mapping, in which case the user is told to run /setup-matt-pocock-skills"
+      ],
+      "fake": "a folder holding the config files, with variants for PRs in scope, PRs out of scope and no label mapping"
+    },
+    {
+      "name": "agent brief reference (AGENT-BRIEF.md)",
+      "from": ["I10"],
+      "actions": [
+        { "name": "read how to write an agent brief", "writes": false, "how": "agent reads the file, at a path given as a run parameter, before writing a brief" }
+      ],
+      "capabilities": ["sits beside the skill file and is maintained there; its contents are not among the files given with the source"],
+      "fake": "a folder holding a stand-in file"
+    },
+    {
+      "name": "out-of-scope reference (OUT-OF-SCOPE.md)",
+      "from": ["I11"],
+      "actions": [
+        { "name": "read how the .out-of-scope/ knowledge base works", "writes": false, "how": "agent reads the file, at a path given as a run parameter, before checking or writing the knowledge base" }
+      ],
+      "capabilities": ["sits beside the skill file and is maintained there; its contents are not among the files given with the source"],
+      "fake": "a folder holding a stand-in file"
+    },
+    {
+      "name": "setup skill (/setup-matt-pocock-skills)",
+      "from": ["I25"],
+      "actions": [],
+      "capabilities": ["run by the user, not by the run: the run only tells the user to run it when the label mapping is missing"],
+      "fake": "none needed: the test reads the message to the user"
+    },
+    {
+      "name": "codebase",
+      "from": ["I43"],
+      "actions": [
+        { "name": "explore the code, domain glossary and ADRs", "writes": false, "how": "agent with file and search tools on the repository named by a parameter" },
+        { "name": "reproduce a bug", "writes": false, "how": "agent runs the reporter's steps in a throwaway copy of the repository" },
+        { "name": "check out a PR and run its tests or commands", "writes": false, "how": "agent checks out the PR in a throwaway copy of the repository" },
+        { "name": "update GLOSSARY.md and ADRs", "writes": true, "step": "I58", "how": "agent edits the files in the working copy as decisions land during grilling, without committing or pushing, and tells the maintainer which files changed" }
+      ],
+      "capabilities": [
+        "has a domain glossary and ADRs, which may cover the area or not",
+        "may already implement the requested behaviour"
+      ],
+      "fake": "a plain git repository with source, tests, GLOSSARY.md and ADRs, with a branch for a PR's diff"
+    },
+    {
+      "name": ".out-of-scope/ knowledge base",
+      "from": ["I47"],
+      "actions": [
+        { "name": "read .out-of-scope/*.md for a resembling prior rejection", "writes": false, "how": "agent reads the files in the repository" },
+        { "name": "record a rejected enhancement", "writes": true, "step": "I64", "how": "agent writes the checked file under .out-of-scope/ in the working copy, without committing or pushing, before posting the comment that links to it; tells the maintainer the file changed and that the link resolves only once it is pushed" },
+        { "name": "record a rejected enhancement on a quick override to wontfix", "writes": true, "step": "I70", "how": "agent writes the checked file under .out-of-scope/ in the working copy after the maintainer's go-ahead, without committing or pushing; tells the maintainer the file changed and that the link resolves only once it is pushed" }
+      ],
+      "capabilities": [
+        "written only for rejected enhancements, never for already-implemented requests or bugs",
+        "a link to a new file resolves on the tracker only after the maintainer pushes it"
+      ],
+      "fake": "a .out-of-scope/ folder of markdown files inside the fake git repository"
+    },
+    {
+      "name": "grilling and domain-modeling skills",
+      "from": ["I56"],
+      "actions": [
+        { "name": "load both skills to grill the request", "writes": false, "how": "agent calls the Skill tool for \"grilling\" and \"domain-modeling\"; the maintainer answers live in the session" }
+      ],
+      "capabilities": ["available to the agent through the Skill tool; their instructions are not among the files given with the source"],
+      "fake": "two short stand-in skill files in a folder, with scripted maintainer answers"
+    }
+  ],
+  "questions": []
+}

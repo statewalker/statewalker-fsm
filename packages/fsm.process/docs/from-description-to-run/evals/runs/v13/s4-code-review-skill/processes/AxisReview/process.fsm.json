@@ -1,0 +1,294 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff along one axis alone, its part of the parent's side-by-side report.",
+  "outcome": "The run's shared data holds the axis's report.",
+  "roles": [
+    "Standards sub-agent",
+    "Spec sub-agent"
+  ],
+  "inputs": {
+    "variables": [
+      {
+        "name": "axis",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "standards",
+            "spec"
+          ]
+        }
+      },
+      {
+        "name": "repository",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "diffCommand",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "commits",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "standardsFiles",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "spec",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "reportWordLimit",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ]
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "report.md",
+        "description": "The axis's report."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "ReviewRoute"
+    ],
+    [
+      "ReviewRoute",
+      "standardsAxis",
+      "StandardsReview"
+    ],
+    [
+      "ReviewRoute",
+      "specAxis",
+      "SpecReview"
+    ],
+    [
+      "StandardsReview",
+      "drafted",
+      "ReviewPublish"
+    ],
+    [
+      "StandardsReview",
+      "revise",
+      "StandardsReview"
+    ],
+    [
+      "StandardsReview",
+      "failed",
+      ""
+    ],
+    [
+      "StandardsReview",
+      "checkFailed",
+      ""
+    ],
+    [
+      "StandardsReview",
+      "timedOut",
+      ""
+    ],
+    [
+      "SpecReview",
+      "drafted",
+      "ReviewPublish"
+    ],
+    [
+      "SpecReview",
+      "revise",
+      "SpecReview"
+    ],
+    [
+      "SpecReview",
+      "failed",
+      ""
+    ],
+    [
+      "SpecReview",
+      "checkFailed",
+      ""
+    ],
+    [
+      "SpecReview",
+      "timedOut",
+      ""
+    ],
+    [
+      "ReviewPublish",
+      "reviewed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "ReviewRoute",
+      "description": "Route the review to the sub-agent of its axis.",
+      "outcome": "The sub-agent of the axis named by the parameter reviews the diff.",
+      "events": [
+        {
+          "event": "standardsAxis",
+          "description": "The decision read the Standards axis.",
+          "when": "params.axis == \"standards\""
+        },
+        {
+          "event": "specAxis",
+          "description": "The decision read the Spec axis.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "StandardsReview",
+      "description": "Report where the diff violates a documented standard or shows a baseline smell.",
+      "outcome": "report.md, under reportWordLimit words, cites the file with the rule for each violation, names each smell with its hunk, and marks hard violations apart from judgement calls.",
+      "roles": [
+        "Standards sub-agent"
+      ],
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "drafted"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The Standards sub-agent's report passed the check.",
+          "when": "has(outputs.event) && outputs.event == \"drafted\" && \"report.md\" in files && trim(files[\"report.md\"]) != \"\" && size(join(lines(files[\"report.md\"]), \" \").split(\" \").filter(w, w.matches(\"[A-Za-z0-9]\"))) < params.reportWordLimit",
+          "message": "The answer needs: event set to drafted; report.md with some text (say so when there is no finding); fewer words than reportWordLimit, quoted hunks counted."
+        }
+      ]
+    },
+    {
+      "key": "SpecReview",
+      "description": "Report requirements missing or partial, behaviour that wasn't asked for, and requirements whose implementation looks wrong.",
+      "outcome": "report.md, under reportWordLimit words, reports the three kinds of finding, quoting the spec line for each.",
+      "roles": [
+        "Spec sub-agent"
+      ],
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "drafted"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The Spec sub-agent's report passed the check.",
+          "when": "has(outputs.event) && outputs.event == \"drafted\" && \"report.md\" in files && trim(files[\"report.md\"]) != \"\" && size(join(lines(files[\"report.md\"]), \" \").split(\" \").filter(w, w.matches(\"[A-Za-z0-9]\"))) < params.reportWordLimit",
+          "message": "The answer needs: event set to drafted; report.md with some text (say so when there is no finding); fewer words than reportWordLimit, quoted spec lines counted."
+        }
+      ]
+    },
+    {
+      "key": "ReviewPublish",
+      "description": "Hand the report to the parent through the run's shared data.",
+      "outcome": "The shared data holds the report under its axis's name.",
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "axis"
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "params.axis + \"-report.md\"",
+          "content": "files[\"report.md\"]",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The handler wrote the report to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
