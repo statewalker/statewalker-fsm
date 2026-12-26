@@ -136,7 +136,7 @@ sexpect "static: data flow over a composite the pruning cut off (no TypeError)" 
 n=$((n + 1)); if ! node "$scripts/static.mjs" "$tmp/p" 2>&1 | grep -q TypeError; then echo "ok      and no crash"; else echo "FAIL  dataflow crashes on a pruned composite"; fails=$((fails + 1)); fi
 # --paths (smoke.mjs generatePaths): a generated path per end, uncovered decision branch and loop through a person
 fresh p "$P"; n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1); st=$?
-if [ $st -eq 0 ] && grep -q "^paths: 11 generated for PurchaseRequest (11 pass, 0 fail), 1 not generated; ends 2/2, decision branches 13/13" <<<"$out" \
+if [ $st -eq 0 ] && grep -q "^paths: 13 generated for PurchaseRequest (13 pass, 0 fail), 1 not generated; ends 2/2, decision branches 15/15" <<<"$out" \
   && [ -f "$tmp/p/paths/gen-ordered-1.json" ] && [ -f "$tmp/p/paths/gen-rejected-5.json" ] && ! grep -qE "^  (FAIL|WRITTEN)" <<<"$out"; then echo "ok    --paths: purchase, every end and decision branch a generated path, each passing"
 else echo "FAIL  --paths on purchase: exit $st"; grep -E "^paths|^  " <<<"$out" | sed 's/^/        /' | head -16; fails=$((fails + 1)); fi
 n=$((n + 1)); if grep -q "loop AnswerQuestion:submitted ManagerReview:sendBack (ordered, 6 steps" <<<"$out" && grep -q "not generated loop FinanceReview:reask" <<<"$out"; then echo "ok    --paths: a send-back taken once then accepted; an unsolvable re-ask named"
@@ -145,11 +145,41 @@ cp -r "$tmp/p/paths" "$tmp/p-gen1"; bash "$scripts/check.sh" --static --paths "$
 hand_same=1; for f in "$P"/paths/*.json; do cmp -s "$f" "$tmp/p/paths/$(basename "$f")" || hand_same=; done
 n=$((n + 1)); if diff -r "$tmp/p-gen1" "$tmp/p/paths" >/dev/null && [ -n "$hand_same" ]; then echo "ok    --paths: byte-identical on a second run, hand paths untouched"
 else echo "FAIL  --paths not reproducible"; diff -r "$tmp/p-gen1" "$tmp/p/paths" | head -8 | sed 's/^/        /'; fails=$((fails + 1)); fi
+# regressions from the evaluation of an alternative library:
+# (1) a rule taking its event both by a decline and by an answer (`status == "declined" || value.decision == "reject"`)
+# is two branches, each a path of its own: the decline, and an answer that satisfies the other side
+n=$((n + 1)); if grep -q "PASS paths/gen-.*branch ManagerReview:rejected (declined)" <<<"$out" && grep -q "PASS paths/gen-.*branch ManagerReview:rejected (answered)" <<<"$out" \
+  && grep -q "PASS paths/gen-.*branch FinanceReview:rejected (answered)" <<<"$out" \
+  && node -e 'const fs=require("fs"),d=process.argv[1];const ps=fs.readdirSync(d).filter(f=>f.startsWith("gen-")).map(f=>require(d+"/"+f));
+    const by=(id,t)=>ps.some(p=>p.route.includes(id[0].toUpperCase()+id.slice(1)+":rejected")&&p.answers.some(a=>a.request===id&&t(a)));
+    process.exit(["managerReview","financeReview"].every(id=>by(id,a=>a.decline)&&by(id,a=>a.value?.decision==="reject"))?0:1)' "$tmp/p/paths"
+then echo "ok    --paths: a decline-or-answer rule gets both a decline path and an answer (decision reject) path"
+else echo "FAIL  --paths: decline-or-answer branches"; grep -E "rejected" <<<"$out" | sed 's/^/        /'; fails=$((fails + 1)); fi
+# (2) a generated path pins its own route: the visits its walk made and the variables its decisions read (CheckAmount's
+# vars.request.amount), so no AMBIGUOUS line names a generated path (a hand path of the same end passed its checks)
+n=$((n + 1)); if node -e 'const fs=require("fs"),d=process.argv[1];const ps=fs.readdirSync(d).filter(f=>f.startsWith("gen-")).map(f=>[f,require(d+"/"+f)]);
+    const bad=ps.filter(([f,p])=>!p.visits||!Object.keys(p.visits).length||(p.route.some(r=>r.startsWith("CheckAmount:"))&&typeof p.vars?.["request.amount"]!=="number"));
+    if(bad.length){console.log(bad.map(([f])=>f).join(" "));process.exit(1)}' "$tmp/p/paths"
+then echo "ok    --paths: each generated path has the visits of its walk and the variables its decisions read"
+else echo "FAIL  --paths: generated paths without visits or vars"; fails=$((fails + 1)); fi
+n=$((n + 1)); out2=$(bash "$scripts/check.sh" "$tmp/p" 2>&1); st=$?
+if [ $st -eq 0 ] && [ "$(grep -c '^PASS ' <<<"$out2")" = 19 ] && ! grep -q "^AMBIGUOUS" <<<"$out2"; then echo "ok    check.sh: hand and generated paths all pass, none AMBIGUOUS"
+else echo "FAIL  check.sh with generated paths: exit $st"; grep -vE "^PASS" <<<"$out2" | grep -E "^(FAIL|NOT|REFUSED|AMBIGUOUS)" | sed 's/^/        /' | head -8; fails=$((fails + 1)); fi
+# (3) the flags in any position (check.sh <work> --static ran agent "--static" and hung), an unknown --flag a usage error
+n=$((n + 1)); out2=$(timeout 120 bash "$scripts/check.sh" "$tmp/p" --static 2>&1); st=$?
+if [ $st -eq 0 ] && grep -q "^static: ok" <<<"$out2"; then echo "ok    check.sh <work> --static (the flag after the folder)"; else echo "FAIL  check.sh <work> --static: exit $st"; sed 's/^/        /' <<<"$out2" | tail -4; fails=$((fails + 1)); fi
+n=$((n + 1)); out2=$(timeout 120 bash "$scripts/check.sh" "$tmp/p" --mapping 2>&1); st=$?
+if [ $st -eq 0 ] && grep -q "^MAPPING.md: ok" <<<"$out2"; then echo "ok    check.sh <work> --mapping"; else echo "FAIL  check.sh <work> --mapping: exit $st"; sed 's/^/        /' <<<"$out2" | tail -4; fails=$((fails + 1)); fi
+for args in "$tmp/p --bogus" "--bogus $tmp/p" "$tmp/p scripted blank-answers --x" "$tmp/p --static --routes" "--static"; do
+  n=$((n + 1)); out2=$(timeout 30 bash "$scripts/check.sh" $args 2>&1); st=$?
+  if [ $st -eq 2 ] && grep -q "^usage: check.sh" <<<"$out2"; then echo "ok    check.sh ${args//$tmp\//}: a usage error (exit 2), no hang"
+  else echo "FAIL  check.sh ${args//$tmp\//}: exit $st (124: it hung)"; sed 's/^/        /' <<<"$out2" | tail -3; fails=$((fails + 1)); fi
+done
 # an approval ask with no schema of its own: the engine's (decision approve|reject, comment) is the one solved
 # (no hand paths: their answers are samples the walker would find the decision in)
 fresh p "$P"; rm -rf "$tmp/p/paths"; edit "$tmp/p/$PR" 'delete leaf("FinanceReview").asks.financeReview.schema; for(const t of c.transitions) if(t[0]==="CheckAmount") t[2]="FinanceReview"'
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --smoke --paths "$tmp/p" 2>&1)
-if grep -q "^smoke: PASS" <<<"$out" && grep -q "decision branches 13/13" <<<"$out" && ! grep -q "takes approved" <<<"$out"; then echo "ok    an approval ask without a schema takes the engine's (smoke and --paths)"
+if grep -q "^smoke: PASS" <<<"$out" && grep -q "decision branches 15/15" <<<"$out" && ! grep -q "takes approved" <<<"$out"; then echo "ok    an approval ask without a schema takes the engine's (smoke and --paths)"
 else echo "FAIL  approval ask without a schema"; grep -E "^smoke|^paths|FinanceReview" <<<"$out" | sed 's/^/        /' | head -6; fails=$((fails + 1)); fi
 # an agent leaf whose acceptance rule is cross-field (B1/s5's Outline: sizes and items matched against the inputs): no
 # schema-minimal output takes it, the library's stand-in row does once filled from the route's inputs ({{inputs.…}})
@@ -170,7 +200,7 @@ cat > "$QS" <<'EOF'
 EOF
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1); st=$?
 gen=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).Quote.filter((r)=>r.when?.path)))' "$QS")
-if [ $st -eq 0 ] && grep -q "^paths: 11 generated for PurchaseRequest (11 pass, 0 fail), 1 not generated; ends 2/2, decision branches 13/13" <<<"$out" \
+if [ $st -eq 0 ] && grep -q "^paths: 13 generated for PurchaseRequest (13 pass, 0 fail), 1 not generated; ends 2/2, decision branches 15/15" <<<"$out" \
   && ! grep "not generated" <<<"$out" | grep -q Quote && grep -q '"item":"Delivery"' <<<"$gen" && ! grep -q '{{' <<<"$gen"; then
   echo "ok    --paths: a cross-field agent rule only a stand-in row meets, the row filled from the route's inputs"
 else echo "FAIL  --paths with a cross-field agent rule: exit $st"; grep -E "^paths|^  " <<<"$out" | sed 's/^/        /' | head -8; fails=$((fails + 1)); fi
@@ -192,6 +222,12 @@ if [ -d "$S2/processes" ]; then
   if grep -q "^paths: 14 generated for IncidentResponse (14 pass, 0 fail), 3 not generated; ends 3/3, decision branches 24/26" <<<"$out" && grep -q "not generated branch AcknowledgeOnCall:expired (a timer's event" <<<"$out" \
     && grep -q '"when": {' "$tmp/s2/processes/IncidentResponse/scripted/standins.json" && grep -c '"matches": "\^(gen-' "$tmp/s2/processes/IncidentResponse/scripted/standins.json" >/dev/null; then echo "ok    s2 --paths: every end and solvable branch, passing; timers named; rows gated beside the hand rows"
   else echo "FAIL  s2 --paths"; grep -E "^paths|^  " <<<"$out" | sed 's/^/        /' | head -24; fails=$((fails + 1)); fi
+  # the generated paths pin their routes: none is AMBIGUOUS against s2's hand paths (some hand paths, which give no
+  # visits, still pass on a generated path's trace: their own checks are too weak, which the hand files must fix)
+  [ -d "$S2/fixtures" ] && cp -r "$S2/fixtures" "$tmp/s2/"
+  n=$((n + 1)); out=$(bash "$scripts/check.sh" "$tmp/s2" 2>&1)
+  if ! grep -qE "^(FAIL|NOT ENDED|REFUSED) +gen-" <<<"$out" && grep -q "^PASS .*gen-" <<<"$out" && ! grep -qE "^AMBIGUOUS +gen-" <<<"$out"; then echo "ok    s2: generated paths pass and none is AMBIGUOUS"
+  else echo "FAIL  s2 generated paths in check.sh"; grep -E "^(FAIL|NOT|REFUSED|AMBIGUOUS)" <<<"$out" | sed 's/^/        /' | head -8; fails=$((fails + 1)); fi
 fi
 
 echo "$((n - fails)) of $n passed"

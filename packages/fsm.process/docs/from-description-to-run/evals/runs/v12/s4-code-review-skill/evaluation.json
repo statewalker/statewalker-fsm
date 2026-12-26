@@ -1,0 +1,45 @@
+{
+  "scenario": "s4-code-review-skill",
+  "iteration": "v12",
+  "scores": { "C1": 2, "C2": 0, "C3": 3, "C4": 2, "C5": 2, "C6": 3, "C7": 0, "C8": 2 },
+  "total": 14,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Formalize records the D5 data-scope warning on CodeReview/SpecSource (a composite inside the phase) as 'advisory, left for the owner' (RESULT.md, Contested checks), but the skill's static check counts that same warning as `ERROR VALID D5 (strict)` and refuses to generate or run any path ('paths: not generated (validate --strict fails: check.sh would not run the paths)'). check.sh also stops at 'VALIDATE FAILED'. So one warning that Formalize calls advisory turned off all path verification: no paths/, no scripted stand-ins, C2 and C7 at 0, though the chart runs (my real-agent run ended `reviewed`).",
+      "fix": "Make the two sides agree. Either (a) send a D5 on a composite inside a phase back to Detail with a concrete fix ('flatten the composite: its states become the parent's'): in formalize/processes/Formalize/triggers/formalize.ts scopeRouting, the `along` branch should not be recorded as left when it is the only problem; or (b) in .claude/skills/fsm-process-from-description/scripts/static.mjs (lines 214 and 221) and check.sh line 91, run validate without --strict for the path gate, so data-scope warnings do not block generating and running paths."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The export has no paths/ and no processes/*/scripted/ stand-ins. The Paths stage only wrote processes/cases.json (history steps 55-58: WriteCases, CheckCases). So none of the seven ends or loops the expectations list was ever run: reviewed, bad ref, empty diff, declined fixed point, setupNeeded, no spec (Spec child skipped), AskSpec/ReadSpec loop. Formalize still ended `formalized` with verified=true.",
+      "fix": "In formalize/processes/Formalize/triggers/formalize.ts (the Verify/Outcome check), refuse `verified` while `paths: not generated` stands, and route it to Paths or back to Detail. Paths (formalize/processes/Paths) should write at least the happy path and one path per end by hand when the generator cannot."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Detail's WritePhase grouped FindSpec, AskSpec and ReadSpec under SpecSource, which shares only specPlace and specNote inside while 6 cells cross it (commits, request, specPath, repository, issueTracker in; spec, specMissing out). PinChange passes the same check. The send-back Validate made (step 45) was about PinFixedPoint, not the grouping.",
+      "fix": "formalize/processes/Detail/prompts/WritePhase.md: add the D5 test before a composite is drawn (inside cells must outnumber those crossing it, else keep the states flat in the parent), with this case as the example."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Agent tiers are mostly inherited from the root (normal/medium): Aggregate copies two reports and counts findings, and FindSpec runs a fixed search order. Both fit small/low. CheckTracker, PinFixedPoint, CaptureDiff and ReadSpec are small/low, which fits.",
+      "fix": "formalize/processes/Detail/prompts/WritePhase.md: give each agent state an explicit tier and effort, not the root's by default; copying and counting is small/low."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "check.sh --cases reports `RULE NO CASE` for CaptureDiff `captured`, CaptureDiff `notReviewed` and StandardsReview `drafted`, yet the real-agent run reached both `captured` and `drafted`. The generator does not combine three outputs (fixedPointResolves, diffEmpty, commits), and Formalize gave no case in cases.json for CaptureDiff.",
+      "fix": "In .claude/skills/fsm-process-from-description/scripts/cases.mjs, build cases from the rule's conjuncts (all true together), not one field at a time. Or have Formalize's Paths/WriteCases add a case for every `RULE NO CASE` line."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The expectations say 'asking for a missing fixed point is ... ask'. They do not say whether a declined fixed point must end `notReviewed` or be asked again. The library ends it `notReviewed`, which is reasonable.",
+      "fix": "State the expected end for a declined fixed point in expectations.md."
+    }
+  ]
+}
