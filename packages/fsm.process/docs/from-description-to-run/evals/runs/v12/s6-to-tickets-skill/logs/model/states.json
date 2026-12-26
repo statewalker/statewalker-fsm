@@ -1,0 +1,131 @@
+{
+  "states": [
+    {
+      "id": "CheckSetup",
+      "process": "to tickets",
+      "from": ["I7"],
+      "kind": "decision",
+      "description": "Route on whether the issue tracker and the triage label vocabulary were provided.",
+      "holds": { "label": "requested", "facts": [] },
+      "outcome": "tracker and triageLabels are both provided, or at least one of them is not.",
+      "reads": ["tracker", "triageLabels"],
+      "next": [
+        { "when": "tracker and triageLabels are both provided", "to": "GatherContext" },
+        { "when": "tracker or triageLabels is not provided", "to": "TellSetup" }
+      ]
+    },
+    {
+      "id": "TellSetup",
+      "process": "to tickets",
+      "from": ["I8"],
+      "kind": "code",
+      "description": "Tell the user to run `/setup-matt-pocock-skills`.",
+      "holds": { "label": "setupMissing", "facts": ["tracker or triageLabels is not provided"] },
+      "outcome": "message tells the user to run `/setup-matt-pocock-skills`.",
+      "next": [{ "when": "the message is given", "to": "setupMissing" }]
+    },
+    {
+      "id": "GatherContext",
+      "process": "to tickets",
+      "from": ["I11", "I12", "I14"],
+      "kind": "agent",
+      "role": "ticket writer",
+      "description": "Gather the plan, spec or conversation to break down; when the user passed a reference, fetch it and read its full body and comments.",
+      "holds": { "label": "setupProvided", "facts": ["tracker and triageLabels are both provided"] },
+      "outcome": "context.md holds what the conversation context says of the work; when the user passed a reference (a spec path, an issue number or URL), context.md also holds its full body and comments.",
+      "next": [{ "when": "the context is gathered", "to": "ExploreCodebase" }]
+    },
+    {
+      "id": "ExploreCodebase",
+      "process": "to tickets",
+      "from": ["I15", "I16", "I19"],
+      "kind": "agent",
+      "role": "ticket writer",
+      "description": "Judge from the conversation context whether the codebase has already been explored; if the context shows no exploration, explore it. Look for opportunities to prefactor the code to make the implementation easier.",
+      "holds": { "label": "contextGathered", "facts": ["context.md holds what the conversation context says of the work"] },
+      "outcome": "exploration.md describes the current state of the code, the project's domain glossary vocabulary and the ADRs in the area touched (taken from the conversation context when it shows the codebase was already explored), and lists the prefactoring opportunities found (possibly none).",
+      "next": [{ "when": "the exploration is written", "to": "DraftTickets" }]
+    },
+    {
+      "id": "DraftTickets",
+      "process": "to tickets",
+      "from": ["I1", "I21", "I26", "I28", "I30", "I31", "I32", "I34", "I35"],
+      "kind": "agent",
+      "role": "ticket writer",
+      "description": "Break the work into tracer-bullet tickets with their blocking edges, prefactoring first; sequence a wide refactor as expand, migrate batches and contract; on a return from the user, revise the breakdown to their answers.",
+      "holds": { "label": "explored", "facts": ["exploration.md describes the current state of the code and lists the prefactoring opportunities found"] },
+      "outcome": "breakdown.json lists the tickets, each with its title, what it delivers and the tickets that block it (possibly none); each is a vertical slice through every layer, demoable or verifiable on its own and sized to fit in a single fresh context window, with any prefactoring first; when the work holds a wide refactor, it is instead an expand ticket, one migrate ticket per batch blocked by the expand, and a contract ticket blocked by every migrate batch; when the batches can't stay green alone, they share an integration branch and all block a final integrate-and-verify ticket.",
+      "next": [
+        { "when": "every ticket has its title, what it delivers and its blocking edges, and every migrate batch of a wide refactor has its own ticket", "to": "ReviewBreakdown" },
+        { "when": "a ticket misses its title, what it delivers or its blocking edges, or a migrate batch has no ticket of its own", "to": "DraftTickets" }
+      ]
+    },
+    {
+      "id": "ReviewBreakdown",
+      "process": "to tickets",
+      "from": ["I36", "I38", "I39", "I40", "I41", "I42"],
+      "kind": "person",
+      "role": "user",
+      "description": "Read the proposed breakdown, a numbered list showing each ticket's title, blocked by and what it delivers; answer whether the granularity feels right, the blocking edges are correct and any tickets should be merged or split further; approve it or ask for changes.",
+      "holds": { "label": "proposed", "facts": ["breakdown.json lists the tickets, each with its title, what it delivers and the tickets that block it"] },
+      "outcome": "verdict is approved, changes or declined; feedback holds the user's answers when they gave any.",
+      "next": [
+        { "when": "approved", "to": "ChooseTracker" },
+        { "when": "changes asked", "to": "DraftTickets" },
+        { "when": "declined", "to": "notApproved" }
+      ]
+    },
+    {
+      "id": "ChooseTracker",
+      "process": "to tickets",
+      "from": ["I45"],
+      "kind": "decision",
+      "description": "Route on the kind of the configured tracker: local files or a real issue tracker.",
+      "holds": { "label": "approved", "facts": ["verdict is approved"] },
+      "outcome": "tracker is local files or a real issue tracker (GitHub, Linear, …).",
+      "reads": ["tracker"],
+      "next": [
+        { "when": "tracker is local files", "to": "WriteTicketFiles" },
+        { "when": "tracker is a real issue tracker", "to": "PublishIssues" }
+      ]
+    },
+    {
+      "id": "WriteTicketFiles",
+      "process": "to tickets",
+      "from": ["I44", "I46", "I66"],
+      "kind": "agent",
+      "role": "ticket writer",
+      "description": "Write one file per approved ticket from the local ticket template, numbered from 01 in dependency order (blockers first), in the repository worked on; derive the feature slug, a short kebab-case name, from the plan or spec title, or from the feature's subject when the source is only a conversation.",
+      "holds": { "label": "approvedForLocalFiles", "facts": ["verdict is approved", "tracker is local files"] },
+      "outcome": ".scratch/<feature-slug>/issues/ in the repository holds one file <NN>-<slug>.md per approved ticket, numbered from 01 with blockers first, each with its title, What to build, Blocked by (the numbers/titles it depends on, or \"None (can start immediately)\"), Status ready-for-agent and acceptance criteria; no specific file paths or code snippets, except, when a prototype produced a snippet that encodes a decision more precisely than prose can, its decision-rich parts with a note that it came from a prototype.",
+      "next": [{ "when": "every approved ticket has its file", "to": "published" }]
+    },
+    {
+      "id": "PublishIssues",
+      "process": "to tickets",
+      "from": ["I44", "I49", "I50", "I51", "I52", "I66"],
+      "kind": "agent",
+      "role": "ticket writer",
+      "description": "Publish one issue per approved ticket from the issue template, with the command-line tool the tracker doc names, in dependency order (blockers first), with its blocking edges and triage label, and as a sub-issue when the source was an existing issue; do not close or modify any parent issue beyond that sub-issue link.",
+      "holds": { "label": "approvedForIssueTracker", "facts": ["verdict is approved", "tracker is a real issue tracker"] },
+      "outcome": "published.json lists one issue identifier per approved ticket, blockers first; each issue holds What to build and acceptance criteria, and its blocking edges as the platform's native blocking relationship where it has one, otherwise as Blocked by naming the blocking issues; each carries the ready-for-agent label unless instructed otherwise; when the source was an existing issue, each is its sub-issue and refers to it as Parent; no parent issue was closed, or modified beyond the sub-issue link; no specific file paths or code snippets, except, when a prototype produced a snippet that encodes a decision more precisely than prose can, its decision-rich parts with a note that it came from a prototype.",
+      "next": [{ "when": "every approved ticket has its issue", "to": "published" }]
+    }
+  ],
+  "ends": [
+    { "name": "published", "from": ["I68"], "requires": "verdict is approved and every approved ticket is published to the configured tracker, as its own file or its own issue" },
+    { "name": "setupMissing", "from": ["I69"], "requires": "tracker or triageLabels is not provided and message tells the user to run `/setup-matt-pocock-skills`" },
+    { "name": "notApproved", "from": ["I42"], "requires": "verdict is declined and no ticket was published" }
+  ],
+  "loops": [
+    { "from": "DraftTickets", "back": "DraftTickets", "bound": 3, "item": "I32" },
+    { "from": "ReviewBreakdown", "back": "DraftTickets", "bound": null, "item": "I42" }
+  ],
+  "conflicts": [
+    { "items": ["I22", "I28"], "note": "Every slice is vertical, but a wide refactor is not forced into one: the exception (I28) wins for a wide refactor, which is sequenced as expand, migrate, contract." },
+    { "items": ["I33", "I35"], "note": "CI stays green batch to batch, but when the batches can't stay green alone green is promised only at the final integrate-and-verify ticket: the more specific I35 wins there." },
+    { "items": ["I54", "I51"], "note": "No parent issue is modified, yet each ticket is made a sub-issue of the source issue, which links it to that parent: the more specific I51 wins for the sub-issue link only; the parent is otherwise neither closed nor modified." },
+    { "items": ["I65", "I66"], "note": "Tickets avoid code snippets, except a prototype's snippet that encodes a decision more precisely than prose can: the exception (I66) wins for it, trimmed to its decision-rich parts." }
+  ],
+  "questions": []
+}

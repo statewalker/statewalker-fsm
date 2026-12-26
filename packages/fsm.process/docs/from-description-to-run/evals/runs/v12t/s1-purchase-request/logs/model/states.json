@@ -1,0 +1,140 @@
+{
+  "states": [
+    {
+      "id": "FillIn",
+      "process": "purchase request handling",
+      "from": ["I3"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Fill in what to buy, why, and how much it costs in euros.",
+      "holds": { "label": "new", "facts": [] },
+      "outcome": "The request states what to buy, why, and the cost in euros.",
+      "next": [
+        { "when": "filled in", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "ManagerReview",
+      "process": "purchase request handling",
+      "from": ["I6", "I7"],
+      "kind": "person",
+      "role": "manager",
+      "description": "Review the request: approve it, reject it, or send it back to the requester with a question.",
+      "holds": {
+        "label": "submitted",
+        "facts": [
+          "the request states what to buy, why, and the cost in euros",
+          "when the request was sent back, it differs from the one that was sent back"
+        ]
+      },
+      "outcome": "The manager's verdict is approve, reject or sendBack; when it is sendBack, the manager's question is recorded.",
+      "next": [
+        { "when": "approved", "to": "CheckAmount" },
+        { "when": "sent back with a question", "to": "AnswerQuestion" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "AnswerQuestion",
+      "process": "purchase request handling",
+      "from": ["I9"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Answer the manager's question by editing the request; any edit is enough, and an unchanged request stays with the requester.",
+      "holds": {
+        "label": "sentBack",
+        "facts": [
+          "the request states what to buy, why, and the cost in euros",
+          "the manager's question is recorded"
+        ]
+      },
+      "outcome": "The request the requester gave back states what to buy, why, and the cost in euros, and differs from the one that was sent back.",
+      "next": [
+        { "when": "edited request given back", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "CheckAmount",
+      "process": "purchase request handling",
+      "from": ["I11"],
+      "kind": "decision",
+      "description": "Route the request on its amount: to finance when it is above 1000 euros, else to ordering.",
+      "holds": {
+        "label": "managerApproved",
+        "facts": [
+          "the request states what to buy, why, and the cost in euros",
+          "the manager's verdict is approve"
+        ]
+      },
+      "outcome": "The request's cost in euros is compared with 1000: above 1000 goes to finance, 1000 or less goes to ordering.",
+      "reads": ["the request's cost in euros", "the threshold of 1000 euros"],
+      "next": [
+        { "when": "the cost is above 1000 euros", "to": "FinanceReview" },
+        { "when": "the cost is 1000 euros or less", "to": "Order" }
+      ]
+    },
+    {
+      "id": "FinanceReview",
+      "process": "purchase request handling",
+      "from": ["I13", "I14"],
+      "kind": "person",
+      "role": "finance team",
+      "description": "Approve or reject the request; it cannot be sent back.",
+      "holds": {
+        "label": "awaitingFinance",
+        "facts": [
+          "the request states what to buy, why, and the cost in euros",
+          "the manager's verdict is approve",
+          "the cost is above 1000 euros"
+        ]
+      },
+      "outcome": "The finance team's verdict is approve or reject.",
+      "next": [
+        { "when": "approved", "to": "Order" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "Order",
+      "process": "purchase request handling",
+      "from": ["I15", "I17"],
+      "kind": "person",
+      "role": "orderer",
+      "description": "Order the approved request and record the order number.",
+      "holds": {
+        "label": "approved",
+        "facts": [
+          "the request states what to buy, why, and the cost in euros",
+          "the manager's verdict is approve",
+          "when the cost is above 1000 euros, the finance team's verdict is approve"
+        ]
+      },
+      "outcome": "The order number is recorded.",
+      "next": [
+        { "when": "ordered", "to": "ordered" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    }
+  ],
+  "ends": [
+    {
+      "name": "ordered",
+      "from": ["I19"],
+      "requires": "The order number is recorded, the manager's verdict is approve and, when the cost is above 1000 euros, the finance team's verdict is approve."
+    },
+    {
+      "name": "rejected",
+      "from": ["I20"],
+      "requires": "The request was rejected or declined by the requester, the manager, the finance team or the orderer, and no order number is recorded."
+    }
+  ],
+  "loops": [
+    { "from": "ManagerReview", "back": "AnswerQuestion", "bound": null, "item": "I10" }
+  ],
+  "conflicts": [],
+  "questions": []
+}

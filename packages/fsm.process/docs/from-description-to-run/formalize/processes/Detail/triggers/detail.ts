@@ -1,7 +1,7 @@
 // Detail's triggers: the phase's check (its events' lint over its slice of the model, its contract against the plan,
 // the harness's validator output against its residue), bounded like every agent stage.
 import { observe } from "@statewalker/fsm.process/triggers";
-import { eventProblems, chartProblems, DATA_SCOPE, ENGINE_EVENTS } from "../lib/checks.ts";
+import { eventProblems, chartProblems, agentEventProblems, DATA_SCOPE, ENGINE_EVENTS } from "../lib/checks.ts";
 
 const ENGINE_EXITS = [...ENGINE_EVENTS, "checkFailed"];
 const exitsOf = (c: any): string[] => [...new Set(list(c?.transitions).filter((t) => t?.[2] === "" && t?.[0] !== "").map((t) => String(t[1])))];
@@ -55,6 +55,34 @@ function phaseProblems(frag: any, context: any): string[] {
   return problems;
 }
 
+// v1.3 (v12/s3: ResolveItem offered five events, two claimable): the phase's agent leaves, for agentEventProblems.
+function agentLeaves(fragment: any) {
+  const out: { state: string; agent: boolean; table: any[] | null; eventEnum?: string[] }[] = [];
+  const walk = (s: any) => {
+    const kids = list(s?.states);
+    if (!kids.length && s?.agent) {
+      const ev = list(s?.outputs?.variables).find((v: any) => v?.name === "event");
+      out.push({ state: String(s.key), agent: true, table: Array.isArray(s?.events) ? s.events : null, ...(Array.isArray(ev?.schema?.enum) ? { eventEnum: ev.schema.enum.map(String) } : {}) });
+    }
+    kids.forEach(walk);
+  };
+  walk(fragment?.state ?? fragment);
+  return out;
+}
+// v1.3 (v12/s4: SpecSource, a composite hiding nothing, left as an advisory): a D5 on a composite inside the phase
+// is this phase's to fix before it is published, with the fix named; a D5 on the phase itself is the plan's.
+function innerD5(validate: string, harness: string, onePhase: boolean): string[] {
+  const out: string[] = [];
+  for (const line of validate.split("\n")) {
+    const m = /^warning D5 (\S+) (\S+):/.exec(line);
+    if (!m) continue;
+    const depth = m[2].split("/").length;
+    if (m[1] !== harness || depth < (onePhase ? 2 : 3)) continue;
+    const composite = m[2].split("/").pop();
+    out.push(`${line.slice(0, 400)}: flatten ${composite} into its parent (its states take its place), or declare in ${composite}'s cells the cells its children share; draw a composite only where what its states share inside outweighs what crosses it`);
+  }
+  return out;
+}
 export const WritePhase = observe(
   { watch: ["file:/phase.json", "file:/events.json", "file:/residue.json", "file:/logs/validate.txt", "file:/model/model.json", "file:/context.json", "file:/plan.json", "var:written", "var:tries"] },
   (d) => {
@@ -72,6 +100,8 @@ export const WritePhase = observe(
       // v1.2: a data-scope warning is advisory, and the harness's root is no composite of the library: the merged
       // library's Validate routes them (Merge declares the crossing cells, Plan regroups a phase).
       ...chartProblems(text(d.get("file:/logs/validate.txt")), [harness, ...children], local).filter((p) => !p.startsWith(`advisory: ${DATA_SCOPE}`)).map((p) => p.replace(/out\/logs\/validate\.txt/g, "logs/validate.txt").replace(/out\/logs\/residue\.json/g, "residue.json").replace(/validate out\/processes after writing it/, "run node tools/harness.mjs <fsmCli> after writing it")),
+      ...innerD5(text(d.get("file:/logs/validate.txt")), harness, !!context?.onePhase),
+      ...agentEventProblems(agentLeaves(frag)),
       ...(list(d.get("var:written")).length ? [] : ["written lists no file"]),
     ];
     return bounded(problems, d.get("var:tries"), "listed");

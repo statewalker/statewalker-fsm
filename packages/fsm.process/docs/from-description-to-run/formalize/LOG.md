@@ -459,3 +459,54 @@ From `evals/runs/v1/s4-code-review-skill/evaluation.md` (12/24: three rounds los
   - `--mapping` is ok.
   - `scripted real-s1 real-s3` pass.
   - `cli validate --strict processes` is valid.
+
+## v1.3 (fixes from v12/s3 and v12/s4)
+
+From `evals/runs/v12/s3-triage-skill/evaluation.md` (15/24) and `evals/runs/v12/s4-code-review-skill/evaluation.md` (14/24). Both runs ended `formalized` with `verified` true, and the receiver's `check.sh <export>` could not run a single path: no `paths/`, no `processes/*/scripted/`, and in s3 the default run stopped at `LAYERS FAILED` while Check had said `static: ok`.
+
+- **The export carries the paths and the stand-ins** (cause 1). Check is an agent state, and an agent state keeps only the files it declares: v1.2's Check declared its logs alone, so the `out/paths/gen-*.json` and `scripted/standins.json` that `check.sh --static --paths out` wrote were dropped, and the players (`scripted/index.ts`, `lib/standins.ts`) were only ever written in the script's `.home/_paths` copy.
+  - Check now installs the players of every process with agent states in `out/` (`scripted/index.ts` playing each prompt's state, `standins.json`, `standins.gen.json`, `lib/standins.ts` copied from the skill), and declares the generated paths, `out/processes/*/scripted/*` and `lib/standins.ts` as outputs.
+  - Assemble copies everything the Paths child publishes into `out/`: the cases, the hand paths `out/paths/<name>.json` (never a `gen-*` one) and their stand-in rows. Build gives the next round the ones written before. Report exports `out/` as it stands, so all of it reaches the target.
+- **No `verified` with an end unproved** (cause 2). Verify needs a `PASS` line of the default run for every reachable end that is not the engine's (`static.json`'s `paths.ends`, else the root's ends, now in `chart-texts.json`), a happy end among them. An end none reaches goes to Paths (`toPaths`). The Paths child now writes, for each end Verify names, a hand path and the rows its agent states play (WriteCases.md "Ends to prove"; CheckCases asks for a path expecting each). After three rounds, or the same send-back over an unchanged library, the run ends `unverified`. The lines still standing are listed in `advisories` (any `roundsOut` now does this), so RESULT.md's `## Contested checks` names the unproved ends. A `not generated` line is only recorded once its end is proved by some passing path.
+- **Check runs what the receiver runs** (cause 3). Check's one Bash call on `out/` (the folder Report exports) runs `check.sh --static --paths out`, installs the players, then runs `check.sh out` with its default layers over every path of `out/paths/`. Both exit codes go to `out/logs/check/exits.txt`, and the summary is the static output followed by the default run's.
+  - Verify's verdict comes from those: static `ERROR` lines, generated paths failing and the default run's `ROUTE` lines go to the chart; `RULE` lines read as the static check's (`NO CASE` to Paths); a failing hand path goes to Paths; an exit code no line explains goes to the chart with the run's last lines.
+  - Report then runs the three commands on the export itself, `check.sh <target>`, `--static --paths <target>` and `--mapping <target>`, into `out/logs/export-check.txt` (also copied into the export). It quotes them under `## Export check` and names a non-zero one under `## Unverified`. Outcome is `formalized` only when all three exited 0.
+  - Tried on a copy of v12/s4's export: the static check exits 0 and the default run exits 1 (`ROUTE MODEL` lines, `LAYERS FAILED`). This is the disagreement the evaluator found, and Verify now sends it to the chart.
+- **Flat charts** (cause 4). Plan.md: each phase names its shared `cells` and its `outputs`, and no phase holds more than about twelve states. Validate's hierarchy lint refuses a merged root of more than twelve leaves with no composite and sends it to Plan (`toPlan`, with a reason saying to split the states into phases by the data they share). Merge keeps phases and stages as composites (`stageSeams`, unchanged).
+- **Composites that hide nothing** (cause 5). WritePhase.md applies the D5 test before any composite is drawn. Detail's own check refuses a D5 on a composite inside its phase, with the fix. Validate's `scopeRouting` sends a D5 on a composite inside a phase back to that phase's Detail, once per warning (`planFaults`), with "flatten it into its parent, or declare in its cells the cells its children share". It is recorded only if the same warning still stands after that attempt. A D5 on a phase still goes to Plan, and D1/D2/X still ride along or are recorded.
+- **Tiers** (cause 6). Every agent state sets its own `agent.tier` and `agent.effort`: small/low for lookups, extraction and checks with clear rules. The tier lint counts only a leaf's own pair (`chart-texts.json`'s `ownTier`, `ownEffort`); inherited ones no longer pass (WritePhase.md).
+- **Agent event lists** (cause 7). `agentEventProblems` (`lib/checks.ts`, both copies identical) runs in Detail's check and in Validate's lint:
+  - a rule accepting a claim that is no event of the table is refused (the engine's enum is the table's events, so the agent is never offered it);
+  - a declared `enum` other than the claims is refused;
+  - a table event offered while no rule accepts it as a claim is advisory (it may stand for an event fired on another claim, as `acceptedAsIs` on `sendBack`, contested with that reason).
+- **Paths:**
+  - New:
+    - `export-players` (cause 1): the generated paths, players and both exit codes in `out/`, and RESULT.md's `## Export check`.
+    - `end-unproved` (cause 2): an end the generator cannot reach is proved by a hand path from Paths.
+    - `end-never` (cause 2): the hand path never passes, so the run ends `unverified`.
+    - `receiver-layers` (cause 3): a route gap only the default run finds goes to the chart.
+    - `export-fails` (cause 3): verified, but a command on the export fails, so the run ends `unverified`.
+    - `flat-root-to-plan` (cause 4): thirteen states in one phase are sent to Plan, which splits them into two phases.
+    - `composite-d5-to-detail` (cause 5): a D5 on the stage composite goes to Detail, which declares the cell its children share.
+    - `agent-claims` (cause 7): Detail's check refuses a rule claiming an event its table lacks, and the fix claims `done`.
+  - Changed:
+    - `scope-warning-advisory`: its second warning is now a D2 on the root, which is still recorded. A D5 inside a phase is no longer advisory.
+    - `layers-validate`: counts Merge's visits, to stay unambiguous next to `composite-d5-to-detail`.
+  - Stand-ins:
+    - Formalize's Check writes the static output, the default run, `exits.txt`, `static.json`, the generated paths and the players.
+    - Report writes `export-check.txt`.
+    - Detail sets tiers per agent state.
+    - States has a long chain of checks.
+    - Paths writes a hand path and rows per asked end.
+- **Script changes this needs** (not made: `scripts/` belongs to another agent):
+  - `--paths` could install the players in the work folder itself, as it does in `.home/_paths`; Check's shell loop copies that code meanwhile.
+  - Verify reads these, so a format change there must be followed in `triggers/formalize.ts`:
+    - `static.json`'s `paths.ends`;
+    - the default run's `PASS <name> (<end>)` and `FAIL|NOT ENDED|REFUSED|AMBIGUOUS <name>` lines;
+    - `LAYERS FAILED`;
+    - the `ROUTE|RULE <KIND>` layer lines.
+- Checks:
+  - `check.sh .` passes 63 paths (55 before) and exits 0.
+  - `--mapping` is ok.
+  - `scripted real-s1 real-s3` pass.
+  - `cli validate --strict processes` is valid.

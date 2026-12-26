@@ -41,6 +41,20 @@ export async function WriteCases(call: Call, salvaging = false) {
   for (const [, , leaf, event] of asked.slice(skip ? 1 : 0))
     (cases[leaf] ??= []).some((c) => c.expect === event) || cases[leaf].push({ name: `the inputs ${event} needs`, forms: { head: { status: "answered", value: { days: 3 } } }, vars: { balance: 10 }, expect: event });
   await put(call, "/out/processes/cases.json", cases);
+  // v1.3: a hand path per end the brief lists, with the stand-in rows its agent states play (the sample's Leave).
+  const ends = [...brief.matchAll(/^- end `(\w+)`$/gm)].map((m) => m[1]);
+  const extra: string[] = [];
+  if (ends.length) {
+    const rows: Record<string, any[]> = JSON.parse((await read(call, "/out/processes/Leave/scripted/standins.json")) ?? "{}");
+    for (const e of ends) {
+      const p = `out/paths/${e}.json`;
+      await put(call, `/${p}`, { process: "Leave", expect: e, params: {}, route: ["Draft:done", `Review:${e}`], answers: [] });
+      (rows.Draft ??= []).some((r) => r?.when?.path?.matches === `^${e}$`) || rows.Draft.push({ when: { path: { matches: `^${e}$` } }, outputs: { event: "done" }, files: { "note.md": "Ann takes the report." } });
+      extra.push(p);
+    }
+    await put(call, "/out/processes/Leave/scripted/standins.json", rows);
+    extra.push("out/processes/Leave/scripted/standins.json");
+  }
   const chartFault = lines.includes(FAULT) && Number(call.inputs.round ?? 1) === 1 ? { rules: ["Review:done"], reason: "Leave's Review: the lead's form is never answered on this path.", fix: "Route Review:done to HeadApproval." } : undefined;
-  return { outputs: { written: ["out/processes/cases.json"], ...(chartFault ? { chartFault } : {}) }, summary: `${Object.keys(cases).length} leaves given cases.` };
+  return { outputs: { written: ["out/processes/cases.json", ...extra], ...(chartFault ? { chartFault } : {}) }, summary: `${Object.keys(cases).length} leaves given cases.` };
 }

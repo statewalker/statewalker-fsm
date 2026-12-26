@@ -1,0 +1,223 @@
+{
+  "states": [
+    {
+      "id": "CheckTracker",
+      "process": "two-axis code review",
+      "from": ["I14"],
+      "kind": "decision",
+      "description": "Route on whether the issue tracker was provided.",
+      "holds": { "label": "requested", "facts": ["request holds the user's words asking for a review"] },
+      "outcome": "The file at the path issueTracker (given at start, default docs/agents/issue-tracker.md) is read: the tracker is provided when a readable, non-empty file is there, not provided otherwise.",
+      "reads": ["issueTracker"],
+      "next": [
+        { "when": "the issue tracker was provided", "to": "PinFixedPoint" },
+        { "when": "the issue tracker was not provided", "to": "setupNeeded" }
+      ]
+    },
+    {
+      "id": "PinFixedPoint",
+      "process": "two-axis code review",
+      "from": ["I16"],
+      "kind": "agent",
+      "role": "orchestrator",
+      "description": "Take whatever the user said as the fixed point.",
+      "holds": { "label": "trackerProvided", "facts": ["a readable, non-empty file is at the path issueTracker"] },
+      "outcome": "fixedPoint holds what the user said (a commit SHA, branch name, tag, main, HEAD~5, etc.); it is empty when they didn't specify one.",
+      "next": [
+        { "when": "the user specified a fixed point", "to": "CaptureDiff" },
+        { "when": "the user didn't specify one", "to": "AskFixedPoint" }
+      ]
+    },
+    {
+      "id": "AskFixedPoint",
+      "process": "two-axis code review",
+      "from": ["I17"],
+      "kind": "person",
+      "role": "user",
+      "description": "Give the fixed point to review the changes since.",
+      "holds": { "label": "fixedPointMissing", "facts": ["fixedPoint is empty"] },
+      "outcome": "fixedPoint holds what the user gave when they gave one.",
+      "next": [
+        { "when": "a fixed point was given", "to": "CaptureDiff" },
+        { "when": "declined", "to": "notReviewed" }
+      ]
+    },
+    {
+      "id": "CaptureDiff",
+      "process": "two-axis code review",
+      "from": ["I18", "I19", "I23"],
+      "kind": "code",
+      "description": "Capture the diff command and the commit list once, and confirm that the fixed point resolves and the diff is non-empty.",
+      "holds": { "label": "fixedPointPinned", "facts": ["fixedPoint holds what the user said"] },
+      "outcome": "diffCommand holds `git diff <fixed-point>...HEAD`; fixedPointResolves says whether `git rev-parse <fixed-point>` resolves; when it resolves, commits holds the output of `git log <fixed-point>..HEAD --oneline` and diffEmpty says whether the diff is empty.",
+      "reads": ["fixedPoint"],
+      "next": [
+        { "when": "the fixed point resolves and the diff is non-empty", "to": "FindSpec" },
+        { "when": "the fixed point is a bad ref", "to": "notReviewed" },
+        { "when": "the diff is empty", "to": "notReviewed" }
+      ]
+    },
+    {
+      "id": "FindSpec",
+      "process": "spec source identification",
+      "from": ["I25", "I26", "I28", "I29"],
+      "kind": "agent",
+      "role": "orchestrator",
+      "description": "Look for the originating spec, in this order: issue references in the commit messages, fetched via the workflow in the tracker doc; a path the user passed as an argument; a spec file under docs/, specs/ or .scratch/ matching the branch name or feature.",
+      "holds": { "label": "diffConfirmed", "facts": ["fixedPoint resolves", "the diff of diffCommand is non-empty", "commits holds the commit list"] },
+      "outcome": "spec holds the path or the fetched contents of the spec from the first source in the order that has one; it is empty when nothing is found.",
+      "next": [
+        { "when": "a spec was found", "to": "FindStandards" },
+        { "when": "nothing was found", "to": "AskSpec" }
+      ]
+    },
+    {
+      "id": "AskSpec",
+      "process": "spec source identification",
+      "from": ["I30", "I31"],
+      "kind": "person",
+      "role": "user",
+      "description": "Say where the spec is, or that there isn't one.",
+      "holds": { "label": "specNotFound", "facts": ["spec is empty"] },
+      "outcome": "specPlace holds where the user says the spec is when they name a place; specMissing is true when they say there isn't one or decline to answer.",
+      "next": [
+        { "when": "the user says where the spec is", "to": "ReadSpec" },
+        { "when": "the user says there isn't one", "to": "FindStandards" },
+        { "when": "declined", "to": "FindStandards" }
+      ]
+    },
+    {
+      "id": "ReadSpec",
+      "process": "spec source identification",
+      "from": ["I30"],
+      "kind": "agent",
+      "role": "orchestrator",
+      "description": "Read the spec at the place the user named.",
+      "holds": { "label": "specPlaceNamed", "facts": ["specPlace holds where the user says the spec is", "spec is empty"] },
+      "outcome": "spec holds the path or the fetched contents of the spec at specPlace when something can be read there; it is empty when nothing can be read there.",
+      "reads": ["specPlace"],
+      "next": [
+        { "when": "the spec can be read there", "to": "FindStandards" },
+        { "when": "nothing can be read there", "to": "AskSpec" }
+      ]
+    },
+    {
+      "id": "FindStandards",
+      "process": "two-axis code review",
+      "from": ["I33"],
+      "kind": "agent",
+      "role": "orchestrator",
+      "description": "Search the repo for every file that documents how code should be written.",
+      "holds": { "label": "specSettled", "facts": ["spec holds the spec's path or contents, or specMissing is true"] },
+      "outcome": "standardsFiles lists every file of the repo that documents how code should be written, with CODING_STANDARDS.md and CONTRIBUTING.md on it when they exist; it is an empty list when the repo documents nothing.",
+      "next": [
+        { "when": "the standards sources are listed", "to": "ReviewAxes" }
+      ]
+    },
+    {
+      "id": "ReviewAxes",
+      "process": "two-axis code review",
+      "from": ["I2", "I54"],
+      "kind": "parallel",
+      "role": "orchestrator",
+      "description": "Run the Standards side and the Spec side at once, each sub-agent with a fresh context window, and wait for the reports they return.",
+      "holds": { "label": "sourcesIdentified", "facts": ["standardsFiles lists the standards sources", "spec holds the spec's path or contents, or specMissing is true"] },
+      "outcome": "standardsReport holds the Standards sub-agent's report; specReport holds the Spec sub-agent's report when the spec is not missing.",
+      "next": [
+        { "when": "on entry, the Standards side", "to": "StandardsReview" },
+        { "when": "on entry, the Spec side", "to": "CheckSpec" },
+        { "when": "both sides have ended", "to": "Aggregate" }
+      ]
+    },
+    {
+      "id": "StandardsReview",
+      "process": "Standards sub-agent review",
+      "from": ["I57"],
+      "kind": "agent",
+      "role": "standards reviewer",
+      "description": "Report every place the diff violates a documented standard and any baseline smell, telling hard violations from judgement calls and skipping anything tooling enforces.",
+      "holds": { "label": "standardsInReview", "facts": ["the prompt holds diffCommand, commits, standardsFiles, the smell baseline in full and the brief, and not the spec"] },
+      "outcome": "standardsReport, under 400 words, cites the standard (file and rule) for each violation of a documented standard, names each baseline smell and quotes its hunk, and marks every smell as a judgement call.",
+      "next": [
+        { "when": "the report passed its check (the Standards side has ended)", "to": "Aggregate" },
+        { "when": "the report failed its check", "to": "StandardsReview" }
+      ]
+    },
+    {
+      "id": "CheckSpec",
+      "process": "two-axis code review",
+      "from": ["I62", "I31"],
+      "kind": "decision",
+      "description": "Route on whether the spec is missing.",
+      "holds": { "label": "specSideStarted", "facts": ["spec holds the spec's path or contents, or specMissing is true"] },
+      "outcome": "specMissing is read: true skips the Spec sub-agent, anything else starts it.",
+      "reads": ["specMissing"],
+      "next": [
+        { "when": "the spec is not missing", "to": "SpecReview" },
+        { "when": "the spec is missing (the Spec side has ended, its sub-agent skipped)", "to": "Aggregate" }
+      ]
+    },
+    {
+      "id": "SpecReview",
+      "process": "Spec sub-agent review",
+      "from": ["I61"],
+      "kind": "agent",
+      "role": "spec reviewer",
+      "description": "Report the requirements that are missing or partial, the behaviour that wasn't asked for, and the requirements whose implementation looks wrong.",
+      "holds": { "label": "specInReview", "facts": ["the prompt holds diffCommand, commits, the path or contents of the spec and the brief"] },
+      "outcome": "specReport, under 400 words, gives the missing or partial requirements, the scope creep and the requirements whose implementation looks wrong, and quotes the spec line for each finding.",
+      "next": [
+        { "when": "the report passed its check (the Spec side has ended)", "to": "Aggregate" },
+        { "when": "the report failed its check", "to": "SpecReview" }
+      ]
+    },
+    {
+      "id": "Aggregate",
+      "process": "two-axis code review",
+      "from": ["I11", "I64", "I66"],
+      "kind": "agent",
+      "role": "orchestrator",
+      "description": "Present the reports side by side under their own headings and end with a one-line summary.",
+      "holds": { "label": "axesReviewed", "facts": ["standardsReport holds the Standards sub-agent's report", "specReport holds the Spec sub-agent's report, or specMissing is true"] },
+      "outcome": "report holds the reports under `## Standards` and `## Spec`, verbatim or lightly cleaned, with no finding merged or reranked; when the spec is missing it says \"no spec available\" under `## Spec`; its last line is a one-line summary with the total findings per axis and the worst issue within each axis (if any), and names no single winner across axes.",
+      "next": [
+        { "when": "the report passed its check", "to": "reviewed" },
+        { "when": "the report failed its check", "to": "Aggregate" }
+      ]
+    }
+  ],
+  "ends": [
+    {
+      "name": "reviewed",
+      "from": ["I68"],
+      "requires": "report holds the `## Standards` and `## Spec` headings and ends with the one-line summary"
+    },
+    {
+      "name": "notReviewed",
+      "from": ["I24"],
+      "requires": "no sub-agent was started, and reason names why: the fixed point is a bad ref, the diff is empty, or the user declined to give the fixed point"
+    },
+    {
+      "name": "setupNeeded",
+      "from": ["I14"],
+      "requires": "no readable, non-empty file is at the path issueTracker, and message tells the user to run `/setup-matt-pocock-skills`"
+    }
+  ],
+  "loops": [
+    { "from": "ReadSpec", "back": "AskSpec", "bound": null, "item": "I30" },
+    { "from": "StandardsReview", "back": "StandardsReview", "bound": 3, "item": "I59" },
+    { "from": "SpecReview", "back": "SpecReview", "bound": 3, "item": "I59" },
+    { "from": "Aggregate", "back": "Aggregate", "bound": 3, "item": "I64" }
+  ],
+  "conflicts": [
+    {
+      "items": ["I31", "I62"],
+      "note": "With no spec, I31 has the Spec sub-agent skip and report \"no spec available\"; I62 does not start the Spec sub-agent and notes the missing spec in the final report. I62 wins, as the more specific one about starting the sub-agents: none is started, and Aggregate writes \"no spec available\" under `## Spec`."
+    },
+    {
+      "items": ["I1", "I18"],
+      "note": "I1 offers the review for work-in-progress changes; I18 compares the merge-base with HEAD, which leaves out uncommitted changes. I18 wins, as the more specific one: only committed changes are reviewed, and a branch with uncommitted changes alone has an empty diff and ends notReviewed."
+    }
+  ],
+  "questions": []
+}

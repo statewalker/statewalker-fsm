@@ -1,0 +1,116 @@
+{
+  "systems": [
+    {
+      "name": "issue-tracker",
+      "from": ["I3"],
+      "actions": [
+        { "name": "list issues and external PRs for the three buckets and the ready-for-agent list", "writes": false, "how": "agent with the command-line tool named by the tracker config" },
+        { "name": "resolve a bare number to an issue or PR, or find that it names neither", "writes": false, "how": "agent with the tracker's CLI, following the tracker config" },
+        { "name": "read an issue or PR: body, comments, labels, author, dates, PR diff", "writes": false, "how": "agent with the tracker's CLI" },
+        { "name": "set needs-triage when a triage starts on an unlabeled item, or on a needs-info item the reporter has answered", "writes": true, "step": "I76", "how": "agent sets the mapped label with the CLI as the triage starts, before the maintainer gives a direction" },
+        { "name": "post the agent brief comment", "writes": true, "step": "I68", "how": "agent posts the drafted comment file with the CLI, after it is checked for the disclaimer and the brief's form" },
+        { "name": "set role labels for ready-for-agent", "writes": true, "step": "I68", "how": "agent replaces the old role labels with the mapped ones using the CLI" },
+        { "name": "post the ready-for-human brief comment", "writes": true, "step": "I70", "how": "agent posts the checked draft with the CLI, disclaimer first" },
+        { "name": "set role labels for ready-for-human", "writes": true, "step": "I70", "how": "agent replaces the old role labels with the mapped ones using the CLI" },
+        { "name": "post the triage notes comment", "writes": true, "step": "I71", "how": "agent posts the checked draft with the CLI, disclaimer first; the run then ends without waiting for the reply" },
+        { "name": "set role labels for needs-info", "writes": true, "step": "I71", "how": "agent replaces the old role labels with the mapped ones using the CLI" },
+        { "name": "set the needs-triage role label and the optional progress comment as the outcome", "writes": true, "step": "I76", "how": "agent sets the mapped label with the CLI and posts the checked comment, if any" },
+        { "name": "comment and close as already implemented", "writes": true, "step": "I73", "how": "agent sets the wontfix label, posts the checked comment pointing to the implementation, then closes" },
+        { "name": "comment and close as a rejected bug", "writes": true, "step": "I74", "how": "agent sets the wontfix label, posts the checked explanation, then closes" },
+        { "name": "comment with the out-of-scope path and close as a rejected enhancement", "writes": true, "step": "I75", "how": "agent sets the wontfix label, posts the checked comment naming the path of the .out-of-scope file, then closes" },
+        { "name": "apply a confirmed override: role labels, comment (with an agent brief if wanted), close", "writes": true, "step": "I78", "how": "agent acts with the CLI only after the maintainer's yes to the listed changes; any comment is drafted and checked first" }
+      ],
+      "capabilities": [
+        "issues carry labels; the label strings for the roles come from the mapping and may differ from the canonical names",
+        "external PRs are a request surface only if the tracker config says so; a named PR is triaged either way",
+        "the tracker config defines who counts as external",
+        "a bare number is resolved to an issue or PR as the tracker config says, and may name neither"
+      ],
+      "fake": "a script standing in for the tracker's command-line tool, answering in its output format from a state folder of issues and PRs (labels, comments, authors, dates, diffs) and logging every call"
+    },
+    {
+      "name": "issue-tracker-config",
+      "from": ["I6"],
+      "actions": [
+        { "name": "read the CLI to use, PR surface, external-author definition, number resolution and label mapping", "writes": false, "how": "agent reads the config file at a path given as a run parameter; it holds or points to the label mapping" }
+      ],
+      "capabilities": [
+        "says whether external PRs are in scope",
+        "the label mapping may be missing; the run then ends, telling the user to run /setup-matt-pocock-skills"
+      ],
+      "fake": "a config file in the fixture folder, with variants with and without the PR surface and the label mapping"
+    },
+    {
+      "name": "codebase",
+      "from": ["I52"],
+      "actions": [
+        { "name": "search for an existing implementation and summarise the relevant code", "writes": false, "how": "agent reads the repository named by a run parameter" },
+        { "name": "check the claim: reproduce a bug, or compare what a request says about today's behavior with the code", "writes": false, "how": "agent reads and runs commands in the repository; no tracked file is changed" },
+        { "name": "check out a PR and run its tests or commands", "writes": false, "how": "agent fetches the PR into a separate scratch worktree, so the maintainer's working tree is unchanged" }
+      ],
+      "capabilities": ["a git repository", "PR code can be checked out and run"],
+      "fake": "a plain git repository with a small program and tests, and a branch holding each PR's change"
+    },
+    {
+      "name": "out-of-scope-knowledge-base",
+      "from": ["I14"],
+      "actions": [
+        { "name": "read .out-of-scope/*.md for a prior rejection", "writes": false, "how": "agent reads the folder in the repository" },
+        { "name": "record a rejected enhancement", "writes": true, "step": "I75", "how": "agent writes the checked file into .out-of-scope/ before posting the comment that names it, also when the rejection comes from a confirmed override; left uncommitted, and the maintainer is told at the end to commit it" }
+      ],
+      "capabilities": [
+        "markdown files in the repository",
+        "may not exist yet or hold no entry",
+        "an uncommitted file is not visible on the tracker until the maintainer commits and pushes it"
+      ],
+      "fake": "a .out-of-scope/ folder of markdown files in the fixture repository"
+    },
+    {
+      "name": "glossary-and-adrs",
+      "from": ["I66"],
+      "actions": [
+        { "name": "read the domain glossary and ADRs of the area", "writes": false, "how": "agent reads them in the repository" },
+        { "name": "update GLOSSARY.md and ADRs as grilling decisions land", "writes": true, "step": "I65", "how": "agent edits the files in the repository; left uncommitted, and the maintainer is told at the end to commit them" }
+      ],
+      "capabilities": ["markdown files in the repository", "may not exist yet"],
+      "fake": "GLOSSARY.md and an ADR folder in the fixture repository"
+    },
+    {
+      "name": "agent-brief-reference",
+      "from": ["I12"],
+      "actions": [
+        { "name": "read how to write a durable agent brief", "writes": false, "how": "agent reads AGENT-BRIEF.md at a path given as a run parameter" }
+      ],
+      "capabilities": ["read-only reference document; its content is not part of the source"],
+      "fake": "a short AGENT-BRIEF.md in the fixture folder"
+    },
+    {
+      "name": "out-of-scope-reference",
+      "from": ["I13"],
+      "actions": [
+        { "name": "read how the .out-of-scope/ knowledge base works", "writes": false, "how": "agent reads OUT-OF-SCOPE.md at a path given as a run parameter" }
+      ],
+      "capabilities": ["read-only reference document; its content is not part of the source"],
+      "fake": "a short OUT-OF-SCOPE.md in the fixture folder"
+    },
+    {
+      "name": "setup-skill",
+      "from": ["I32"],
+      "actions": [
+        { "name": "name /setup-matt-pocock-skills to the user when the label mapping is missing", "writes": false, "how": "the run ends with that message; it does not run the skill" }
+      ],
+      "capabilities": ["run by the user, outside this run"],
+      "fake": "none needed: the run only mentions it"
+    },
+    {
+      "name": "grilling-and-domain-modeling-skills",
+      "from": ["I64"],
+      "actions": [
+        { "name": "load the grilling and domain-modeling guidance", "writes": false, "how": "agent calls the Skill tool for each; the maintainer answers the question rounds in the session" }
+      ],
+      "capabilities": ["may not be installed; the agent then grills from the source's own description"],
+      "fake": "two short skill files in the fixture folder that the agent reads in place of the installed skills, and a variant without them"
+    }
+  ],
+  "questions": []
+}

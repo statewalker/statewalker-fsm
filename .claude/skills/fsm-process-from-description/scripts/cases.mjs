@@ -5,13 +5,17 @@
 // fields, children) with values drawn from the rules' own literals (and a value besides each), numbers at ±1 around
 // a bound or a parameter, the schemas' enums, empty, blank and absent values, the stand-in rows and the traces'
 // files; a variable or file that every route into the leaf has set (a must-assign fixpoint over layer 1's routes) is
-// never absent. Each case is evaluated twice and each rule alone. Errors (one line each, exit 1):
+// never absent, nor is one set on every feasible entry the walker makes into it (routeSeeds), whose values the cases
+// take. Each case is evaluated twice and each rule alone. Errors (one line each, exit 1; rankCaseFindings gives the
+// severities, the same in static.mjs: a NO CASE the witness route's data cannot settle is a warning):
 //   NO CASE    an event of the leaf that no case produces (a cross-field rule may need a case in cases.json)
 //   GAP        a case with every form answered (and every child settled) where no rule holds and no re-ask applies
 //   DECLINE    a declined form no rule takes (the engine would ask it again)
 //   NONDET     two evaluations of one case that differ;  IMPURE  a rule reading the clock (now, state.enteredAt)
 //   ENUM       a literal compared with an enum field outside its enum (the rule can never hold)
 //   SET FAILS  a rule whose `when` holds but whose `set` or `reason` fails;  CASE FAILS  a hand case's other event
+//   UNGUARDED  an agent's rule reads an optional output with no has() guard where its empty value ([], "", false)
+//              holds: left out, the rule fails instead (every other output as in a case that takes the event)
 //   CHART      the table does not compile
 // Warnings (indented): `unreached` a rule no case makes the first to hold (never holds, or shadowed by an earlier one);
 // `redundant` a `!= ""` test on a required enum field. Form values the field's schema refuses are never generated.
@@ -20,7 +24,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findingLine, loadLibrary, routesOf } from "./routes.mjs";
+import { findingLine, loadLibrary, routesOf, spawnedBy } from "./routes.mjs";
+import { libraryParams, Walker } from "./smoke.mjs";
+import { processGraph, witnessesOf } from "./witness.mjs";
 
 const CAP = Number(process.env.CASE_CAP ?? 3000);
 const IMPURE = [/(?<![.\w])now\b/, /timestamp\(/, /state\.enteredAt/, /random/i, /\bget(Seconds|Hours|Date|FullYear)\b/];
@@ -99,7 +105,59 @@ function accepts(prop, v) {
   if (t === "boolean") return typeof v === "boolean";
   return true;
 }
-function slotsOf(leaf, params, mat, paramSchemas = {}) {
+// Values a JSON Schema allows, a few of each kind: an enum's values, both booleans, 0 and 1 (and a minimum), "" and
+// "x", a list empty and with items built from its `items` (one with the required fields, one with all, one per enum
+// value of a field), an object with its required fields and with all. v1.3 (B2/s3, v12/s4): a slot read bare
+// (`outputs.ok`, `outputs.list.all(…)`) had no value of its type, and lists of objects were filled with "x".
+export function schemaSamples(sc, depth = 0) {
+  if (!sc || typeof sc !== "object" || depth > 3) return [];
+  if (sc.enum) return [...sc.enum];
+  const t = Array.isArray(sc.type) ? sc.type.find((x) => x !== "null") : sc.type ?? (sc.properties ? "object" : sc.items ? "array" : undefined);
+  if (t === "boolean") return [true, false];
+  if (t === "number" || t === "integer") return uniqJson([sc.minimum ?? 0, (sc.minimum ?? 0) + 1, 1]);
+  if (t === "string") return sc.minLength > 0 ? ["x"] : ["", "x"];
+  if (t === "object") {
+    const props = Object.entries(sc.properties ?? {});
+    const req = new Set(sc.required ?? []);
+    const first = (p) => schemaSamples(p, depth + 1).find((v) => v !== "") ?? schemaSamples(p, depth + 1)[0];
+    const min = Object.fromEntries(props.filter(([k]) => req.has(k)).map(([k, p]) => [k, first(p)]).filter(([, v]) => v !== undefined));
+    const all = Object.fromEntries(props.map(([k, p]) => [k, first(p)]).filter(([, v]) => v !== undefined));
+    const out = [min, all];
+    // one object per other value of a field (each enum value, the other boolean), the rest as in `all`
+    for (const [k, p] of props) for (const v of schemaSamples(p, depth + 1).slice(1, 4)) out.push({ ...all, [k]: v });
+    return uniqJson(out).slice(0, 8);
+  }
+  if (t === "array") {
+    const items = schemaSamples(sc.items ?? {}, depth + 1);
+    return uniqJson([[], ...(items.length ? [[items[0]], [items.at(-1)], items.slice(0, 2)] : [])]).slice(0, 5);
+  }
+  return [];
+}
+const uniqJson = (xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()];
+// Whether a value has the schema's type (a slot keeps only values its producer's schema can give).
+function fits(sc, v) {
+  if (!sc || typeof sc !== "object" || v === undefined) return true;
+  if (sc.enum) return sc.enum.some((e) => JSON.stringify(e) === JSON.stringify(v));
+  const t = Array.isArray(sc.type) ? sc.type.find((x) => x !== "null") : sc.type ?? (sc.properties ? "object" : sc.items ? "array" : undefined);
+  if (v === null) return Array.isArray(sc.type) && sc.type.includes("null");
+  if (t === "boolean") return typeof v === "boolean";
+  if (t === "number") return typeof v === "number";
+  if (t === "integer") return Number.isInteger(v);
+  if (t === "string") return typeof v === "string";
+  if (t === "array") return Array.isArray(v) && v.every((x) => fits(sc.items, x));
+  if (t === "object") return typeof v === "object" && !Array.isArray(v) && (sc.required ?? []).every((k) => k in v) && Object.entries(v).every(([k, x]) => fits(sc.properties?.[k], x));
+  return true;
+}
+// The schema at `keys` below a variable's schema (an object's property, a list's items for a number key).
+function schemaAt(sc, keys) {
+  for (const k of keys) {
+    if (!sc) return undefined;
+    sc = /^\d+$/.test(k) ? sc.items : sc.properties?.[k];
+  }
+  return sc;
+}
+
+function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
   const rules = leaf.table;
   const text = rules.map((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""].join(" \n ")).join(" \n ");
   const slots = new Map();
@@ -128,6 +186,10 @@ function slotsOf(leaf, params, mat, paramSchemas = {}) {
     const s = slot(`${m[1]}:${keys.join(".")}`, "var", keys);
     if (m[1] === "outputs" && keys[0] === "event") s.values.push(...new Set(rules.map((r) => r.event)), "other");
     s.values.push(ABSENT);
+    // the producer's schema: the leaf's own output for outputs.x, else the chart's declaration of the variable
+    const own = m[1] === "outputs" ? (leaf.outputs?.variables ?? []).find((v) => v.name === keys[0])?.schema : undefined;
+    s.schema ??= schemaAt(own ?? varSchemas[keys[0]], keys.slice(1));
+    if (!(m[1] === "outputs" && keys[0] === "event")) s.values.push(...schemaSamples(s.schema));
   }
   for (const m of text.matchAll(/\bparams\.(\w+)/g)) {
     const s = slot(`param:${m[1]}`, "param", [m[1]]);
@@ -191,6 +253,12 @@ function slotsOf(leaf, params, mat, paramSchemas = {}) {
     // a file the leaf writes itself (unconditionally) is there and as its write makes it: not absent, not empty
     const written = (leaf.write ?? []).some((w) => w.path === JSON.stringify(s.keys[0]) && !w.when);
     const vals = [...(written ? [] : [ABSENT, ""]), ...base.slice(0, 6), ...(written && !base.length ? ["x\n"] : [])];
+    // text the rules look for in the file through a function (`hasHeading(files["r.md"], "Body")`,
+    // `containsLoose(files["r.md"], "Hard violations")`, `files["r.md"].contains("x")`): one file holding all of it,
+    // each as a heading with a line below (v12/s4: a report two headings check had no case)
+    const fn = new RegExp(`\\w+\\(\\s*files\\["${esc(s.keys[0])}"\\]\\s*,\\s*("(?:[^"\\\\]|\\\\.)*")\\s*\\)|files\\["${esc(s.keys[0])}"\\]\\.contains\\(("(?:[^"\\\\]|\\\\.)*")\\)`, "g");
+    const looked = [...new Set([...text.matchAll(fn)].map((m) => litVal(m[1] ?? m[2])).filter((x) => typeof x === "string" && x))];
+    if (looked.length) vals.push(`${looked.map((h) => `## ${h}\n\nx\n`).join("\n")}`);
     const fre = new RegExp(`files\\["${esc(s.keys[0])}"\\]\\.(startsWith|contains|endsWith)\\((params\\.\\w+|"(?:[^"\\\\]|\\\\.)*")\\)`, "g");
     for (const m of text.matchAll(fre)) {
       const arg = m[2].startsWith("params.") ? params[m[2].slice(7)] : litVal(m[2]);
@@ -217,7 +285,11 @@ function slotsOf(leaf, params, mat, paramSchemas = {}) {
     }
     s.values = vals;
   }
-  for (const s of slots.values()) s.values = uniq(s.values);
+  for (const s of slots.values()) {
+    s.values = uniq(s.values);
+    // a value its producer's schema cannot give is no case (a "x" for a boolean, ["x"] for a list of objects)
+    if (s.schema) s.values = s.values.filter((v) => v === ABSENT || (v && typeof v === "object" && v.$ref) || fits(s.schema, v));
+  }
   // an enum field takes only its enum values (the engine refuses others); a literal outside it can never match
   const outside = [];
   const redundant = [];
@@ -362,6 +434,100 @@ export function mustAssigned(lib, routes) {
   return must;
 }
 
+// The data the routes into each leaf leave there (v1.3, B2/s3): layer 1's covering routes walked with the engine's
+// table functions (smoke.mjs's walker, its backtracking and the library's samples), from the start parameters the
+// library gives (libraryParams), each leaf entry recorded. Every entry the walker makes is a feasible prefix, so a
+// variable set on all of them is set on every route the data allows, which the graph's must-assign (mustAssigned)
+// cannot see: it also takes routes no input takes (a quick override's `reconsidered` that needs a triage). The
+// entries give the cases their values too (a grillLog a list, as CheckSetup set it).
+const SEED_STEPS = 800; // edges taken per process and start
+export function routeSeeds(work, loaded, routes) {
+  const seeds = {};
+  if (!loaded.engine?.evaluateEntry) return seeds;
+  const spawned = new Set(Object.values(loaded.lib).flatMap((p) => {
+    const out = [];
+    const walk = (x) => {
+      out.push(...spawnedBy(x));
+      (x.states ?? []).forEach(walk);
+    };
+    walk(p.chart);
+    return out;
+  }));
+  let wk;
+  try {
+    wk = Walker(loaded, loaded.engine, routes, work, { now: 4102444800000, budget: 200 });
+  } catch (e) {
+    if (process.env.CASES_DEBUG) console.error(e);
+    return seeds;
+  }
+  for (const proc of Object.keys(routes.processes)) {
+    if (!loaded.lib[proc]) continue;
+    const g = processGraph(loaded.lib[proc].chart).g;
+    const samples = libraryParams(work, proc, { root: !spawned.has(proc) }).map((x) => wk.paramsOf(proc, x.params));
+    const starts = samples.length ? samples.slice(0, 3) : [wk.paramsOf(proc)];
+    const seen = new Set();
+    const sink = (key, d) => {
+      const at = `${proc}/${key}`;
+      const sig = `${at}|${Object.keys(d.vars).sort().join(",")}|${Object.keys(d.files).sort().join(",")}`;
+      if (seen.has(sig)) return;
+      seen.add(sig);
+      (seeds[at] ??= []).push({ vars: structuredClone(d.vars), files: Object.keys(d.files) });
+    };
+    for (const st of starts) {
+      try {
+        wk.explore(proc, g, st, sink, { maxSteps: SEED_STEPS });
+      } catch (e) {
+        if (process.env.CASES_DEBUG) console.error(e);
+      }
+    }
+  }
+  return seeds;
+}
+
+/** The severity of each layer-2 finding, one rule for check.sh's layers and for static.mjs (v1.3: the layers stopped
+ * on findings static only warned about). A NO CASE is tried once more with the data a witness route leaves (the vars
+ * earlier rules assigned, the files earlier states wrote, the spawn's parameters): produced, it is dropped; refused at
+ * the leaf itself, an error; refused at a step before it, unproved, a warning. Every other finding is an error.
+ * Returns { findings (each with `severity`), produced, producedAt, warnings (cases.warnings less the produced rules') }. */
+export function rankCaseFindings(work, loaded, routes, cases, { witnesses, walker } = {}) {
+  const w = witnesses ?? witnessesOf(loaded);
+  let wk = walker;
+  const witnessOf = (proc) => {
+    const sp = w.processes[proc]?.spawners?.[0];
+    return sp ? { spawner: { parent: sp.parent, key: sp.key, pairs: (w.processes[sp.parent]?.states[sp.path] ?? []).map((e) => e.pair) } } : undefined;
+  };
+  const findings = [];
+  let produced = 0;
+  const producedAt = new Set();
+  for (const f0 of cases.findings) {
+    const f = { ...f0 };
+    const m = f.kind === "NO CASE" && /^(\S+): no case makes its rule hold/.exec(f.reason);
+    if (m && loaded.engine?.evaluateEntry) {
+      const [proc, ...rest] = f.where.split("/");
+      const path = [loaded.lib[proc]?.chart.key ?? proc, ...rest].join("/");
+      const wr = w.processes[proc]?.states[path] ?? w.processes[proc]?.states[f.where];
+      if (wr) {
+        wk ??= Walker(loaded, loaded.engine, routes, process.env.STATIC_NO_SAMPLES ? undefined : work);
+        const r = wk.produce(proc, wr.map((e) => e.pair), rest.at(-1), m[1], witnessOf);
+        if (r.ok) {
+          produced++;
+          producedAt.add(`${f.where}|${m[1]}`);
+          continue;
+        }
+        const atLeaf = r.reason.startsWith(`${proc}/${rest.at(-1)}:`);
+        f.reason += atLeaf ? `; nor with the data its witness route leaves (${r.reason})` : `; unproved: the witness route's data could not be built (${r.reason})`;
+        if (!atLeaf) {
+          findings.push({ ...f, layer: "RULE", severity: "warning" });
+          continue;
+        }
+      }
+    }
+    findings.push({ ...f, layer: "RULE", severity: "error" });
+  }
+  const warnings = cases.warnings.filter((x) => ![...producedAt].some((k) => k.startsWith(`${x.where}|`) && x.reason.includes(`(${k.split("|")[1]})`)));
+  return { findings, produced, producedAt, warnings };
+}
+
 /** Layer 2 over a loaded library. */
 export function casesOf(work, loaded, routes) {
   const { lib, engine } = loaded;
@@ -379,6 +545,7 @@ export function casesOf(work, loaded, routes) {
     }
   const handUsed = new Set();
   const must = mustAssigned(lib, routes);
+  const seeds = process.env.CASES_NO_SEEDS ? {} : routeSeeds(work, loaded, routes);
   const endsOf = (chart) => (chart?.transitions ?? []).filter((t) => t[2] === "").map((t) => t[1]);
   const leaves = {};
   const totals = { leaves: 0, cases: 0, handCases: 0 };
@@ -403,10 +570,30 @@ export function casesOf(work, loaded, routes) {
       for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(withoutLiterals(e))))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
       const outEvents = (parent?.transitions ?? []).filter((t) => t[0] === leaf.key && !ENGINE.has(t[1])).map((t) => t[1]);
       const ruleEvents = [...new Set(leaf.table.map((x) => x.event))];
-      const { slots, outside, redundant } = slotsOf(leaf, params, mat, manifest.parameters?.properties ?? {});
+      const { slots, outside, redundant } = slotsOf(leaf, params, mat, manifest.parameters?.properties ?? {}, varSchemas);
       for (const o of outside) findings.push({ kind: "ENUM", where, reason: o });
       for (const r of redundant) warnings.push({ kind: "redundant", where, reason: r });
-      const set = must[`${pname}/${leaf.key}`];
+      // an agent's required outputs are always there (the engine fails a call that leaves one missing), its optional
+      // ones may be absent: required ones are never generated absent, optional ones are (and checked below)
+      if (agent) {
+        const reqVars = new Set((leaf.outputs?.variables ?? []).filter((v) => v.required !== false).map((v) => v.name));
+        const reqFiles = new Set((leaf.outputs?.files ?? []).filter((f) => f.required !== false).map((f) => f.path.replace(/^\/+/, "")));
+        for (const sl of slots) {
+          if ((sl.id.startsWith("outputs:") && sl.keys.length === 1 && reqVars.has(sl.keys[0])) || (sl.kind === "file" && reqFiles.has(sl.keys[0]))) {
+            const kept = sl.values.filter((v) => v !== ABSENT);
+            if (kept.length) sl.values = kept;
+          }
+        }
+      }
+      const snaps = seeds[`${pname}/${leaf.key}`] ?? [];
+      let set = must[`${pname}/${leaf.key}`];
+      if (snaps.length) {
+        // set on every feasible entry the walker made: set by then on each route the data allows
+        const keys = snaps.map((x) => new Set([...Object.keys(x.vars).filter((k) => x.vars[k] !== undefined), ...x.files.map((f) => `file:${f}`)]));
+        const all = [...keys[0]].filter((k) => keys.every((ks) => ks.has(k)));
+        set = new Set([...(set ?? []), ...all]);
+      }
+      const seedValues = (name) => uniq(snaps.map((x) => x.vars[name]).filter((v) => v !== undefined)).slice(0, 3);
       if (set)
         for (const sl of slots) {
           if (sl.kind === "file" && set.has(`file:${sl.keys[0]}`)) {
@@ -415,6 +602,8 @@ export function casesOf(work, loaded, routes) {
           }
           if ((sl.kind === "var" && sl.id.startsWith("vars:") && sl.keys.length === 1 && set.has(sl.keys[0])) || (sl.kind === "param" && set.has(sl.keys[0]) && params[sl.keys[0]] !== undefined)) {
             sl.values = sl.values.filter((v) => v !== ABSENT);
+            // the values the routes leave come first (of the type their writer gives), then the rules' own
+            if (sl.kind === "var") sl.values = uniq([...seedValues(sl.keys[0]), ...sl.values]);
             if (!sl.values.length) {
               const t = varSchemas[sl.keys[0]]?.type;
               sl.values = [t === "boolean" ? false : t === "number" || t === "integer" ? 0 : t === "object" ? {} : t === "array" ? [] : ""];
@@ -423,7 +612,12 @@ export function casesOf(work, loaded, routes) {
         }
       const childEnds = leaf.spawn ? endsOf(lib[leaf.spawn.process]?.chart) : [];
       for (const sl of slots) if (sl.kind === "children") sl.values = childrenCases(leaf, childEnds);
-      const bases = (mat.traceVars.length ? mat.traceVars.slice(0, 3) : [{}]).map((v) => ({ vars: v, params }));
+      // each case starts from what the routes leave at the leaf (the variables set on every feasible entry, the
+      // leaf's own outputs left out), the traces' variables over it
+      const ownOut = new Set((leaf.outputs?.variables ?? []).map((v) => v.name));
+      const seeded = {};
+      if (snaps.length && set) for (const k of set) if (!k.startsWith("file:") && !ownOut.has(k) && snaps[0].vars[k] !== undefined && !(k in params)) seeded[k] = clone(snaps[0].vars[k]);
+      const bases = (mat.traceVars.length ? mat.traceVars.slice(0, 3) : [{}]).map((v) => ({ vars: { ...seeded, ...v }, params }));
       const produced = {};
       const holdsCount = new Array(leaf.table.length).fill(0);
       const firstCount = new Array(leaf.table.length).fill(0);
@@ -439,6 +633,55 @@ export function casesOf(work, loaded, routes) {
         const kids = data.children.length ? [`children ${data.children.map((c) => `${c.status}${c.end ? `:${c.end}` : ""}`).join(",")}`] : [];
         return [...forms, ...vars, ...files, ...kids].join("; ").slice(0, 240) || "no input";
       };
+      // An optional output the agent may leave out, read with no has() guard: with the agent's claim and every other
+      // output as a case that takes the event, the output removed makes the rule fail (an error, not false), and the
+      // agent is sent back for an omission its schema allows (v1.3: `outputs.taken.filter(…)`, taken required: false).
+      const optional = agent ? (leaf.outputs?.variables ?? []).filter((v) => v.required === false && v.name !== "event").map((v) => v.name) : [];
+      const unguarded = new Map(); // `event|output` → example
+      const unguardedCheck = (data, ctx, holds) => {
+        holds.forEach((h, i) => {
+          if (!h) return;
+          const rule = table.rules[i];
+          const src = leaf.table[i];
+          const text = [src.when, ...Object.values(src.set ?? {}), src.reason ?? ""].join("\n");
+          for (const o of optional) {
+            if (!new RegExp(`\\boutputs\\.${esc(o)}\\b`).test(text) || data.vars[o] === undefined || unguarded.has(`${rule.event}|${o}`)) continue;
+            const without = structuredClone(data);
+            delete without.vars[o];
+            const c2 = tableContext(table, without);
+            let err;
+            try {
+              const v = rule.when(c2);
+              if (v === true) {
+                for (const [, prog] of rule.set) prog(c2);
+                if (rule.reason) rule.reason(c2);
+              } else if (typeof v !== "boolean") err = `its condition gave ${String(v)}`;
+            } catch (e) {
+              err = String(e?.message ?? e).split("\n")[0].slice(0, 120);
+            }
+            // only an omission the rule would take as empty: with the output's empty value (a list [], "", false,
+            // 0, {}) the rule holds, so an agent leaving it out meant the same, and gets an error instead. A rule that
+            // needs the value (`size(outputs.tickets) > 0`, `outputs.problem != ""`) refuses it either way.
+            if (!err) continue;
+            const sc = (leaf.outputs?.variables ?? []).find((v) => v.name === o)?.schema ?? {};
+            const t = Array.isArray(sc.type) ? sc.type.find((x) => x !== "null") : sc.type;
+            const empty = t === "array" ? [] : t === "string" ? "" : t === "boolean" ? false : t === "integer" || t === "number" ? 0 : t === "object" ? {} : undefined;
+            if (empty === undefined) continue;
+            const withEmpty = structuredClone(data);
+            withEmpty.vars[o] = empty;
+            let holdsEmpty = false;
+            try {
+              const c3 = tableContext(table, withEmpty);
+              if (rule.when(c3) === true) {
+                for (const [, prog] of rule.set) prog(c3);
+                if (rule.reason) rule.reason(c3);
+                holdsEmpty = true;
+              }
+            } catch {}
+            if (holdsEmpty) unguarded.set(`${rule.event}|${o}`, err);
+          }
+        });
+      };
       const evalCase = (data) => {
         n++;
         const ctx = tableContext(table, data);
@@ -452,12 +695,17 @@ export function casesOf(work, loaded, routes) {
         const a = evaluateTable(table, data);
         const b = evaluateTable(table, structuredClone(data));
         if (JSON.stringify(a) !== JSON.stringify(b)) nondet++;
+        // a set is evaluated as the engine evaluates it: only for the rules it reaches, in order, until one holds and
+        // its set works (v1.3: a catch-all `when: true` after an earlier rule was blamed for data that rule takes)
+        let reached = true;
         holds.forEach((h, i) => {
           if (!h) return;
           holdsCount[i]++;
+          if (!reached) return;
           try {
             for (const [, prog] of table.rules[i].set) prog(ctx);
             if (table.rules[i].reason) table.rules[i].reason(ctx);
+            reached = false;
           } catch (e) {
             const o = setErr.get(table.rules[i].event) ?? { n: 0, example: `${show(data)}: ${String(e?.message ?? e).slice(0, 120)}` };
             o.n++;
@@ -465,6 +713,7 @@ export function casesOf(work, loaded, routes) {
             holds[i] = false;
           }
         });
+        if (agent) unguardedCheck(data, ctx, holds);
         const first = holds.indexOf(true);
         if (first >= 0) firstCount[first]++;
         const ev = a.proposal?.event ?? (a.failure ? "FAIL" : "WAIT");
@@ -552,6 +801,10 @@ export function casesOf(work, loaded, routes) {
         const cross = reads.length >= 2 || /\bparse\(|\.exists\(|\.all\(|\.filter\(|\.map\(/.test(rule.when);
         findings.push({ kind: "NO CASE", where, reason: `${e}: no case makes its rule hold (when ${String(rule.when).slice(0, 120)})${cross ? `; it reads ${reads.join(", ") || "derived values"} together: give a case in processes/cases.json, or fix the rule` : ""}` });
       }
+      for (const [k, err] of unguarded) {
+        const [ev, o] = k.split("|");
+        findings.push({ kind: "UNGUARDED", where, reason: `${ev}: its rule reads the optional output ${o} (required: false) with no has() guard: it holds with ${o} empty, but an agent that leaves it out gets an error, not ${ev} (${err}); guard it (!has(outputs.${o}) || …) or make it required` });
+      }
       if (gap.n) findings.push({ kind: "GAP", where, reason: `${gap.n} of ${n} cases match no rule with every form answered and no re-ask, e.g. ${gap.example}` });
       if (decline.n) findings.push({ kind: "DECLINE", where, reason: `${decline.n} cases decline a form no rule takes (the engine asks it again), e.g. ${decline.example}` });
       if (nondet) findings.push({ kind: "NONDET", where, reason: `${nondet} cases give two different results` });
@@ -575,11 +828,14 @@ async function main() {
   const loaded = await loadLibrary(work);
   const routes = routesOf(work, loaded);
   const r = casesOf(work, loaded, routes);
+  const ranked = rankCaseFindings(work, loaded, routes, r);
+  const errors = ranked.findings.filter((f) => f.severity === "error");
   const ms = Math.round(performance.now() - t0);
-  for (const f of r.findings) console.log(findingLine(f));
-  console.log(`cases: ${r.findings.length ? `${r.findings.length} finding(s)` : "ok"} (${r.totals.leaves} table leaves, ${r.totals.cases} cases, ${r.totals.handCases} from cases.json, ${r.warnings.length} warning(s); ${ms} ms)`);
-  for (const w of r.warnings) console.log(`  ${w.kind.padEnd(9)} ${w.where}: ${w.reason}`);
-  if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify({ work, ms, ...r }, null, 1)}\n`);
-  process.exit(r.findings.length ? 1 : 0);
+  for (const f of errors) console.log(findingLine(f));
+  console.log(`cases: ${errors.length ? `${errors.length} finding(s)` : "ok"} (${r.totals.leaves} table leaves, ${r.totals.cases} cases, ${r.totals.handCases} from cases.json, ${ranked.warnings.length} warning(s); ${ms} ms)`);
+  for (const f of ranked.findings.filter((f) => f.severity !== "error")) console.log(`  warning   ${f.kind} ${f.where}: ${f.reason}`);
+  for (const w of ranked.warnings) console.log(`  ${w.kind.padEnd(9)} ${w.where}: ${w.reason}`);
+  if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify({ work, ms, ...r, findings: ranked.findings, warnings: ranked.warnings }, null, 1)}\n`);
+  process.exit(errors.length ? 1 : 0);
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
