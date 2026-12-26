@@ -16,9 +16,11 @@ AGENT="node $B/bin/b-agent.mjs {promptFile} {dir} {model} {effort} {outputsSchem
 TIERS=(--tier edge=code --tier small=claude-haiku-5-5 --tier normal=$NORMAL --tier big=$BIG)
 export B_RUN_DIR=$W/b FSM_CLI=$CLI
 log() { echo "$(date +%H:%M:%S) $*" >> $W/driver.log; }
-rm -rf $W; mkdir -p $W/expert $B_RUN_DIR; t0=$(date +%s); expert=0
+rm -rf $W; mkdir -p $W/expert $W/source $B_RUN_DIR; t0=$(date +%s); expert=0
+# the design session gets a private copy of the source: the scenario folder also holds expectations.md, the evaluator's key
+cp "$SRC" $W/source/source.md
 deadline=$(node -e "console.log(Date.now()+${DESIGN_MIN:-90}*60000)")
-params="{\"source\":\"$SRC\",\"target\":\"$T\",\"fsmCli\":\"$CLI\",\"checkScript\":\"$SK/scripts/check.sh\",\"skillDir\":\"$SK\",\"maxRounds\":${MAX_ROUNDS:-2},\"designDeadline\":$deadline}"
+params="{\"source\":\"$W/source/source.md\",\"target\":\"$T\",\"fsmCli\":\"$CLI\",\"checkScript\":\"$SK/scripts/check.sh\",\"skillDir\":\"$SK\",\"maxRounds\":${MAX_ROUNDS:-2},\"designDeadline\":$deadline}"
 echo "$params" > $W/params.json
 log "build"; node $CLI build $B/processes --home $H > $W/build.txt 2>&1 || { log "build failed"; exit 1; }
 log "start Hybrid on $sc"; node $CLI start Hybrid --params "$params" --agent "$AGENT" "${TIERS[@]}" --home $H > $W/cli-0.txt 2>&1
