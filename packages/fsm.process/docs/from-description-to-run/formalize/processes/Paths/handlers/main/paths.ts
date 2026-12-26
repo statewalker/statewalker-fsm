@@ -36,6 +36,20 @@ function askedCases(texts: string[]): { leaf: string; event: string; line: strin
   return [...out.values()];
 }
 
+// v1.3 (v12/s3, v12/s4: ends no passing path proved): the ends the parent's Verify names, which no generated path
+// reaches; the writer gives each a hand path and the stand-in rows its agent states play.
+const ENDS_ASKED = /hand path for each end no passing path reaches: ([^.]+)\./;
+function askedEnds(texts: string[]): string[] {
+  const out = new Set<string>();
+  for (const t of texts) {
+    const m = ENDS_ASKED.exec(t);
+    if (m) for (const e of m[1].split(",").map((x) => x.trim())) if (/^\w+$/.test(e)) out.add(e);
+  }
+  return [...out];
+}
+// What the writer may publish: the hand cases, hand paths (never a generated gen-* one) and stand-in rows.
+const HAND_FILE = /^out\/(processes\/cases\.json|paths\/(?!gen-)[A-Za-z0-9_.-]+\.json|processes\/[A-Za-z0-9_]+\/scripted\/standins\.json)$/;
+
 export async function Prepare(ctx: Ctx) {
   if (ctx.variables.previous) await ctx.files.write("previous.json", `${JSON.stringify(ctx.variables.previous, null, 2)}\n`); // a later round: the last result and why
   const files: Record<string, string> = ctx.variables.files ?? {};
@@ -49,6 +63,20 @@ function brief(files: Record<string, string>, reason: string): string {
   const out: string[] = ["# Brief (generated from the static check and the charts)", "", "## Cases to write (out/processes/cases.json)", ""];
   for (const a of asked) out.push(`- ${a.line}`);
   if (!asked.length) out.push("- (none named: the reason above says what to give)");
+  // v1.3: the ends to prove with a hand path, and the agent states whose stand-in rows such a path needs
+  const ends = askedEnds([reason]);
+  out.push("", "## Ends to prove (out/paths/<end>.json, rows in out/processes/<Process>/scripted/standins.json)", "");
+  for (const e of ends) out.push(`- end \`${e}\``);
+  if (!ends.length) out.push("- (none)");
+  for (const [path, text] of Object.entries(files)) {
+    const m = /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(path);
+    const chart = ends.length && m && parse(text);
+    if (!chart) continue;
+    const agents: string[] = [];
+    const walk = (x: any) => { for (const k of list(x?.states)) { if (k?.agent && !list(k.states).length) agents.push(`${k.key} (outputs ${list(k.outputs?.variables).map((v: any) => v.name).join(", ") || "none"})`); walk(k); } };
+    walk(chart);
+    if (agents.length) out.push(`- ${m[1]}'s agent states: ${agents.join("; ")}`);
+  }
   const leaves = new Set(asked.map((a) => a.leaf.split("/").pop()));
   for (const [path, text] of Object.entries(files)) {
     const m = /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(path);
@@ -86,13 +114,23 @@ export async function CheckCases(ctx: Ctx) {
       }
     }
   }
+  // v1.3: a hand path per asked end, expecting it; stand-in rows that read as JSON
+  const ends = askedEnds([String(ctx.variables.reason ?? "")]);
+  for (const e of ends) {
+    const own = written.filter((p) => /^out\/paths\/(?!gen-)[^/]+\.json$/.test(p));
+    let found = false;
+    for (const p of own) if (String(parse(await ctx.files.read(p))?.expect ?? "") === e) found = true;
+    if (!found) problems.push(`no hand path in written (out/paths/<name>.json) expects the end ${e}: write one, with its route and the stand-in rows its agent states play`);
+  }
+  for (const p of written.filter((x) => /\/scripted\/standins\.json$/.test(x)))
+    if (typeof parse(await ctx.files.read(p)) !== "object") problems.push(`${p} is missing or not JSON: { "<State>": [ { "when"?, "outputs", ... } ] }`);
   ctx.variables.caseProblems = [...new Set(problems)];
 }
 export async function Publish(ctx: Ctx) {
   const files: Record<string, string> = {};
   for (const p of list(ctx.variables.written)) {
     const t = await ctx.files.read(String(p));
-    if (t !== undefined && /^out\/processes\/cases\.json$/.test(String(p))) files[String(p)] = t;
+    if (t !== undefined && HAND_FILE.test(String(p))) files[String(p)] = t;
   }
   // A chart fault the writer found: the parent's Build sends it to Draw (the phases its states name).
   const fault = ctx.variables.chartFault;

@@ -5,4 +5,5 @@ export const Intake = play("Intake");
 export const Design = play("Design");
 export const Check = play("Check");
 export const Verify = play("Verify");
+export const Trial = play("Trial");
 export const Report = play("Report");

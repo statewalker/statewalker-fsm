@@ -92,6 +92,10 @@
       {
         "name": "finalFix",
         "description": "True once the last review's findings went back for a last fix that no review follows."
+      },
+      {
+        "name": "trial",
+        "description": "The real-agent trial's result: none, pass or fail."
       }
     ]
   },
@@ -209,7 +213,7 @@
     [
       "Verify",
       "passed",
-      "Report"
+      "Trial"
     ],
     [
       "Verify",
@@ -238,6 +242,36 @@
     ],
     [
       "Verify",
+      "timedOut",
+      "Report"
+    ],
+    [
+      "Trial",
+      "trialPassed",
+      "Report"
+    ],
+    [
+      "Trial",
+      "noTrial",
+      "Report"
+    ],
+    [
+      "Trial",
+      "trialFailed",
+      "Design"
+    ],
+    [
+      "Trial",
+      "trialOut",
+      "Report"
+    ],
+    [
+      "Trial",
+      "failed",
+      "Report"
+    ],
+    [
+      "Trial",
       "timedOut",
       "Report"
     ],
@@ -322,7 +356,8 @@
             "designEnd": "\"none\"",
             "hard": "0",
             "verdict": "\"none\"",
-            "finalFix": "false"
+            "finalFix": "false",
+            "trial": "\"none\""
           }
         },
         {
@@ -365,6 +400,11 @@
             "path": "check/summary.txt",
             "required": false,
             "description": "The last code check's summary, when the work came back from the check or the reviewer."
+          },
+          {
+            "path": "trial/summary.txt",
+            "required": false,
+            "description": "The last real-agent trial, when the work came back from it."
           }
         ],
         "variables": [
@@ -794,6 +834,96 @@
       }
     },
     {
+      "key": "Trial",
+      "roles": [
+        "shell"
+      ],
+      "timeout": "30m",
+      "description": "Run one path of the library with the real agent, by code: the session's real-* path, else the generated path to the main end; skip it when the library has no agent state.",
+      "outcome": "trial/summary.txt names the path run and its PASS or FAIL line with the end of its log; or no trial ran, the reason in it.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "rounds"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "trial/summary.txt",
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "noTrial",
+                "trialFailed",
+                "trialOut",
+                "trialPassed"
+              ]
+            }
+          },
+          {
+            "name": "trialLine",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "noTrial",
+          "description": "The trial found no agent state or no path to run.",
+          "when": "outputs.event == \"noTrial\"",
+          "set": {
+            "trial": "\"none\""
+          }
+        },
+        {
+          "event": "trialPassed",
+          "description": "The real agent's run ended as its path expects.",
+          "when": "outputs.event == \"trialPassed\"",
+          "set": {
+            "trial": "\"pass\""
+          }
+        },
+        {
+          "event": "trialFailed",
+          "description": "The check found the real agent's run failing while send-back rounds last.",
+          "when": "outputs.event in [\"trialFailed\", \"trialOut\"] && int(vars.rounds) < int(params.maxRounds)",
+          "set": {
+            "trial": "\"fail\"",
+            "rounds": "int(vars.rounds) + 1",
+            "findings": "has(outputs.trialLine) ? [outputs.trialLine] : [\"Trial: the real agent's run failed (trial/summary.txt).\"]"
+          },
+          "reason": "\"Trial: the real agent's run of one path did not end as expected (see findings and trial/summary.txt): fix the library, or contest it if the agent was at fault.\""
+        },
+        {
+          "event": "trialOut",
+          "description": "The check found the real agent's run failing with no send-back round left.",
+          "when": "outputs.event in [\"trialFailed\", \"trialOut\"]",
+          "set": {
+            "trial": "\"fail\"",
+            "findings": "has(outputs.trialLine) ? [outputs.trialLine] : [\"Trial: the real agent's run failed (trial/summary.txt).\"]"
+          }
+        }
+      ]
+    },
+    {
       "key": "Report",
       "roles": [
         "shell"
@@ -813,6 +943,10 @@
         "files": [
           {
             "path": "check/summary.txt",
+            "required": false
+          },
+          {
+            "path": "trial/summary.txt",
             "required": false
           }
         ],
@@ -846,6 +980,9 @@
           },
           {
             "name": "finalFix"
+          },
+          {
+            "name": "trial"
           }
         ]
       },
@@ -883,7 +1020,7 @@
     {
       "key": "Outcome",
       "description": "End by whether the library is verified.",
-      "outcome": "The end follows the reviewer's verdict and the design's last turn: formalized when the reviewer passed a design that ended done with no hard refusal, unverified otherwise.",
+      "outcome": "The end follows the reviewer's verdict, the design's last turn and the trial: formalized when the reviewer passed a design that ended done with no hard refusal and the real-agent trial did not fail, unverified otherwise.",
       "inputs": {
         "variables": [
           {
@@ -894,6 +1031,9 @@
           },
           {
             "name": "hard"
+          },
+          {
+            "name": "trial"
           }
         ]
       },
@@ -901,7 +1041,7 @@
         {
           "event": "formalized",
           "description": "The decision read a passed review of a finished design.",
-          "when": "vars.verdict == \"pass\" && vars.designEnd == \"done\" && int(vars.hard) == 0"
+          "when": "vars.verdict == \"pass\" && vars.designEnd == \"done\" && int(vars.hard) == 0 && vars.trial != \"fail\""
         },
         {
           "event": "unverified",

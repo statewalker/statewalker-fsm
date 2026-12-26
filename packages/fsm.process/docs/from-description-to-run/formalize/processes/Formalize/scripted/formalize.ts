@@ -88,6 +88,7 @@ const TWO = "The review and the booking are two phases.";
 const GAP = "The gap review finds the head's decline missing.";
 // fz8 (fz6/s5): the source names the review as a stage of two states (Draft, Review): a composite of its own.
 const STAGES = "The review is its own stage.";
+const LONG = "The note goes through nine checks before the review.";
 export async function Plan(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -107,8 +108,9 @@ export async function Plan(call: Call) {
   const workflows = [{ key: "HandleRequest", purpose: "Take a leave request to its end.", entity: "leave request", driver: roles[0] ?? "employee", ends: ends.map((e) => String(e.name)), becomes: "root" }];
   const base = { process: "Leave", description: "Take a leave request through its approvals to the calendar.", outcome: "The request ends booked, closed or expired.", roles, agent: { tier: "normal", effort: "medium" }, workflows, lifecycles };
   let plan: any;
-  if (has(TWO)) {
-    const review = ["Draft", "Review"]; // the phase Approval (no key twice: a phase is no state of the model)
+  // v1.3: LONG's thirteen states go into one phase first; Validate's flat-root lint sends the plan back to split them.
+  if (has(TWO) || (has(LONG) && /leaves and no composite/.test(reason))) {
+    const review = states.map((s) => String(s.id)).filter((id) => ["Draft", "Review"].includes(id) || /^Check[A-Z]/.test(id)); // the phase Approval (no key twice: a phase is no state of the model)
     const booking = states.map((s) => String(s.id)).filter((id) => !review.includes(id));
     plan = {
       ...base,
@@ -148,15 +150,21 @@ export async function Validate(call: Call) {
     if (!code) lines.push(`error P1 ${r.process} ${r.process}/${r.state}: leaf "${r.state}" has no trigger in triggers/ and no events table`);
   }
   // v1.2: data-scope warnings, as validate --strict prints them (no valid: line then). Under SCOPE_WARNS a D1 on the
-  // root and a D5 on a composite inside the phase (advisory: recorded, nothing sent back); under PHASE_D5 a D5 on the
+  // root and a D2 (advisory: recorded, nothing sent back; v1.3: a D5 on a composite inside a phase goes to Detail,
+  // COMPOSITE_D5); under PHASE_D5 a D5 on the
   // Booking phase itself until Plan was sent it once (to Plan, then clean).
   const source0 = (await read(call, "/source.md")) ?? "";
   const warns = [
     ...(source0.split("\n").includes(SCOPE_WARNS)
-      ? ['warning D1 Leave Leave: "Leave" scopes cells its states share without declaring them: file calendar-entry.md (Book, Notify); declare them in its cells (or inputs/outputs)', 'warning D5 Leave Leave/ReviewStage: "ReviewStage" shares 1 cells inside and 4 cross it (read from outside or written up): a group this wide hides no data; regroup by shared cells']
+      ? ['warning D1 Leave Leave: "Leave" scopes cells its states share without declaring them: file calendar-entry.md (Book, Notify); declare them in its cells (or inputs/outputs)', 'warning D2 Leave Leave: "Leave" declares file note.md in its cells, but only "Draft" uses it: declare it lower']
       : []),
     ...(source0.split("\n").includes(PHASE_D5) && !/Regrouped by what its states share/.test((await read(call, "/model/plan.json")) ?? "") ? ['warning D5 Leave Leave/Booking: "Booking" groups states that share no cell (3 cross it): ungroup them, or group the states that share data'] : []),
   ];
+  // v1.3: under COMPOSITE_D5 the stage composite ReviewStage hides no data until it declares what its children share.
+  const leave = (await readJson(call, "/out/processes/Leave/process.fsm.json")) ?? {};
+  const stage = list(leave.states).find((s: any) => s?.key === "ReviewStage");
+  if (source0.split("\n").includes(COMPOSITE_D5) && stage && !list(stage.cells?.variables).some((v: any) => v?.name === "note"))
+    warns.push('warning D5 Leave Leave/ReviewStage: "ReviewStage" shares 0 cells inside and 3 cross it (read from outside or written up): a group this wide hides no data; regroup by shared cells');
   await put(call, "/out/logs/validate.txt", lines.length || warns.length ? `${[...lines, ...warns].join("\n")}\n` : `valid: ${names.join(", ")}\n`);
   // v1.1 (static verification): the static check's output, as check.sh --static prints it. Under RULE_FAULT the first
   // run finds Review's rule holding for no input (a RULE error), sent back to its phase; the next is clean.
@@ -169,6 +177,7 @@ export async function Validate(call: Call) {
 const RULE_FAULT = "The lead's rule has a typo.";
 const SCOPE_WARNS = "The validator warns on the data scopes.";
 const PHASE_D5 = "The booking phase shares no data inside it.";
+const COMPOSITE_D5 = "The review stage declares none of what it shares.";
 
 // The gap review: nothing missing, but under GAP the head's decline in Booking (once: the second visit finds it).
 export async function GapReview(call: Call) {
@@ -202,6 +211,14 @@ function staticLines(names: string[], findings: string[], smoke?: string): strin
     ...(smoke ? [smoke] : []),
   ];
 }
+// v1.3: the generator cannot build a path to one end (expired): a hand path does (Verify sends it to Paths).
+const END_UNGENERATED = "The generator cannot build the expiry.";
+// v1.3: and the hand path never passes either (the run ends unverified once a send-back changes nothing).
+const NO_PATH = "No path can reach the expiry.";
+// v1.3: the default run (check.sh out, the receiver's check) finds a route gap the static check passes, once.
+const LAYERS_FAIL = "The receiver's check finds a route gap once.";
+// v1.3 (v12/s3: "static: ok" while check.sh <export> exited 1): Check runs on out/, the folder Report exports, exactly
+// what its receiver runs: --static --paths, the players of every agent state, then the default run over out/paths/.
 export async function Check(call: Call) {
   const source = ((await read(call, "/source.md")) ?? "").split("\n");
   if (source.includes(PAST_DEADLINE)) {
@@ -216,26 +233,55 @@ export async function Check(call: Call) {
     ...(source.includes(ROUTE_FAULT_AGAIN) || (source.includes(ROUTE_FAULT) && rounds === 1) ? ["ERROR REACH UNREACHABLE   Leave/Booked: no event sequence from the start enters it"] : []),
     ...(source.includes(CASE_NEEDED) && (!cases || source.includes(CASE_UNPROVED)) ? [`${cases ? "warn " : "ERROR"} ${caseLine}${cases ? "; unproved: the witness route's data could not be built" : ""}`] : []),
   ];
-  // v1.2: check.sh --static --paths' block: one generated path per reachable end (the person's declines too), each run once.
+  // check.sh --static --paths' block: one generated path per reachable end (the person's declines too), each run once.
   const failing = source.includes(SMOKE_FAILS) && rounds === 1;
+  const noExpiry = source.includes(END_UNGENERATED);
+  const gen = [
+    { name: "gen-booked", end: "booked", line: failing ? "  FAIL paths/gen-booked.json  the end booked (booked, 4 steps, 2 answers): NOT ENDED gen-booked (expected booked; waits on nothing: Leave/Review)" : "  PASS paths/gen-booked.json  the end booked (booked, 4 steps, 2 answers)", pass: !failing },
+    { name: "gen-closed", end: "closed", line: "  PASS paths/gen-closed.json  the end closed, the lead's decline (closed, 3 steps, 2 answers)", pass: true },
+    ...(noExpiry ? [] : [{ name: "gen-expired", end: "expired", line: "  PASS paths/gen-expired.json  the end expired (expired, 2 steps, 1 answers)", pass: true }]),
+  ];
   const paths = [
-    `paths: 3 generated for Leave (${failing ? "2 pass, 1 fail" : "3 pass, 0 fail"}), 0 not generated; ends 3/3, decision branches 2/2`,
-    failing
-      ? "  FAIL paths/gen-booked.json  the end booked (booked, 4 steps, 2 answers): NOT ENDED gen-booked (expected booked; waits on nothing: Leave/Review)"
-      : "  PASS paths/gen-booked.json  the end booked (booked, 4 steps, 2 answers)",
-    "  PASS paths/gen-closed.json  the end closed, the lead's decline (closed, 3 steps, 2 answers)",
-    "  PASS paths/gen-expired.json  the end expired (expired, 2 steps, 1 answers)",
+    `paths: ${gen.length} generated for Leave (${gen.filter((g) => g.pass).length} pass, ${gen.filter((g) => !g.pass).length} fail), ${noExpiry ? 1 : 0} not generated; ends ${gen.length}/3, decision branches 2/2`,
+    ...gen.map((g) => g.line),
+    ...(noExpiry ? ["  not generated the end expired (the clock's route needs a wait no input gives)"] : []),
   ].join("\n");
   const names = ["Leave"];
-  const text = `${staticLines(names, findings, paths).join("\n")}\n`;
-  await put(call, "/out/logs/check/static.txt", text);
-  await put(call, "/out/logs/check/summary.txt", text);
-  await put(call, "/out/logs/check/exit.txt", findings.some((f) => f.startsWith("ERROR")) ? "1\n" : "0\n");
+  const staticText = `${staticLines(names, findings, paths).join("\n")}\n`;
+  const staticExit = findings.some((f) => f.startsWith("ERROR")) ? 1 : 0;
+  await put(call, "/out/logs/check/static.txt", staticText);
+  await put(call, "/out/logs/check/static.json", `${JSON.stringify({ findings: findings.length, paths: { root: "Leave", ends: ["booked", "closed", "expired"], made: gen.map((g) => ({ name: g.name, end: g.end, status: g.pass ? "PASS" : "FAIL" })), notMade: noExpiry ? [{ what: "the end expired" }] : [] } })}\n`);
+  // The generated paths and the players every agent state needs, written as the check's commands write them.
+  for (const g of gen) await put(call, `/out/paths/${g.name}.json`, `${JSON.stringify({ process: "Leave", expect: g.end, params: {}, route: [] })}\n`);
+  const leaves = list((await readJson(call, "/out/logs/chart-texts.json"))?.leaves).filter((l) => l?.agent);
+  for (const proc of [...new Set(leaves.map((l) => String(l.proc)))]) {
+    const dir = `/out/processes/${proc}`;
+    if ((await read(call, `${dir}/scripted/standins.json`)) === undefined) await put(call, `${dir}/scripted/standins.json`, "{}\n");
+    await put(call, `${dir}/scripted/standins.gen.json`, "{}\n");
+    await put(call, `${dir}/lib/standins.ts`, "// the skill's scripts/standins.ts, copied by Check\n");
+    const keys = [...new Set(leaves.filter((l) => l.proc === proc).map((l) => String(l.state)))].sort();
+    await put(call, `${dir}/scripted/index.ts`, `// Generated by Formalize's Check (as smoke.mjs writes it).\nimport { play } from "../lib/standins.ts";\n${keys.map((k) => `export const ${k} = play("${k}");`).join("\n")}\n`);
+  }
+  // check.sh out (default layers, every path of out/paths/): the hand paths Paths wrote run beside the generated ones.
+  const gap = source.includes(LAYERS_FAIL) && rounds === 1;
+  const hand = (await read(call, "/out/paths/expired.json")) !== undefined && noExpiry && !source.includes(NO_PATH);
+  const run = gap
+    ? ["ROUTE GAP         Leave/Review: the lead's review window has no route on: expired (a timer the chart drops)", "routes: 1 finding(s)", "LAYERS FAILED: a route or rule finding above (ROUTE/RULE lines); the paths did not run"]
+    : ["routes: ok", "cases: ok", ...gen.map((g) => (g.pass ? `PASS       ${g.name} (${g.end})` : `NOT ENDED  ${g.name} (expected ${g.end}; waits on nothing: Leave/Review)`)), ...(hand ? ["PASS       expired (expired)"] : [])];
+  const runExit = gap || gen.some((g) => !g.pass) ? 1 : 0;
+  await put(call, "/out/logs/check/run.txt", `${run.join("\n")}\n`);
+  await put(call, "/out/logs/check/exits.txt", `static --paths: exit ${staticExit}\ndefault: exit ${runExit}\n`);
+  await put(call, "/out/logs/check/exit.txt", `${staticExit}\n`);
+  await put(call, "/out/logs/check/summary.txt", `${staticText}\ncheck.sh out (default layers, every path): exit ${runExit}\n${run.join("\n")}\n`);
   return { outputs: {}, summary: "Checked." };
 }
 
 // MAPPING.md names every end and loop of the model; RESULT.md lists the assumptions; the export is the real agent's (Bash).
+// v1.3: the receiver's default run fails on the export (a file the check's folder had and the export lost).
+const EXPORT_FAILS = "The export's check fails.";
 export async function Report(call: Call) {
+  const exportFails = ((await read(call, "/source.md")) ?? "").split("\n").includes(EXPORT_FAILS);
+  const exportLines = [`default: exit ${exportFails ? 1 : 0}`, "static --paths: exit 0", "mapping: exit 0"];
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const answers = list(await readJson(call, "/model/answers.json"));
   // The summary made current: the check's MAPPING.md lines replaced by the lint's, as the prompt's command does.
@@ -309,6 +355,12 @@ export async function Report(call: Call) {
     "",
     ...(departures.length ? departures.map((r) => `- \`${r.process}/${r.state}\`${r.routes ? " (changes routes; asked)" : ""}: ${r.reason}`) : ["None: the tables express the whole source."]),
     "",
+    // v1.3: the three commands the receiver runs, run on the export (the real agent's Bash; their exit codes here).
+    "## Export check",
+    "",
+    ...exportLines.map((l) => `- ${l}`),
+    "",
+    ...(exportFails ? ["## Unverified", "", "`check.sh <target>` exited 1 on the export: the library is exported unverified.", ""] : []),
     ...(call.inputs.checkTimedOut ? ["## Unverified", "", `The check ran out of time: ${call.inputs.checkTimedOut}. The work so far is exported; no path was proved.`, ""] : []),
     ...(list(call.inputs.advisories).length
       ? ["## Contested checks", "", ...list(call.inputs.advisories).map((a: any) => `- ${a.stage}: ${a.check} (${a.reason})`), ""]
@@ -320,5 +372,6 @@ export async function Report(call: Call) {
   await put(call, "/out/MAPPING.md", mapping);
   await put(call, "/out/RESULT.md", result);
   await put(call, "/out/logs/mapping.txt", "MAPPING.md: ok\n");
+  await put(call, "/out/logs/export-check.txt", `${exportLines.join("\n")}\n`);
   return { outputs: { exportedTo: call.inputs.target }, summary: "Reported." };
 }

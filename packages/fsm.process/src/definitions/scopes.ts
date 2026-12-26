@@ -110,6 +110,8 @@ export type CompositeContract = {
   readFromOutside: CellId[];
   /** Cells scoped above it that its states write. */
   writtenUp: CellId[];
+  /** Cells of `writtenUp` it declares in its own `outputs`: what its phase produces for the states after it. */
+  outputs: CellId[];
 };
 
 export type ProcessScopes = {
@@ -676,11 +678,18 @@ export function analyzeProcess(process: ParsedProcess): ProcessScopes {
         if (cell && !cell.engine && !isWithin(cell.scope, n.path)) writtenUp.add(cid);
       }
     }
+    // the cells written up that the composite declares as its own outputs (a phase's result)
+    const config = "config" in n ? (n.config as ProcessState) : chart;
+    const declaredOut = new Set<CellId>([
+      ...(config.outputs?.variables ?? []).map((v) => varCell(v.name)),
+      ...(config.outputs?.files ?? []).map((f) => fileCellOf(f.path, patterns)),
+    ]);
     contracts.push({
       path: n.path,
       inside: inside.sort(),
       readFromOutside: [...readFromOutside].sort(),
       writtenUp: [...writtenUp].sort(),
+      outputs: [...writtenUp].filter((c) => declaredOut.has(c)).sort(),
     });
   }
 
@@ -866,23 +875,29 @@ export function scopeIssues(scopes: ProcessScopes): BuildIssue[] {
     }
   }
 
-  // D5: a composite groups states that share no cell, or whose contract dwarfs what they share.
+  // D5: a composite groups states that share no cell, or whose contract dwarfs what they share. A cell it
+  // declares in its own `outputs` and its leaves write is data it hides too: its phase's result, produced inside
+  // and handed on as one (a phase composite), so it counts with the cells it shares, not with those crossing it.
   for (const contract of scopes.contracts) {
     if (contract.path.length === 1) continue;
     const name = contract.path[contract.path.length - 1];
-    const crossing = new Set([...contract.readFromOutside, ...contract.writtenUp]).size;
-    if (!contract.inside.length && crossing > 0) {
+    const own = new Set(contract.outputs ?? []);
+    const shared = contract.inside.length + own.size;
+    const crossing = new Set(
+      [...contract.readFromOutside, ...contract.writtenUp].filter((c) => !own.has(c)),
+    ).size;
+    if (!shared && crossing > 0) {
       add(
         "D5",
         contract.path,
         `"${name}" groups states that share no cell (${crossing} cross it): ungroup them, or group the states that share data`,
         "warning",
       );
-    } else if (crossing >= 4 && crossing > 2 * contract.inside.length) {
+    } else if (crossing >= 4 && crossing > 2 * shared) {
       add(
         "D5",
         contract.path,
-        `"${name}" shares ${contract.inside.length} cells inside and ${crossing} cross it (read from outside or written up): a group this wide hides no data; regroup by shared cells`,
+        `"${name}" shares ${contract.inside.length} cells inside${own.size ? ` and declares ${own.size} outputs` : ""} and ${crossing} cross it (read from outside or written up): a group this wide hides no data; regroup by shared cells`,
         "warning",
       );
     }
@@ -1052,7 +1067,7 @@ export function cellTable(scopes: ProcessScopes): string {
   for (const c of scopes.contracts) {
     if (!c.inside.length && !c.readFromOutside.length && !c.writtenUp.length) continue;
     lines.push(
-      `${where(c.path)}: shares ${c.inside.map(cellName).join(", ") || "-"}; reads from outside ${c.readFromOutside.map(cellName).join(", ") || "-"}; writes up ${c.writtenUp.map(cellName).join(", ") || "-"}`,
+      `${where(c.path)}: shares ${c.inside.map(cellName).join(", ") || "-"}; reads from outside ${c.readFromOutside.map(cellName).join(", ") || "-"}; writes up ${c.writtenUp.map(cellName).join(", ") || "-"}${c.outputs?.length ? ` (its outputs ${c.outputs.map(cellName).join(", ")})` : ""}`,
     );
   }
   return `${lines.join("\n")}\n`;

@@ -3,8 +3,8 @@
   "roles": [
     "formalizer"
   ],
-  "description": "v1.1 (static verification): write the hand cases the static check cannot derive. Its part of the build is out/processes/cases.json: for each cross-field rule check.sh --static reports unproved (a rule reading several inputs together, a NO CASE line naming processes/cases.json), the inputs that make it hold and, where it can fail on a mismatch, the inputs that do not; never paths, fixtures, stand-ins, charts or prompts. Everything else (reachability, triggers, data flow) the static check proves with no run.",
-  "outcome": "shared build/paths.json holds out/processes/cases.json with a case for each rule the static check named; or the check failed three times, shared failures/paths.md naming why; or the work failed.",
+  "description": "v1.3: write what the static check and the generated paths cannot: the hand cases of the cross-field rules check.sh --static reports unproved (out/processes/cases.json: the inputs that make each hold and, where it can fail on a mismatch, the inputs that do not), and, for each reachable end Verify names that no passing path reaches, a hand path (out/paths/<end>.json) with the stand-in rows its agent states play (out/processes/<Process>/scripted/standins.json); never charts, prompts or generated gen-* paths. Everything else (reachability, triggers, data flow, the generated paths) the check proves itself.",
+  "outcome": "shared build/paths.json holds out/processes/cases.json with a case for each rule the static check named, and a hand path with its stand-in rows for each end Verify named; or the check failed three times, shared failures/paths.md naming why; or the work failed.",
   "agent": {
     "tier": "normal",
     "effort": "low"
@@ -179,8 +179,8 @@
         "formalizer"
       ],
       "timeout": "10m",
-      "description": "Write the hand cases of the rules the static check could not prove.",
-      "outcome": "out/processes/cases.json holds, for each rule the brief lists, a case whose inputs make the rule hold (expect its event) and, where a mismatch can fail it, one that does not; check.sh --static on out/ no longer reports the rule unproved. Each file is mirrored into keepDir as it is written.",
+      "description": "Write the hand cases of the rules the static check could not prove, and a hand path with its stand-in rows for each end no passing path reaches.",
+      "outcome": "out/processes/cases.json holds, for each rule the brief lists, a case whose inputs make the rule hold (expect its event) and, where a mismatch can fail it, one that does not; for each end the brief lists, out/paths/<end>.json expects it and out/processes/<Process>/scripted/standins.json holds the rows its agent states play; check.sh on out/ passes them. Each file is mirrored into keepDir as it is written.",
       "agent": {
         "tools": [
           "read_data",
@@ -229,6 +229,16 @@
             "path": "out/processes/cases.json",
             "required": false,
             "description": "The hand cases, keyed by leaf."
+          },
+          {
+            "path": "out/paths/*.json",
+            "required": false,
+            "description": "The hand paths, one per end Verify asked for (never a generated gen-* one)."
+          },
+          {
+            "path": "out/processes/*/scripted/standins.json",
+            "required": false,
+            "description": "The stand-in rows the hand paths play, gated to them (when.path)."
           }
         ],
         "variables": [
@@ -253,7 +263,7 @@
     },
     {
       "key": "CheckCases",
-      "description": "Check that out/processes/cases.json gives each rule the brief lists a case expecting its event.",
+      "description": "Check that out/processes/cases.json gives each rule the brief lists a case expecting its event, and that a hand path expects each end it lists.",
       "outcome": "caseProblems lists what is missing, once each (empty when every listed rule has a case expecting its event); a chartFault the formalizer returned goes on to Publish whatever is missing; after a salvage the kept file goes on as it stands, caseProblems naming what is missing.",
       "inputs": {
         "files": [
@@ -280,6 +290,9 @@
           {
             "name": "salvage",
             "required": false
+          },
+          {
+            "name": "reason"
           }
         ]
       },
@@ -299,7 +312,7 @@
     {
       "key": "Publish",
       "description": "Copy the checked result to the run's shared data for the parent.",
-      "outcome": "shared build/paths.json holds this round's result, and the chart fault the formalizer found when it returned one. After a salvage, it also holds salvaged (why) and problems (what the check still found).",
+      "outcome": "shared build/paths.json holds this round's result (the hand cases, the hand paths and their stand-in rows), and the chart fault the formalizer found when it returned one. After a salvage, it also holds salvaged (why) and problems (what the check still found).",
       "outputs": {
         "variables": [
           {

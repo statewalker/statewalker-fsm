@@ -1,0 +1,89 @@
+{
+  "systems": [
+    {
+      "name": "process documents",
+      "from": ["I8", "I9", "I10", "I12", "I25", "I88", "I91"],
+      "actions": [
+        { "name": "read the landing order and release (docs/process/README.md)", "writes": false, "how": "agent reads the file in the session's root repository before collecting" },
+        { "name": "read the gate and its rubric (docs/process/merging.md)", "writes": false, "how": "agent reads the file in the session's root repository before collecting" },
+        { "name": "read the tests-first rule (docs/process/prevention.md)", "writes": false, "how": "agent reads the file in the session's root repository before collecting" },
+        { "name": "read claims and checkpoints (docs/agents/issue-tracker.md)", "writes": false, "how": "agent reads the file in the session's root repository before collecting and at hand-off" },
+        { "name": "read the project table (docs/projects.md)", "writes": false, "how": "agent reads the file in the session's root repository to order repositories by layer" },
+        { "name": "read when to write a note (docs/process/handoffs.md)", "writes": false, "how": "agent reads the file in the session's root repository at hand-off" }
+      ],
+      "capabilities": ["held in the session's root repository, read at run time", "read only for the run", "they set the landing order, the gate, the claim and checkpoint formats and the handoff condition"],
+      "fake": "a folder standing for the session's root repository, with the documents at the same paths"
+    },
+    {
+      "name": "skill folder",
+      "from": ["I48", "I59"],
+      "actions": [
+        { "name": "read LANE-BRIEF.md", "writes": false, "how": "agent reads the file from the skill's folder, named by a parameter; if it is missing it asks the human and writes no replacement" },
+        { "name": "read REVIEWER-BRIEF.md", "writes": false, "how": "agent reads the file from the skill's folder, named by a parameter; if it is missing it asks the human and writes no replacement" }
+      ],
+      "capabilities": ["read only for the run", "the briefs sit beside the skill file"],
+      "fake": "a folder holding LANE-BRIEF.md and REVIEWER-BRIEF.md"
+    },
+    {
+      "name": "repositories",
+      "from": ["I34", "I37"],
+      "actions": [
+        { "name": "attach and register a repository with push access", "writes": true, "step": "I33", "how": "in the cloud only, agent calls add_repo with access \"push\" on the repository named by the issue and registers the clone" },
+        { "name": "clone the repository or use an existing checkout", "writes": false, "how": "agent with git; outside the cloud an existing checkout is used if there is one" },
+        { "name": "read release mechanics (PUBLISHING.md or ci.yml)", "writes": false, "how": "agent reads the files in the checkout" },
+        { "name": "push the session branch", "writes": true, "step": "I49", "how": "lane pushes with git, fixes included; after its previous pull request merged it restarts the branch from origin/main and pushes with --force-with-lease, or if refused merges the previous squashed head; never over an open pull request" },
+        { "name": "commit the handoff note", "writes": true, "step": "I90", "how": "agent commits the note on the branch of the session's root pull request and pushes it" }
+      ],
+      "capabilities": ["add_repo and registration exist only in the cloud", "a force-with-lease push may be refused", "each repository has its own release mechanics", "one branch name per repository"],
+      "fake": "bare repositories as origin, seeded with PUBLISHING.md or ci.yml, one with a hook refusing forced pushes; a script standing in for add_repo that logs each call"
+    },
+    {
+      "name": "code host (pull requests and CI)",
+      "from": ["I41", "I54", "I74"],
+      "actions": [
+        { "name": "open a pull request", "writes": true, "step": "I49", "how": "lane opens it from the session branch with the gh CLI or the session's GitHub tools" },
+        { "name": "read pull requests, head SHA, diff and check runs", "writes": false, "how": "agent with the gh CLI or the session's GitHub tools, waiting in a background until-loop" },
+        { "name": "post the gate record", "writes": true, "step": "I71", "how": "lane posts the record with its <!-- gate: ... --> line on the pull request before merging" },
+        { "name": "merge a gated pull request", "writes": true, "step": "I71", "how": "lane merges with expectedHeadSha, after green CI on that head" },
+        { "name": "merge the version pull request", "writes": true, "step": "I76", "how": "session agent merges it after its gate; this starts the publish job" },
+        { "name": "open the session's root pull request", "writes": true, "step": "I90", "how": "only when a handoff note is written and the session has no root pull request open yet; agent opens it with the gh CLI or the session's GitHub tools" },
+        { "name": "re-run failed CI jobs", "writes": true, "step": "I102", "how": "agent re-runs only the failed jobs with the gh CLI or the session's GitHub tools, a failing publish job that is a flake included" }
+      ],
+      "capabilities": ["GitHub", "merge can be pinned to a head SHA", "failed jobs can be re-run on their own", "a publish job runs on the merge commit of the version pull request", "a repository may have no version pull request: its lane then ends without a release"],
+      "fake": "a script standing in for the gh CLI over the bare repositories, holding pull requests and check results in a state folder and logging each call"
+    },
+    {
+      "name": "issue tracker",
+      "from": ["I112"],
+      "actions": [
+        { "name": "read the root ticket and its comments", "writes": false, "how": "agent with the gh CLI or the session's GitHub tools, when the human named a root ticket" },
+        { "name": "read issues: open, live claim, duplicate", "writes": false, "how": "agent with the gh CLI or the session's GitHub tools" },
+        { "name": "list a repository's deferred bugs", "writes": false, "how": "agent with the gh CLI or the session's GitHub tools; the list goes to the lane as per-issue notes" },
+        { "name": "claim an issue", "writes": true, "step": "I7", "how": "agent claims all issues of the lanes, before the lanes start, as docs/agents/issue-tracker.md defines" },
+        { "name": "close an issue", "writes": true, "step": "I71", "how": "lane closes it after the merge" },
+        { "name": "comment Waiting on human on a blocked issue", "writes": true, "step": "I44", "how": "lane posts the exact steps the human must take before it stops" },
+        { "name": "comment the first-publish steps", "writes": true, "step": "I83", "how": "agent posts 'Waiting on human: first publish of <package>' with the repository's own steps" },
+        { "name": "comment the npm trust commands", "writes": true, "step": "I86", "how": "agent posts the commands and 're-run the failed publish job'" },
+        { "name": "comment a failed publish job", "writes": true, "step": "I77", "how": "when the publish job fails for a cause that is neither a flake nor a 404 for an existing package, agent posts 'Waiting on human' naming the job and its error" },
+        { "name": "comment versions npm does not serve", "writes": true, "step": "I78", "how": "when a green publish job's versions are still missing after about 3 checks over some 10 minutes, agent posts 'Waiting on human' naming them" },
+        { "name": "file a new issue after a duplicate check", "writes": true, "step": "I105", "how": "agent searches the project's tracker, then creates the issue" },
+        { "name": "file a CI flake or raise it on its issue", "writes": true, "step": "I102", "how": "agent creates the flake issue, or comments on it when it fails on main and skips a deploy" },
+        { "name": "checkpoint the root ticket", "writes": true, "step": "I87", "how": "agent posts a Progress: comment with the table and the Waiting on human: lines; skipped with no root ticket" },
+        { "name": "link the handoff note on the root ticket", "writes": true, "step": "I98", "how": "agent posts a one-line comment; skipped with no root ticket or no note" },
+        { "name": "label the root ticket ready-for-human", "writes": true, "step": "I98", "how": "agent adds the label when the waiting list is not empty; on a Wayfinder ticket it comments 'Waiting on human: …' instead; skipped with no root ticket" }
+      ],
+      "capabilities": ["GitHub issues", "comments", "labels", "a Wayfinder ticket takes no triage label", "claims as docs/agents/issue-tracker.md defines them", "there may be no root ticket: its comments and label are then skipped and the report to the human holds it all"],
+      "fake": "a script standing in for the gh CLI, its issues, comments and labels in a hidden folder and each call logged"
+    },
+    {
+      "name": "npm registry",
+      "from": ["I80"],
+      "actions": [
+        { "name": "view published versions", "writes": false, "how": "agent runs npm view after the publish job, about 3 times over some 10 minutes while a version is missing; publishing itself is done by the CI job, and a first publish and trusted publisher by a human" }
+      ],
+      "capabilities": ["a brand-new package needs a human's first publish and trusted publisher", "a publish 404s for a package with no trusted publisher for the repository, holding back its dependents", "a green job does not prove the versions are served", "a new version can take a few minutes to be served"],
+      "fake": "a script standing in for npm that answers view from a folder of package versions and logs each call"
+    }
+  ],
+  "questions": []
+}

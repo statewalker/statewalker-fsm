@@ -40,7 +40,9 @@ export async function loadLibrary(work, engine) {
       chart,
       raw: JSON.parse(readFileSync(f, "utf8")),
       manifest: existsSync(mf) ? JSON.parse(readFileSync(mf, "utf8")) : {},
-      prompts: existsSync(pd) ? readdirSync(pd).filter((x) => x.endsWith(".md")).map((x) => x.slice(0, -3)) : [],
+      // the states' prompts: a `_`-prefixed one (`_system.md`, the process's shared system prompt) is no state's, so it
+      // gets no stand-in (v1.3, B2/s7: an `export const _system` broke the run copy)
+      prompts: existsSync(pd) ? readdirSync(pd).filter((x) => x.endsWith(".md") && !x.startsWith("_")).map((x) => x.slice(0, -3)) : [],
       standins: existsSync(sf) ? JSON.parse(readFileSync(sf, "utf8")) : {},
     };
   }
