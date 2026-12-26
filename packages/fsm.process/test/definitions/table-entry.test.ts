@@ -432,9 +432,10 @@ describe("validating declared entries (E1, B2)", () => {
     }),
     ...extra,
   });
+  // The data-scope rules (D, X: test/definitions/scopes.test.ts) are not what these test.
   const errors = (files: Record<string, string>) =>
     validateLibrary(files)
-      .issues.filter((i) => i.severity === "error")
+      .issues.filter((i) => i.severity === "error" && !/^[DX]\d/.test(i.rule))
       .map((i) => `${i.rule} ${i.path.join("/")}: ${i.message.split("\n")[0]}`);
   const spawnState = (parameters: Record<string, string>) => ({
     spawns: ["Section"],

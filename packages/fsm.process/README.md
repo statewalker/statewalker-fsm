@@ -387,6 +387,8 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 | T1 | timers are well formed: `after` maps durations, `at` maps variable paths, to declared events; only a leaf has a `timeout`, a duration |
 | R1 | a state's `commit` is `"on-exit"`, a declared file's `commit` is `"on-write"` |
 | O1 | a composite's declared outputs are produced by the states inside it (declared, set, assigned or written there); at run time a leaf's proposal leaving it needs each required one present ([State hierarchies](docs/authoring.md#state-hierarchies)) |
+| D1–D5 | data scopes ([docs/data-scopes.md](docs/data-scopes.md)): a cell two states use is declared at their nearest common ancestor (warning; `--strict` fails); a composite's `cells` are shared by two or more of its children (warning); every cell read has a writer, a parameter or an import (an error for a variable of a process with a parameter schema, else a warning); one state creates a cell (warning); a composite groups states that share cells, with a contract no wider than twice what it shares (warning) |
+| X1–X3 | process interfaces: children of one process do not write one shared path (a fan-out's paths keyed by a parameter bound to the item, or exports declared merge-safe); a shared path read is written by some process; declared `exports` match the shared writes (warning) |
 | B1–B4 | spawned processes exist; parameters match the child's schema; no spawn cycles; the code bundles |
 
 A **process bundle** is `process.json` (the manifest plus `bundleFormat`, `hash`, the SHA-256 of

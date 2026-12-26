@@ -78,6 +78,39 @@ describe("fsm-process CLI", { timeout: 20_000 }, () => {
     expect(strict.out).toBe("");
   });
 
+  it("scopes: prints a process's cells, their scopes, readers and writers, and its interface", async () => {
+    const dir = await workspace();
+    const { code, out } = await cli(dir, [
+      "scopes",
+      "processes",
+      "--process",
+      "Newsletter",
+      "--flows",
+    ]);
+    expect(code).toBe(0);
+    expect(out).toMatch(/^cell +scope +readers +writers$/m);
+    expect(out).toMatch(/^var sections +Newsletter +Compose,Review,Sections +Plan$/m);
+    expect(out).toMatch(/^var decision +local Review /m);
+    expect(out).toContain("imports: parameters title; shared sections/*.md");
+    expect(out).toContain("flow Plan -> Compose: variable sections");
+    expect((await cli(dir, ["scopes", "processes", "--process", "Nope"])).code).toBe(1);
+  });
+
+  it("sequence: prints a Mermaid sequence diagram with Newsletter's spawn and join", async () => {
+    const dir = await workspace();
+    const { code, out } = await cli(dir, ["sequence", "processes", "--process", "Newsletter"]);
+    expect(code).toBe(0);
+    expect(out).toContain("sequenceDiagram");
+    expect(out).toContain(
+      "Newsletter->>+NewsSection: Sections spawns NewsSection (title, id, heading, note)",
+    );
+    expect(out).toContain("NewsSection-->>-Newsletter: dropped | published (Sections joins)");
+    // Without --process, one diagram per process no other spawns: NewsSection gets none of its own.
+    const all = (await cli(dir, ["sequence", "processes"])).out;
+    expect(all).toContain("%% Newsletter");
+    expect(all).not.toContain("%% NewsSection");
+  });
+
   it("build: publishes the bundles into the home, by name and hash", async () => {
     const dir = await workspace();
     const built = await cli(dir, ["build"]);

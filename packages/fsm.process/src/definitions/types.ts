@@ -25,6 +25,11 @@ export type FileSpec = {
    * it holds for the file wherever it is written.
    */
   commit?: "on-write";
+  /**
+   * On an output: this state is the one that first produces the file (docs/data-scopes.md). At
+   * most one state of a process creates a cell.
+   */
+  creates?: boolean;
 };
 export type VariableSpec = {
   name: string;
@@ -35,6 +40,8 @@ export type VariableSpec = {
    * an events table's expressions see the variable typed by it (`integer` as CEL `int`).
    */
   schema?: JsonSchema;
+  /** On an output: this state is the one that first produces the variable (docs/data-scopes.md). */
+  creates?: boolean;
 };
 export type DataSpecs = { files?: FileSpec[]; variables?: VariableSpec[] };
 
@@ -103,6 +110,11 @@ export type ProcessState = {
   events?: Record<string, ChartEvent>;
   inputs?: DataSpecs;
   outputs?: DataSpecs;
+  /**
+   * A composite's (or the root's) cells: the variables and files its substates share, declared
+   * where they are scoped (docs/data-scopes.md). Its `inputs` and `outputs` declare cells there too.
+   */
+  cells?: DataSpecs;
   spawns?: SpawnSpec[];
   /** The input requests the state may ask, by id. */
   asks?: Record<string, AskSpec>;
@@ -120,6 +132,26 @@ export type ProcessState = {
   constants?: Record<string, unknown>;
 } & Record<string, unknown>;
 
+/** A path of the run's shared data a process reads or writes: a literal path or a pattern (`sections/*.md`). */
+export type SharedPathSpec = {
+  path: string;
+  description?: string;
+  /**
+   * On an export: writers of this path may write it concurrently without conflict (each merges,
+   * or the last one wins on purpose), so two children exporting it are no conflict (X1).
+   */
+  merge?: boolean;
+};
+
+/**
+ * What a process takes from outside besides its parameters (which are always imports): files of
+ * its own instance carried in (a continued run's) and paths of the run's shared data others write.
+ */
+export type ProcessImports = { files?: FileSpec[]; shared?: SharedPathSpec[] };
+
+/** What a process publishes for others: the paths of the run's shared data it writes. */
+export type ProcessExports = { shared?: SharedPathSpec[] };
+
 export type ProcessLimits = {
   spawnsPerState?: number;
   instancesPerRun?: number;
@@ -135,6 +167,10 @@ export type ProcessManifest = {
   description: string;
   /** JSON Schema of the parameters a parent passes when it spawns this process. */
   parameters?: JsonSchema;
+  /** What it reads from outside besides its parameters (docs/data-scopes.md). */
+  imports?: ProcessImports;
+  /** What it writes for others: shared-data paths (docs/data-scopes.md). */
+  exports?: ProcessExports;
   bundleFormat?: number;
   limits?: ProcessLimits;
   /**

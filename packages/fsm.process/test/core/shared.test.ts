@@ -221,3 +221,38 @@ describe("shared data", () => {
     }
   });
 });
+
+describe("a table rule testing a shared path with `in`", () => {
+  it('runs: `"finance/decision.txt" in shared` lists the shared root, not the key `shared:`', async () => {
+    // Regression: the rule watches `shared:/*`, whose listing was asked as `shared:`, and the
+    // run failed with `not a data key: shared:` (formalize grouping, s1 finance-rejects).
+    const files = library(
+      [
+        {
+          key: "Decide",
+          write: [{ path: '"finance/decision.txt"', content: '"reject"', shared: true }],
+          events: [{ event: "done", when: "true" }],
+        },
+        {
+          key: "Check",
+          events: [
+            {
+              event: "rejected",
+              when: '"finance/decision.txt" in shared && shared["finance/decision.txt"] == "reject"',
+            },
+          ],
+        },
+      ],
+      [
+        ["", "*", "Decide"],
+        ["Decide", "done", "Check"],
+        ["Check", "rejected", ""],
+      ],
+      {},
+    );
+    const setup = await engineFor(files);
+    const run = await setup.engine.start({ process: setup.hash, actor: user });
+    const end = await run.finished;
+    expect(end.event).toBe("rejected");
+  });
+});

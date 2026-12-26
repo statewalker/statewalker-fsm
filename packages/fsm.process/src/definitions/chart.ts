@@ -70,7 +70,7 @@ const DATA_SPEC_KEYS = { files: "path", variables: "name" } as const;
  * an object of `files` (each `{ path, … }`) and `variables` (each `{ name, … }`).
  */
 export function normalizeDataSpecs(
-  side: "inputs" | "outputs",
+  side: "inputs" | "outputs" | "cells",
   raw: unknown,
 ): { specs: DataSpecs; problems: string[] } {
   const problems: string[] = [];
@@ -161,8 +161,16 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
       }
       out.spawns = spawns;
     }
-    for (const side of ["inputs", "outputs"] as const) {
+    for (const side of ["inputs", "outputs", "cells"] as const) {
       if (state[side] === undefined) continue;
+      if (side === "cells" && !Array.isArray(state.states)) {
+        problems.push({
+          path: here,
+          message: "'cells' belong to a composite state or the root: what its substates share",
+        });
+        delete out.cells;
+        continue;
+      }
       const { specs, problems: found } = normalizeDataSpecs(side, state[side]);
       for (const message of found) problems.push({ path: here, message });
       out[side] = specs;
