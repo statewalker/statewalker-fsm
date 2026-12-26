@@ -1,0 +1,234 @@
+// The intermediate model's types, its graph (every step's events and where each goes) and its semantic
+// checks: what the schema cannot say (targets exist, cells are declared, events leave a phase once).
+export type Json = any;
+export type Role = { id: string; kind: "person" | "agent" | "system"; description: string; starts?: boolean; tier?: string; effort?: string; assumed?: boolean; src: string; fake?: Fake };
+export type Fake = { tool?: string; param?: string; at?: string; responses?: { match: string; stdout?: string; exit?: number }[]; files?: Record<string, string>; git?: string };
+export type Param = { name: string; schema: Json; default?: Json; example?: Json; description: string; src?: string };
+export type Cell = { name: string; kind: "var" | "file"; schema?: Json; description: string; headings?: string[]; example?: Json; result?: boolean; src?: string };
+export type Phase = { id: string; description: string; outcome: string; steps: string[]; tier?: string; effort?: string; src?: string };
+export type End = { event: string; description: string; success?: boolean; src: string };
+export type Loop = { id: string; step: string; event: string; bound: number; exhausted: { event: string; description: string; set?: Record<string, string> }; src: string };
+export type Field = { name: string; type: string; description: string; required?: boolean; enum?: string[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; format?: string; example?: Json };
+export type FormAnswer = { event: string; description: string; declined?: boolean; when?: string | Record<string, Json>; require?: string[]; message?: string; set?: Record<string, string>; reason?: string };
+export type Outcome = { event: string; description: string; requires?: string[]; check?: string; message?: string; set?: Record<string, string>; reason?: string; example?: Record<string, Json> };
+export type Branch = { event: string; description: string; when: string; example?: Record<string, Json>; set?: Record<string, string> };
+export type Step = {
+  id: string; kind: "form" | "agent" | "decision" | "spawn" | "write"; description: string; outcome: string; role?: string;
+  reads?: string[]; writes?: string[]; src: string; next: Record<string, string>;
+  form?: { kind: "questions" | "approval" | "choice"; message: string; fields?: Field[]; options?: { value: string; label: string }[]; defaults?: Record<string, string>; display?: string };
+  answers?: FormAnswer[]; deadline?: { after?: string; at?: string; event: string; description: string };
+  brief?: string; tools?: string[]; ask?: boolean; timeout?: string; tier?: string; effort?: string; rounds?: number; outcomes?: Outcome[];
+  branches?: Branch[];
+  spawn?: { process: string; forEach: string; itemKey: string; parameters?: Record<string, string>; skipIf?: string; into?: string;
+    join: { event: string; description: string; ends: string[]; set?: Record<string, string> }; missing?: { event: string; description: string; set?: Record<string, string> } };
+  files?: { path: string; content: string; shared?: boolean; when?: string }[]; event?: string; eventDescription?: string; set?: Record<string, string>;
+};
+export type Process = { name: string; description: string; outcome: string; parameters?: Param[]; cells?: Cell[]; constants?: Json; phases?: Phase[]; start?: string; steps: Step[]; ends: End[]; loops?: Loop[]; tier?: string; effort?: string; src?: string };
+export type Note = { what: string; why: string; src?: string };
+export type Model = { title: string; roles: Role[]; processes: Process[]; questions?: Json[]; answers?: Json[]; departures?: Note[]; outOfScope?: Note[]; assumptions?: Note[] };
+
+export const ENGINE_EVENTS = ["failed", "timedOut", "childFailed", "checkFailed"];
+
+/** An event a step can send, with where it goes ("" for an end of the process, else a step or phase id) and how. */
+export type Edge = {
+  step: string; event: string; to: string; end?: string;
+  how: "answer" | "decline" | "deadline" | "outcome" | "revise" | "checkFailed" | "failed" | "timedOut" | "branch" | "join" | "missing" | "childFailed" | "write" | "exhausted";
+  /** The cells this event writes (set targets, an agent outcome's required outputs). */
+  writes: string[];
+  loop?: Loop;
+};
+
+export const camel = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+export const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+export const bare = (r: string) => r.replace(/\?$/, "");
+
+export const cellOf = (p: Process, name: string) => (p.cells ?? []).find((c) => c.name === name);
+export const paramOf = (p: Process, name: string) => (p.parameters ?? []).find((x) => x.name === name);
+export const stepOf = (p: Process, id: string) => p.steps.find((s) => s.id === id);
+export const phaseOf = (p: Process, id: string) => (p.phases ?? []).find((s) => s.id === id);
+export const endOf = (p: Process, ev: string) => p.ends.find((e) => e.event === ev);
+
+/** The cells a CEL `set` map and an outcome write. */
+const setTargets = (set?: Record<string, string>) => Object.keys(set ?? {});
+
+/** Every event of a step, in a fixed order, with its target (`next[event]`, else an engine default). */
+export function edgesOf(p: Process, s: Step): Edge[] {
+  const out: Edge[] = [];
+  const loops = (p.loops ?? []).filter((l) => l.step === s.id);
+  const add = (event: string, how: Edge["how"], writes: string[], loop?: Loop) => {
+    const target = s.next[event];
+    const isEnd = target === undefined ? ENGINE_EVENTS.includes(event) || how === "revise" : !!endOf(p, target) || ENGINE_EVENTS.includes(target);
+    const e: Edge = { step: s.id, event, to: target === undefined ? (how === "revise" ? s.id : "") : isEnd ? "" : target, how, writes, ...(loop ? { loop } : {}) };
+    if (target !== undefined && isEnd) e.end = target;
+    if (target === undefined && how !== "revise") e.end = event;
+    out.push(e);
+  };
+  const withLoops = (event: string, how: Edge["how"], writes: string[]) => {
+    const l = loops.find((x) => x.event === event);
+    if (l) add(l.exhausted.event, "exhausted", setTargets(l.exhausted.set), l);
+    add(event, how, writes, l);
+  };
+  if (s.kind === "form") {
+    for (const a of s.answers ?? []) {
+      if (a.declined) add(a.event, "decline", setTargets(a.set));
+      else withLoops(a.event, "answer", setTargets(a.set));
+    }
+    if (s.deadline) add(s.deadline.event, "deadline", []);
+  } else if (s.kind === "agent") {
+    for (const o of s.outcomes ?? []) withLoops(o.event, "outcome", [...(o.requires ?? []), ...setTargets(o.set)]);
+    add("revise", "revise", []);
+    add("checkFailed", "checkFailed", []);
+    add("failed", "failed", []);
+    if (s.timeout) add("timedOut", "timedOut", []);
+  } else if (s.kind === "decision") {
+    for (const b of s.branches ?? []) withLoops(b.event, "branch", setTargets(b.set));
+  } else if (s.kind === "spawn" && s.spawn) {
+    withLoops(s.spawn.join.event, "join", [...(s.spawn.into ? [s.spawn.into] : []), ...setTargets(s.spawn.join.set)]);
+    if (s.spawn.missing) add(s.spawn.missing.event, "missing", setTargets(s.spawn.missing.set));
+    add("childFailed", "childFailed", []);
+  } else if (s.kind === "write") {
+    const files = (s.files ?? []).filter((f) => !f.shared && !f.path.includes("${")).map((f) => f.path);
+    withLoops(s.event ?? "written", "write", [...files, ...setTargets(s.set)]);
+  }
+  // dedupe by event (two answers may send one event): keep the first, merge writes as the intersection
+  const seen = new Map<string, Edge>();
+  for (const e of out) {
+    const prev = seen.get(e.event);
+    if (!prev) seen.set(e.event, e);
+    else prev.writes = prev.writes.filter((w) => e.writes.includes(w));
+  }
+  return [...seen.values()];
+}
+
+/** The step a target names: a step, or a phase's first step (recursively). */
+export function entryStep(p: Process, id: string): string | undefined {
+  if (stepOf(p, id)) return id;
+  const ph = phaseOf(p, id);
+  return ph ? entryStep(p, ph.steps[0]) : undefined;
+}
+
+/** What a step reads and writes, as cells (parameters left out). */
+export function readsOf(p: Process, s: Step): { name: string; optional: boolean }[] {
+  return (s.reads ?? []).map((r) => ({ name: bare(r), optional: r.endsWith("?") })).filter((r) => !paramOf(p, r.name) || cellOf(p, r.name));
+}
+export function writesOf(p: Process, s: Step): string[] {
+  const set = new Set<string>(s.writes ?? []);
+  for (const e of edgesOf(p, s)) for (const w of e.writes) set.add(w);
+  if (s.kind === "spawn" && s.spawn?.into) set.add(s.spawn.into);
+  for (const l of p.loops ?? []) if (l.step === s.id) set.add(l.id);
+  return [...set].filter((w) => cellOf(p, w));
+}
+
+/** Semantic problems of the model, one line each (a model error: the writer fixes the model). */
+export function modelProblems(m: Model): string[] {
+  const out: string[] = [];
+  const roles = new Set(m.roles.map((r) => r.id));
+  const procs = new Set(m.processes.map((p) => p.name));
+  if (m.roles.filter((r) => r.starts).length < 1) out.push("roles: no role `starts` the run");
+  for (const r of m.roles) if (r.kind === "agent" && (!r.tier || !r.effort)) out.push(`role ${r.id}: an agent role needs tier and effort`);
+  for (const p of m.processes) {
+    const at = (x: string) => `${p.name}${x ? "/" + x : ""}`;
+    const ids = new Set<string>();
+    for (const x of [...p.steps.map((s) => s.id), ...(p.phases ?? []).map((ph) => ph.id)]) {
+      if (ids.has(x)) out.push(`${at(x)}: the id is used twice (steps and phases share one namespace)`);
+      ids.add(x);
+    }
+    if (ids.has(p.name)) out.push(`${at(p.name)}: a step or phase may not have the process's name`);
+    const cells = new Set((p.cells ?? []).map((c) => c.name));
+    const params = new Set((p.parameters ?? []).map((x) => x.name));
+    for (const c of p.cells ?? []) if (params.has(c.name)) out.push(`${at("")}: ${c.name} is both a cell and a parameter`);
+    for (const c of p.cells ?? []) if (c.kind === "var" && !c.schema) out.push(`${at("")}: var ${c.name} needs a schema`);
+    const ends = new Set(p.ends.map((e) => e.event));
+    if (p.start && !ids.has(p.start)) out.push(`${at("")}: start ${p.start} is no step or phase`);
+    const placed = new Map<string, string>();
+    for (const ph of p.phases ?? []) for (const x of ph.steps) {
+      if (!ids.has(x)) out.push(`${at(ph.id)}: phase lists ${x}, which is no step or phase`);
+      if (placed.has(x)) out.push(`${at(x)}: in two phases (${placed.get(x)}, ${ph.id})`);
+      placed.set(x, ph.id);
+    }
+    const known = (name: string) => cells.has(name) || params.has(name);
+    for (const s of p.steps) {
+      if (s.role && !roles.has(s.role)) out.push(`${at(s.id)}: role ${s.role} is not in roles`);
+      if (s.kind === "agent" && s.role && m.roles.find((r) => r.id === s.role)?.kind === "person") out.push(`${at(s.id)}: an agent step with a person's role ${s.role}`);
+      if (s.kind === "form" && !s.role) out.push(`${at(s.id)}: a form needs the role of the person asked`);
+      for (const r of s.reads ?? []) if (!known(bare(r))) out.push(`${at(s.id)}: reads ${bare(r)}, which is no cell or parameter`);
+      for (const w of s.writes ?? []) if (!cells.has(w)) out.push(`${at(s.id)}: writes ${w}, which is no cell`);
+      const es = edgesOf(p, s);
+      for (const e of es) for (const w of e.writes) if (!cells.has(w)) out.push(`${at(s.id)}: ${e.event} writes ${w}, which is no cell`);
+      for (const [ev, to] of Object.entries(s.next)) {
+        if (!es.some((e) => e.event === ev)) out.push(`${at(s.id)}: next names ${ev}, which the step does not send (it sends ${es.map((e) => e.event).join(", ")})`);
+        if (!ids.has(to) && !ends.has(to) && !ENGINE_EVENTS.includes(to)) out.push(`${at(s.id)}: next ${ev} → ${to}: no step, phase or end of ${p.name}`);
+        if (ids.has(to) && phaseOf(p, to) === undefined && placed.has(to)) {
+          const ph = phaseOf(p, placed.get(to)!)!;
+          if (ph.steps[0] !== to && !insidePhase(p, s.id, ph.id)) out.push(`${at(s.id)}: next ${ev} → ${to}, inside phase ${ph.id} but not its first step: enter a phase at its first step`);
+        }
+      }
+      for (const e of es) {
+        const plain = !ENGINE_EVENTS.includes(e.event) && e.how !== "revise";
+        if (plain && s.next[e.event] === undefined) out.push(`${at(s.id)}: ${e.event} has no next (a step, a phase or an end)`);
+      }
+      if (s.kind === "form") {
+        const f = s.form!;
+        if (!(s.answers ?? []).some((a) => a.declined)) out.push(`${at(s.id)}: every form can be declined: give an answer with declined: true`);
+        if (f.kind === "questions" && !(f.fields ?? []).length) out.push(`${at(s.id)}: a questions form needs fields`);
+        if (f.kind === "choice" && !(f.options ?? []).length) out.push(`${at(s.id)}: a choice form needs options`);
+        if (s.deadline && !s.deadline.after && !s.deadline.at) out.push(`${at(s.id)}: a deadline needs after or at`);
+        if (s.deadline?.at && !known(s.deadline.at)) out.push(`${at(s.id)}: deadline at ${s.deadline.at}: no cell or parameter`);
+        if (f.display && !cells.has(f.display)) out.push(`${at(s.id)}: display ${f.display} is no file cell`);
+        const names = new Set(f.kind === "approval" ? ["decision", "comment"] : f.kind === "choice" ? ["choice"] : (f.fields ?? []).map((x) => x.name));
+        for (const a of s.answers ?? []) {
+          if (a.when && typeof a.when === "object") for (const k of Object.keys(a.when)) if (!names.has(k)) out.push(`${at(s.id)}: answer ${a.event} tests ${k}, which the form does not have (${[...names].join(", ")})`);
+          for (const k of a.require ?? []) if (!names.has(k)) out.push(`${at(s.id)}: answer ${a.event} requires ${k}, which the form does not have`);
+          for (const x of [a.when, a.reason, ...Object.values(a.set ?? {})]) if (typeof x === "string") for (const mm of x.matchAll(/\banswer\.(\w+)/g)) if (!names.has(mm[1])) out.push(`${at(s.id)}: answer ${a.event} reads answer.${mm[1]}, which the form does not have`);
+        }
+      }
+      if (s.kind === "agent") {
+        if (!s.role) out.push(`${at(s.id)}: an agent step needs its agent role`);
+        if (!(s.writes ?? []).length) out.push(`${at(s.id)}: an agent step writes at least one cell`);
+        for (const o of s.outcomes ?? []) for (const r of o.requires ?? []) if (!(s.writes ?? []).includes(r)) out.push(`${at(s.id)}: outcome ${o.event} requires ${r}, which the step does not write`);
+      }
+      if (s.kind === "decision") {
+        const bs = s.branches ?? [];
+        if (bs.length && bs[bs.length - 1].when.trim() !== "true") out.push(`${at(s.id)}: a decision's last branch is "when": "true"`);
+      }
+      if (s.kind === "spawn" && s.spawn) {
+        if (!procs.has(s.spawn.process)) out.push(`${at(s.id)}: spawns ${s.spawn.process}, which is no process of the model`);
+        const child = m.processes.find((x) => x.name === s.spawn!.process);
+        if (child) {
+          for (const e of s.spawn.join.ends) if (!child.ends.some((x) => x.event === e)) out.push(`${at(s.id)}: join waits for end ${e}, which ${child.name} does not have`);
+          for (const prm of child.parameters ?? []) if (prm.default === undefined && !(prm.name in (s.spawn.parameters ?? {}))) out.push(`${at(s.id)}: ${child.name}'s parameter ${prm.name} is not bound`);
+          for (const k of Object.keys(s.spawn.parameters ?? {})) if (!(child.parameters ?? []).some((x) => x.name === k)) out.push(`${at(s.id)}: binds ${k}, which ${child.name} has no parameter for`);
+        }
+      }
+      if (s.kind === "write") {
+        for (const f of s.files ?? []) if (!f.shared && !f.path.includes("${") && !cells.has(f.path)) out.push(`${at(s.id)}: writes file ${f.path}, which is no file cell`);
+      }
+    }
+    for (const l of p.loops ?? []) {
+      const s = stepOf(p, l.step);
+      if (!s) { out.push(`${at("")}: loop ${l.id} names step ${l.step}, which does not exist`); continue; }
+      if (!edgesOf(p, s).some((e) => e.event === l.event && e.how !== "exhausted")) out.push(`${at(s.id)}: loop ${l.id} bounds ${l.event}, which the step does not send`);
+      if (s.next[l.exhausted.event] === undefined) out.push(`${at(s.id)}: loop ${l.id}'s exhausted event ${l.exhausted.event} has no next`);
+      if (!cells.has(l.id)) out.push(`${at("")}: loop ${l.id} counts in a var cell named ${l.id} (schema integer): declare it`);
+    }
+    // reachability
+    const seen = new Set<string>();
+    const first = entryStep(p, p.start ?? p.steps[0].id);
+    const todo = first ? [first] : [];
+    while (todo.length) {
+      const x = todo.pop()!;
+      if (seen.has(x)) continue;
+      seen.add(x);
+      const s = stepOf(p, x);
+      if (s) for (const e of edgesOf(p, s)) { const t = e.to ? entryStep(p, e.to) : undefined; if (t) todo.push(t); }
+    }
+    for (const s of p.steps) if (!seen.has(s.id)) out.push(`${at(s.id)}: no route reaches it from the start`);
+  }
+  return out;
+}
+
+export function insidePhase(p: Process, id: string, phase: string): boolean {
+  const ph = phaseOf(p, phase);
+  if (!ph) return false;
+  return ph.steps.some((x) => x === id || insidePhase(p, id, x));
+}

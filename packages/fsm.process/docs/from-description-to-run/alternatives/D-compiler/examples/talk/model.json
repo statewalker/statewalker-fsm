@@ -1,0 +1,759 @@
+{
+  "title": "Conference talks",
+  "roles": [
+    {
+      "id": "speaker",
+      "kind": "person",
+      "starts": true,
+      "description": "The person proposing the talk.",
+      "src": "A speaker proposes a talk"
+    },
+    {
+      "id": "chair",
+      "kind": "person",
+      "description": "The programme chair.",
+      "src": "The chair reads the proposal"
+    },
+    {
+      "id": "committee",
+      "kind": "person",
+      "description": "The programme committee.",
+      "src": "the programme committee's approval"
+    },
+    {
+      "id": "co-speaker",
+      "kind": "person",
+      "description": "A co-speaker of the talk, who gives a bio.",
+      "src": "a short bio is collected from them"
+    },
+    {
+      "id": "writer",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "Drafts the blurb.",
+      "src": "A writer (an AI agent) drafts a blurb"
+    },
+    {
+      "id": "reviewer",
+      "kind": "agent",
+      "tier": "small",
+      "effort": "low",
+      "description": "Checks the blurb against the abstract.",
+      "src": "A reviewer (another AI agent) checks the blurb"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Talk",
+      "description": "Take a talk proposal through the chair's and the committee's acceptance to a programme entry.",
+      "outcome": "entry.md holds the talk's programme entry (blurb and bios) when it is scheduled; else it is declined or withdrawn.",
+      "src": "A speaker proposes a talk",
+      "parameters": [
+        {
+          "name": "longTalkMinutes",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 30,
+          "description": "Talks longer than this many minutes also need the committee.",
+          "src": "Talks over 30 minutes"
+        }
+      ],
+      "cells": [
+        {
+          "name": "title",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The talk's title.",
+          "src": "its title"
+        },
+        {
+          "name": "abstract",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The talk's abstract.",
+          "src": "an abstract"
+        },
+        {
+          "name": "minutes",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 5
+          },
+          "description": "The talk's length in minutes.",
+          "src": "its length in minutes"
+        },
+        {
+          "name": "coSpeakers",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The co-speakers' names, possibly none.",
+          "src": "the talk's co-speakers"
+        },
+        {
+          "name": "question",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The chair's question to the speaker.",
+          "src": "asks the speaker a question"
+        },
+        {
+          "name": "blurb.md",
+          "kind": "file",
+          "description": "The blurb: two or three sentences, then a line `Level: <level>`.",
+          "src": "two or three sentences, and a `Level:` line"
+        },
+        {
+          "name": "level",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "beginner",
+              "intermediate",
+              "advanced"
+            ]
+          },
+          "description": "The talk's level, as the blurb's Level line gives it.",
+          "src": "beginner, intermediate or advanced"
+        },
+        {
+          "name": "reviewNotes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the reviewer asks the writer to fix, one item per line.",
+          "src": "lists what to fix"
+        },
+        {
+          "name": "fixRounds",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The rounds of fixes asked so far.",
+          "src": "After two rounds of fixes"
+        },
+        {
+          "name": "entry.md",
+          "kind": "file",
+          "description": "The programme entry: title, blurb and the co-speakers' bios.",
+          "result": true,
+          "src": "The programme entry is put together"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Blurb",
+          "description": "Draft the blurb and have it reviewed, revising until accepted or two rounds of fixes are spent.",
+          "outcome": "blurb.md holds the blurb with its Level line, and level its level.",
+          "steps": [
+            "Draft",
+            "Review"
+          ],
+          "src": "A writer (an AI agent) drafts a blurb"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Propose",
+          "kind": "form",
+          "role": "speaker",
+          "src": "A speaker proposes a talk: its title, an abstract and its length in minutes",
+          "description": "Propose the talk: its title, abstract, length and co-speakers.",
+          "outcome": "title, abstract, minutes and coSpeakers hold the proposal.",
+          "writes": [
+            "title",
+            "abstract",
+            "minutes",
+            "coSpeakers"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Propose your talk.",
+            "fields": [
+              {
+                "name": "title",
+                "type": "string",
+                "description": "The talk's title.",
+                "example": "Tables over triggers"
+              },
+              {
+                "name": "abstract",
+                "type": "string",
+                "description": "What the talk is about.",
+                "example": "Why declarative event tables beat hand-written triggers."
+              },
+              {
+                "name": "minutes",
+                "type": "integer",
+                "minimum": 5,
+                "description": "Its length in minutes.",
+                "example": 25
+              },
+              {
+                "name": "coSpeakers",
+                "type": "string",
+                "required": false,
+                "description": "Co-speakers' names, separated by commas (none: leave it empty)."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "proposed",
+              "description": "The speaker submitted the proposal.",
+              "require": [
+                "title",
+                "abstract"
+              ],
+              "message": "Give the talk a title and an abstract.",
+              "set": {
+                "title": "trim(answer.title)",
+                "abstract": "trim(answer.abstract)",
+                "minutes": "answer.minutes",
+                "coSpeakers": "has(answer.coSpeakers) ? answer.coSpeakers.split(\",\").map(t, trim(t)).filter(t, t != \"\") : []"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "declined": true,
+              "description": "The speaker gave up the proposal."
+            }
+          ],
+          "next": {
+            "proposed": "Chair",
+            "withdrawn": "withdrawn"
+          }
+        },
+        {
+          "id": "Chair",
+          "kind": "form",
+          "role": "chair",
+          "src": "The chair reads the proposal and accepts it, declines it, or asks the speaker a question",
+          "description": "Read the proposal: accept it, decline it, or ask the speaker a question.",
+          "outcome": "The chair's verdict is accept, decline or ask; a question is recorded in question.",
+          "reads": [
+            "title",
+            "abstract",
+            "minutes"
+          ],
+          "writes": [
+            "question"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Talk proposal \"${vars.title}\" (${string(vars.minutes)} minutes):\n\n${vars.abstract}",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "accept",
+                  "decline",
+                  "ask"
+                ],
+                "description": "Accept, decline, or ask the speaker a question."
+              },
+              {
+                "name": "question",
+                "type": "string",
+                "required": false,
+                "description": "Your question, when you ask one."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "accepted",
+              "description": "The chair accepted the proposal.",
+              "when": {
+                "verdict": "accept"
+              }
+            },
+            {
+              "event": "asked",
+              "description": "The chair asked the speaker a question.",
+              "when": {
+                "verdict": "ask"
+              },
+              "require": [
+                "question"
+              ],
+              "message": "Write the question you are asking.",
+              "set": {
+                "question": "answer.question"
+              },
+              "reason": "answer.question"
+            },
+            {
+              "event": "declined",
+              "description": "The chair did not accept the proposal.",
+              "when": {
+                "verdict": "decline"
+              }
+            },
+            {
+              "event": "declined",
+              "declined": true,
+              "description": "The chair did not accept the proposal."
+            }
+          ],
+          "next": {
+            "accepted": "Length",
+            "asked": "Edit",
+            "declined": "declined"
+          }
+        },
+        {
+          "id": "Edit",
+          "kind": "form",
+          "role": "speaker",
+          "src": "A speaker asked a question edits the proposal and it goes back to the chair",
+          "description": "Answer the chair's question by editing the proposal.",
+          "outcome": "title, abstract and minutes hold the edited proposal.",
+          "reads": [
+            "title",
+            "abstract",
+            "minutes",
+            "question"
+          ],
+          "writes": [
+            "title",
+            "abstract",
+            "minutes"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The chair asks: ${vars.question}\n\nEdit your proposal to answer it.",
+            "fields": [
+              {
+                "name": "title",
+                "type": "string",
+                "description": "The talk's title."
+              },
+              {
+                "name": "abstract",
+                "type": "string",
+                "description": "What the talk is about."
+              },
+              {
+                "name": "minutes",
+                "type": "integer",
+                "minimum": 5,
+                "description": "Its length in minutes."
+              }
+            ],
+            "defaults": {
+              "title": "vars.title",
+              "abstract": "vars.abstract",
+              "minutes": "vars.minutes"
+            }
+          },
+          "answers": [
+            {
+              "event": "edited",
+              "description": "The speaker submitted the edited proposal.",
+              "require": [
+                "title",
+                "abstract"
+              ],
+              "set": {
+                "title": "trim(answer.title)",
+                "abstract": "trim(answer.abstract)",
+                "minutes": "answer.minutes"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "declined": true,
+              "description": "The speaker gave up the proposal."
+            }
+          ],
+          "next": {
+            "edited": "Chair",
+            "withdrawn": "withdrawn"
+          }
+        },
+        {
+          "id": "Length",
+          "kind": "decision",
+          "src": "Talks over 30 minutes also need the programme committee's approval",
+          "description": "Route the accepted talk by its length.",
+          "outcome": "A talk over longTalkMinutes goes to the committee; any other to the blurb.",
+          "reads": [
+            "minutes",
+            "longTalkMinutes"
+          ],
+          "branches": [
+            {
+              "event": "long",
+              "description": "The decision read the length above longTalkMinutes.",
+              "when": "vars.minutes > params.longTalkMinutes",
+              "example": {
+                "minutes": 45
+              }
+            },
+            {
+              "event": "short",
+              "description": "The decision read the length within longTalkMinutes.",
+              "when": "true",
+              "example": {
+                "minutes": 25
+              }
+            }
+          ],
+          "next": {
+            "long": "Committee",
+            "short": "Blurb"
+          }
+        },
+        {
+          "id": "Committee",
+          "kind": "form",
+          "role": "committee",
+          "src": "the programme committee's approval after the chair's",
+          "description": "Approve or decline the long talk the chair accepted.",
+          "outcome": "The committee's decision is approve or reject.",
+          "reads": [
+            "title",
+            "abstract",
+            "minutes"
+          ],
+          "form": {
+            "kind": "approval",
+            "message": "The chair accepted \"${vars.title}\", ${string(vars.minutes)} minutes:\n\n${vars.abstract}"
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "The committee approved the talk.",
+              "when": {
+                "decision": "approve"
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The committee did not accept the talk.",
+              "when": {
+                "decision": "reject"
+              }
+            },
+            {
+              "event": "declined",
+              "declined": true,
+              "description": "The committee did not accept the talk."
+            }
+          ],
+          "next": {
+            "approved": "Blurb",
+            "declined": "declined"
+          }
+        },
+        {
+          "id": "Draft",
+          "kind": "agent",
+          "role": "writer",
+          "src": "A writer (an AI agent) drafts a blurb for the programme from the proposal",
+          "description": "Draft the blurb from the proposal, or revise it from the reviewer's notes.",
+          "outcome": "blurb.md holds two or three sentences and a Level line; level names the level.",
+          "reads": [
+            "title",
+            "abstract",
+            "minutes",
+            "reviewNotes?",
+            "blurb.md?"
+          ],
+          "writes": [
+            "blurb.md",
+            "level"
+          ],
+          "brief": "Write the programme blurb of the talk from its title and abstract: two or three sentences for attendees, then a last line `Level: <level>`. When reviewNotes is set, read blurb.md and revise it to fix each note, keeping what the notes do not name. Say only what the abstract supports.",
+          "outcomes": [
+            {
+              "event": "drafted",
+              "description": "The writer's blurb passed the check.",
+              "requires": [
+                "blurb.md",
+                "level"
+              ],
+              "check": "files[\"blurb.md\"].contains(\"Level: \" + outputs.level)",
+              "message": "blurb.md needs a last line `Level: <level>` with the level you return in level.",
+              "example": {
+                "blurb.md": "Tables over triggers shows why declarative event tables beat hand-written triggers.\n\nLevel: beginner\n",
+                "level": "beginner"
+              }
+            }
+          ],
+          "next": {
+            "drafted": "Review"
+          }
+        },
+        {
+          "id": "Review",
+          "kind": "agent",
+          "role": "reviewer",
+          "src": "A reviewer (another AI agent) checks the blurb against the abstract",
+          "description": "Check the blurb against the abstract: accept it or list what to fix.",
+          "outcome": "The verdict is accepted, or reviewNotes lists what to fix.",
+          "reads": [
+            "abstract",
+            "blurb.md"
+          ],
+          "writes": [
+            "reviewNotes"
+          ],
+          "brief": "Read blurb.md and check it against the abstract: two or three sentences, nothing the abstract does not support, a Level line. Accept it, or list in reviewNotes each thing to fix, one per line.",
+          "outcomes": [
+            {
+              "event": "accepted",
+              "description": "The reviewer accepted the blurb."
+            },
+            {
+              "event": "fixesNeeded",
+              "description": "The reviewer listed what to fix.",
+              "requires": [
+                "reviewNotes"
+              ],
+              "reason": "outputs.reviewNotes"
+            }
+          ],
+          "next": {
+            "accepted": "Bios",
+            "fixesNeeded": "Draft",
+            "acceptedAsIs": "Bios"
+          }
+        },
+        {
+          "id": "Bios",
+          "kind": "spawn",
+          "src": "For each of the talk's co-speakers, a short bio is collected from them at the same time",
+          "description": "Collect a bio from each co-speaker, at the same time.",
+          "outcome": "Every co-speaker's bio is in the shared data, bios/<name>.md.",
+          "reads": [
+            "coSpeakers",
+            "title"
+          ],
+          "spawn": {
+            "process": "Bio",
+            "forEach": "vars.coSpeakers",
+            "itemKey": "slug(item)",
+            "parameters": {
+              "speaker": "item",
+              "title": "vars.title"
+            },
+            "join": {
+              "event": "collected",
+              "description": "Every co-speaker gave a bio.",
+              "ends": [
+                "given"
+              ]
+            },
+            "missing": {
+              "event": "bioMissing",
+              "description": "A co-speaker gave no bio."
+            }
+          },
+          "next": {
+            "collected": "Assemble",
+            "bioMissing": "Assemble"
+          }
+        },
+        {
+          "id": "Assemble",
+          "kind": "write",
+          "src": "The programme entry is put together from the blurb and the bios",
+          "description": "Put the programme entry together from the blurb and the bios.",
+          "outcome": "entry.md holds the title, the blurb and each bio.",
+          "reads": [
+            "title",
+            "blurb.md",
+            "coSpeakers"
+          ],
+          "writes": [
+            "entry.md"
+          ],
+          "files": [
+            {
+              "path": "entry.md",
+              "content": "# ${vars.title}\n\n${files[\"blurb.md\"]}\n${join(vars.coSpeakers.map(s, (\"bios/\" + slug(s) + \".md\") in shared ? shared[\"bios/\" + slug(s) + \".md\"] : \"\"), \"\\n\")}"
+            }
+          ],
+          "event": "scheduled",
+          "eventDescription": "The handler wrote entry.md.",
+          "next": {
+            "scheduled": "scheduled"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "fixRounds",
+          "step": "Review",
+          "event": "fixesNeeded",
+          "bound": 2,
+          "exhausted": {
+            "event": "acceptedAsIs",
+            "description": "The check found two rounds of fixes spent."
+          },
+          "src": "After two rounds of fixes the blurb goes out as it is"
+        }
+      ],
+      "ends": [
+        {
+          "event": "scheduled",
+          "description": "entry.md holds the programme entry.",
+          "success": true,
+          "src": "A talk ends scheduled"
+        },
+        {
+          "event": "declined",
+          "description": "The chair or the committee did not accept the talk.",
+          "success": false,
+          "src": "declined when the chair or the committee declines it"
+        },
+        {
+          "event": "withdrawn",
+          "description": "The speaker gave up the proposal.",
+          "success": false,
+          "src": "withdrawn when the speaker gives up"
+        }
+      ]
+    },
+    {
+      "name": "Bio",
+      "description": "Collect one co-speaker's bio for the talk's programme entry.",
+      "outcome": "bios/<speaker>.md in the shared data holds the bio, when given.",
+      "src": "a short bio is collected from them",
+      "parameters": [
+        {
+          "name": "speaker",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The co-speaker's name."
+        },
+        {
+          "name": "title",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The talk's title."
+        }
+      ],
+      "cells": [
+        {
+          "name": "bio",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The co-speaker's bio.",
+          "src": "a short bio"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Ask",
+          "kind": "form",
+          "role": "co-speaker",
+          "src": "a short bio is collected from them",
+          "description": "Give a short bio for the talk's programme entry.",
+          "outcome": "bio holds the bio.",
+          "writes": [
+            "bio"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Give a short bio for the talk \"${params.title}\", as ${params.speaker}.",
+            "fields": [
+              {
+                "name": "bio",
+                "type": "string",
+                "description": "Two or three sentences about you."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "answered",
+              "description": "The co-speaker gave a bio.",
+              "require": [
+                "bio"
+              ],
+              "set": {
+                "bio": "trim(answer.bio)"
+              }
+            },
+            {
+              "event": "refused",
+              "declined": true,
+              "description": "The co-speaker gave no bio."
+            }
+          ],
+          "next": {
+            "answered": "Publish",
+            "refused": "refused"
+          }
+        },
+        {
+          "id": "Publish",
+          "kind": "write",
+          "src": "(engine) a child hands its result back through the shared data",
+          "description": "Put the bio in the run's shared data.",
+          "outcome": "bios/<speaker>.md holds the bio.",
+          "reads": [
+            "bio"
+          ],
+          "files": [
+            {
+              "path": "bios/${slug(params.speaker)}.md",
+              "content": "**${params.speaker}**: ${vars.bio}\n",
+              "shared": true
+            }
+          ],
+          "event": "given",
+          "eventDescription": "The handler wrote the bio to the shared data.",
+          "next": {
+            "given": "given"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "given",
+          "description": "The bio is in the shared data.",
+          "success": true,
+          "src": "a short bio is collected"
+        },
+        {
+          "event": "refused",
+          "description": "The co-speaker gave no bio.",
+          "success": false,
+          "src": "(assumed) a co-speaker may decline"
+        }
+      ]
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "A co-speaker who declines gives no bio; the entry goes out without it",
+      "why": "The source does not say what happens then; the entry still has the blurb.",
+      "src": "a short bio is collected from them"
+    }
+  ]
+}

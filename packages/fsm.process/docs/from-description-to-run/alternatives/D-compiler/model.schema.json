@@ -1,0 +1,1131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fsm-process-d-model",
+  "title": "The D compiler's intermediate model of a written process",
+  "description": "One JSON file the model writer (an agent) writes once; compile.ts turns it into a process library. Expressions are CEL over vars, params, outputs, files, forms, children, state, constants (tables.md). `src` quotes the source words an item comes from (MAPPING.md).",
+  "type": "object",
+  "required": [
+    "title",
+    "roles",
+    "processes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "roles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/role"
+      }
+    },
+    "processes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/process"
+      },
+      "description": "The first is the root; the others are children it (or another child) spawns."
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/question"
+      },
+      "description": "Gaps in the source the owner must settle; the expert's answers come back in `answers`."
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/answer"
+      }
+    },
+    "departures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/note"
+      },
+      "description": "What the source asks that the model cannot express, and the nearest reading kept."
+    },
+    "outOfScope": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/note"
+      },
+      "description": "Source sentences deliberately left out (the source's own runtime, what follows the end)."
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/note"
+      },
+      "description": "Choices the source leaves open and the model makes without asking."
+    }
+  },
+  "$defs": {
+    "src": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The source's words, quoted verbatim (a short phrase), or (engine) / (assumed) for an item the source does not name."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$"
+    },
+    "event": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*$"
+    },
+    "cel": {
+      "type": "string",
+      "minLength": 1
+    },
+    "note": {
+      "type": "object",
+      "required": [
+        "what",
+        "why"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "src": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        }
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": [
+        "id",
+        "question"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "default": {
+          "type": "string"
+        },
+        "src": {
+          "type": "string"
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": [
+        "id",
+        "answer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "applied": {
+          "type": "string",
+          "description": "Where the model carries the answer."
+        }
+      }
+    },
+    "tier": {
+      "enum": [
+        "edge",
+        "small",
+        "normal",
+        "big"
+      ]
+    },
+    "effort": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "role": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "description",
+        "src"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9 -]*$"
+        },
+        "kind": {
+          "enum": [
+            "person",
+            "agent",
+            "system"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "starts": {
+          "type": "boolean",
+          "description": "The role that starts the run (its input is the start parameters)."
+        },
+        "tier": {
+          "$ref": "#/$defs/tier"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        },
+        "assumed": {
+          "type": "boolean"
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        },
+        "fake": {
+          "$ref": "#/$defs/fake"
+        }
+      }
+    },
+    "fake": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A system's stand-in in fixtures/: a CLI (bin/<tool>) answering canned responses and logging each call to .server/log.jsonl, and files the run's agents read (a repository, documents).",
+      "properties": {
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "responses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "match"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "match": {
+                "type": "string",
+                "description": "A regular expression over the arguments joined by spaces."
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "exit": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "fixtures/<path> \u2192 text (a document, a repository's files)."
+        },
+        "git": {
+          "type": "string",
+          "description": "A folder under fixtures/ that setup.sh makes a git repository of its files (one commit, fixed date)."
+        },
+        "param": {
+          "type": "string",
+          "description": "The root parameter naming the fake to agents (a repository, a docs folder); generated paths pass $FIXTURES/<at>."
+        },
+        "at": {
+          "type": "string",
+          "description": "The folder under fixtures/ the parameter points at."
+        }
+      }
+    },
+    "schema": {
+      "type": "object",
+      "description": "A JSON Schema: type string/number/integer/boolean/array/object, enum, minLength, minimum, maximum, items, properties, required."
+    },
+    "param": {
+      "type": "object",
+      "required": [
+        "name",
+        "schema",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        },
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "default": {},
+        "example": {},
+        "description": {
+          "type": "string"
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A variable's name (camelCase) or a file's path (report.md, notes/brief.md)."
+        },
+        "kind": {
+          "enum": [
+            "var",
+            "file"
+          ]
+        },
+        "schema": {
+          "$ref": "#/$defs/schema"
+        },
+        "description": {
+          "type": "string"
+        },
+        "headings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "A file's required ## headings, checked where an agent writes it."
+        },
+        "example": {
+          "description": "A value (a file's text) the stand-ins and generated paths use."
+        },
+        "result": {
+          "type": "boolean",
+          "description": "A result of the process: the root's outputs."
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "process": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "outcome",
+        "steps",
+        "ends"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "description": "An imperative: what the process does (a child: its part of the parent's outcome)."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "The fact true at its ends."
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/param"
+          }
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cell"
+          }
+        },
+        "constants": {
+          "type": "object"
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/phase"
+          }
+        },
+        "start": {
+          "$ref": "#/$defs/id"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "ends": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/end"
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/loop"
+          }
+        },
+        "tier": {
+          "$ref": "#/$defs/tier"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "phase": {
+      "type": "object",
+      "required": [
+        "id",
+        "description",
+        "outcome",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "A composite: steps that share cells (the compiler declares each cell at the nearest common parent of its users; a phase sharing none is flagged).",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Step ids and nested phase ids, in order: the first is entered."
+        },
+        "tier": {
+          "$ref": "#/$defs/tier"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "end": {
+      "type": "object",
+      "required": [
+        "event",
+        "description",
+        "src"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/event"
+        },
+        "description": {
+          "type": "string"
+        },
+        "success": {
+          "type": "boolean"
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "loop": {
+      "type": "object",
+      "required": [
+        "id",
+        "step",
+        "event",
+        "bound",
+        "exhausted",
+        "src"
+      ],
+      "additionalProperties": false,
+      "description": "A bound on a loop: the step's event that goes round again may fire `bound` times; after that the same condition fires `exhausted` instead.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        },
+        "step": {
+          "$ref": "#/$defs/id"
+        },
+        "event": {
+          "$ref": "#/$defs/event"
+        },
+        "bound": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exhausted": {
+          "type": "object",
+          "required": [
+            "event",
+            "description"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/event"
+            },
+            "description": {
+              "type": "string"
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/cel"
+              }
+            }
+          }
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "next": {
+      "type": "object",
+      "description": "event \u2192 a step id, a phase id, or an end's event (an end of this process).",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "stepBase": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "description",
+        "outcome",
+        "src",
+        "next"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "form",
+            "agent",
+            "decision",
+            "spawn",
+            "write"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "description": "An imperative."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "A fact a rule can check, in a cell."
+        },
+        "role": {
+          "type": "string"
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Cells and parameters it reads; a trailing ? marks one only some routes have."
+        },
+        "writes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Cells it writes."
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        },
+        "next": {
+          "$ref": "#/$defs/next"
+        }
+      }
+    },
+    "step": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/stepBase"
+        }
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "form"
+            }
+          },
+          "required": [
+            "form",
+            "answers"
+          ]
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "agent"
+            }
+          },
+          "required": [
+            "brief",
+            "outcomes"
+          ]
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "decision"
+            }
+          },
+          "required": [
+            "branches"
+          ]
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "spawn"
+            }
+          },
+          "required": [
+            "spawn"
+          ]
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "write"
+            }
+          },
+          "required": [
+            "files",
+            "event"
+          ]
+        }
+      ],
+      "properties": {
+        "id": {},
+        "kind": {},
+        "description": {},
+        "outcome": {},
+        "role": {},
+        "reads": {},
+        "writes": {},
+        "src": {},
+        "next": {},
+        "form": {
+          "$ref": "#/$defs/form"
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/formAnswer"
+          }
+        },
+        "deadline": {
+          "type": "object",
+          "required": [
+            "event",
+            "description"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string"
+            },
+            "event": {
+              "$ref": "#/$defs/event"
+            },
+            "description": {
+              "type": "string"
+            }
+          }
+        },
+        "brief": {
+          "type": "string",
+          "description": "The agent's work in the source's order: what to read, what to make, what to do when a resource is missing."
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "Read",
+              "Write",
+              "Bash",
+              "Skill",
+              "WebFetch",
+              "Grep",
+              "Glob",
+              "Edit"
+            ]
+          }
+        },
+        "ask": {
+          "type": "boolean",
+          "description": "The agent may ask a person mid-turn."
+        },
+        "timeout": {
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "#/$defs/tier"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Agent calls before checkFailed (default 3)."
+        },
+        "outcomes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/outcome"
+          }
+        },
+        "branches": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/branch"
+          }
+        },
+        "spawn": {
+          "$ref": "#/$defs/spawn"
+        },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/fileWrite"
+          }
+        },
+        "event": {
+          "$ref": "#/$defs/event"
+        },
+        "eventDescription": {
+          "type": "string"
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        },
+        "type": {
+          "enum": [
+            "string",
+            "number",
+            "integer",
+            "boolean"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "enum": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "minLength": {
+          "type": "integer"
+        },
+        "maxLength": {
+          "type": "integer"
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "format": {
+          "enum": [
+            "date",
+            "date-time",
+            "email",
+            "uri"
+          ]
+        },
+        "example": {}
+      }
+    },
+    "form": {
+      "type": "object",
+      "required": [
+        "kind",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "questions",
+            "approval",
+            "choice"
+          ],
+          "description": "questions: fields; approval: answer.decision approve|reject and answer.comment; choice: answer.choice, one of options."
+        },
+        "message": {
+          "type": "string",
+          "description": "What the person is shown; ${<cel>} inserts run data."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          },
+          "description": "field \u2192 CEL: a pre-filled answer."
+        },
+        "display": {
+          "type": "string",
+          "description": "A file cell shown beside the form."
+        }
+      }
+    },
+    "formAnswer": {
+      "type": "object",
+      "required": [
+        "event",
+        "description"
+      ],
+      "additionalProperties": false,
+      "description": "One answer \u2192 one event. `when`, `set`, `reason` may write answer.<field> for the form's value.",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/event"
+        },
+        "description": {
+          "type": "string"
+        },
+        "declined": {
+          "type": "boolean",
+          "description": "This answer is the person declining the form."
+        },
+        "when": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/cel"
+            },
+            {
+              "type": "object"
+            }
+          ],
+          "description": "{ field: value | [values] } or a CEL condition."
+        },
+        "require": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Text fields that must not be blank (else the form is asked again with `message`)."
+        },
+        "message": {
+          "type": "string"
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/cel"
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "required": [
+        "event",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/event"
+        },
+        "description": {
+          "type": "string"
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Written cells that must be present (non-blank; a file with its headings)."
+        },
+        "check": {
+          "$ref": "#/$defs/cel"
+        },
+        "message": {
+          "type": "string"
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/cel"
+        },
+        "example": {
+          "type": "object",
+          "description": "cell \u2192 value the stand-in returns for this outcome."
+        }
+      }
+    },
+    "branch": {
+      "type": "object",
+      "required": [
+        "event",
+        "description",
+        "when"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/event"
+        },
+        "description": {
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/$defs/cel"
+        },
+        "example": {
+          "type": "object",
+          "description": "cell or parameter \u2192 a value making `when` hold (the generated paths need it)."
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          }
+        }
+      }
+    },
+    "spawn": {
+      "type": "object",
+      "required": [
+        "process",
+        "forEach",
+        "itemKey",
+        "join"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "process": {
+          "$ref": "#/$defs/id"
+        },
+        "forEach": {
+          "$ref": "#/$defs/cel"
+        },
+        "itemKey": {
+          "$ref": "#/$defs/cel"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          }
+        },
+        "skipIf": {
+          "$ref": "#/$defs/cel"
+        },
+        "into": {
+          "type": "string"
+        },
+        "join": {
+          "type": "object",
+          "required": [
+            "event",
+            "description",
+            "ends"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/event"
+            },
+            "description": {
+              "type": "string"
+            },
+            "ends": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/cel"
+              }
+            }
+          }
+        },
+        "missing": {
+          "type": "object",
+          "required": [
+            "event",
+            "description"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/event"
+            },
+            "description": {
+              "type": "string"
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/cel"
+              }
+            }
+          }
+        }
+      }
+    },
+    "fileWrite": {
+      "type": "object",
+      "required": [
+        "path",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A path; ${<cel>} for computed parts."
+        },
+        "content": {
+          "type": "string",
+          "description": "The text; ${<cel>} inserts run data."
+        },
+        "shared": {
+          "type": "boolean"
+        },
+        "when": {
+          "$ref": "#/$defs/cel"
+        }
+      }
+    }
+  }
+}
