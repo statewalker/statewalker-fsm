@@ -24,7 +24,7 @@ Then create the issues in the order of `tickets` (blockers come first), so that 
    - <each blocking issue, #13; "None (can start immediately)" when there is none; leave this whole section out when `blocking` is `native`>
    ```
 
-   Keep the ticket's words. Give the issue the label `readyLabel` when `labelTickets` is true, no label when it is false.
+   Keep the ticket's words. A body you write to a file first goes in `scratch/` of your working folder. Give the issue the label `readyLabel` when `labelTickets` is true, no label when it is false.
 2. When `parent` is not empty, make the issue a sub-issue of it.
 3. When `blocking` is `native`, link each blocker with the tracker's own relationship.
 

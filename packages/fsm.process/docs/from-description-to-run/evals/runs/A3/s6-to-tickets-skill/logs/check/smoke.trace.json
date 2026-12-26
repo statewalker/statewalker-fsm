@@ -21,9 +21,9 @@
   },
   {
    "entered": [
-    "CheckExplored"
+    "Fetch"
    ],
-   "event": "none",
+   "event": "given",
    "from": [
     "ToTickets",
     "CheckReference"
@@ -31,12 +31,62 @@
   },
   {
    "entered": [
-    "Draft"
+    "CheckExplored"
    ],
-   "event": "known",
+   "event": "fetched",
+   "from": [
+    "ToTickets",
+    "Fetch"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "unknown",
    "from": [
     "ToTickets",
     "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "reask",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "ToTickets",
+    "Quiz"
    ]
   },
   {
@@ -61,9 +111,9 @@
   },
   {
    "entered": [
-    "WriteTicketFiles"
+    "PublishIssues"
    ],
-   "event": "local",
+   "event": "remote",
    "from": [
     "ToTickets",
     "ChooseTracker"
@@ -74,7 +124,7 @@
    "event": "published",
    "from": [
     "ToTickets",
-    "WriteTicketFiles"
+    "PublishIssues"
    ]
   }
  ],
@@ -82,19 +132,18 @@
   "ToTickets": 1,
   "Setup": 1,
   "CheckReference": 1,
+  "Fetch": 1,
   "CheckExplored": 1,
-  "Draft": 1,
-  "Quiz": 1,
+  "Explore": 1,
+  "Draft": 2,
+  "Quiz": 3,
   "ChooseTracker": 1,
-  "WriteTicketFiles": 1
+  "PublishIssues": 1
  },
- "children": {
-  "TicketFile": 3
- },
+ "children": {},
  "files": {
-  "shared/.scratch/archive-notes/issues/01-share-one-note-filter.md": "# 01: Share one note filter\n\n**What to build:** The list and the search choose their notes the same way; readers see no change.\n\n**Blocked by:** None (can start immediately)\n\n**Status:** ready-for-agent\n\n- [ ] The list and the search show the same notes as before\n",
-  "shared/.scratch/archive-notes/issues/02-archive-a-note.md": "# 02: Archive a note\n\n**What to build:** A reader archives a note and it leaves the main list.\n\n**Blocked by:** 01 Share one note filter\n\n**Status:** ready-for-agent\n\n- [ ] An archived note is not in the main list\n- [ ] The note is not deleted\n",
-  "shared/.scratch/archive-notes/issues/03-find-and-restore-archived-notes.md": "# 03: Find and restore archived notes\n\n**What to build:** A reader finds an archived note in the search, with its badge, and brings it back.\n\n**Blocked by:** 01 Share one note filter, 02 Archive a note\n\n**Status:** ready-for-agent\n\n- [ ] Search shows archived notes with a badge\n- [ ] A restored note is in the main list\n",
+  "codebase.md": "# Codebase\n\n## Current state\n\nNotes are stored in one table, read through one list operation and shown in one list.\n\n## Vocabulary\n\n- Reader: the person who owns notes.\n- Archive: put a note away without deleting it.\n\n## Decisions\n\n- ADR 1: a note is never deleted by the application.\n\n## Prefactoring\n\nThe list and the search each filter notes on their own: give them one shared filter.\n",
+  "source.md": "# Let readers archive notes\n\n## Body\n\nReaders want to put a note away without deleting it. An archived note leaves the main list and can be brought back.\n\n## Comments\n\nmira: Search must still find archived notes, shown with an Archived badge.\n",
   "fixtures/.server/gh.mjs": "// A stand-in for GitHub's CLI: issues, labels, sub-issues and issue dependencies of the projects in\n// state.json. Every write is appended to log.jsonl. Switch: a project's `limit` refuses issues past it.\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst save = () => writeFileSync(stateFile, JSON.stringify(state, null, 1));\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(entry)}\\n`);\nconst die = (text, code = 1) => {\n  console.error(text);\n  process.exit(code);\n};\n\nconst argv = process.argv.slice(2);\nconst flags = {};\nconst words = [];\nconst FLAG = { \"-R\": \"repo\", \"-t\": \"title\", \"-b\": \"body\", \"-F\": \"body-file\", \"-l\": \"label\", \"-q\": \"jq\", \"-X\": \"method\", \"-L\": \"limit\", \"-s\": \"state\", \"-c\": \"comments\", \"-H\": \"header\" };\nconst BARE = new Set([\"comments\", \"paginate\", \"web\", \"silent\", \"include\"]);\nconst isApi = argv[0] === \"api\";\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  if (!a.startsWith(\"-\") || a === \"-\") {\n    words.push(a);\n    continue;\n  }\n  let name;\n  let value;\n  if (a.startsWith(\"--\")) {\n    const at = a.indexOf(\"=\");\n    name = at > 0 ? a.slice(2, at) : a.slice(2);\n    if (at > 0) value = a.slice(at + 1);\n  } else name = isApi && (a === \"-f\" || a === \"-F\") ? \"field\" : FLAG[a];\n  if (isApi && [\"raw-field\", \"field\"].includes(name)) name = \"field\";\n  if (!name) die(`unknown shorthand flag: ${a}`);\n  if (value === undefined) value = BARE.has(name) ? true : argv[++i];\n  (flags[name] ??= []).push(value);\n}\nconst flag = (n) => flags[n]?.at(-1);\n\nconst print = (value) => {\n  const jq = flag(\"jq\");\n  if (!jq) return console.log(JSON.stringify(value));\n  let list = [value];\n  for (const step of jq.replace(/\\s/g, \"\").match(/\\[\\]|\\.[A-Za-z_]\\w*/g) ?? []) {\n    if (step === \"[]\") list = list.flat();\n    else list = list.map((v) => v?.[step.slice(1)]);\n  }\n  for (const v of list) console.log(typeof v === \"string\" ? v : JSON.stringify(v));\n};\n\nconst project = (name) => {\n  if (!name) die(\"fatal: not a git repository: name the repository with -R OWNER/REPO\");\n  const p = state.projects[name];\n  if (!p) die(`GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`);\n  return p;\n};\nconst issueOf = (p, ref) => {\n  const n = Number(String(ref ?? \"\").replace(/^.*\\/issues\\//, \"\").replace(/^#/, \"\"));\n  const issue = p.issues.find((i) => i.number === n);\n  if (!issue) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${ref}. (repository.issue)`);\n  return issue;\n};\nconst url = (name, n) => `https://github.com/${name}/issues/${n}`;\nconst idOf = (issue) => 90000 + issue.number;\nconst byId = (p, id) => p.issues.find((i) => idOf(i) === Number(id)) ?? die(\"gh: Not Found (HTTP 404)\");\nconst json = (name, i) => ({\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state,\n  url: url(name, i.number),\n  labels: i.labels.map((l) => ({ name: l })),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),\n});\nconst pick = (o) => Object.fromEntries(flag(\"json\").split(\",\").map((k) => (k in o ? [k, o[k]] : die(`Unknown JSON field: \"${k}\"`))));\nconst rest = (name, i) => ({\n  id: idOf(i),\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state.toLowerCase(),\n  html_url: url(name, i.number),\n  labels: i.labels.map((l) => ({ name: l })),\n});\n\nconst [group, verb, target] = words;\n\nif (group === \"--version\" || flags.version) console.log(\"gh version 2.83.0\");\nelse if (group === \"auth\") console.log(\"github.com\\n  ✓ Logged in to github.com account assistant\");\nelse if (group === \"repo\" && verb === \"view\") {\n  const name = target ?? flag(\"repo\");\n  project(name);\n  print({ name: name.split(\"/\")[1], nameWithOwner: name });\n} else if (group === \"label\" && verb === \"list\") {\n  const p = project(flag(\"repo\"));\n  if (flag(\"json\")) print(p.labels.map((name) => ({ name })));\n  else for (const l of p.labels) console.log(l);\n} else if (group === \"issue\") {\n  const name = flag(\"repo\") ?? /github\\.com\\/([^/]+\\/[^/]+)\\/issues\\//.exec(target ?? \"\")?.[1];\n  const p = project(name);\n  if (verb === \"view\") {\n    const i = issueOf(p, target);\n    if (flag(\"json\")) print(pick(json(name, i)));\n    else if (flag(\"comments\")) console.log(i.comments.map((c) => `author:\\t${c.author}\\n--\\n${c.body}\\n--`).join(\"\\n\"));\n    else console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  } else if (verb === \"list\") {\n    const label = flag(\"label\");\n    const want = (flag(\"state\") ?? \"open\").toUpperCase();\n    const found = p.issues.filter((i) => (want === \"ALL\" || i.state === want) && (!label || i.labels.includes(label)));\n    if (flag(\"json\")) print(found.map((i) => pick(json(name, i))));\n    else for (const i of found) console.log(`${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.join(\", \")}`);\n  } else if (verb === \"create\") {\n    if (!flag(\"title\")) die(\"must provide `--title` and `--body` when not running interactively\");\n    const file = flag(\"body-file\");\n    if (file && file !== \"-\" && !existsSync(file)) die(`open ${file}: no such file or directory`);\n    const body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\");\n    if (body === undefined) die(\"must provide `--title` and `--body` when not running interactively\");\n    const labels = (flags.label ?? []).flatMap((l) => l.split(\",\"));\n    for (const l of labels) if (!p.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    if (p.limit !== undefined && p.issues.length >= p.limit) die(\"GraphQL: This repository has reached its issue limit. (createIssue)\");\n    const number = Math.max(0, ...p.issues.map((i) => i.number)) + 1;\n    p.issues.push({ number, title: flag(\"title\"), body, state: \"OPEN\", labels, comments: [], blockedBy: [], subIssues: [] });\n    save();\n    log({ op: \"create\", project: name, number, title: flag(\"title\"), labels });\n    console.log(url(name, number));\n  } else if (verb === \"edit\") {\n    const i = issueOf(p, target);\n    const add = (flags[\"add-label\"] ?? []).flatMap((l) => l.split(\",\"));\n    for (const l of add) if (!p.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    const remove = (flags[\"remove-label\"] ?? []).flatMap((l) => l.split(\",\"));\n    i.labels = [...new Set([...i.labels, ...add])].filter((l) => !remove.includes(l));\n    if (flag(\"title\")) i.title = flag(\"title\");\n    const file = flag(\"body-file\");\n    if (file || flag(\"body\") !== undefined) i.body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\");\n    save();\n    log({ op: \"edit\", project: name, number: i.number });\n    console.log(url(name, i.number));\n  } else if (verb === \"comment\") {\n    const i = issueOf(p, target);\n    const file = flag(\"body-file\");\n    i.comments.push({ author: \"assistant\", body: file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\") });\n    save();\n    log({ op: \"comment\", project: name, number: i.number });\n    console.log(url(name, i.number));\n  } else if (verb === \"close\" || verb === \"reopen\") {\n    const i = issueOf(p, target);\n    i.state = verb === \"close\" ? \"CLOSED\" : \"OPEN\";\n    save();\n    log({ op: verb, project: name, number: i.number });\n    console.log(`✓ ${verb === \"close\" ? \"Closed\" : \"Reopened\"} issue ${name}#${i.number} (${i.title})`);\n  } else die(`unknown command \"${verb}\" for \"gh issue\"`);\n} else if (group === \"api\") {\n  const m = /^\\/?repos\\/([^/]+\\/[^/]+)(?:\\/issues(?:\\/(\\d+))?(?:\\/(.+))?)?$/.exec(verb ?? \"\");\n  if (!m) die(\"gh: Not Found (HTTP 404)\");\n  const [, name, number, sub] = m;\n  const p = project(name);\n  const fields = Object.fromEntries((flags.field ?? []).map((f) => [f.slice(0, f.indexOf(\"=\")), f.slice(f.indexOf(\"=\") + 1)]));\n  const method = (flag(\"method\") ?? (flags.field ? \"POST\" : \"GET\")).toUpperCase();\n  if (!number) die(\"gh: Not Found (HTTP 404)\");\n  const i = issueOf(p, number);\n  if (!sub && method === \"GET\") print(rest(name, i));\n  else if (sub === \"comments\" && method === \"GET\") print(i.comments.map((c) => ({ user: { login: c.author }, body: c.body })));\n  else if (sub === \"sub_issues\" && method === \"GET\") print(i.subIssues.map((n) => rest(name, issueOf(p, n))));\n  else if (sub === \"sub_issues\" && method === \"POST\") {\n    const child = byId(p, fields.sub_issue_id);\n    if (!i.subIssues.includes(child.number)) i.subIssues.push(child.number);\n    save();\n    log({ op: \"subIssue\", project: name, parent: i.number, child: child.number });\n    print(rest(name, i));\n  } else if (sub === \"dependencies/blocked_by\" && method === \"GET\") print(i.blockedBy.map((n) => rest(name, issueOf(p, n))));\n  else if (sub === \"dependencies/blocked_by\" && method === \"POST\") {\n    const blocker = byId(p, fields.issue_id);\n    if (!i.blockedBy.includes(blocker.number)) i.blockedBy.push(blocker.number);\n    save();\n    log({ op: \"blockedBy\", project: name, number: i.number, blocker: blocker.number });\n    print(rest(name, i));\n  } else die(\"gh: Not Found (HTTP 404)\");\n} else die(`unknown command \"${group ?? \"\"}\" for \"gh\"`);\n",
   "fixtures/.server/state.json": "{\n  \"projects\": {\n    \"acme/notes\": {\n      \"labels\": [\"bug\", \"enhancement\", \"needs-triage\", \"ready-for-agent\", \"ready-for-human\"],\n      \"issues\": [\n        {\n          \"number\": 12,\n          \"title\": \"Let readers archive notes\",\n          \"body\": \"Readers with many notes want to put a note away without deleting it.\\n\\n- A reader archives a note from the list; it leaves the main list at once.\\n- A reader can open the list of archived notes and restore one, which brings it back to the main list.\\n- Archiving never loses the note's text.\\n\",\n          \"state\": \"OPEN\",\n          \"labels\": [\"enhancement\"],\n          \"comments\": [\n            { \"author\": \"mira\", \"body\": \"Search must still find archived notes. Show them with an \\\"Archived\\\" badge so readers can tell them apart.\" },\n            { \"author\": \"jon\", \"body\": \"Agreed. No bulk archiving for now: one note at a time.\" }\n          ],\n          \"blockedBy\": [],\n          \"subIssues\": []\n        }\n      ]\n    },\n    \"acme/limited\": {\n      \"labels\": [\"ready-for-agent\"],\n      \"limit\": 1,\n      \"issues\": []\n    }\n  }\n}\n",
   "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
@@ -109,17 +158,17 @@
   "fixtures/repos/notes/test/api.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { listNotes } from \"../src/api.js\";\n\ntest(\"the main list holds the reader's notes\", () => {\n  const db = { all: () => [{ id: 1, title: \"Tea\", text: \"Buy tea\", created_at: \"2026-01-02\" }] };\n  assert.deepEqual(listNotes(db, 7), [{ id: 1, title: \"Tea\", text: \"Buy tea\", createdAt: \"2026-01-02\" }]);\n});\n"
  },
  "vars": {
-  "request": "Smoke test: What the user asks to break into tickets, with the plan as the conversation has established it",
-  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3/s6-to-tickets-skill/.home/smoke/world",
-  "tracker": "local",
+  "request": "Break issue 12 into tickets that agents can pick up.",
+  "reference": "#12",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3/s6-to-tickets-skill/.home/smoke/world/repos/notes",
+  "tracker": "GitHub",
+  "trackerRepo": "acme/notes",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3/s6-to-tickets-skill/.home/smoke/world/repos/notes/docs/agents/issue-tracker.md",
   "readyLabel": "ready-for-agent",
-  "explored": true,
-  "reference": "",
+  "explored": false,
   "labelTickets": true,
-  "trackerRepo": "",
-  "trackerDoc": "",
-  "parent": "",
-  "event": "drafted",
+  "event": "published",
+  "parent": "#12",
   "feature": "archive-notes",
   "tickets": [
    {
@@ -140,7 +189,7 @@
    },
    {
     "number": 2,
-    "title": "Archive a note",
+    "title": "Archive and restore a note",
     "kind": "slice",
     "refactor": "",
     "layers": [
@@ -149,19 +198,19 @@
      "UI",
      "tests"
     ],
-    "delivers": "A reader archives a note and it leaves the main list.",
+    "delivers": "A reader archives a note, it leaves the main list, and the reader can bring it back.",
     "snippet": "",
     "blockedBy": [
      1
     ],
     "criteria": [
      "An archived note is not in the main list",
-     "The note is not deleted"
+     "A restored note is in the main list"
     ]
    },
    {
     "number": 3,
-    "title": "Find and restore archived notes",
+    "title": "Find archived notes",
     "kind": "slice",
     "refactor": "",
     "layers": [
@@ -169,80 +218,77 @@
      "UI",
      "tests"
     ],
-    "delivers": "A reader finds an archived note in the search, with its badge, and brings it back.",
+    "delivers": "A reader finds an archived note in the search, with its badge.",
     "snippet": "",
     "blockedBy": [
      1,
      2
     ],
     "criteria": [
-     "Search shows archived notes with a badge",
-     "A restored note is in the main list"
+     "Search shows archived notes with a badge"
+    ]
+   }
+  ],
+  "Quiz_rounds": 0,
+  "feedback": "Merge or split: Move restoring a note into the ticket that archives it.",
+  "blocking": "native",
+  "issues": [
+   {
+    "number": 1,
+    "id": "#13",
+    "parent": "#12",
+    "blockedBy": [],
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 2,
+    "id": "#14",
+    "parent": "#12",
+    "blockedBy": [
+     "#13"
+    ],
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 3,
+    "id": "#15",
+    "parent": "#12",
+    "blockedBy": [
+     "#13",
+     "#14"
+    ],
+    "labels": [
+     "ready-for-agent"
     ]
    }
   ]
  },
- "instances": {
-  "root.1": [
-   {
-    "entered": [
-     "TicketFile",
-     "WriteFile"
-    ],
-    "event": "",
-    "from": []
-   },
-   {
-    "entered": [],
-    "event": "written",
-    "from": [
-     "TicketFile",
-     "WriteFile"
-    ]
-   }
-  ],
-  "root.2": [
-   {
-    "entered": [
-     "TicketFile",
-     "WriteFile"
-    ],
-    "event": "",
-    "from": []
-   },
-   {
-    "entered": [],
-    "event": "written",
-    "from": [
-     "TicketFile",
-     "WriteFile"
-    ]
-   }
-  ],
-  "root.3": [
-   {
-    "entered": [
-     "TicketFile",
-     "WriteFile"
-    ],
-    "event": "",
-    "from": []
-   },
-   {
-    "entered": [],
-    "event": "written",
-    "from": [
-     "TicketFile",
-     "WriteFile"
-    ]
-   }
-  ]
- },
+ "instances": {},
  "forms": [
   {
    "instance": "root",
    "id": "quiz",
    "message": "The proposed breakdown:\n\n1. **Share one note filter**\n   - Blocked by: None (can start immediately)\n   - What it delivers: The list and the search choose their notes the same way; readers see no change.\n2. **Archive a note**\n   - Blocked by: 1 (Share one note filter)\n   - What it delivers: A reader archives a note and it leaves the main list.\n3. **Find and restore archived notes**\n   - Blocked by: 1 (Share one note filter), 2 (Archive a note)\n   - What it delivers: A reader finds an archived note in the search, with its badge, and brings it back.\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove publishes the tickets as listed; revise sends them back with your changes.",
+   "default": {
+    "granularity": "right"
+   }
+  },
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "The proposed breakdown:\n\n1. **Share one note filter**\n   - Blocked by: None (can start immediately)\n   - What it delivers: The list and the search choose their notes the same way; readers see no change.\n2. **Archive a note**\n   - Blocked by: 1 (Share one note filter)\n   - What it delivers: A reader archives a note and it leaves the main list.\n3. **Find and restore archived notes**\n   - Blocked by: 1 (Share one note filter), 2 (Archive a note)\n   - What it delivers: A reader finds an archived note in the search, with its badge, and brings it back.\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove publishes the tickets as listed; revise sends them back with your changes.\n\nSay what to change: the granularity, an edge, a ticket to merge or split, or another change.",
+   "default": {
+    "granularity": "right"
+   }
+  },
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "The proposed breakdown:\n\n1. **Share one note filter**\n   - Blocked by: None (can start immediately)\n   - What it delivers: The list and the search choose their notes the same way; readers see no change.\n2. **Archive and restore a note**\n   - Blocked by: 1 (Share one note filter)\n   - What it delivers: A reader archives a note, it leaves the main list, and the reader can bring it back.\n3. **Find archived notes**\n   - Blocked by: 1 (Share one note filter), 2 (Archive and restore a note)\n   - What it delivers: A reader finds an archived note in the search, with its badge.\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove publishes the tickets as listed; revise sends them back with your changes.",
    "default": {
     "granularity": "right"
    }

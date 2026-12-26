@@ -15,5 +15,5 @@ Each end each process can reach, with the shortest sequence of events from the s
 - `checkFailed`: Setup:configured ✓ → CheckReference:given ✓ → Fetch:revise engine → Fetch:revise engine → Fetch:checkFailed engine
 - `published`: Setup:configured ✓ → CheckReference:none ✓ → CheckExplored:known ✓ → Draft:drafted ✓ → Quiz:approved ✓ → ChooseTracker:local ✓ → WriteTicketFiles:published ✓
 - `childFailed`: Setup:configured ✓ → CheckReference:none ✓ → CheckExplored:known ✓ → Draft:drafted ✓ → Quiz:approved ✓ → ChooseTracker:local ✓ → WriteTicketFiles:childFailed engine
-- `incomplete` (no route to it walks with the data: the shortest breaks at ChooseTracker:remote; a rule case in processes/cases.json may give it, else the end is unreachable with real data): Setup:configured ✓ → CheckReference:none ✓ → CheckExplored:known ✓ → Draft:drafted ✓ → Quiz:approved ✓ → ChooseTracker:remote ✓ → PublishIssues:incomplete ✓
+- `incomplete`: Setup:configured ✓ → CheckReference:none ✓ → CheckExplored:known ✓ → Draft:drafted ✓ → Quiz:approved ✓ → ChooseTracker:remote ✓ → PublishIssues:incomplete ✓
 

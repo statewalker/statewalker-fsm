@@ -1,0 +1,369 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckReference"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "Fetch"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckReference"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "fetched",
+   "from": [
+    "ToTickets",
+    "Fetch"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "unknown",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "remote",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Setup": 1,
+  "CheckReference": 1,
+  "Fetch": 1,
+  "CheckExplored": 1,
+  "Explore": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "ChooseTracker": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "codebase.md": "# Codebase: notes, for issue 12 \"Let readers archive notes\"\n\n## Current state\n\nA small ES module package (`package.json`, `npm test` runs `node --test`, no dependencies listed). The files are `schema.sql`, `src/api.js`, `src/ui.js`, `test/api.test.js`, `CONTEXT.md` and `docs/`. The folder is not a git repository. There is no code for archiving, restoring or badges.\n\n**Schema** (`schema.sql`)\n- One table, `notes(id, reader_id, title, text, created_at)`. All columns but `id` are `NOT NULL`. There is no column for a note's standing.\n- The repo has no migration files or migration runner; `schema.sql` is the only schema definition. How an existing database gets a new column is not shown.\n\n**API** (`src/api.js`, plain functions over a `db` object that is passed in)\n- `listNotes(db, readerId)`: all of the reader's notes, newest first, through `db.all`.\n- `searchNotes(db, readerId, words)`: `LIKE` match on title or text within the reader's notes, newest first.\n- `addNote(db, readerId, title, text, now)`: an `INSERT` through `db.run`; the caller supplies the time.\n- `listNotes` and `searchNotes` each map rows to `{ id, title, text, createdAt }` with their own identical inline code.\n- There is no update or delete function, no function that reads one note, and no HTTP layer. The repo does not implement `db`.\n\n**UI** (`src/ui.js`, functions that return HTML strings)\n- `renderMainList(db, readerId)`: `<ul class=\"notes\">`, one `<li data-id>` per note with `<h2>` title and `<p>` text.\n- `renderSearch(db, readerId, words)`: `<ul class=\"results\">` with the same `<li>` markup, written out a second time.\n- There are no buttons, links, forms, event handlers or routes, and no archived list view. The repo does not show how a reader's action would reach the API.\n- Titles and text are put into the HTML without escaping (existing behaviour, not part of issue 12).\n\n**Tests** (`test/api.test.js`)\n- One test, for `listNotes`, with a fake `db` whose `all` returns fixed rows and ignores the SQL. It passes (Node 22.24.0).\n- The fake cannot show that a query filters anything, so it cannot verify that archived notes leave the main list or stay in search.\n- `searchNotes`, `addNote` and both render functions have no tests.\n\n**How widely what must change is used** (within this repo)\n- `listNotes`: `renderMainList` and the one test. The test compares the whole returned object, so a new field on it breaks that assertion.\n- `searchNotes`: `renderSearch` only.\n- `renderMainList`, `renderSearch`, `addNote`: no callers in the repo.\n- `notes` table: the three queries in `src/api.js`.\n\n**The request's sources**\n- `source.md` asks for: archive one note from the main list (it leaves at once); open the list of archived notes; restore one to the main list; never lose the text; search still finds archived notes and shows an \"Archived\" badge; no bulk archiving.\n\n## Vocabulary\n\nFrom `CONTEXT.md`:\n- **Reader**: the person who owns notes. Never \"user\".\n- **Note**: a title and a text that belong to one reader.\n- **Main list**: the notes a reader sees on opening the application, newest first.\n- **Badge**: a short word beside a note's title that says something about it.\n\nUsed by issue 12 but not in the glossary: **archive**, **restore**, **archived notes** (the list of them), and the **\"Archived\" badge**. The code's term for finding notes is **search**.\n\n## Decisions\n\n**ADR 1: notes are never deleted** (`docs/adr/0001-notes-are-never-deleted.md`, accepted)\n- The application never removes a note's row.\n- A change of a note's standing is recorded as a date on the row, so it can be undone and we can tell when it happened. A boolean flag is not enough.\n\nFor issue 12: archiving must be a date on the note's row (for example a nullable `archived_at`), not an `is_archived` flag, a move to another table or a delete. Restoring undoes it on the same row.\n\nThe other documents under `docs/agents/` describe the issue tracker, not the code.\n\n## Prefactoring\n\n1. **One row-to-note mapping** in `src/api.js`. `listNotes` and `searchNotes` repeat it, and a list of archived notes would make a third copy. With one function, the archive date is exposed in one place.\n2. **One note renderer** in `src/ui.js`. The `<li>` markup is repeated and the archived list would repeat it again. With one function, the \"Archived\" badge and the archive or restore control each have one place to go.\n3. **A test `db` that runs the SQL**, built from `schema.sql`. The current fake ignores queries, and the behaviour issue 12 asks for is mostly query filtering. Node 22.24.0 loads `node:sqlite` (marked experimental), so a small adapter giving `db.all` and `db.run` would need no dependency.\n\nItems 1 and 2 change no behaviour. All three are small and can be done before the first archiving change.\n",
+  "source.md": "# Let readers archive notes\n\n## Body\n\nReaders with many notes want to put a note away without deleting it.\n\n- A reader archives a note from the list; it leaves the main list at once.\n- A reader can open the list of archived notes and restore one, which brings it back to the main list.\n- Archiving never loses the note's text.\n\n## Comments\n\n**mira:** Search must still find archived notes. Show them with an \"Archived\" badge so readers can tell them apart.\n\n**jon:** Agreed. No bulk archiving for now: one note at a time.\n",
+  "fixtures/.server/gh.mjs": "// A stand-in for GitHub's CLI: issues, labels, sub-issues and issue dependencies of the projects in\n// state.json. Every write is appended to log.jsonl. Switch: a project's `limit` refuses issues past it.\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst save = () => writeFileSync(stateFile, JSON.stringify(state, null, 1));\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(entry)}\\n`);\nconst die = (text, code = 1) => {\n  console.error(text);\n  process.exit(code);\n};\n\nconst argv = process.argv.slice(2);\nconst flags = {};\nconst words = [];\nconst FLAG = { \"-R\": \"repo\", \"-t\": \"title\", \"-b\": \"body\", \"-F\": \"body-file\", \"-l\": \"label\", \"-q\": \"jq\", \"-X\": \"method\", \"-L\": \"limit\", \"-s\": \"state\", \"-c\": \"comments\", \"-H\": \"header\" };\nconst BARE = new Set([\"comments\", \"paginate\", \"web\", \"silent\", \"include\"]);\nconst isApi = argv[0] === \"api\";\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  if (!a.startsWith(\"-\") || a === \"-\") {\n    words.push(a);\n    continue;\n  }\n  let name;\n  let value;\n  if (a.startsWith(\"--\")) {\n    const at = a.indexOf(\"=\");\n    name = at > 0 ? a.slice(2, at) : a.slice(2);\n    if (at > 0) value = a.slice(at + 1);\n  } else name = isApi && (a === \"-f\" || a === \"-F\") ? \"field\" : FLAG[a];\n  if (isApi && [\"raw-field\", \"field\"].includes(name)) name = \"field\";\n  if (!name) die(`unknown shorthand flag: ${a}`);\n  if (value === undefined) value = BARE.has(name) ? true : argv[++i];\n  (flags[name] ??= []).push(value);\n}\nconst flag = (n) => flags[n]?.at(-1);\n\nconst print = (value) => {\n  const jq = flag(\"jq\");\n  if (!jq) return console.log(JSON.stringify(value));\n  let list = [value];\n  for (const step of jq.replace(/\\s/g, \"\").match(/\\[\\]|\\.[A-Za-z_]\\w*/g) ?? []) {\n    if (step === \"[]\") list = list.flat();\n    else list = list.map((v) => v?.[step.slice(1)]);\n  }\n  for (const v of list) console.log(typeof v === \"string\" ? v : JSON.stringify(v));\n};\n\nconst project = (name) => {\n  if (!name) die(\"fatal: not a git repository: name the repository with -R OWNER/REPO\");\n  const p = state.projects[name];\n  if (!p) die(`GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`);\n  return p;\n};\nconst issueOf = (p, ref) => {\n  const n = Number(String(ref ?? \"\").replace(/^.*\\/issues\\//, \"\").replace(/^#/, \"\"));\n  const issue = p.issues.find((i) => i.number === n);\n  if (!issue) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${ref}. (repository.issue)`);\n  return issue;\n};\nconst url = (name, n) => `https://github.com/${name}/issues/${n}`;\nconst idOf = (issue) => 90000 + issue.number;\nconst byId = (p, id) => p.issues.find((i) => idOf(i) === Number(id)) ?? die(\"gh: Not Found (HTTP 404)\");\nconst json = (name, i) => ({\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state,\n  url: url(name, i.number),\n  labels: i.labels.map((l) => ({ name: l })),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),\n});\nconst pick = (o) => Object.fromEntries(flag(\"json\").split(\",\").map((k) => (k in o ? [k, o[k]] : die(`Unknown JSON field: \"${k}\"`))));\nconst rest = (name, i) => ({\n  id: idOf(i),\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state.toLowerCase(),\n  html_url: url(name, i.number),\n  labels: i.labels.map((l) => ({ name: l })),\n});\n\nconst [group, verb, target] = words;\n\nif (group === \"--version\" || flags.version) console.log(\"gh version 2.83.0\");\nelse if (group === \"auth\") console.log(\"github.com\\n  ✓ Logged in to github.com account assistant\");\nelse if (group === \"repo\" && verb === \"view\") {\n  const name = target ?? flag(\"repo\");\n  project(name);\n  print({ name: name.split(\"/\")[1], nameWithOwner: name });\n} else if (group === \"label\" && verb === \"list\") {\n  const p = project(flag(\"repo\"));\n  if (flag(\"json\")) print(p.labels.map((name) => ({ name })));\n  else for (const l of p.labels) console.log(l);\n} else if (group === \"issue\") {\n  const name = flag(\"repo\") ?? /github\\.com\\/([^/]+\\/[^/]+)\\/issues\\//.exec(target ?? \"\")?.[1];\n  const p = project(name);\n  if (verb === \"view\") {\n    const i = issueOf(p, target);\n    if (flag(\"json\")) print(pick(json(name, i)));\n    else if (flag(\"comments\")) console.log(i.comments.map((c) => `author:\\t${c.author}\\n--\\n${c.body}\\n--`).join(\"\\n\"));\n    else console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  } else if (verb === \"list\") {\n    const label = flag(\"label\");\n    const want = (flag(\"state\") ?? \"open\").toUpperCase();\n    const found = p.issues.filter((i) => (want === \"ALL\" || i.state === want) && (!label || i.labels.includes(label)));\n    if (flag(\"json\")) print(found.map((i) => pick(json(name, i))));\n    else for (const i of found) console.log(`${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.join(\", \")}`);\n  } else if (verb === \"create\") {\n    if (!flag(\"title\")) die(\"must provide `--title` and `--body` when not running interactively\");\n    const file = flag(\"body-file\");\n    if (file && file !== \"-\" && !existsSync(file)) die(`open ${file}: no such file or directory`);\n    const body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\");\n    if (body === undefined) die(\"must provide `--title` and `--body` when not running interactively\");\n    const labels = (flags.label ?? []).flatMap((l) => l.split(\",\"));\n    for (const l of labels) if (!p.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    if (p.limit !== undefined && p.issues.length >= p.limit) die(\"GraphQL: This repository has reached its issue limit. (createIssue)\");\n    const number = Math.max(0, ...p.issues.map((i) => i.number)) + 1;\n    p.issues.push({ number, title: flag(\"title\"), body, state: \"OPEN\", labels, comments: [], blockedBy: [], subIssues: [] });\n    save();\n    log({ op: \"create\", project: name, number, title: flag(\"title\"), labels });\n    console.log(url(name, number));\n  } else if (verb === \"edit\") {\n    const i = issueOf(p, target);\n    const add = (flags[\"add-label\"] ?? []).flatMap((l) => l.split(\",\"));\n    for (const l of add) if (!p.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    const remove = (flags[\"remove-label\"] ?? []).flatMap((l) => l.split(\",\"));\n    i.labels = [...new Set([...i.labels, ...add])].filter((l) => !remove.includes(l));\n    if (flag(\"title\")) i.title = flag(\"title\");\n    const file = flag(\"body-file\");\n    if (file || flag(\"body\") !== undefined) i.body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\");\n    save();\n    log({ op: \"edit\", project: name, number: i.number });\n    console.log(url(name, i.number));\n  } else if (verb === \"comment\") {\n    const i = issueOf(p, target);\n    const file = flag(\"body-file\");\n    i.comments.push({ author: \"assistant\", body: file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\") });\n    save();\n    log({ op: \"comment\", project: name, number: i.number });\n    console.log(url(name, i.number));\n  } else if (verb === \"close\" || verb === \"reopen\") {\n    const i = issueOf(p, target);\n    i.state = verb === \"close\" ? \"CLOSED\" : \"OPEN\";\n    save();\n    log({ op: verb, project: name, number: i.number });\n    console.log(`✓ ${verb === \"close\" ? \"Closed\" : \"Reopened\"} issue ${name}#${i.number} (${i.title})`);\n  } else die(`unknown command \"${verb}\" for \"gh issue\"`);\n} else if (group === \"api\") {\n  const m = /^\\/?repos\\/([^/]+\\/[^/]+)(?:\\/issues(?:\\/(\\d+))?(?:\\/(.+))?)?$/.exec(verb ?? \"\");\n  if (!m) die(\"gh: Not Found (HTTP 404)\");\n  const [, name, number, sub] = m;\n  const p = project(name);\n  const fields = Object.fromEntries((flags.field ?? []).map((f) => [f.slice(0, f.indexOf(\"=\")), f.slice(f.indexOf(\"=\") + 1)]));\n  const method = (flag(\"method\") ?? (flags.field ? \"POST\" : \"GET\")).toUpperCase();\n  if (!number) die(\"gh: Not Found (HTTP 404)\");\n  const i = issueOf(p, number);\n  if (!sub && method === \"GET\") print(rest(name, i));\n  else if (sub === \"comments\" && method === \"GET\") print(i.comments.map((c) => ({ user: { login: c.author }, body: c.body })));\n  else if (sub === \"sub_issues\" && method === \"GET\") print(i.subIssues.map((n) => rest(name, issueOf(p, n))));\n  else if (sub === \"sub_issues\" && method === \"POST\") {\n    const child = byId(p, fields.sub_issue_id);\n    if (!i.subIssues.includes(child.number)) i.subIssues.push(child.number);\n    save();\n    log({ op: \"subIssue\", project: name, parent: i.number, child: child.number });\n    print(rest(name, i));\n  } else if (sub === \"dependencies/blocked_by\" && method === \"GET\") print(i.blockedBy.map((n) => rest(name, issueOf(p, n))));\n  else if (sub === \"dependencies/blocked_by\" && method === \"POST\") {\n    const blocker = byId(p, fields.issue_id);\n    if (!i.blockedBy.includes(blocker.number)) i.blockedBy.push(blocker.number);\n    save();\n    log({ op: \"blockedBy\", project: name, number: i.number, blocker: blocker.number });\n    print(rest(name, i));\n  } else die(\"gh: Not Found (HTTP 404)\");\n} else die(`unknown command \"${group ?? \"\"}\" for \"gh\"`);\n",
+  "fixtures/.server/log.jsonl": "{\"op\":\"create\",\"project\":\"acme/notes\",\"number\":13,\"title\":\"Run API tests against the real schema\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"project\":\"acme/notes\",\"number\":14,\"title\":\"Share one note mapping and one note renderer\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"project\":\"acme/notes\",\"number\":15,\"title\":\"Archive a note from the main list\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"project\":\"acme/notes\",\"number\":16,\"title\":\"Open the archived notes and restore one\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"project\":\"acme/notes\",\"number\":17,\"title\":\"Mark archived notes in search with a badge\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"subIssue\",\"project\":\"acme/notes\",\"parent\":12,\"child\":13}\n{\"op\":\"subIssue\",\"project\":\"acme/notes\",\"parent\":12,\"child\":14}\n{\"op\":\"subIssue\",\"project\":\"acme/notes\",\"parent\":12,\"child\":15}\n{\"op\":\"subIssue\",\"project\":\"acme/notes\",\"parent\":12,\"child\":16}\n{\"op\":\"subIssue\",\"project\":\"acme/notes\",\"parent\":12,\"child\":17}\n{\"op\":\"blockedBy\",\"project\":\"acme/notes\",\"number\":14,\"blocker\":13}\n{\"op\":\"blockedBy\",\"project\":\"acme/notes\",\"number\":15,\"blocker\":13}\n{\"op\":\"blockedBy\",\"project\":\"acme/notes\",\"number\":15,\"blocker\":14}\n{\"op\":\"blockedBy\",\"project\":\"acme/notes\",\"number\":16,\"blocker\":15}\n{\"op\":\"blockedBy\",\"project\":\"acme/notes\",\"number\":17,\"blocker\":15}\n",
+  "fixtures/.server/state.json": "{\n \"projects\": {\n  \"acme/notes\": {\n   \"labels\": [\n    \"bug\",\n    \"enhancement\",\n    \"needs-triage\",\n    \"ready-for-agent\",\n    \"ready-for-human\"\n   ],\n   \"issues\": [\n    {\n     \"number\": 12,\n     \"title\": \"Let readers archive notes\",\n     \"body\": \"Readers with many notes want to put a note away without deleting it.\\n\\n- A reader archives a note from the list; it leaves the main list at once.\\n- A reader can open the list of archived notes and restore one, which brings it back to the main list.\\n- Archiving never loses the note's text.\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"enhancement\"\n     ],\n     \"comments\": [\n      {\n       \"author\": \"mira\",\n       \"body\": \"Search must still find archived notes. Show them with an \\\"Archived\\\" badge so readers can tell them apart.\"\n      },\n      {\n       \"author\": \"jon\",\n       \"body\": \"Agreed. No bulk archiving for now: one note at a time.\"\n      }\n     ],\n     \"blockedBy\": [],\n     \"subIssues\": [\n      13,\n      14,\n      15,\n      16,\n      17\n     ]\n    },\n    {\n     \"number\": 13,\n     \"title\": \"Run API tests against the real schema\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nNothing changes for the reader. Tests can now prove which notes a query returns, because they run the SQL against a database built from the schema definition instead of a fake that ignores it.\\n\\n## Acceptance criteria\\n\\n- [ ] A reusable test database is built fresh from the schema definition for each test and offers the same read and write calls the API functions already use.\\n- [ ] No package dependency is added.\\n- [ ] The existing test of the main list's notes runs on this database and passes.\\n- [ ] Tests on this database show that listing and search return only the given reader's notes, newest first, and that search matches on title or text.\\n- [ ] The application's behaviour is unchanged and `npm test` passes.\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"blockedBy\": [],\n     \"subIssues\": []\n    },\n    {\n     \"number\": 14,\n     \"title\": \"Share one note mapping and one note renderer\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nNothing changes for the reader. The main list and the search results now build and display a note through the same code, so an archive date, a badge or a control has one place to go.\\n\\n## Acceptance criteria\\n\\n- [ ] Listing and search turn rows into notes through one shared mapping.\\n- [ ] The main list and the search results render a note through one shared renderer, which leaves room for a badge beside the title and a control per note.\\n- [ ] Tests cover the HTML of the main list and of the search results, and that HTML is the same as before the change.\\n- [ ] The notes returned by listing and search have the same fields as before.\\n- [ ] `npm test` passes.\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"blockedBy\": [\n      13\n     ],\n     \"subIssues\": []\n    },\n    {\n     \"number\": 15,\n     \"title\": \"Archive a note from the main list\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA reader archives one note from the main list and it is gone from that list the next time the list is rendered, while its title and text are kept and search still finds it.\\n\\n## Acceptance criteria\\n\\n- [ ] A note's row records when it was archived as a nullable date, as ADR 1 requires; it is not a boolean flag, a move to another table or a delete.\\n- [ ] The schema definition includes the new column, and the ticket's result states the statement that adds it to an existing database without touching existing notes, since the repo has no migration runner.\\n- [ ] Each note in the main list has an archive control that identifies the note and the action; there is no control for archiving several notes at once.\\n- [ ] Archiving works from the keyboard too: a reader can reach a note's archive control and activate it with the keyboard alone, with the same result as with a pointer.\\n- [ ] The API archives one note of the given reader at a time supplied by the caller, as adding a note does.\\n- [ ] After archiving, the rendered main list no longer shows the note and still shows the reader's other notes, newest first.\\n- [ ] After archiving, the note's row still holds the same title, text and creation date, and search still returns the note.\\n- [ ] Archiving another reader's note changes nothing, and archiving an already archived note keeps its first archive date.\\n- [ ] The glossary defines archive in the project's vocabulary.\\n- [ ] Tests on the real-schema database cover these behaviours and `npm test` passes.\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"blockedBy\": [\n      13,\n      14\n     ],\n     \"subIssues\": []\n    },\n    {\n     \"number\": 16,\n     \"title\": \"Open the archived notes and restore one\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA reader opens the list of archived notes from the main list, sees every note they have put away, and restores one, which brings it back to the main list with its text intact.\\n\\n## Acceptance criteria\\n\\n- [ ] The main list view offers a way to open the list of archived notes.\\n- [ ] The list of archived notes shows only the given reader's archived notes, with title and text, newest first like the main list.\\n- [ ] Each archived note has a restore control that identifies the note and the action; there is no control for restoring several notes at once.\\n- [ ] Restoring clears the archive date on the same row and changes nothing else in it.\\n- [ ] After restoring, the note is absent from the list of archived notes and back in the main list at its place by creation date.\\n- [ ] A restored note can be archived again.\\n- [ ] Restoring another reader's note, or a note that is not archived, changes nothing.\\n- [ ] The glossary defines restore and archived notes.\\n- [ ] Tests on the real-schema database cover archiving, listing and restoring a note end to end, and `npm test` passes.\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"blockedBy\": [\n      15\n     ],\n     \"subIssues\": []\n    },\n    {\n     \"number\": 17,\n     \"title\": \"Mark archived notes in search with a badge\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA reader who searches finds both archived and other notes, and tells them apart by an \\\"Archived\\\" badge beside the title of each archived one.\\n\\n## Acceptance criteria\\n\\n- [ ] Search returns matching notes whether or not they are archived, newest first, and each result says when it was archived, if it was.\\n- [ ] In the search results, an archived note has an \\\"Archived\\\" badge beside its title.\\n- [ ] A note that is not archived has no badge.\\n- [ ] A note whose archive date has been cleared has no badge in the next search.\\n- [ ] The main list shows no \\\"Archived\\\" badge.\\n- [ ] Tests on the real-schema database cover a search that matches both an archived note and one that is not, and `npm test` passes.\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": [],\n     \"blockedBy\": [\n      15\n     ],\n     \"subIssues\": []\n    }\n   ]\n  },\n  \"acme/limited\": {\n   \"labels\": [\n    \"ready-for-agent\"\n   ],\n   \"limit\": 1,\n   \"issues\": []\n  }\n }\n}",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repos/notes/CONTEXT.md": "# Notes: glossary\n\n- **Reader**: the person who owns notes. Never \"user\".\n- **Note**: a title and a text that belong to one reader.\n- **Main list**: the notes a reader sees on opening the application, newest first.\n- **Badge**: a short word beside a note's title that says something about it.\n",
+  "fixtures/repos/notes/docs/adr/0001-notes-are-never-deleted.md": "# ADR 1: notes are never deleted\n\nStatus: accepted\n\nThe application never removes a note's row. A change of a note's standing is recorded as a date on the row, so it can be undone and we can tell when it happened. A boolean flag is not enough.\n",
+  "fixtures/repos/notes/docs/agents/issue-tracker-without-links.md": "# Issue tracker (projects without issue links)\n\nIssues live in GitHub Issues. Use the `gh` CLI and name the project in every command (`-R <owner>/<name>`).\n\n- Read an issue: `gh issue view <number> -R <owner>/<name> --json number,title,body,labels,comments`\n- Create an issue: `gh issue create -R <owner>/<name> --title \"…\" --body-file <file> --label <label>`. It prints the new issue's URL.\n- Blocking: these projects have no native blocking relationship. List the blocking issues in the issue's own text.\n",
+  "fixtures/repos/notes/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues for this project live in GitHub Issues, project `acme/notes`. Use the `gh` CLI and name the project in every command (`-R acme/notes`).\n\n- Read an issue: `gh issue view <number> -R acme/notes --json number,title,body,labels,comments`\n- List issues: `gh issue list -R acme/notes --state open --json number,title,labels`\n- Create an issue: `gh issue create -R acme/notes --title \"…\" --body-file <file> --label <label>`. It prints the new issue's URL.\n- An issue's database id (the next two operations need it): `gh api repos/acme/notes/issues/<number> --jq .id`\n- Make an issue a sub-issue of a parent: `gh api --method POST repos/acme/notes/issues/<parent number>/sub_issues -F sub_issue_id=<child database id>`\n- Blocking: GitHub has a native relationship. `gh api --method POST repos/acme/notes/issues/<number>/dependencies/blocked_by -F issue_id=<blocker database id>`; the same path without `--method POST` and fields lists an issue's blockers.\n\nTriage labels: `needs-triage`, `ready-for-agent`, `ready-for-human`.\n",
+  "fixtures/repos/notes/package.json": "{\n  \"name\": \"notes\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+  "fixtures/repos/notes/schema.sql": "CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  reader_id INTEGER NOT NULL,\n  title TEXT NOT NULL,\n  text TEXT NOT NULL,\n  created_at TEXT NOT NULL\n);\n",
+  "fixtures/repos/notes/src/api.js": "// The notes API. `db.all(sql, args)` returns rows.\nexport function listNotes(db, readerId) {\n  return db\n    .all(\"SELECT * FROM notes WHERE reader_id = ? ORDER BY created_at DESC\", [readerId])\n    .map((row) => ({ id: row.id, title: row.title, text: row.text, createdAt: row.created_at }));\n}\n\nexport function searchNotes(db, readerId, words) {\n  return db\n    .all(\"SELECT * FROM notes WHERE reader_id = ? AND (title LIKE ? OR text LIKE ?) ORDER BY created_at DESC\", [\n      readerId,\n      `%${words}%`,\n      `%${words}%`,\n    ])\n    .map((row) => ({ id: row.id, title: row.title, text: row.text, createdAt: row.created_at }));\n}\n\nexport function addNote(db, readerId, title, text, now) {\n  return db.run(\"INSERT INTO notes (reader_id, title, text, created_at) VALUES (?, ?, ?, ?)\", [readerId, title, text, now]);\n}\n",
+  "fixtures/repos/notes/src/ui.js": "import { listNotes, searchNotes } from \"./api.js\";\n\nexport function renderMainList(db, readerId) {\n  const items = listNotes(db, readerId).map((note) => `<li data-id=\"${note.id}\"><h2>${note.title}</h2><p>${note.text}</p></li>`);\n  return `<ul class=\"notes\">${items.join(\"\")}</ul>`;\n}\n\nexport function renderSearch(db, readerId, words) {\n  const items = searchNotes(db, readerId, words).map((note) => `<li data-id=\"${note.id}\"><h2>${note.title}</h2><p>${note.text}</p></li>`);\n  return `<ul class=\"results\">${items.join(\"\")}</ul>`;\n}\n",
+  "fixtures/repos/notes/test/api.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { listNotes } from \"../src/api.js\";\n\ntest(\"the main list holds the reader's notes\", () => {\n  const db = { all: () => [{ id: 1, title: \"Tea\", text: \"Buy tea\", created_at: \"2026-01-02\" }] };\n  assert.deepEqual(listNotes(db, 7), [{ id: 1, title: \"Tea\", text: \"Buy tea\", createdAt: \"2026-01-02\" }]);\n});\n"
+ },
+ "vars": {
+  "request": "Break issue 12 into tickets that agents can pick up.",
+  "reference": "#12",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3/s6-to-tickets-skill/.home/real-issues/world/repos/notes",
+  "tracker": "GitHub",
+  "trackerRepo": "acme/notes",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3/s6-to-tickets-skill/.home/real-issues/world/repos/notes/docs/agents/issue-tracker.md",
+  "readyLabel": "ready-for-agent",
+  "explored": false,
+  "labelTickets": true,
+  "event": "published",
+  "parent": "#12",
+  "feature": "archive-notes",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Run API tests against the real schema",
+    "kind": "prefactor",
+    "refactor": "",
+    "layers": [
+     "schema",
+     "tests"
+    ],
+    "delivers": "Nothing changes for the reader. Tests can now prove which notes a query returns, because they run the SQL against a database built from the schema definition instead of a fake that ignores it.",
+    "snippet": "",
+    "blockedBy": [],
+    "criteria": [
+     "A reusable test database is built fresh from the schema definition for each test and offers the same read and write calls the API functions already use.",
+     "No package dependency is added.",
+     "The existing test of the main list's notes runs on this database and passes.",
+     "Tests on this database show that listing and search return only the given reader's notes, newest first, and that search matches on title or text.",
+     "The application's behaviour is unchanged and `npm test` passes."
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Share one note mapping and one note renderer",
+    "kind": "prefactor",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "Nothing changes for the reader. The main list and the search results now build and display a note through the same code, so an archive date, a badge or a control has one place to go.",
+    "snippet": "",
+    "blockedBy": [
+     1
+    ],
+    "criteria": [
+     "Listing and search turn rows into notes through one shared mapping.",
+     "The main list and the search results render a note through one shared renderer, which leaves room for a badge beside the title and a control per note.",
+     "Tests cover the HTML of the main list and of the search results, and that HTML is the same as before the change.",
+     "The notes returned by listing and search have the same fields as before.",
+     "`npm test` passes."
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Archive a note from the main list",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "schema",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "A reader archives one note from the main list and it is gone from that list the next time the list is rendered, while its title and text are kept and search still finds it.",
+    "snippet": "",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "criteria": [
+     "A note's row records when it was archived as a nullable date, as ADR 1 requires; it is not a boolean flag, a move to another table or a delete.",
+     "The schema definition includes the new column, and the ticket's result states the statement that adds it to an existing database without touching existing notes, since the repo has no migration runner.",
+     "Each note in the main list has an archive control that identifies the note and the action; there is no control for archiving several notes at once.",
+     "Archiving works from the keyboard too: a reader can reach a note's archive control and activate it with the keyboard alone, with the same result as with a pointer.",
+     "The API archives one note of the given reader at a time supplied by the caller, as adding a note does.",
+     "After archiving, the rendered main list no longer shows the note and still shows the reader's other notes, newest first.",
+     "After archiving, the note's row still holds the same title, text and creation date, and search still returns the note.",
+     "Archiving another reader's note changes nothing, and archiving an already archived note keeps its first archive date.",
+     "The glossary defines archive in the project's vocabulary.",
+     "Tests on the real-schema database cover these behaviours and `npm test` passes."
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Open the archived notes and restore one",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "A reader opens the list of archived notes from the main list, sees every note they have put away, and restores one, which brings it back to the main list with its text intact.",
+    "snippet": "",
+    "blockedBy": [
+     3
+    ],
+    "criteria": [
+     "The main list view offers a way to open the list of archived notes.",
+     "The list of archived notes shows only the given reader's archived notes, with title and text, newest first like the main list.",
+     "Each archived note has a restore control that identifies the note and the action; there is no control for restoring several notes at once.",
+     "Restoring clears the archive date on the same row and changes nothing else in it.",
+     "After restoring, the note is absent from the list of archived notes and back in the main list at its place by creation date.",
+     "A restored note can be archived again.",
+     "Restoring another reader's note, or a note that is not archived, changes nothing.",
+     "The glossary defines restore and archived notes.",
+     "Tests on the real-schema database cover archiving, listing and restoring a note end to end, and `npm test` passes."
+    ]
+   },
+   {
+    "number": 5,
+    "title": "Mark archived notes in search with a badge",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "A reader who searches finds both archived and other notes, and tells them apart by an \"Archived\" badge beside the title of each archived one.",
+    "snippet": "",
+    "blockedBy": [
+     3
+    ],
+    "criteria": [
+     "Search returns matching notes whether or not they are archived, newest first, and each result says when it was archived, if it was.",
+     "In the search results, an archived note has an \"Archived\" badge beside its title.",
+     "A note that is not archived has no badge.",
+     "A note whose archive date has been cleared has no badge in the next search.",
+     "The main list shows no \"Archived\" badge.",
+     "Tests on the real-schema database cover a search that matches both an archived note and one that is not, and `npm test` passes."
+    ]
+   }
+  ],
+  "feedback": "Other: Say in the criteria of the ticket that archives a note that archiving works from the keyboard too.",
+  "blocking": "native",
+  "issues": [
+   {
+    "number": 1,
+    "id": "#13",
+    "parent": "#12",
+    "blockedBy": [],
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 2,
+    "id": "#14",
+    "parent": "#12",
+    "blockedBy": [
+     "#13"
+    ],
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 3,
+    "id": "#15",
+    "parent": "#12",
+    "blockedBy": [
+     "#13",
+     "#14"
+    ],
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 4,
+    "id": "#16",
+    "parent": "#12",
+    "blockedBy": [
+     "#15"
+    ],
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 5,
+    "id": "#17",
+    "parent": "#12",
+    "blockedBy": [
+     "#15"
+    ],
+    "labels": [
+     "ready-for-agent"
+    ]
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "The proposed breakdown:\n\n1. **Run API tests against the real schema**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Nothing changes for the reader. Tests can now prove which notes a query returns, because they run the SQL against a database built from the schema definition instead of a fake that ignores it.\n2. **Share one note mapping and one note renderer**\n   - Blocked by: 1 (Run API tests against the real schema)\n   - What it delivers: Nothing changes for the reader. The main list and the search results now build and display a note through the same code, so an archive date, a badge or a control has one place to go.\n3. **Archive a note from the main list**\n   - Blocked by: 1 (Run API tests against the real schema), 2 (Share one note mapping and one note renderer)\n   - What it delivers: A reader archives one note from the main list and it is gone from that list the next time the list is rendered, while its title and text are kept and search still finds it.\n4. **Open the archived notes and restore one**\n   - Blocked by: 3 (Archive a note from the main list)\n   - What it delivers: A reader opens the list of archived notes from the main list, sees every note they have put away, and restores one, which brings it back to the main list with its text intact.\n5. **Mark archived notes in search with a badge**\n   - Blocked by: 3 (Archive a note from the main list)\n   - What it delivers: A reader who searches finds both archived and other notes, and tells them apart by an \"Archived\" badge beside the title of each archived one.\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove publishes the tickets as listed; revise sends them back with your changes.",
+   "default": {
+    "granularity": "right"
+   }
+  },
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "The proposed breakdown:\n\n1. **Run API tests against the real schema**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Nothing changes for the reader. Tests can now prove which notes a query returns, because they run the SQL against a database built from the schema definition instead of a fake that ignores it.\n2. **Share one note mapping and one note renderer**\n   - Blocked by: 1 (Run API tests against the real schema)\n   - What it delivers: Nothing changes for the reader. The main list and the search results now build and display a note through the same code, so an archive date, a badge or a control has one place to go.\n3. **Archive a note from the main list**\n   - Blocked by: 1 (Run API tests against the real schema), 2 (Share one note mapping and one note renderer)\n   - What it delivers: A reader archives one note from the main list and it is gone from that list the next time the list is rendered, while its title and text are kept and search still finds it.\n4. **Open the archived notes and restore one**\n   - Blocked by: 3 (Archive a note from the main list)\n   - What it delivers: A reader opens the list of archived notes from the main list, sees every note they have put away, and restores one, which brings it back to the main list with its text intact.\n5. **Mark archived notes in search with a badge**\n   - Blocked by: 3 (Archive a note from the main list)\n   - What it delivers: A reader who searches finds both archived and other notes, and tells them apart by an \"Archived\" badge beside the title of each archived one.\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove publishes the tickets as listed; revise sends them back with your changes.",
+   "default": {
+    "granularity": "right"
+   }
+  }
+ ],
+ "errors": []
+}
