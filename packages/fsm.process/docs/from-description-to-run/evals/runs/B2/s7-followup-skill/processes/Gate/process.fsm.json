@@ -1,0 +1,1536 @@
+{
+  "key": "Gate",
+  "description": "Run the merge gate on one pull request: review, judgement, fixes, and a new review after a critical fix.",
+  "outcome": "gates/<id>.json names the pull request's status (cleared, waiting), its last head, the record of every pass to post, the findings fixed, the issues filed and, when it waits, the steps a human must take.",
+  "roles": [
+    "coordinator",
+    "reviewer",
+    "lane"
+  ],
+  "agent": {
+    "tier": "big",
+    "effort": "high"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "repo",
+        "description": "The repository, owner/repo."
+      },
+      {
+        "name": "pr",
+        "description": "The pull request's URL."
+      },
+      {
+        "name": "ticket",
+        "description": "What the pull request answers."
+      },
+      {
+        "name": "hub",
+        "description": "The absolute path of the checkout holding docs/process/, docs/agents/ and docs/projects.md."
+      }
+    ]
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "review.md",
+        "description": "The reviewer's findings and how the fix was reproduced."
+      }
+    ],
+    "variables": [
+      {
+        "name": "pass",
+        "description": "The gate pass running, from 1.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "headNow",
+        "description": "The pull request's head now.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "reviewedHead",
+        "description": "The last reviewed commit; empty before the second pass.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "records",
+        "description": "The records of the earlier passes, in Markdown; empty on the first.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "decision",
+        "description": "The gate's decision: merge, mergeAfterFix, reverify, waiting.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "mergeAfterFix",
+            "reverify",
+            "waiting"
+          ]
+        }
+      },
+      {
+        "name": "findings",
+        "description": "The judged findings.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "finding": {
+                "type": "string",
+                "minLength": 1
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fix": {
+                "type": "string"
+              },
+              "row": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "finding",
+              "severity",
+              "reason",
+              "fix",
+              "row"
+            ]
+          }
+        }
+      },
+      {
+        "name": "record",
+        "description": "The gate record of this pass, in Markdown.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "outOfScope",
+        "description": "Problems found outside the pull request's scope.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "body": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "title",
+              "body"
+            ]
+          }
+        }
+      },
+      {
+        "name": "steps",
+        "description": "The steps a human must take when the pull request waits.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "filed",
+        "description": "The issues filed along the way.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "title",
+              "url"
+            ]
+          }
+        }
+      },
+      {
+        "name": "fixed",
+        "description": "The findings fixed, one line each.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Begin"
+    ],
+    [
+      "Begin",
+      "opened",
+      "Review"
+    ],
+    [
+      "Review",
+      "reviewed",
+      "Judge"
+    ],
+    [
+      "Review",
+      "revise",
+      "Review"
+    ],
+    [
+      "Review",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Review",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Judge",
+      "judged",
+      "Decide"
+    ],
+    [
+      "Judge",
+      "revise",
+      "Judge"
+    ],
+    [
+      "Judge",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Judge",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Decide",
+      "problemsToFile",
+      "FileIssues"
+    ],
+    [
+      "Decide",
+      "noFixNeeded",
+      "Share"
+    ],
+    [
+      "Decide",
+      "outOfPasses",
+      "Share"
+    ],
+    [
+      "Decide",
+      "fixNeeded",
+      "ApplyFixes"
+    ],
+    [
+      "Decide",
+      "humanNeeded",
+      "Share"
+    ],
+    [
+      "FileIssues",
+      "filed",
+      "Decide"
+    ],
+    [
+      "FileIssues",
+      "revise",
+      "FileIssues"
+    ],
+    [
+      "FileIssues",
+      "checkFailed",
+      "Unfiled"
+    ],
+    [
+      "FileIssues",
+      "failed",
+      "Unfiled"
+    ],
+    [
+      "Unfiled",
+      "noted",
+      "Decide"
+    ],
+    [
+      "ApplyFixes",
+      "fixedForMerge",
+      "Share"
+    ],
+    [
+      "ApplyFixes",
+      "fixedForReview",
+      "Review"
+    ],
+    [
+      "ApplyFixes",
+      "revise",
+      "ApplyFixes"
+    ],
+    [
+      "ApplyFixes",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "ApplyFixes",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Stopped",
+      "stopNoted",
+      "Share"
+    ],
+    [
+      "Share",
+      "cleared",
+      ""
+    ],
+    [
+      "Share",
+      "waiting",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Begin",
+      "description": "Open the gate at the head the pull request was handed back at.",
+      "outcome": "pass is 1, headNow is the handed-back head, and no fixed finding and no filed issue is noted yet.",
+      "roles": [
+        "coordinator"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "pass",
+            "description": "The gate pass, 1.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "headNow",
+            "description": "The handed-back head.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reviewedHead",
+            "description": "Empty: nothing reviewed yet.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "records",
+            "description": "Empty.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "steps",
+            "description": "Empty.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filed",
+            "description": "No issue yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          },
+          {
+            "name": "fixed",
+            "description": "No finding yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "outOfScope",
+            "description": "No problem yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "opened",
+          "description": "The handler opened the gate at the handed-back head.",
+          "when": "true",
+          "set": {
+            "pass": "1",
+            "headNow": "params.head",
+            "reviewedHead": "\"\"",
+            "records": "\"\"",
+            "steps": "\"\"",
+            "filed": "[]",
+            "fixed": "[]",
+            "outOfScope": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Review",
+      "description": "Review the change as a fresh reviewer and try to break it: the whole diff on the first pass, only the fix diff since the last reviewed commit on a later one.",
+      "outcome": "review.md lists the findings under ## Findings and, under ## Reproduction, how the fix was reproduced through the shipped dependencies; reviewedCommit is the head reviewed.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "checkout",
+            "description": "The lane's checkout: never work in it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "risk",
+            "description": "The risk noted for the issue.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skillFolder",
+            "description": "The absolute path of the folder holding LANE-BRIEF.md and REVIEWER-BRIEF.md.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "pass",
+            "description": "The pass.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "headNow",
+            "description": "The head to review.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reviewedHead",
+            "description": "The last reviewed commit; empty on the first pass.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep"
+        ],
+        "timeout": "2h"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The findings and the reproduction."
+          }
+        ],
+        "variables": [
+          {
+            "name": "reviewedCommit",
+            "description": "The commit reviewed, 40 hex characters.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "risksTried",
+            "description": "The risks the change carries that the reviewer tried to break it by.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "name": "reproduction",
+            "description": "How the fix was reproduced: path is production (the shipped dependencies, the real transport), direct (code called without them) or notApplicable (nothing runs).",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "enum": [
+                    "production",
+                    "notApplicable",
+                    "direct"
+                  ]
+                },
+                "how": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "path",
+                "how"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer handed over the findings on the head.",
+          "when": "outputs.reviewedCommit == vars.headNow && size(outputs.risksTried) > 0 && hasHeading(files[\"review.md\"], \"Findings\") && hasHeading(files[\"review.md\"], \"Reproduction\") && outputs.reproduction.path in [\"production\", \"notApplicable\"] && outputs.reproduction.how != \"\"",
+          "message": "Check: review.md needs the sections ## Findings and ## Reproduction, reviewedCommit must be headNow, risksTried must name at least one risk, and the fix must be reproduced through the shipped dependencies (reproduction.path production): a test calling the code directly is no evidence. notApplicable is only for a change nothing runs."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric of docs/process/merging.md and decide on the pull request.",
+      "outcome": "findings gives each finding a severity, a reason and, when it is to be fixed, the fix with its record row; record holds the rows and the gate line; decision is merge, mergeAfterFix, reverify after a critical fix, or waiting with the human's steps.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The reviewer's findings."
+          }
+        ],
+        "variables": [
+          {
+            "name": "risk",
+            "description": "The risk noted for the issue.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pass",
+            "description": "The pass.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "passLimit",
+            "description": "How many gate passes a pull request may take before it waits on a human.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "headNow",
+            "description": "The head reviewed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "mergeAfterFix",
+                "reverify",
+                "waiting"
+              ]
+            }
+          },
+          {
+            "name": "judgedCommit",
+            "description": "The commit judged: headNow.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "findings",
+            "description": "Every finding of review.md, judged; empty when there is none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "fix": {
+                    "type": "string"
+                  },
+                  "row": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "finding",
+                  "severity",
+                  "reason",
+                  "fix",
+                  "row"
+                ]
+              }
+            }
+          },
+          {
+            "name": "record",
+            "description": "The gate record to post on the pull request: a row per finding and the line <!-- gate: ... -->.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "outOfScope",
+            "description": "Problems outside the pull request's scope; empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "steps",
+            "description": "The exact steps a human must take, when decision is waiting; else empty.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "judged",
+          "description": "The coordinator judged every finding of the pass.",
+          "when": "outputs.judgedCommit == vars.headNow && outputs.record.contains(\"<!-- gate:\") && outputs.findings.all(x, x.reason != \"\" && (x.fix == \"\" || (x.row != \"\" && outputs.record.contains(x.row)))) && ( (outputs.decision == \"merge\" && outputs.findings.all(x, x.fix == \"\" && !(x.severity in [\"critical\", \"high\"]))) || (outputs.decision == \"mergeAfterFix\" && outputs.findings.exists(x, x.fix != \"\") && !outputs.findings.exists(x, x.severity == \"critical\") && outputs.findings.all(x, x.severity != \"high\" || x.fix != \"\")) || (outputs.decision == \"reverify\" && outputs.findings.exists(x, x.severity == \"critical\" && x.fix != \"\")) || (outputs.decision == \"waiting\" && outputs.steps != \"\"))",
+          "message": "Check: judgedCommit must be headNow; every finding needs a reason, and every fix its record row, copied in record, which also needs the line <!-- gate: ... -->. merge: nothing to fix, no critical or high finding. mergeAfterFix: at least one fix, every high finding fixed, no critical one. reverify: a critical finding with its fix. waiting: steps for the human."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Decide",
+      "description": "Route the pull request by the verdict: file the problems outside its scope first, then share it, fix it, or leave it to a human once the passes are used up.",
+      "outcome": "The route follows decision, outOfScope and pass against passLimit.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "mergeAfterFix",
+                "reverify",
+                "waiting"
+              ]
+            }
+          },
+          {
+            "name": "outOfScope",
+            "description": "Problems to file.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          },
+          {
+            "name": "pass",
+            "description": "The pass.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "findings",
+            "description": "The judged findings.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "fix": {
+                    "type": "string"
+                  },
+                  "row": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "finding",
+                  "severity",
+                  "reason",
+                  "fix",
+                  "row"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "steps",
+            "description": "The steps when the passes are used up.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "problemsToFile",
+          "description": "The verdict names problems outside the pull request's scope.",
+          "when": "size(vars.outOfScope) > 0"
+        },
+        {
+          "event": "noFixNeeded",
+          "description": "The verdict is a merge as it stands.",
+          "when": "vars.decision == \"merge\""
+        },
+        {
+          "event": "outOfPasses",
+          "description": "The verdict leaves a critical finding open on the last pass.",
+          "when": "vars.decision == \"reverify\" && vars.pass >= params.passLimit",
+          "set": {
+            "steps": "\"Critical findings are still open after \" + string(params.passLimit) + \" gate passes: \" + join(vars.findings.filter(x, x.severity == \"critical\").map(x, x.finding), \"; \") + \". Decide how to go on with \" + params.pr + \".\""
+          }
+        },
+        {
+          "event": "fixNeeded",
+          "description": "The verdict asks the lane for fixes.",
+          "when": "vars.decision in [\"mergeAfterFix\", \"reverify\"]"
+        },
+        {
+          "event": "humanNeeded",
+          "description": "The verdict leaves the pull request to a human.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "FileIssues",
+      "description": "File each problem found outside the pull request's scope as a new issue in its project's own tracker, after a duplicate check.",
+      "outcome": "filedNow lists one issue per problem: the new one, else the open duplicate.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "outOfScope",
+            "description": "The problems.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "filedNow",
+            "description": "One entry per problem: the problem's title, and its issue's title and URL.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "problem": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "problem",
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "filed",
+          "description": "The coordinator filed the problems.",
+          "when": "size(outputs.filedNow) == size(vars.outOfScope) && vars.outOfScope.all(o, outputs.filedNow.exists(x, x.problem == o.title && x.url != \"\"))",
+          "message": "Check: filedNow needs one entry per problem, problem being its title as given, with its issue's URL. Re-read the tracker and correct the list: file nothing twice.",
+          "set": {
+            "filed": "vars.filed + outputs.filedNow.map(x, {\"title\": x.title, \"url\": x.url})",
+            "outOfScope": "[]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Unfiled",
+      "description": "Keep the problems that could not be filed in the list the hand-off reports.",
+      "outcome": "filed names each problem as not filed, and outOfScope is empty.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "outOfScope",
+            "description": "The problems.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "filed",
+            "description": "The issues, the unfiled problems named.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          },
+          {
+            "name": "outOfScope",
+            "description": "Emptied.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "noted",
+          "description": "The handler noted the problems as not filed.",
+          "when": "true",
+          "set": {
+            "filed": "vars.filed + vars.outOfScope.map(x, {\"title\": x.title, \"url\": \"not confirmed as filed: check the tracker of \" + params.repo})",
+            "outOfScope": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ApplyFixes",
+      "description": "The lane applies each fix of the verdict on the pull request's branch and hands back a green head.",
+      "outcome": "fixedHead is a new head with green CI holding every fix, and fixedRows names each finding fixed.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "checkout",
+            "description": "The lane's checkout.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "branch",
+            "description": "The branch.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "headNow",
+            "description": "The head to fix.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "findings",
+            "description": "The judged findings, with their fixes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "fix": {
+                    "type": "string"
+                  },
+                  "row": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "finding",
+                  "severity",
+                  "reason",
+                  "fix",
+                  "row"
+                ]
+              }
+            }
+          },
+          {
+            "name": "record",
+            "description": "This pass's record.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "decision",
+            "description": "The decision.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "mergeAfterFix",
+                "reverify",
+                "waiting"
+              ]
+            }
+          },
+          {
+            "name": "records",
+            "description": "The earlier records.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          },
+          {
+            "name": "fixed",
+            "description": "The findings fixed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "pass",
+            "description": "The pass.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep"
+        ],
+        "timeout": "3h"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "fixedHead",
+            "description": "The new head, 40 hex characters.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixCi",
+            "description": "CI on the new head.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "green",
+                "red"
+              ]
+            }
+          },
+          {
+            "name": "fixedRows",
+            "description": "One line per finding fixed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "filedByLane",
+            "description": "The issues this work filed (flakes, problems outside the scope); empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixedForMerge",
+          "description": "The lane handed back the fixes of findings below critical.",
+          "when": "vars.decision == \"mergeAfterFix\" && outputs.fixCi == \"green\" && outputs.fixedHead.matches(\"^[0-9a-f]{40}$\") && outputs.fixedHead != vars.headNow && size(outputs.fixedRows) >= size(vars.findings.filter(x, x.fix != \"\"))",
+          "message": "Check: hand back only when CI is green on the new head: fixedHead is that head (40 hex characters, not the reviewed one), fixCi green, fixedRows one line per finding that has a fix.",
+          "set": {
+            "headNow": "outputs.fixedHead",
+            "fixed": "vars.fixed + outputs.fixedRows",
+            "filed": "vars.filed + (has(vars.filedByLane) ? vars.filedByLane : []).filter(i, !vars.filed.exists(k, k.url == i.url))"
+          }
+        },
+        {
+          "event": "fixedForReview",
+          "description": "The lane handed back the fix of a critical finding.",
+          "when": "vars.decision == \"reverify\" && outputs.fixCi == \"green\" && outputs.fixedHead.matches(\"^[0-9a-f]{40}$\") && outputs.fixedHead != vars.headNow && size(outputs.fixedRows) >= size(vars.findings.filter(x, x.fix != \"\"))",
+          "message": "Check: hand back only when CI is green on the new head: fixedHead is that head (40 hex characters, not the reviewed one), fixCi green, fixedRows one line per finding that has a fix.",
+          "set": {
+            "reviewedHead": "vars.headNow",
+            "records": "vars.records == \"\" ? vars.record : vars.records + \"\\n\\n\" + vars.record",
+            "pass": "int(vars.pass) + 1",
+            "headNow": "outputs.fixedHead",
+            "fixed": "vars.fixed + outputs.fixedRows",
+            "filed": "vars.filed + (has(vars.filedByLane) ? vars.filedByLane : []).filter(i, !vars.filed.exists(k, k.url == i.url))"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Turn a gate that could not finish into a pull request that waits on a human.",
+      "outcome": "decision is waiting, and steps says why the gate stopped.",
+      "roles": [
+        "coordinator"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "waiting.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "mergeAfterFix",
+                "reverify",
+                "waiting"
+              ]
+            }
+          },
+          {
+            "name": "steps",
+            "description": "Why, and what to do.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "stopNoted",
+          "description": "The handler noted why the gate stopped.",
+          "when": "true",
+          "set": {
+            "decision": "\"waiting\"",
+            "steps": "\"The gate on \" + params.pr + \" stopped: \" + join(lines(state.reason), \" \") + \" Run the gate again.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Share",
+      "description": "Share the gate's result with the state that asked for it.",
+      "outcome": "gates/<id>.json holds status, head, record (every pass's rows and gate line, in order), fixed, filed and steps.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "mergeAfterFix",
+                "reverify",
+                "waiting"
+              ]
+            }
+          },
+          {
+            "name": "headNow",
+            "description": "The last head.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The last pass's record; absent when the gate stopped before one.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixed",
+            "description": "The findings fixed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          },
+          {
+            "name": "steps",
+            "description": "The human's steps.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + params.id + \".json\"",
+          "shared": true,
+          "content": "join([{\"status\": vars.decision in [\"merge\", \"mergeAfterFix\"] ? \"cleared\" : \"waiting\", \"head\": vars.headNow, \"record\": !has(vars.record) ? \"\" : vars.records.contains(vars.record) ? vars.records : join([vars.records, vars.record].filter(r, r != \"\"), \"\\n\\n\"), \"fixed\": vars.fixed, \"filed\": vars.filed, \"steps\": vars.steps}], \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "cleared",
+          "description": "The gate cleared the pull request for merging.",
+          "when": "vars.decision in [\"merge\", \"mergeAfterFix\"]"
+        },
+        {
+          "event": "waiting",
+          "description": "The gate left the pull request waiting on a human.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

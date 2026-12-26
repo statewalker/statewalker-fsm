@@ -1,0 +1,4154 @@
+{
+  "key": "Followup",
+  "description": "Resolve a set of follow-up issues across repositories, each merged and closed or waiting on a human.",
+  "outcome": "report.md, for the human, leads with what is blocked on them and names every issue as merged and closed with its release, as waiting on a human with the exact steps, or as set aside with its reason; the root ticket, when there is one, carries the same.",
+  "roles": [
+    "human",
+    "coordinator",
+    "lane",
+    "reviewer"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "request",
+        "description": "What the human named."
+      },
+      {
+        "name": "hub",
+        "description": "The absolute path of the checkout holding docs/process/, docs/agents/ and docs/projects.md."
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "report.md",
+        "description": "The report to the human.",
+        "required": false
+      }
+    ]
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "releases.json",
+        "description": "Every release's result."
+      },
+      {
+        "path": "lanes.json",
+        "description": "Every lane's result."
+      },
+      {
+        "path": "progress.md",
+        "description": "The progress comment: the table issue, pull request, release, and what waits on a human."
+      },
+      {
+        "path": "handoff.md",
+        "description": "The handoff note, when one is needed."
+      }
+    ],
+    "variables": [
+      {
+        "name": "rootTicket",
+        "description": "The root ticket, owner/repo#n; empty when the human gave a list.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "rootKind",
+        "description": "The root ticket's kind.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "ticket",
+            "wayfinder",
+            "none"
+          ]
+        }
+      },
+      {
+        "name": "lanes",
+        "description": "One lane per repository, lowest layer first: repo, layer, issues.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "bug",
+                        "feature"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "buildsOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "kind",
+                    "position",
+                    "buildsOn",
+                    "notes"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "repo",
+              "layer",
+              "issues"
+            ]
+          }
+        }
+      },
+      {
+        "name": "aside",
+        "description": "The issues set aside, with the reason.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "ref",
+              "reason"
+            ]
+          }
+        }
+      },
+      {
+        "name": "work",
+        "description": "The lanes with the issues claimed.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "bug",
+                        "feature"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "buildsOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "kind",
+                    "position",
+                    "buildsOn",
+                    "notes"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "repo",
+              "layer",
+              "issues"
+            ]
+          }
+        }
+      },
+      {
+        "name": "laneResults",
+        "description": "The lanes' results.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "checkout": {
+                "type": "string"
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "pr": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "merged",
+                        "waiting"
+                      ]
+                    },
+                    "steps": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "pr",
+                    "status",
+                    "steps"
+                  ]
+                }
+              },
+              "fixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "filed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "url"
+                  ]
+                }
+              },
+              "release": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "none",
+                      "blocked"
+                    ]
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "head": {
+                    "type": "string"
+                  },
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "version": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "brandNew": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "version",
+                        "brandNew"
+                      ]
+                    }
+                  },
+                  "steps": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "pr",
+                  "head",
+                  "packages",
+                  "steps"
+                ]
+              }
+            },
+            "required": [
+              "repo",
+              "layer",
+              "checkout",
+              "results",
+              "fixed",
+              "filed",
+              "release"
+            ]
+          }
+        }
+      },
+      {
+        "name": "toRelease",
+        "description": "The lanes whose version pull request is not released, lowest layer first.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "checkout": {
+                "type": "string"
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "pr": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "merged",
+                        "waiting"
+                      ]
+                    },
+                    "steps": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "pr",
+                    "status",
+                    "steps"
+                  ]
+                }
+              },
+              "fixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "filed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "url"
+                  ]
+                }
+              },
+              "release": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "none",
+                      "blocked"
+                    ]
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "head": {
+                    "type": "string"
+                  },
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "version": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "brandNew": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "version",
+                        "brandNew"
+                      ]
+                    }
+                  },
+                  "steps": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "pr",
+                  "head",
+                  "packages",
+                  "steps"
+                ]
+              }
+            },
+            "required": [
+              "repo",
+              "layer",
+              "checkout",
+              "results",
+              "fixed",
+              "filed",
+              "release"
+            ]
+          }
+        }
+      },
+      {
+        "name": "unreleased",
+        "description": "The layers holding a release that did not happen.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      {
+        "name": "releasing",
+        "description": "The lanes of the layer being released.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "checkout": {
+                "type": "string"
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "pr": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "merged",
+                        "waiting"
+                      ]
+                    },
+                    "steps": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "pr",
+                    "status",
+                    "steps"
+                  ]
+                }
+              },
+              "fixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "filed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "url"
+                  ]
+                }
+              },
+              "release": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "none",
+                      "blocked"
+                    ]
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "head": {
+                    "type": "string"
+                  },
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "version": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "brandNew": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "version",
+                        "brandNew"
+                      ]
+                    }
+                  },
+                  "steps": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "pr",
+                  "head",
+                  "packages",
+                  "steps"
+                ]
+              }
+            },
+            "required": [
+              "repo",
+              "layer",
+              "checkout",
+              "results",
+              "fixed",
+              "filed",
+              "release"
+            ]
+          }
+        }
+      },
+      {
+        "name": "released",
+        "description": "The repositories whose release was run.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "heldLanes",
+        "description": "The lanes held back by a lower layer.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "checkout": {
+                "type": "string"
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "pr": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "merged",
+                        "waiting"
+                      ]
+                    },
+                    "steps": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "title",
+                    "pr",
+                    "status",
+                    "steps"
+                  ]
+                }
+              },
+              "fixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "filed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "url"
+                  ]
+                }
+              },
+              "release": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "none",
+                      "blocked"
+                    ]
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "head": {
+                    "type": "string"
+                  },
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "version": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "brandNew": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "version",
+                        "brandNew"
+                      ]
+                    }
+                  },
+                  "steps": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "pr",
+                  "head",
+                  "packages",
+                  "steps"
+                ]
+              }
+            },
+            "required": [
+              "repo",
+              "layer",
+              "checkout",
+              "results",
+              "fixed",
+              "filed",
+              "release"
+            ]
+          }
+        }
+      },
+      {
+        "name": "waiting",
+        "description": "What waits on a human, one line each.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "progressUrl",
+        "description": "The progress comment.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "notePath",
+        "description": "The handoff note's path in the hub.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "noteUrl",
+        "description": "The committed handoff note.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "marked",
+        "description": "The label or comment the root ticket got.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "Claim"
+    ],
+    [
+      "Collect",
+      "nothingCollected",
+      "Gather"
+    ],
+    [
+      "Collect",
+      "revise",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Claim",
+      "claimed",
+      "Lanes"
+    ],
+    [
+      "Claim",
+      "allTaken",
+      "Gather"
+    ],
+    [
+      "Claim",
+      "revise",
+      "Claim"
+    ],
+    [
+      "Claim",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Claim",
+      "failed",
+      ""
+    ],
+    [
+      "Lanes",
+      "lanesEnded",
+      "Gather"
+    ],
+    [
+      "Lanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "NextLayer"
+    ],
+    [
+      "NextLayer",
+      "layerHeldBack",
+      "Summarise"
+    ],
+    [
+      "NextLayer",
+      "layerDue",
+      "Releases"
+    ],
+    [
+      "NextLayer",
+      "noneToRelease",
+      "Summarise"
+    ],
+    [
+      "Releases",
+      "layerEnded",
+      "NextLayer"
+    ],
+    [
+      "Releases",
+      "childFailed",
+      ""
+    ],
+    [
+      "Summarise",
+      "summarised",
+      "Compose"
+    ],
+    [
+      "Compose",
+      "ticketGiven",
+      "Checkpoint"
+    ],
+    [
+      "Compose",
+      "noTicket",
+      "WriteNote"
+    ],
+    [
+      "Checkpoint",
+      "checkpointed",
+      "WriteNote"
+    ],
+    [
+      "Checkpoint",
+      "revise",
+      "Checkpoint"
+    ],
+    [
+      "Checkpoint",
+      "checkFailed",
+      "WriteNote"
+    ],
+    [
+      "Checkpoint",
+      "failed",
+      "WriteNote"
+    ],
+    [
+      "WriteNote",
+      "noteWritten",
+      "CommitNote"
+    ],
+    [
+      "WriteNote",
+      "noteNotNeeded",
+      "TicketLeft"
+    ],
+    [
+      "WriteNote",
+      "revise",
+      "WriteNote"
+    ],
+    [
+      "WriteNote",
+      "checkFailed",
+      "TicketLeft"
+    ],
+    [
+      "WriteNote",
+      "failed",
+      "TicketLeft"
+    ],
+    [
+      "CommitNote",
+      "committed",
+      "TicketLeft"
+    ],
+    [
+      "CommitNote",
+      "revise",
+      "CommitNote"
+    ],
+    [
+      "CommitNote",
+      "checkFailed",
+      "TicketLeft"
+    ],
+    [
+      "CommitNote",
+      "failed",
+      "TicketLeft"
+    ],
+    [
+      "TicketLeft",
+      "ticketDue",
+      "UpdateTicket"
+    ],
+    [
+      "TicketLeft",
+      "ticketComplete",
+      "Report"
+    ],
+    [
+      "UpdateTicket",
+      "ticketUpdated",
+      "Report"
+    ],
+    [
+      "UpdateTicket",
+      "revise",
+      "UpdateTicket"
+    ],
+    [
+      "UpdateTicket",
+      "checkFailed",
+      "Report"
+    ],
+    [
+      "UpdateTicket",
+      "failed",
+      "Report"
+    ],
+    [
+      "Report",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "Report",
+      "nothingToDo",
+      ""
+    ],
+    [
+      "Report",
+      "completed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the follow-up issues the request names, check each one, group them by repository and order the repositories and the issues.",
+      "outcome": "issues lists every follow-up found, each in exactly one lane, in order, or in setAside with its reason (closed, claimed, duplicate); docsRead names the four procedure documents read first.",
+      "roles": [
+        "coordinator"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "collected, or nothingCollected when every issue is set aside."
+          },
+          {
+            "name": "docsRead",
+            "description": "The procedure documents read, as paths in the hub.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket, owner/repo#n; empty when the human gave a list.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rootKind",
+            "description": "wayfinder for a Wayfinder ticket, ticket for another, none for a list.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ticket",
+                "wayfinder",
+                "none"
+              ]
+            }
+          },
+          {
+            "name": "issues",
+            "description": "Every follow-up found, owner/repo#n.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          },
+          {
+            "name": "lanes",
+            "description": "One lane per repository, lowest layer first; empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "buildsOn": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "kind",
+                        "position",
+                        "buildsOn",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "issues"
+                ]
+              }
+            }
+          },
+          {
+            "name": "setAside",
+            "description": "The issues set aside; empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "collected",
+          "description": "The coordinator put every issue in one ordered lane, else aside.",
+          "when": "outputs.event == \"collected\" && [\"docs/process/README.md\", \"docs/process/merging.md\", \"docs/process/prevention.md\", \"docs/agents/issue-tracker.md\"].all(p, p in outputs.docsRead) && size(outputs.lanes) > 0 && outputs.issues.all(x, size(outputs.lanes.filter(l, l.issues.exists(i, i.ref == x))) + size(outputs.setAside.filter(a, a.ref == x)) == 1) && outputs.setAside.all(a, a.reason != \"\") && outputs.lanes.all(l, size(l.issues) > 0 && size(outputs.lanes.filter(m, m.repo == l.repo)) == 1 && l.issues.all(i, i.ref in outputs.issues && l.issues.all(j, (i.ref == j.ref || i.position != j.position) && (!(j.ref in i.buildsOn) || j.position < i.position) && (i.kind != \"bug\" || j.kind != \"feature\" || size(i.buildsOn) > 0 || l.issues.exists(k, j.ref in k.buildsOn) || i.position < j.position)))) && ((outputs.rootKind == \"none\") == (outputs.rootTicket == \"\"))",
+          "message": "Check: every issue of issues must be in exactly one lane or in setAside with a reason; one lane per repository; positions distinct, an issue another builds on before it, else bugs before features; docsRead must name the four documents; rootTicket is empty exactly when rootKind is none.",
+          "set": {
+            "aside": "outputs.setAside"
+          }
+        },
+        {
+          "event": "nothingCollected",
+          "description": "The coordinator set every issue aside.",
+          "when": "outputs.event == \"nothingCollected\" && [\"docs/process/README.md\", \"docs/process/merging.md\", \"docs/process/prevention.md\", \"docs/agents/issue-tracker.md\"].all(p, p in outputs.docsRead) && size(outputs.lanes) == 0 && outputs.issues.all(x, size(outputs.setAside.filter(a, a.ref == x)) == 1) && outputs.setAside.all(a, a.reason != \"\") && ((outputs.rootKind == \"none\") == (outputs.rootTicket == \"\"))",
+          "message": "Check: lanes must be empty, every issue of issues in setAside with a reason, docsRead the four documents, and rootTicket empty exactly when rootKind is none.",
+          "set": {
+            "aside": "outputs.setAside",
+            "work": "[]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Claim",
+      "description": "Claim each issue of the lanes as docs/agents/issue-tracker.md defines, setting aside one another session claimed first.",
+      "outcome": "Every lane issue is in claims with its claim's URL, or in taken with who holds it; work holds the lanes with the claimed issues.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "The lanes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "buildsOn": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "kind",
+                        "position",
+                        "buildsOn",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "issues"
+                ]
+              }
+            }
+          },
+          {
+            "name": "aside",
+            "description": "The issues set aside.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "claims",
+            "description": "The claims posted.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "ref",
+                  "url"
+                ]
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "taken",
+            "description": "The issues another session claimed meanwhile; empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason"
+                ]
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "claimed",
+          "description": "The coordinator claimed the lanes' issues.",
+          "when": "size(outputs.claims) > 0 && vars.lanes.all(l, l.issues.all(i, size(outputs.claims.filter(c, c.ref == i.ref)) + size(outputs.taken.filter(t, t.ref == i.ref)) == 1)) && outputs.claims.all(c, c.url != \"\") && outputs.taken.all(t, t.reason != \"\")",
+          "message": "Check: every issue of lanes must be exactly once in claims, with its claim's URL, or in taken, with its reason. Re-read the tracker and correct the lists: claim nothing twice.",
+          "set": {
+            "work": "vars.lanes.map(l, {\"repo\": l.repo, \"layer\": l.layer, \"issues\": l.issues.filter(i, outputs.claims.exists(c, c.ref == i.ref)).sortBy(\"position\")}).filter(l, size(l.issues) > 0)",
+            "aside": "vars.aside + outputs.taken"
+          }
+        },
+        {
+          "event": "allTaken",
+          "description": "The coordinator found every issue claimed by another session.",
+          "when": "size(outputs.claims) == 0 && vars.lanes.all(l, l.issues.all(i, size(outputs.claims.filter(c, c.ref == i.ref)) + size(outputs.taken.filter(t, t.ref == i.ref)) == 1)) && outputs.claims.all(c, c.url != \"\") && outputs.taken.all(t, t.reason != \"\")",
+          "message": "Check: every issue of lanes must be exactly once in claims, with its claim's URL, or in taken, with its reason. Re-read the tracker and correct the lists: claim nothing twice.",
+          "set": {
+            "work": "vars.lanes.map(l, {\"repo\": l.repo, \"layer\": l.layer, \"issues\": l.issues.filter(i, outputs.claims.exists(c, c.ref == i.ref)).sortBy(\"position\")}).filter(l, size(l.issues) > 0)",
+            "aside": "vars.aside + outputs.taken"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Run one lane per repository, all at once, each working its own issues in sequence.",
+      "outcome": "Every repository's lane ended with lanes/<id>.json in the run's shared data, no issue in two lanes.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "work",
+            "description": "The lanes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "buildsOn": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "kind",
+                        "position",
+                        "buildsOn",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "issues"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "spawn": {
+        "forEach": "vars.work",
+        "key": "\"lane-\" + slug(item.repo)",
+        "process": "Lane",
+        "parameters": {
+          "id": "slug(item.repo)",
+          "repo": "item.repo",
+          "layer": "item.layer",
+          "issues": "item.issues",
+          "hub": "params.hub",
+          "skillFolder": "params.skillFolder",
+          "workspace": "params.workspace",
+          "branch": "params.sessionBranch",
+          "batchSize": "params.batchSize",
+          "passLimit": "params.passLimit"
+        }
+      },
+      "events": [
+        {
+          "event": "lanesEnded",
+          "description": "The lanes all ended.",
+          "when": "children.all(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the lanes' results and line up the version pull requests by layer.",
+      "outcome": "lanes.json holds every lane's result, and toRelease the lanes with a version pull request, lowest layer first.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "work",
+            "description": "The lanes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "buildsOn": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "kind",
+                        "position",
+                        "buildsOn",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "issues"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "lanes.json",
+            "description": "Every lane's result."
+          }
+        ],
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "The lanes' results.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          },
+          {
+            "name": "toRelease",
+            "description": "The lanes to release, lowest layer first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          },
+          {
+            "name": "unreleased",
+            "description": "The layers whose release is blocked.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "name": "released",
+            "description": "None yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "heldLanes",
+            "description": "None yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lanes.json\"",
+          "content": "\"[\" + join(vars.work.filter(l, (\"lanes/\" + slug(l.repo) + \".json\") in shared).map(l, shared[\"lanes/\" + slug(l.repo) + \".json\"]), \",\\n\") + \"]\""
+        }
+      ],
+      "events": [
+        {
+          "event": "gathered",
+          "description": "The handler gathered the lanes' results.",
+          "when": "files[\"lanes.json\"] != \"\"",
+          "set": {
+            "laneResults": "parse(files[\"lanes.json\"])",
+            "toRelease": "parse(files[\"lanes.json\"]).filter(l, l.release.status == \"ready\").sortBy(\"layer\")",
+            "unreleased": "parse(files[\"lanes.json\"]).filter(l, l.release.status == \"blocked\").map(l, l.layer)",
+            "released": "[]",
+            "heldLanes": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "NextLayer",
+      "description": "Take the lowest layer left to release; hold it back when a lower layer's release did not happen.",
+      "outcome": "The route follows toRelease and the layers in unreleased.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "toRelease",
+            "description": "The lanes left to release.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          },
+          {
+            "name": "unreleased",
+            "description": "The layers not released.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "name": "released",
+            "description": "The repositories released.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The layer's lanes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "toRelease",
+            "description": "The lanes left.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "released",
+            "description": "The repositories released.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "heldLanes",
+            "description": "The lanes held back.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "layerHeldBack",
+          "description": "The decision found a lower layer not released.",
+          "when": "size(vars.toRelease) > 0 && vars.unreleased.exists(u, u < vars.toRelease[0].layer)",
+          "set": {
+            "heldLanes": "vars.toRelease",
+            "toRelease": "[]"
+          }
+        },
+        {
+          "event": "layerDue",
+          "description": "The decision found a layer to release.",
+          "when": "size(vars.toRelease) > 0",
+          "set": {
+            "releasing": "vars.toRelease.filter(l, l.layer == vars.toRelease[0].layer)",
+            "released": "vars.released + vars.toRelease.filter(l, l.layer == vars.toRelease[0].layer).map(l, l.repo)",
+            "toRelease": "vars.toRelease.filter(l, l.layer != vars.toRelease[0].layer)"
+          }
+        },
+        {
+          "event": "noneToRelease",
+          "description": "The decision found no version pull request left.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Releases",
+      "description": "Release the layer's repositories: gate, merge, publish and confirm each version pull request.",
+      "outcome": "Every repository of the layer has releases/<id>.json in the run's shared data, and unreleased holds the layer when one was not published.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The layer's lanes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          },
+          {
+            "name": "unreleased",
+            "description": "The layers not released.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "unreleased",
+            "description": "The layers not released.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "spawns": [
+        "Release"
+      ],
+      "spawn": {
+        "forEach": "vars.releasing",
+        "key": "\"release-\" + slug(item.repo)",
+        "process": "Release",
+        "parameters": {
+          "id": "slug(item.repo)",
+          "repo": "item.repo",
+          "layer": "item.layer",
+          "checkout": "item.checkout",
+          "pr": "item.release.pr",
+          "head": "item.release.head",
+          "packages": "item.release.packages",
+          "hub": "params.hub",
+          "skillFolder": "params.skillFolder",
+          "passLimit": "params.passLimit"
+        }
+      },
+      "events": [
+        {
+          "event": "layerEnded",
+          "description": "The layer's releases all ended.",
+          "when": "children.all(c, c.status == \"done\")",
+          "set": {
+            "unreleased": "vars.unreleased + children.filter(c, c.end != \"published\").map(c, c.parameters.layer)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Summarise",
+      "description": "Gather the releases' results and list what waits on a human.",
+      "outcome": "releases.json holds every release's result, and waiting one line per issue, release or repository waiting on a human.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "The lanes' results.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          },
+          {
+            "name": "released",
+            "description": "The repositories whose release ran.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "heldLanes",
+            "description": "The lanes held back.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "releases.json",
+            "description": "Every release's result."
+          }
+        ],
+        "variables": [
+          {
+            "name": "waiting",
+            "description": "What waits on a human, one line each.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases.json\"",
+          "content": "\"[\" + join(vars.released.filter(r, (\"releases/\" + slug(r) + \".json\") in shared).map(r, shared[\"releases/\" + slug(r) + \".json\"]), \",\\n\") + \"]\""
+        }
+      ],
+      "events": [
+        {
+          "event": "summarised",
+          "description": "The handler listed what waits on a human.",
+          "when": "files[\"releases.json\"] != \"\"",
+          "set": {
+            "waiting": "lines(join(vars.laneResults.map(l, join(l.results.filter(x, x.status == \"waiting\").map(x, x.ref + (x.pr != \"\" ? \" (\" + x.pr + \")\" : \"\") + \": \" + join(x.steps.split(\"Waiting on human: \"), \"\")), \"\\n\")), \"\\n\")).filter(x, x != \"\") + vars.laneResults.filter(l, l.release.status == \"blocked\").map(l, l.repo + \": \" + l.release.steps) + parse(files[\"releases.json\"]).filter(r, r.status == \"waiting\").map(r, r.repo + \" (\" + r.pr + \"): \" + join(r.steps.split(\"Waiting on human: \"), \"\")) + vars.heldLanes.map(l, l.repo + \" (\" + l.release.pr + \"): release it once the lower layers above are published; its version pull request is left open.\")"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Compose",
+      "description": "Compose the progress comment: what waits on a human and the table issue, pull request, release.",
+      "outcome": "progress.md starts with Progress:, holds a Waiting on human: line per item of waiting, a table row per issue, the findings fixed, the issues filed and the issues set aside.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "releases.json",
+            "description": "The releases."
+          }
+        ],
+        "variables": [
+          {
+            "name": "waiting",
+            "description": "What waits.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "laneResults",
+            "description": "The lanes' results.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pr": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "merged",
+                            "waiting"
+                          ]
+                        },
+                        "steps": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "pr",
+                        "status",
+                        "steps"
+                      ]
+                    }
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ]
+                    }
+                  },
+                  "release": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "ready",
+                          "none",
+                          "blocked"
+                        ]
+                      },
+                      "pr": {
+                        "type": "string"
+                      },
+                      "head": {
+                        "type": "string"
+                      },
+                      "packages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "version": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "brandNew": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "brandNew"
+                          ]
+                        }
+                      },
+                      "steps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "pr",
+                      "head",
+                      "packages",
+                      "steps"
+                    ]
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "checkout",
+                  "results",
+                  "fixed",
+                  "filed",
+                  "release"
+                ]
+              }
+            }
+          },
+          {
+            "name": "aside",
+            "description": "The issues set aside.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason"
+                ]
+              }
+            }
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "progress.md",
+            "description": "The progress comment."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"progress.md\"",
+          "content": "\"Progress:\\n\\n\" + join(vars.waiting.map(x, \"- Waiting on human: \" + x), \"\\n\") + \"\\n\\n| Issue | Pull request | Release |\\n| --- | --- | --- |\\n\" + join(vars.laneResults.map(l, join(l.results.map(x, \"| \" + x.ref + \" \" + x.title + \" | \" + (x.pr != \"\" ? x.pr + \" \" : \"\") + x.status + \" | \" + (x.status != \"merged\" ? \"none\" : l.release.status == \"none\" ? \"nothing to release\" : parse(files[\"releases.json\"]).exists(r, r.repo == l.repo) ? join(parse(files[\"releases.json\"]).filter(r, r.repo == l.repo).map(r, r.packages + \" \" + r.status), \"\") : \"waiting\") + \" |\"), \"\\n\")), \"\\n\") + \"\\n\\nGate findings fixed before merging:\\n\\n\" + join(vars.laneResults.map(l, join(l.fixed.map(x, \"- \" + x + \"\\n\"), \"\")) + parse(files[\"releases.json\"]).map(r, join(r.fixed.map(x, \"- \" + x + \"\\n\"), \"\")), \"\") + \"\\nIssues filed along the way:\\n\\n\" + join(vars.laneResults.map(l, join(l.filed.map(x, \"- \" + x.title + \": \" + x.url + \"\\n\"), \"\")) + parse(files[\"releases.json\"]).map(r, join(r.filed.map(x, \"- \" + x.title + \": \" + x.url + \"\\n\"), \"\")), \"\") + \"\\nSet aside:\\n\\n\" + join(vars.aside.map(a, \"- \" + a.ref + \": \" + a.reason), \"\\n\") + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "ticketGiven",
+          "description": "The handler composed the comment for the root ticket.",
+          "when": "files[\"progress.md\"] != \"\" && vars.rootTicket != \"\""
+        },
+        {
+          "event": "noTicket",
+          "description": "The handler composed the comment, with no root ticket to post it on.",
+          "when": "files[\"progress.md\"] != \"\""
+        }
+      ]
+    },
+    {
+      "key": "Checkpoint",
+      "description": "Post progress.md as a comment on the root ticket.",
+      "outcome": "progressUrl is the posted comment, its text progress.md.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "progress.md",
+            "description": "The comment's text."
+          }
+        ],
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "progressUrl",
+            "description": "The comment's URL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "checkpointed",
+          "description": "The coordinator posted the progress comment.",
+          "when": "outputs.progressUrl.startsWith(\"https://\")",
+          "message": "Check: progressUrl must be the posted comment's URL. Re-read the ticket and return it: post no second comment."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "WriteNote",
+      "description": "Decide by docs/process/handoffs.md whether the issues can hold what is left, and write a handoff note only when they cannot.",
+      "outcome": "handoff.md has the sections Issues, Gate findings, Issues filed and Waiting on human, and notePath its place in its subject's handoffs/ folder; or noNoteWhy says why the issues hold what is left.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "progress.md",
+            "description": "The progress comment."
+          },
+          {
+            "path": "lanes.json",
+            "description": "The lanes' results."
+          },
+          {
+            "path": "releases.json",
+            "description": "The releases' results."
+          }
+        ],
+        "variables": [
+          {
+            "name": "waiting",
+            "description": "What waits on a human.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "handoff.md",
+            "description": "The handoff note, in Markdown.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "noteWritten, or noteNotNeeded when the issues hold what is left."
+          },
+          {
+            "name": "notePath",
+            "description": "The note's path in the hub, in its subject's handoffs/ folder.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "noNoteWhy",
+            "description": "Why no note is needed, when noteNotNeeded.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "noteWritten",
+          "description": "The coordinator wrote the handoff note.",
+          "when": "outputs.event == \"noteWritten\" && \"handoff.md\" in files && [\"Issues\", \"Gate findings\", \"Issues filed\", \"Waiting on human\"].all(h, hasHeading(files[\"handoff.md\"], h)) && outputs.notePath.contains(\"handoffs/\") && outputs.notePath.endsWith(\".md\")",
+          "message": "Check: handoff.md needs the sections ## Issues, ## Gate findings, ## Issues filed and ## Waiting on human, and notePath must be a .md file in a handoffs/ folder."
+        },
+        {
+          "event": "noteNotNeeded",
+          "description": "The coordinator found the issues hold what is left.",
+          "when": "outputs.event == \"noteNotNeeded\" && outputs.noNoteWhy != \"\"",
+          "message": "Check: noNoteWhy must say why the issues hold what is left."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "CommitNote",
+      "description": "Commit the handoff note in the session's root pull request.",
+      "outcome": "noteUrl links the note at notePath in the root pull request.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "handoff.md",
+            "description": "The note."
+          }
+        ],
+        "variables": [
+          {
+            "name": "notePath",
+            "description": "The note's path.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rootPullRequest",
+            "description": "The session's root pull request; empty: find or open it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionBranch",
+            "description": "The session branch.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "noteUrl",
+            "description": "The committed note's URL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "committed",
+          "description": "The coordinator committed the note.",
+          "when": "outputs.noteUrl.startsWith(\"https://\")",
+          "message": "Check: noteUrl must be the committed note's URL. Re-read the root pull request and return it: commit nothing twice."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "TicketLeft",
+      "description": "Check whether the root ticket still needs the note's link or a mark for the human.",
+      "outcome": "The route follows rootTicket, noteUrl and waiting.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "noteUrl",
+            "description": "The note, when there is one.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "ticketDue",
+          "description": "The decision found a link left to post, else a mark left to set.",
+          "when": "vars.rootTicket != \"\" && (has(vars.noteUrl) || size(vars.waiting) > 0)"
+        },
+        {
+          "event": "ticketComplete",
+          "description": "The decision found nothing left for the root ticket.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "UpdateTicket",
+      "description": "Link the handoff note on the root ticket in one line, and mark the ticket when something waits on a human.",
+      "outcome": "linkUrl is the comment linking the note, when there is one; triage is readyForHuman when something waits and the ticket is labelled so, waitingComment when a Wayfinder ticket got the comment instead, none when nothing waits.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rootKind",
+            "description": "Its kind.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ticket",
+                "wayfinder",
+                "none"
+              ]
+            }
+          },
+          {
+            "name": "noteUrl",
+            "description": "The note; absent when there is none.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on a human.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "linkUrl",
+            "description": "The comment linking the note; empty when there is no note.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "triage",
+            "description": "How the ticket is marked.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "readyForHuman",
+                "waitingComment",
+                "none"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "marked",
+            "description": "The label or comment put on the ticket, as the tracker shows it; else \"nothing waits\".",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "ticketUpdated",
+          "description": "The coordinator updated the root ticket.",
+          "when": "outputs.marked != \"\" && (!has(vars.noteUrl) || (has(outputs.linkUrl) && outputs.linkUrl != \"\")) && outputs.triage == (size(vars.waiting) == 0 ? \"none\" : vars.rootKind == \"wayfinder\" ? \"waitingComment\" : \"readyForHuman\")",
+          "message": "Check: linkUrl must be the comment linking the note when there is one; triage must be none when nothing waits, waitingComment for a Wayfinder ticket, else readyForHuman; marked what the tracker shows. Re-read the ticket and correct the report: comment nothing twice."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Report",
+      "description": "Report the result to the human, leading with what is blocked on them.",
+      "outcome": "report.md starts with the numbered list of what waits on the human, then holds the progress table and the hand-off's links, naming any part of the hand-off that was not done.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "progress.md",
+            "description": "The progress comment."
+          }
+        ],
+        "variables": [
+          {
+            "name": "waiting",
+            "description": "What waits.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "work",
+            "description": "The lanes worked.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature"
+                          ]
+                        },
+                        "position": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "buildsOn": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "kind",
+                        "position",
+                        "buildsOn",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "layer",
+                  "issues"
+                ]
+              }
+            }
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "progressUrl",
+            "description": "The progress comment, when posted.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "notePath",
+            "description": "The note's path, when written.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "noteUrl",
+            "description": "The note, when committed.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "marked",
+            "description": "The ticket's mark, when set.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"report.md\"",
+          "content": "\"# Follow-up report\\n\\n## Blocked on you\\n\\n\" + (size(vars.waiting) == 0 ? \"Nothing.\\n\" : join(vars.waiting.map(x, \"1. \" + x), \"\\n\") + \"\\n\") + \"\\n## Progress\\n\\n\" + files[\"progress.md\"] + \"\\n## Hand-off\\n\\n- Root ticket: \" + (vars.rootTicket == \"\" ? \"none given\" : vars.rootTicket + (!has(vars.progressUrl) ? \" (the progress comment could not be confirmed)\" : \", \" + vars.progressUrl) + (size(vars.waiting) > 0 && !has(vars.marked) ? \" (its mark for the human could not be confirmed)\" : \"\")) + \"\\n- Handoff note: \" + (has(vars.noteUrl) ? vars.noteUrl : has(vars.notePath) ? \"written, but its commit could not be confirmed\" : \"none\") + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "waitingOnHuman",
+          "description": "The report names work that waits on a human.",
+          "when": "files[\"report.md\"] != \"\" && size(vars.waiting) > 0"
+        },
+        {
+          "event": "nothingToDo",
+          "description": "The report names every issue as set aside.",
+          "when": "files[\"report.md\"] != \"\" && size(vars.work) == 0"
+        },
+        {
+          "event": "completed",
+          "description": "The report names every issue worked as merged.",
+          "when": "files[\"report.md\"] != \"\""
+        }
+      ]
+    }
+  ]
+}

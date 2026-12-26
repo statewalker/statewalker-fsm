@@ -1,0 +1,1124 @@
+{
+  "key": "Release",
+  "description": "Release one repository's version pull request.",
+  "outcome": "releases/<id>.json says published, with the versions npm serves, or waiting, with the steps a human must take.",
+  "roles": [
+    "coordinator",
+    "human"
+  ],
+  "agent": {
+    "tier": "small",
+    "effort": "low"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "repo",
+        "description": "The repository, owner/repo."
+      },
+      {
+        "name": "pr",
+        "description": "The version pull request's URL."
+      },
+      {
+        "name": "packages",
+        "description": "The packages it releases, with their versions."
+      },
+      {
+        "name": "hub",
+        "description": "The absolute path of the checkout holding docs/process/, docs/agents/ and docs/projects.md."
+      }
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "cause",
+        "description": "What the release waits on: gate, firstPublish, merge, publishJob, trustMissing, notServed, stopped; empty when nothing.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "why",
+        "description": "What was found, for the human.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "headNow",
+        "description": "The head cleared.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "record",
+        "description": "The gate record.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "filed",
+        "description": "The issues filed.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "title",
+              "url"
+            ]
+          }
+        }
+      },
+      {
+        "name": "fixed",
+        "description": "The findings fixed.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "mergeCommit",
+        "description": "The merge commit.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "missing",
+        "description": "The packages the publish job got a 404 for.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "askSteps",
+        "description": "The comment posted for the human.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Begin"
+    ],
+    [
+      "Begin",
+      "releaseOpened",
+      "Gate"
+    ],
+    [
+      "Gate",
+      "gateEnded",
+      "ReadVerdict"
+    ],
+    [
+      "Gate",
+      "childFailed",
+      "Stopped"
+    ],
+    [
+      "ReadVerdict",
+      "cleared",
+      "NewPackages"
+    ],
+    [
+      "ReadVerdict",
+      "waiting",
+      "AskHuman"
+    ],
+    [
+      "NewPackages",
+      "firstPublish",
+      "AskHuman"
+    ],
+    [
+      "NewPackages",
+      "knownPackages",
+      "Merge"
+    ],
+    [
+      "Merge",
+      "merged",
+      "WaitPublish"
+    ],
+    [
+      "Merge",
+      "notMerged",
+      "AskHuman"
+    ],
+    [
+      "Merge",
+      "revise",
+      "Merge"
+    ],
+    [
+      "Merge",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Merge",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "WaitPublish",
+      "jobGreen",
+      "Confirm"
+    ],
+    [
+      "WaitPublish",
+      "trustMissing",
+      "AskHuman"
+    ],
+    [
+      "WaitPublish",
+      "jobFailed",
+      "AskHuman"
+    ],
+    [
+      "WaitPublish",
+      "revise",
+      "WaitPublish"
+    ],
+    [
+      "WaitPublish",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "WaitPublish",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Confirm",
+      "versionsServed",
+      "Share"
+    ],
+    [
+      "Confirm",
+      "notServed",
+      "AskHuman"
+    ],
+    [
+      "Confirm",
+      "revise",
+      "Confirm"
+    ],
+    [
+      "Confirm",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Confirm",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Stopped",
+      "stopNoted",
+      "AskHuman"
+    ],
+    [
+      "AskHuman",
+      "asked",
+      "Share"
+    ],
+    [
+      "AskHuman",
+      "revise",
+      "AskHuman"
+    ],
+    [
+      "AskHuman",
+      "checkFailed",
+      "Share"
+    ],
+    [
+      "AskHuman",
+      "failed",
+      "Share"
+    ],
+    [
+      "Share",
+      "published",
+      ""
+    ],
+    [
+      "Share",
+      "waiting",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Begin",
+      "description": "Open the release with nothing found yet.",
+      "outcome": "cause, why and the lists are empty.",
+      "roles": [
+        "coordinator"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "cause",
+            "description": "Empty.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "why",
+            "description": "Empty.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filed",
+            "description": "None yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          },
+          {
+            "name": "fixed",
+            "description": "None yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "missing",
+            "description": "None yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "askSteps",
+            "description": "Empty.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "releaseOpened",
+          "description": "The handler opened the release.",
+          "when": "true",
+          "set": {
+            "cause": "\"\"",
+            "why": "\"\"",
+            "filed": "[]",
+            "fixed": "[]",
+            "missing": "[]",
+            "askSteps": "\"\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Gate",
+      "description": "Run the merge gate on the version pull request like on any other.",
+      "outcome": "gates/<id>.json in the run's shared data holds the version pull request's verdict.",
+      "roles": [
+        "coordinator"
+      ],
+      "spawns": [
+        "Gate"
+      ],
+      "spawn": {
+        "forEach": "[params.id]",
+        "key": "\"gate-\" + item",
+        "process": "Gate",
+        "parameters": {
+          "id": "item + \"-version\"",
+          "repo": "params.repo",
+          "hub": "params.hub",
+          "skillFolder": "params.skillFolder",
+          "passLimit": "params.passLimit",
+          "checkout": "params.checkout",
+          "branch": "\"the version pull request's own branch\"",
+          "pr": "params.pr",
+          "head": "params.head",
+          "ticket": "\"the release of \" + params.repo",
+          "risk": "\"the release path (class e) and the published APIs (class b)\""
+        }
+      },
+      "events": [
+        {
+          "event": "gateEnded",
+          "description": "The gate's child ended.",
+          "when": "children.all(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "ReadVerdict",
+      "description": "Take the gate's result on the version pull request into the release.",
+      "outcome": "headNow and record are what the gate cleared, or cause is gate and why the human's steps.",
+      "roles": [
+        "coordinator"
+      ],
+      "outputs": {
+        "files": [
+          {
+            "path": "gate.json",
+            "description": "The gate's result."
+          }
+        ],
+        "variables": [
+          {
+            "name": "headNow",
+            "description": "The head cleared.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The record.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "fixed",
+            "description": "The findings fixed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "cause",
+            "description": "gate, when it waits.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "why",
+            "description": "The human's steps.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gate.json\"",
+          "content": "shared[\"gates/\" + params.id + \"-version.json\"]"
+        }
+      ],
+      "events": [
+        {
+          "event": "cleared",
+          "description": "The gate cleared the version pull request.",
+          "when": "parse(files[\"gate.json\"]).status == \"cleared\"",
+          "set": {
+            "headNow": "parse(files[\"gate.json\"]).head",
+            "record": "parse(files[\"gate.json\"]).record",
+            "filed": "parse(files[\"gate.json\"]).filed",
+            "fixed": "parse(files[\"gate.json\"]).fixed.map(x, params.repo + \" release: \" + x)"
+          }
+        },
+        {
+          "event": "waiting",
+          "description": "The gate left the version pull request to a human.",
+          "when": "parse(files[\"gate.json\"]).status == \"waiting\"",
+          "set": {
+            "headNow": "parse(files[\"gate.json\"]).head",
+            "record": "parse(files[\"gate.json\"]).record",
+            "filed": "parse(files[\"gate.json\"]).filed",
+            "fixed": "parse(files[\"gate.json\"]).fixed.map(x, params.repo + \" release: \" + x)",
+            "cause": "\"gate\"",
+            "why": "parse(files[\"gate.json\"]).steps"
+          }
+        }
+      ]
+    },
+    {
+      "key": "NewPackages",
+      "description": "Check whether the version pull request would release a package npm does not have yet.",
+      "outcome": "The route follows brandNew of packages; when one is, cause is firstPublish.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "packages",
+            "description": "The packages.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "brandNew": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "brandNew"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "cause",
+            "description": "firstPublish, when one is new.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "why",
+            "description": "The new packages.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "firstPublish",
+          "description": "The check found a brand-new package.",
+          "when": "params.packages.exists(x, x.brandNew)",
+          "set": {
+            "cause": "\"firstPublish\"",
+            "why": "\"npm has no first version of \" + join(params.packages.filter(x, x.brandNew).map(x, x.name), \", \") + \": publishing it from the job would 404.\""
+          }
+        },
+        {
+          "event": "knownPackages",
+          "description": "The check found every package on npm already.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Merge",
+      "description": "Post the gate record and merge the version pull request at the cleared head, as the coordinator.",
+      "outcome": "mergeCommit is the merge at the expected head; or refusal says why it was refused.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "headNow",
+            "description": "The head to merge.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The record to post.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "merged, or notMerged when the merge was refused."
+          },
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit, 40 hex characters.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "recordUrl",
+            "description": "The posted record's URL.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "refusal",
+            "description": "Why, when notMerged.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "merged",
+          "description": "The coordinator merged the version pull request.",
+          "when": "outputs.event == \"merged\" && outputs.mergeCommit.matches(\"^[0-9a-f]{40}$\") && outputs.recordUrl != \"\"",
+          "message": "Check: mergeCommit must be 40 hex characters and recordUrl the posted record. Re-read the pull request and correct the report: post and merge nothing twice."
+        },
+        {
+          "event": "notMerged",
+          "description": "The repository refused the merge.",
+          "when": "outputs.event == \"notMerged\" && outputs.refusal != \"\"",
+          "set": {
+            "cause": "\"merge\"",
+            "why": "outputs.refusal"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "WaitPublish",
+      "description": "Wait for the publish job on the merge commit, with a long timeout, and read how it ended.",
+      "outcome": "jobUrl is the job on the merge commit, and the claim how it ended: green, a 404 for a package npm already has, or another failure.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed so far.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "timeout": "3h"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "jobGreen, trustMissing (a 404 for a package npm already has) or jobFailed."
+          },
+          {
+            "name": "jobUrl",
+            "description": "The publish job's URL.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing",
+            "description": "The packages the job got a 404 for; empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "failure",
+            "description": "What failed, when jobFailed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "filedAtRelease",
+            "description": "The issues this work filed (flakes); empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "jobGreen",
+          "description": "The publish job on the merge commit is green.",
+          "when": "outputs.event == \"jobGreen\" && outputs.jobUrl != \"\"",
+          "message": "Check: jobUrl must be the publish job on the merge commit; for a 404, missing must name the packages of this release that got it; for another failure, failure must say what failed.",
+          "set": {
+            "filed": "vars.filed + (has(vars.filedAtRelease) ? vars.filedAtRelease : []).filter(i, !vars.filed.exists(k, k.url == i.url))"
+          }
+        },
+        {
+          "event": "trustMissing",
+          "description": "The publish job got a 404 for a package npm already has.",
+          "when": "outputs.event == \"trustMissing\" && outputs.jobUrl != \"\" && size(outputs.missing) > 0 && outputs.missing.all(m, params.packages.exists(x, x.name == m && !x.brandNew))",
+          "set": {
+            "filed": "vars.filed + (has(vars.filedAtRelease) ? vars.filedAtRelease : []).filter(i, !vars.filed.exists(k, k.url == i.url))",
+            "cause": "\"trustMissing\"",
+            "why": "\"npm has no trusted publisher for \" + params.repo + \": the job \" + outputs.jobUrl + \" got a 404 for \" + join(outputs.missing, \", \") + \" and held back their dependents. No code change is needed.\""
+          }
+        },
+        {
+          "event": "jobFailed",
+          "description": "The publish job failed for another reason.",
+          "when": "outputs.event == \"jobFailed\" && outputs.jobUrl != \"\" && outputs.failure != \"\"",
+          "set": {
+            "filed": "vars.filed + (has(vars.filedAtRelease) ? vars.filedAtRelease : []).filter(i, !vars.filed.exists(k, k.url == i.url))",
+            "cause": "\"publishJob\"",
+            "why": "outputs.jobUrl + \": \" + outputs.failure"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Confirm",
+      "description": "Confirm with npm view that npm serves every released version.",
+      "outcome": "served lists the versions npm view shows, every package of the release among them; or absent names what npm does not serve.",
+      "roles": [
+        "coordinator"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "versionsServed, or notServed when npm lacks one."
+          },
+          {
+            "name": "served",
+            "description": "What npm view shows, one entry per package.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ]
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "absent",
+            "description": "The versions npm does not serve, when notServed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "versionsServed",
+          "description": "The npm registry serves every version of the release.",
+          "when": "outputs.event == \"versionsServed\" && params.packages.all(x, outputs.served.exists(s, s.name == x.name && s.version == x.version))",
+          "message": "Check: served needs every package of the release at its version, as npm view shows it; else claim notServed and name the versions in absent."
+        },
+        {
+          "event": "notServed",
+          "description": "The npm registry lacks a version of the release.",
+          "when": "outputs.event == \"notServed\" && outputs.absent != \"\"",
+          "set": {
+            "cause": "\"notServed\"",
+            "why": "\"The publish job is green, but npm does not serve \" + outputs.absent + \".\""
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Turn a release step that could not finish into one that waits on a human.",
+      "outcome": "cause is stopped, and why says which step stopped and how.",
+      "roles": [
+        "coordinator"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "cause",
+            "description": "stopped.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "why",
+            "description": "Why.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "stopNoted",
+          "description": "The handler noted why the release stopped.",
+          "when": "true",
+          "set": {
+            "cause": "\"stopped\"",
+            "why": "\"The release stopped: \" + join(lines(state.reason), \" \")"
+          }
+        }
+      ]
+    },
+    {
+      "key": "AskHuman",
+      "description": "Comment on the version pull request what the release waits on, with the repository's own steps.",
+      "outcome": "askComment, posted on the version pull request, starts with Waiting on human: and gives the steps: a first publish names each new package, a missing trusted publisher the npm trust github commands and the job to re-run.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "cause",
+            "description": "What the release waits on.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "why",
+            "description": "What was found.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing",
+            "description": "The packages that got a 404.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "checkout",
+            "description": "The checkout, with PUBLISHING.md.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "askComment",
+            "description": "The comment as posted.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "askUrl",
+            "description": "The comment's URL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "asked",
+          "description": "The coordinator left the release waiting on a human.",
+          "when": "outputs.askUrl != \"\" && outputs.askComment.startsWith(\"Waiting on human:\") && size(trim(outputs.askComment)) > 25 && (vars.cause != \"firstPublish\" || params.packages.all(x, !x.brandNew || outputs.askComment.contains(\"first publish of \" + x.name))) && (vars.cause != \"trustMissing\" || (outputs.askComment.contains(\"npm trust github\") && outputs.askComment.contains(\"re-run the failed publish job\") && vars.missing.all(m, outputs.askComment.contains(m))))",
+          "message": "Check: askComment must be the posted text starting with \"Waiting on human:\" and askUrl its URL. For firstPublish it says \"first publish of <package>\" for each new package; for trustMissing it holds the npm trust github command of each package in missing and \"re-run the failed publish job\". Edit the comment already posted: post no second one.",
+          "set": {
+            "askSteps": "join(lines(outputs.askComment), \" \")"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Share",
+      "description": "Share the release's result with the coordinator.",
+      "outcome": "releases/<id>.json holds the status, the packages and the human's steps.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "cause",
+            "description": "What it waits on.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "why",
+            "description": "What was found.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "askSteps",
+            "description": "The steps posted.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mergeCommit",
+            "description": "The merge, once merged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixed",
+            "description": "The findings fixed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "title",
+                  "url"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + params.id + \".json\"",
+          "shared": true,
+          "content": "join([{\"repo\": params.repo, \"layer\": params.layer, \"pr\": params.pr, \"status\": vars.cause == \"\" ? \"published\" : \"waiting\", \"packages\": join(params.packages.map(x, x.name + \"@\" + x.version), \", \"), \"steps\": vars.cause == \"\" ? \"\" : vars.askSteps != \"\" ? vars.askSteps : \"Waiting on human: no comment could be confirmed on the version pull request. \" + vars.why, \"fixed\": has(vars.mergeCommit) ? vars.fixed : [], \"filed\": vars.filed}], \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The release is published.",
+          "when": "vars.cause == \"\""
+        },
+        {
+          "event": "waiting",
+          "description": "The release waits on a human.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
