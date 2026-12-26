@@ -1,0 +1,54 @@
+Read `model/model.json` (inventory, Cast in `cast.roles`, states, ends and loops in `states`, answers) and `source.md`. For each state of `states.states`, list its **events**: the facts ending a visit, each with its sender and where it leads.
+
+## An event is an observable fact of its own
+
+An event is what triggers a change, not necessarily a fact of either state's `holds`; the new state's label or facts are what it leaves. It is checked where it is observed, never on how the work went. `observedOn` says where:
+
+- `entity`: a fact checked on the thing itself ("The check found a signature on page one.");
+- `clock`: a measured time. A document is `active`; "The clock passed thirty days since publication." makes it `outdated`. Give `measure: { "of": "time since publication", "threshold": "30 days" }`; the sender is `(clock)`;
+- `measure`: a measure crossing a threshold. "The check found the age at 20 or more." makes a teenager an `adult`: `measure: { "of": "age", "threshold": "20 years" }`; the sender is `(check)`;
+- `actor`: a person's answer or act; `system`: a reply from outside, or the engine's own failure.
+
+## An event is one fact
+
+- A fact names who or what made it true, in the past tense.
+- **One fact per event.** Never join two facts with " or ", nor with " and " before a second verb. Two facts are two events, or one event worded as the fact they share: a reject and a decline become "The editor did not accept the draft."; a success needing several facts becomes "The check found the record complete."
+- The event name is camelCase and states the result (`accepted`, `sendBack`, `expired`), never the route.
+
+## Senders
+
+- Each event has one sender: the Cast role who **initiates** it (in a review only the reviewer sends `accepted`), or `(check)` (a code check of an output), `(decision)` (a route on data), `(handler)` (code that did the work), `(join)` (children all done), `(clock)` (a timer).
+- A fact sent by `(check)`, `(decision)`, `(handler)`, `(join)` or `(clock)` never starts with a role: "The check found …", "The decision read …", "The handler wrote …", never "The editor …". A role's agent output passing its check is "The <role>'s <output> passed the check.", sent by `(check)`.
+
+## What each kind of state has
+
+- A **person's** state: its answer (one event per choice), its decline (`declined`, or the end's own event, "The editor declined the form."), and any send-back ("The editor sent the draft back.", what to change carried as the reason). Every form can be declined: the decline goes to the source's end that fits, else its non-success end, else on without the answer when the work can do without it.
+- An **agent's** state: its success ("The writer's draft passed the check."), `revise` ("The check found the draft failing its check.", what failed carried as the reason, back to the same state), and `failed` ("The work failed."). A checked loop with no person in it is bounded: on the third failed check it ends `checkFailed` ("The check found the draft failing a third time."), routed to the source's end for that failure, else out of the run.
+- A **decision**: one event per branch, exhaustively ("The decision read the amount above the limit.").
+- A **wait**: the answer, and the clock's event ("The clock passed the deadline.").
+- The engine's own failures `failed`, `childFailed`, `timedOut` carry no domain wording: "The work failed.", "A child failed.", "The work ran out of time."; their `to` is the failure itself.
+
+## Where it leads
+
+`to` is a state id, an end of `states.ends`, or an engine failure (`failed`, `childFailed`, `timedOut`, `checkFailed`). Follow each state's `next`.
+
+## Write
+
+`model/events.json` (read it first if it exists: `Write` refuses to replace a file it has not read):
+
+```json
+{
+  "events": [
+    { "state": "Draft", "event": "written", "fact": "The author's draft passed the check.", "observedOn": "entity", "sender": "(check)", "to": "Review" },
+    { "state": "Draft", "event": "revise", "fact": "The check found the draft failing its check.", "observedOn": "entity", "sender": "(check)", "to": "Draft" },
+    { "state": "Draft", "event": "checkFailed", "fact": "The check found the draft failing a third time.", "observedOn": "entity", "sender": "(check)", "to": "checkFailed" },
+    { "state": "Draft", "event": "failed", "fact": "The work failed.", "observedOn": "system", "sender": "(check)", "to": "failed" },
+    { "state": "Review", "event": "accepted", "fact": "The editor accepted the draft.", "observedOn": "actor", "sender": "editor / deputy", "to": "published" },
+    { "state": "Review", "event": "sendBack", "fact": "The editor sent the draft back.", "observedOn": "actor", "sender": "editor / deputy", "to": "Draft" },
+    { "state": "Review", "event": "declined", "fact": "The editor declined the form.", "observedOn": "actor", "sender": "editor / deputy", "to": "dropped" },
+    { "state": "Review", "event": "expired", "fact": "The clock passed the review window.", "observedOn": "clock", "measure": { "of": "time since the draft was sent", "threshold": "reviewWindowMs (2 days)" }, "sender": "(clock)", "to": "dropped" }
+  ]
+}
+```
+
+Done when every event has a fact and an `observedOn`, every `clock` and `measure` event names what it measures and its threshold and is sent by `(clock)` or `(check)`, no fact joins two facts, no fact sent by `(check)`, `(decision)`, `(handler)`, `(join)` or `(clock)` starts with a role, every sender is a Cast role or one of those, every person's state has a decline and every agent's state a `revise` and a `failed`, every state has a way out, and every end is reached by some event.

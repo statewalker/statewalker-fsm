@@ -1,0 +1,359 @@
+// Formalize's triggers: one per leaf, named as the state. Every agent stage is followed by its check, here, in code:
+// a failed check sends the work back with facts.reason ("Check: …"), and the third failure ends the run on checkFailed.
+import { observe } from "@statewalker/fsm.process/triggers";
+
+type Request = { status: string; answer?: { value?: any; reason?: string } };
+type Job = { status: string; outcome?: { status?: string; event?: string } };
+
+const REVISE = "revise";
+const CHECK_FAILED = "checkFailed";
+const KINDS = ["entity", "step", "decision", "wait", "loop", "end", "actor", "artifact", "system", "rule", "context"];
+const ENGINE_SENDERS = ["(check)", "(decision)", "(handler)", "(join)", "(clock)"];
+const ENGINE_EVENTS = ["failed", "childFailed", "timedOut"];
+const OBSERVED_ON = ["entity", "clock", "measure", "actor", "system"];
+const FAULTS = ["chart", "code", "paths"];
+const ROUTE_BY_FAULT: Record<string, string> = { chart: "toChart", code: "toCode", paths: "toPaths" };
+const REDO_BY_FAULT: Record<string, string[]> = { chart: ["code", "paths"], code: ["code"], paths: ["paths"] };
+// Validator codes the Code stage fixes: the chart's check accepts them once code exists.
+const CODE_OWNED = ["P1", "P2", "P3", "P4", "P9", "P10", "P11", "A2", "A3", "B4"];
+
+const text = (v: unknown): string => (typeof v === "string" ? v : v && typeof v === "object" && "content" in (v as any) ? String((v as any).content) : "");
+const json = (v: unknown): any => {
+  if (v && typeof v === "object" && !("content" in (v as any))) return v;
+  const t = text(v).trim();
+  if (!t) return undefined;
+  try {
+    return JSON.parse(t);
+  } catch {
+    return undefined;
+  }
+};
+const norm = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
+const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+const brief = (problems: string[]) => (problems.length > 8 ? [...problems.slice(0, 8), `and ${problems.length - 8} more`] : problems);
+
+// The bounded check every agent stage shares: one counter per checked state, reset when the state succeeds.
+function bounded(problems: string[], tries: unknown, counter: string, ok: string) {
+  if (!problems.length) return { event: ok, assign: { [counter]: 0 } };
+  const n = Number(tries ?? 0) + 1;
+  const reason = `Check: ${brief(problems).join("; ")}.`;
+  return n >= 3 ? { event: CHECK_FAILED, facts: { reason } } : { event: REVISE, facts: { reason }, assign: { [counter]: n } };
+}
+
+// A join over this round's spawn keys: every key done; a child ended on its check's bound names itself and its reason.
+function join(d: { get(k: string): unknown }, keys: unknown, ok: string) {
+  if (!Array.isArray(keys) || !keys.length) return undefined;
+  const jobs = keys.map((k) => d.get(`job:${k}`) as Job | undefined);
+  if (!jobs.every((j) => j?.status === "done")) return undefined;
+  const stopped = keys.filter((_, i) => jobs[i]?.outcome?.event === CHECK_FAILED);
+  if (!stopped.length) return ok;
+  const reason = stopped
+    .map((k) => {
+      const kind = String(k).replace(/-r\d+$/, "");
+      return `${kind}: ${norm(text(d.get(`shared:/failures/${kind}.md`))) || "its check failed three times"}`;
+    })
+    .join("; ");
+  return { event: CHECK_FAILED, facts: { reason: `Check: ${reason}` } };
+}
+
+// --- Intake, Number, Inventory
+
+export const Intake = observe({ watch: ["file:/source.md"] }, (d) => {
+  const t = d.get("file:/source.md");
+  if (t === undefined) return undefined;
+  return norm(t) ? "copied" : { event: "failed", facts: { reason: "source.md is empty: the source could not be read." } };
+});
+
+export const NumberLines = observe({ watch: ["file:/source.lines.md"] }, (d) => (d.get("file:/source.lines.md") !== undefined ? "numbered" : undefined));
+
+function inventoryProblems(source: string, inv: any): string[] {
+  const problems: string[] = [];
+  if (!inv || typeof inv !== "object") return ["model/inventory.json is not a JSON object { items, lines }"];
+  const items = list(inv.items);
+  if (!items.length) problems.push("items is empty");
+  const ids = new Set<string>();
+  const src = norm(source);
+  for (const it of items) {
+    const id = String(it?.id ?? "");
+    if (!id) { problems.push("an item has no id"); continue; }
+    if (ids.has(id)) problems.push(`item id ${id} is used twice`);
+    ids.add(id);
+    if (!KINDS.includes(it.kind)) problems.push(`item ${id} has kind "${it.kind}", not one of ${KINDS.join(", ")}`);
+    if (!norm(it.quote)) problems.push(`item ${id} has no quote`);
+    else if (!src.includes(norm(it.quote))) problems.push(`item ${id}'s quote "${String(it.quote).slice(0, 60)}" does not occur in source.md`);
+  }
+  const lines = list(inv.lines);
+  const byLine = new Map<number, any>();
+  for (const l of lines) byLine.set(Number(l?.line), l);
+  const covered = new Set<string>();
+  source.split("\n").forEach((line, i) => {
+    if (!line.trim()) return;
+    const entry = byLine.get(i + 1);
+    if (!entry) { problems.push(`line ${i + 1} is neither covered nor ignored`); return; }
+    const its = list(entry.items);
+    if (its.length) {
+      for (const id of its) {
+        if (!ids.has(String(id))) problems.push(`line ${i + 1} names item ${id}, which items does not list`);
+        covered.add(String(id));
+      }
+    } else if (!norm(entry.ignored)) problems.push(`line ${i + 1} has no items and no reason for being ignored`);
+  });
+  for (const id of ids) if (!covered.has(id)) problems.push(`item ${id} is covered by no line`);
+  for (const it of items) if (it?.kind === "entity" && !list(it.facts).some((f) => norm(f))) problems.push(`entity ${it.id} lists no observed facts`);
+  // Process kinds: each process names its items; a lifecycle names the entity whose states it holds.
+  const procs = inv.processes;
+  if (!Array.isArray(procs) || !procs.length) problems.push("processes is empty: name each lifecycle and workflow");
+  const byId = new Map(items.map((it) => [String(it?.id), it]));
+  for (const p of list(procs)) {
+    const name = norm(p?.name) || "(unnamed)";
+    if (!["lifecycle", "workflow"].includes(p?.kind)) problems.push(`process ${name} has kind "${p?.kind}", not lifecycle or workflow`);
+    const from = list(p?.from).map(String);
+    if (!from.length) problems.push(`process ${name} names no items`);
+    for (const id of from) if (!ids.has(id)) problems.push(`process ${name} names item ${id}, which items does not list`);
+    if (p?.kind === "lifecycle" && byId.get(String(p?.entity))?.kind !== "entity") problems.push(`lifecycle ${name} names no entity item (entity: "${p?.entity ?? ""}")`);
+  }
+  return problems;
+}
+
+export const Inventory = observe({ watch: ["file:/source.md", "file:/model/inventory.json", "var:triesInventory"] }, (d) =>
+  bounded(inventoryProblems(text(d.get("file:/source.md")), json(d.get("file:/model/inventory.json"))), d.get("var:triesInventory"), "triesInventory", "listed"),
+);
+
+// --- Analyse (join), Gaps, Answerer
+
+export const Analyse = observe(
+  { watch: ["job:*", "var:pending", "shared:/failures/cast.md", "shared:/failures/data.md", "shared:/failures/outside.md", "shared:/failures/states.md"] },
+  (d) => join(d, d.get("var:pending"), "analysed"),
+);
+
+export const Gaps = observe({ watch: ["var:openQuestions", "var:rounds"] }, (d) => {
+  const open = Number(d.get("var:openQuestions") ?? 0);
+  const rounds = Number(d.get("var:rounds") ?? 0);
+  return open > 0 && rounds < 2 ? "ask" : "settled";
+});
+
+export const Answerer = observe({ watch: ["var:answerer"] }, (d) => (d.get("var:answerer") === "person" ? "byPerson" : "byAgent"));
+
+// --- Owner (agent), OwnerForm (person), Record
+
+function ownerProblems(questions: any, answers: any): string[] {
+  const qs = list(questions?.questions);
+  const given = list(answers?.answers);
+  if (!answers || !Array.isArray(answers.answers)) return ["model/round-answers.json is not { answers: [{ id, answer, reason? }] }"];
+  const problems: string[] = [];
+  const known = new Set(qs.map((q) => String(q.id)));
+  for (const a of given) {
+    if (!known.has(String(a?.id))) problems.push(`answer ${a?.id} names no open question`);
+    if (!norm(a?.answer)) problems.push(`answer ${a?.id} is empty`);
+    else if (/^assume\b/i.test(norm(a.answer)) && !norm(a.reason)) problems.push(`answer ${a?.id} assumes without a reason`);
+  }
+  for (const q of qs) if (!given.some((a) => String(a?.id) === String(q.id))) problems.push(`question ${q.id} has no answer`);
+  return problems;
+}
+
+export const Owner = observe({ watch: ["file:/model/questions.json", "file:/model/round-answers.json", "var:triesOwner"] }, (d) =>
+  bounded(ownerProblems(json(d.get("file:/model/questions.json")), json(d.get("file:/model/round-answers.json"))), d.get("var:triesOwner"), "triesOwner", "answered"),
+);
+
+export const OwnerForm = observe({ watch: ["form:answers", "file:/model/questions.json"] }, (d) => {
+  const r = d.get("form:answers") as Request | undefined;
+  if (r?.status === "declined") return { event: "declined", assign: { ownerDeclined: true, note: "" } }; // no answers: assume for all
+  if (r?.status !== "answered") return undefined;
+  const known = new Set(list(json(d.get("file:/model/questions.json"))?.questions).map((q) => String(q.id)));
+  const raw = String(r.answer?.value?.answers ?? "");
+  let given: { id: string; answer: string; kind: string }[] = [];
+  const parsed = json(raw);
+  if (Array.isArray(parsed)) {
+    given = parsed
+      .filter((a) => known.has(String(a?.id)) && norm(a?.answer))
+      .map((a) => ({ id: String(a.id), answer: norm(a.answer), kind: a?.kind === "fact" ? "fact" : "assume" }));
+  } else {
+    // Lines "<id>: <answer>" too; ids hold colons themselves (gap:no-role:X): the longest open id a line starts with.
+    const ids = [...known].sort((x, y) => y.length - x.length);
+    given = raw
+      .split("\n")
+      .map((l) => l.trim())
+      .flatMap((l) => {
+        const id = ids.find((i) => l.startsWith(`${i}:`));
+        const answer = id ? l.slice(id.length + 1).trim() : "";
+        return id && answer ? [{ id, answer, kind: /^assume\b/i.test(answer) ? "assume" : "fact" }] : [];
+      });
+  }
+  if (!given.length) return { event: "unusable", assign: { note: "No answer named an open question: give a JSON list of { id, answer, kind } with the ids below." } };
+  return { event: "answered", assign: { formAnswers: given, note: "", ownerDeclined: false } };
+});
+
+export const Record = observe({ watch: ["var:rounds"] }, (d) => (d.get("var:rounds") !== undefined ? "recorded" : undefined));
+
+// --- Events: one fact per event (the skill's event lint, ported from scripts/mapping.mjs), senders, ways out, ends.
+
+const unquoted = (t: string) => t.replace(/"[^"]*"|“[^”]*”/g, '""');
+const VERB = "(?:\\w+ed|left|gave|found|kept|wrote|said|made|took|chose|put|got|ran|told|saw|knew|built)";
+const TWO_FACTS = new RegExp(`\\bor\\b|\\band (?!sent\\b)(?:(?:the|its|their|a|an|no) \\w+ )?${VERB}\\b`);
+const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+const roleNames = (roles: any[]) =>
+  new Set(roles.flatMap((r) => String(r?.name ?? "").split(/\s*[/,]\s*/)).map(squash).filter(Boolean));
+
+/** "The <role> …" (not "The <role>'s …"): a role as the subject. */
+function roleSubject(fact: string, roles: Set<string>): boolean {
+  const words = fact.match(/^The ((?:[A-Za-z-]+ ?){1,3})/)?.[1]?.trim().split(" ") ?? [];
+  return words.some((_, i) => {
+    const name = words.slice(0, i + 1).join(" ");
+    return roles.has(squash(name)) && !fact.slice(4).startsWith(`${name}'`);
+  });
+}
+
+function eventProblems(model: any, events: any): string[] {
+  if (!events || !Array.isArray(events.events)) return ["model/events.json is not { events: [{ state, event, fact, sender, to }] }"];
+  const problems: string[] = [];
+  const states = list(model?.states?.states);
+  const ends = list(model?.states?.ends).map((e) => String(e?.name));
+  const roles = list(model?.cast?.roles);
+  const names = roleNames(roles);
+  const ids = new Set(states.map((s) => String(s.id)));
+  const evs = list(events.events);
+  for (const e of evs) {
+    const where = `${e?.state}.${e?.event}`;
+    const fact = String(e?.fact ?? "");
+    if (!ids.has(String(e?.state))) problems.push(`${where}: state ${e?.state} is not in the model`);
+    if (!/^[a-z][A-Za-z0-9]*$/.test(String(e?.event ?? ""))) problems.push(`${where}: an event name is camelCase`);
+    if (!norm(fact)) { problems.push(`${where}: no fact`); continue; }
+    const m = unquoted(fact).match(TWO_FACTS);
+    if (m) problems.push(`${where} "${fact}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
+    const sender = String(e?.sender ?? "");
+    const isEngine = ENGINE_SENDERS.includes(sender);
+    if (!isEngine && !names.has(squash(sender))) problems.push(`${where}: sender "${sender}" is neither a Cast role nor one of ${ENGINE_SENDERS.join(" ")}`);
+    if (isEngine && roleSubject(fact, names)) problems.push(`${where} "${fact}": sent by ${sender}, so its subject is not a role ("The check found …")`);
+    if (ENGINE_EVENTS.includes(String(e?.event)) && roleSubject(fact, names)) problems.push(`${where}: an engine failure carries no domain wording`);
+    const to = String(e?.to ?? "");
+    if (!ids.has(to) && !ends.includes(to) && !ENGINE_EVENTS.includes(to) && to !== CHECK_FAILED) problems.push(`${where}: to "${to}" is neither a state nor an end of the model`);
+  }
+  for (const s of states) {
+    const own = evs.filter((e) => String(e?.state) === String(s.id));
+    if (!own.length) problems.push(`state ${s.id} has no way out`);
+    if (s.kind === "person" && !own.some((e) => /declin/i.test(String(e?.event)))) problems.push(`person's state ${s.id} has no decline event`);
+    if (s.kind === "agent") {
+      if (!own.some((e) => e?.event === REVISE)) problems.push(`agent state ${s.id} has no revise event`);
+      if (!own.some((e) => e?.event === "failed")) problems.push(`agent state ${s.id} has no failed event`);
+    }
+  }
+  for (const end of ends) if (!evs.some((e) => String(e?.to) === end)) problems.push(`end ${end} is reached by no event`);
+  // An event is an observable fact of its own: where it is observed; a clock or a measure names what it measures and its threshold.
+  for (const e of evs) {
+    const where = `${e?.state}.${e?.event}`;
+    if (!OBSERVED_ON.includes(e?.observedOn)) problems.push(`${where}: observedOn is "${e?.observedOn ?? ""}", not one of ${OBSERVED_ON.join(", ")}`);
+    if (e?.observedOn === "clock" || e?.observedOn === "measure") {
+      if (!norm(e?.measure?.of) || !norm(e?.measure?.threshold)) problems.push(`${where}: a ${e.observedOn} event names what it measures and its threshold (measure: { of, threshold })`);
+      if (!["(clock)", "(check)"].includes(String(e?.sender))) problems.push(`${where}: a ${e.observedOn} event is sent by (clock) or (check), not "${e?.sender}"`);
+    }
+  }
+  return problems;
+}
+
+export const Events = observe({ watch: ["file:/model/model.json", "file:/model/events.json", "var:triesEvents"] }, (d) =>
+  bounded(eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json"))), d.get("var:triesEvents"), "triesEvents", "listed"),
+);
+
+// --- Chart, Build (join), Assemble
+
+function chartProblems(validate: string, processes: unknown, codeExists: boolean): string[] {
+  const problems: string[] = [];
+  if (!validate.trim()) return ["out/logs/validate.txt is empty: keep the validator's whole output there"];
+  const names = list(processes).map(String);
+  if (!names.length) problems.push("processes lists no process name");
+  for (const n of names) {
+    if (!/^[A-Z][A-Za-z0-9]*$/.test(n)) problems.push(`process name ${n} is not PascalCase`);
+    else if (!new RegExp(`(^| |, )${n}([ ,/:]|$)`, "m").test(validate)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
+  }
+  const allowed = codeExists ? CODE_OWNED : ["P1", "A3"];
+  for (const line of validate.split("\n")) {
+    if (/^error:/.test(line)) problems.push(`the validator stopped: ${line.slice(0, 160)}`);
+    const m = /^(error|warning) (\S+)/.exec(line);
+    if (m && !allowed.includes(m[2])) problems.push(`${line.slice(0, 200)}`);
+  }
+  return problems;
+}
+
+export const Chart = observe({ watch: ["file:/out/logs/validate.txt", "var:processes", "var:codeFiles", "var:triesChart"] }, (d) => {
+  const r = bounded(
+    chartProblems(text(d.get("file:/out/logs/validate.txt")), d.get("var:processes"), list(d.get("var:codeFiles")).length > 0),
+    d.get("var:triesChart"),
+    "triesChart",
+    "drawn",
+  );
+  return r.event === "drawn" ? { ...r, assign: { ...r.assign, redo: ["code", "paths"] } } : r; // a new chart: both children again
+});
+
+export const Build = observe({ watch: ["job:*", "var:buildPending", "shared:/failures/code.md", "shared:/failures/paths.md"] }, (d) =>
+  join(d, d.get("var:buildPending"), "built"),
+);
+
+export const Assemble = observe({ watch: ["var:codeFiles", "var:pathFiles"] }, (d) => (d.get("var:codeFiles") !== undefined && d.get("var:pathFiles") !== undefined ? "assembled" : undefined));
+
+// --- Verify, Report, Outcome
+
+const PATH_LINE = /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|VALIDATE FAILED|BUILD FAILED)\b/;
+
+/** The summary's verdict: passing path lines, the others, and lint lines (MAPPING.md's own wait for Report, which writes it). */
+function summaryOf(summary: string) {
+  const lines = summary.split("\n").filter((l) => l.trim());
+  const pass = lines.filter((l) => /^PASS\b/.test(l));
+  const bad = lines.filter((l) => PATH_LINE.test(l) && !/^PASS\b/.test(l));
+  const lint = lines.filter((l) => !PATH_LINE.test(l) && !/^\s/.test(l) && !/^validate: ok/.test(l) && !/^MAPPING\.md/.test(l) && !/^(error|warning) /.test(l));
+  return { pass, bad, lint };
+}
+
+export const Verify = observe(
+  { watch: ["file:/out/logs/check/summary.txt", "file:/model/verify.json", "var:verifyRounds", "var:triesVerify"] },
+  (d) => {
+    const { pass, bad, lint } = summaryOf(text(d.get("file:/out/logs/check/summary.txt")));
+    if (pass.length && !bad.length && !lint.length) return { event: "verified", assign: { verified: true, triesVerify: 0 } };
+    const verdict = json(d.get("file:/model/verify.json"));
+    const problems: string[] = [];
+    if (!verdict || !FAULTS.includes(verdict.fault))
+      problems.push(`the summary has failing lines (${[...bad, ...lint].slice(0, 3).join(" | ") || "no path line at all"}), so model/verify.json's fault must be one of ${FAULTS.join(", ")}, not "${verdict?.fault}"`);
+    if (problems.length) return bounded(problems, d.get("var:triesVerify"), "triesVerify", "verified");
+    const rounds = Number(d.get("var:verifyRounds") ?? 0) + 1;
+    const reason = `Check: ${[...bad, ...lint].slice(0, 4).join("; ") || "no path ran"}. ${norm(verdict.reason)}`.trim();
+    if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
+    return { event: ROUTE_BY_FAULT[verdict.fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[verdict.fault], triesVerify: 0 } };
+  },
+);
+
+function reportProblems(mapping: string, result: string, lint: string, model: any, answers: any, exportedTo: unknown, target: unknown): string[] {
+  const problems: string[] = [];
+  if (!mapping.trim()) problems.push("out/MAPPING.md is empty");
+  if (!result.trim()) problems.push("out/RESULT.md is empty");
+  for (const e of list(model?.states?.ends)) if (!mapping.includes(`\`${e?.name}\``)) problems.push(`MAPPING.md does not name the end \`${e?.name}\``);
+  for (const l of list(model?.states?.loops)) {
+    const named = [l?.from, l?.back].every((s) => new RegExp(`\\b${String(s).replace(/[^A-Za-z0-9_]/g, "")}\\b`).test(mapping));
+    if (!named) problems.push(`MAPPING.md does not name the loop from ${l?.from} back to ${l?.back}`);
+  }
+  for (const a of list(answers)) if (!result.includes(String(a?.id))) problems.push(`RESULT.md does not list the question ${a?.id} with its answer, kind and who answered`);
+  if (!/MAPPING\.md: ok/.test(lint)) problems.push(`out/logs/mapping.txt does not hold "MAPPING.md: ok": ${norm(lint).slice(0, 200) || "empty"}`);
+  if (norm(exportedTo).replace(/\/+$/, "") !== norm(target).replace(/\/+$/, "")) problems.push(`exportedTo is "${norm(exportedTo)}", not the target`);
+  return problems;
+}
+
+export const Report = observe(
+  {
+    watch: ["file:/out/MAPPING.md", "file:/out/RESULT.md", "file:/out/logs/mapping.txt", "file:/model/model.json", "file:/model/answers.json", "var:exportedTo", "var:target", "var:triesReport"],
+  },
+  (d) =>
+    bounded(
+      reportProblems(
+        text(d.get("file:/out/MAPPING.md")),
+        text(d.get("file:/out/RESULT.md")),
+        text(d.get("file:/out/logs/mapping.txt")),
+        json(d.get("file:/model/model.json")),
+        json(d.get("file:/model/answers.json")),
+        d.get("var:exportedTo"),
+        d.get("var:target"),
+      ),
+      d.get("var:triesReport"),
+      "triesReport",
+      "reported",
+    ),
+);
+
+export const Outcome = observe({ watch: ["var:verified"] }, (d) => (d.get("var:verified") === true ? "formalized" : "unverified"));

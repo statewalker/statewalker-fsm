@@ -1,0 +1,187 @@
+{
+  "key": "Outside",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Find what the run reads or changes outside itself, what each system can do, and how a test fakes it.",
+  "outcome": "shared model/outside.json holds the systems analysis passing its check; or the check failed three times, shared failures/outside.md naming why; or the work failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "ListSystems"
+    ],
+    [
+      "ListSystems",
+      "listed",
+      "Publish"
+    ],
+    [
+      "ListSystems",
+      "revise",
+      "ListSystems"
+    ],
+    [
+      "ListSystems",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "ListSystems",
+      "failed",
+      ""
+    ],
+    [
+      "ListSystems",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's source, inventory and answers into this child's files.",
+      "outcome": "source.md, model/inventory.json and model/answers.json hold the parameters' texts.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "sourceText"
+          },
+          {
+            "name": "inventory"
+          },
+          {
+            "name": "answers"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "events": {
+        "prepared": "The handler wrote the child's input files."
+      }
+    },
+    {
+      "key": "ListSystems",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "20m",
+      "description": "Find what the run reads or changes outside itself, what each system can do, and how a test fakes it.",
+      "outcome": "model/outside.json lists systems {name, from, actions [{name, writes, step}], capabilities, fake}, every system item with an entry, every writing action naming its step, and questions.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model/outside.json"
+          }
+        ]
+      },
+      "events": {
+        "listed": "The formalizer's systems passed the check.",
+        "revise": "The check found the systems failing its check.",
+        "checkFailed": "The check found the systems failing a third time."
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared model/outside.json holds this round's result.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler copied the result to the shared data."
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "model/outside.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "round"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/outside.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": {
+        "checkFailed": "The handler recorded the check's last reason."
+      }
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": {
+        "failed": "The work ran out of time."
+      }
+    }
+  ]
+}

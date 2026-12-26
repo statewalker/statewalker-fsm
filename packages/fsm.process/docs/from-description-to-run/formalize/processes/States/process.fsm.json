@@ -1,0 +1,187 @@
+{
+  "key": "States",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Find the states, ends and loops of the source, with their outcomes and roles.",
+  "outcome": "shared model/states.json holds the states analysis passing its check; or the check failed three times, shared failures/states.md naming why; or the work failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "ListStates"
+    ],
+    [
+      "ListStates",
+      "listed",
+      "Publish"
+    ],
+    [
+      "ListStates",
+      "revise",
+      "ListStates"
+    ],
+    [
+      "ListStates",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "ListStates",
+      "failed",
+      ""
+    ],
+    [
+      "ListStates",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's source, inventory and answers into this child's files.",
+      "outcome": "source.md, model/inventory.json and model/answers.json hold the parameters' texts.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "sourceText"
+          },
+          {
+            "name": "inventory"
+          },
+          {
+            "name": "answers"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "events": {
+        "prepared": "The handler wrote the child's input files."
+      }
+    },
+    {
+      "key": "ListStates",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "20m",
+      "description": "Find the states, ends and loops of the source, with their outcomes and roles.",
+      "outcome": "model/states.json lists states {id, from, kind, role, description, outcome, next, reads?}, ends {name, from, requires}, loops {from, back, bound, item}, conflicts, and questions; every step, decision and wait item has a state, every end item an end, every loop item a bounded loop, every non-code state a role.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model/states.json"
+          }
+        ]
+      },
+      "events": {
+        "listed": "The formalizer's states passed the check.",
+        "revise": "The check found the states failing its check.",
+        "checkFailed": "The check found the states failing a third time."
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared model/states.json holds this round's result.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler copied the result to the shared data."
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "model/states.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "round"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/states.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": {
+        "checkFailed": "The handler recorded the check's last reason."
+      }
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": {
+        "failed": "The work ran out of time."
+      }
+    }
+  ]
+}

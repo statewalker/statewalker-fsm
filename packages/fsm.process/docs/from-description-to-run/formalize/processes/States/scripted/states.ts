@@ -1,0 +1,58 @@
+// States' stand-in: the request's lifecycle (pending, signed by the lead, approved, booked; expired when nobody reviews it) driven by the approval workflow.
+// The head's decline is open until the owner answers it (a question round); HR adds a second round.
+type Call = {
+  prompt: string;
+  inputs: Record<string, any>;
+  files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> };
+};
+const dec = new TextDecoder();
+async function read(call: Call, p: string): Promise<string | undefined> {
+  let out = "";
+  let any = false;
+  for await (const chunk of call.files.read(p)) {
+    out += dec.decode(chunk, { stream: true });
+    any = true;
+  }
+  return any ? out : undefined;
+}
+async function readJson(call: Call, p: string): Promise<any> {
+  try {
+    return JSON.parse((await read(call, p)) ?? "");
+  } catch {
+    return undefined;
+  }
+}
+const put = (call: Call, p: string, v: unknown) => call.files.write(p, [new TextEncoder().encode(typeof v === "string" ? v : `${JSON.stringify(v, null, 2)}\n`)]);
+const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+// What the stand-in reads: the source's own lines (markers of the sample's variants) and the owner's answers by id.
+async function context(call: Call) {
+  const source = (await read(call, "/source.md")) ?? "";
+  const answers = list(await readJson(call, "/model/answers.json"));
+  return { has: (line: string) => source.split("\n").includes(line), answered: (id: string) => answers.some((a) => a?.id === id) };
+}
+
+export async function ListStates(call: Call) {
+  const { has, answered } = await context(call);
+  if (has("Leave rules are listed elsewhere.")) throw new Error("the leave rules are not in the source and cannot be read"); // the real agent could not either
+  const hr = has("Requests over ten days also need HR.");
+  const states: any[] = [
+    { id: "Draft", process: "approval", from: ["I2", "I4", "I7"], kind: "agent", role: "assistant", description: "Draft the coverage note.", holds: { label: "pending", facts: ["no coverage note exists"] }, outcome: "note.md names a taker for each open task.", next: [{ when: "the note passed its check", to: "Review" }] },
+    {
+      id: "Review", process: "approval", from: ["I9", "I11", "I25"], kind: "person", role: "team lead", description: "Approve the request, send the note back or decline.", holds: { label: "pending", facts: ["note.md names a taker for each open task"] }, outcome: "leadVerdict is approve, sendBack or decline.",
+      next: [{ when: "approved", to: "HeadApproval" }, { when: "sent back", to: "Draft" }, { when: "declined", to: "closed" }, { when: "two days pass with no review", to: "expired" }],
+    },
+    { id: "HeadApproval", process: "approval", from: ["I15"], kind: "person", role: "department head", description: "Give the final approval.", holds: { label: "signed by the lead", facts: ["the request carries the lead's signature"] }, outcome: "headVerdict is approve or decline.", next: [{ when: "approved", to: hr ? "HrApproval" : "Book" }, ...(answered("gap:no-decline:HeadApproval") ? [{ when: "declined", to: "closed" }] : [])] },
+    { id: "Book", process: "request lifecycle", from: ["I17", "I18"], kind: "agent", role: "assistant", description: "Add the leave to the calendar and tell the employee.", holds: { label: "approved", facts: ["the request carries both signatures"] }, outcome: "calendar-entry.md lists the dates.", next: [{ when: "the entry passed its check", to: "booked" }] },
+  ];
+  if (hr && answered("cast:hr-acts"))
+    states.splice(3, 0, { id: "HrApproval", process: "approval", from: ["I22"], kind: "person", role: "HR", description: "Approve a long request.", holds: { label: "signed by the head", facts: ["the request carries the head's signature"] }, outcome: "hrVerdict is approve or decline.", next: [{ when: "approved", to: "Book" }, ...(answered("gap:no-decline:HrApproval") ? [{ when: "declined", to: "closed" }] : [])] });
+  else if (hr) states[2].next[0].to = "Book";
+  const ends = [
+    { name: "booked", from: ["I19"], requires: "the request carries both signatures and shows on the calendar" },
+    { name: "closed", from: ["I12"], requires: "the employee was told why" },
+    { name: "expired", from: ["I26"], requires: "the review window passed with no review" },
+  ];
+  const loops = [{ from: "Review", back: "Draft", bound: 2, item: "I10" }];
+  await put(call, "/model/states.json", { states, ends, loops, conflicts: [], questions: [] });
+  return { outputs: {}, summary: `${states.length} states.` };
+}

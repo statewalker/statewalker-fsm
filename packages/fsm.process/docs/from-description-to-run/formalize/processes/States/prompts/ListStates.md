@@ -1,0 +1,66 @@
+Read `source.md`, `model/inventory.json` (items with the source's quotes, processes) and `model/answers.json` (the owner's answers, `[]` before the first round: follow them).
+
+Find the run's **states**, **ends** and **loops**, in the source's order.
+
+## States are facts
+
+A state is what is true of the entity the process is about while the process is in it. It is a **label** (the entity's stage in its lifecycle, set by the transition, observed by nothing else: `active`, `outdated`), **characteristics** an observer can check on the entity (a signature on page one), or both. Each state has:
+
+- `holds`: `{ label, facts }`: the stage, and the facts observable on the entity while in it (`[]` for a pure label);
+- `outcome`: what the state's work leaves true when it ends (empty for a `rest` state).
+
+`model/inventory.json`'s processes are **lifecycles** (the states of one entity) or **workflows** (stages producing or changing entities):
+
+- Lifecycle of a document: `Active` holds `{ "label": "active", "facts": [] }`; thirty days after publication it is `Outdated`, `{ "label": "outdated", "facts": [] }`: pure labels, changed by time alone.
+- A person: `Teenager`, then `Adult` at an age of 20. A workflow: `Gather` (outcome "figures.json lists every figure"), then `Write`, holding `{ "label": "gathered", "facts": ["figures.json lists every figure"] }`.
+
+A working step's `outcome` becomes the facts of the state it leads to. Two states in sequence never have the same `holds` (label and facts): if nothing changes, they are one state.
+
+## States
+
+- One state per stage; a stage's several demands are one state's checklist.
+- `kind`: `person` (fills in, approves, chooses), `agent` (writes, analyses, reviews), `code` (computes), `decision` (routes on a value), `wait` (a time, a deadline, a reply from outside), `rest` (a lifecycle state the entity stays in until an event, with no work of its own), `perItem` (steps per item of a list), `parallel` (several at once).
+- `process` names the process of the inventory the state belongs to.
+- `id` is PascalCase; `description` is imperative ("Draft the reply."); `role` is the Cast role doing it, or for `rest` the role whose act moves it on (none for `code` and `decision`).
+- `outcome` is a fact a trigger can check in a file or variable, true on every route in: each fact the source asks of what the state makes, never "X is known" or how the work went; a fact some routes skip says "when …". A decision's outcome names the value and the threshold it reads; give them in `reads` too.
+- `next` lists the ways out: `{ when, to }`, `to` a state id or an end name. A person's state always has a way out `when: "declined"`: to the source's end that fits, else its non-success end. A checked agent state goes back to itself on a failed check.
+- Every `step`, `decision` and `wait` item is in some state's `from`.
+
+## Ends
+
+- `{ name, from, requires }`: named for its result (camelCase), `requires` true on every route in.
+- Results the caller acts on differently are different ends; results differing only in wording or data share one.
+- Engine failures (`failed`, `childFailed`, `timedOut`) are not yours; a failure in the story (a decline) is.
+- Every `end` item is in some end's `from`.
+
+## Loops
+
+- `{ from, back, bound, item }`: the state sending work back, the state it returns to, the bound (whole rounds: "retry up to two times" is 3), the `loop` item. A loop with no person is always bounded; where the source gives no bound, choose one and ask about it.
+
+## For an agent skill as source
+
+"Ask the user" is a person's state; "tell the user" an output; its one agent is one role; files it writes into the user's project are outputs at the same paths; a skill it calls is agent work.
+
+## Conflicts and questions
+
+- Two sentences deciding one case differently: `conflicts` gets `{ items: [ids], note }` (the more specific wins).
+- What the source leaves open (a step with no way on, a decision with one branch, a loop without a bound) is a question, unless an answer settles it. Keep ids across rounds; never re-ask what `model/answers.json` answers.
+
+## Write
+
+`model/states.json` (read it first if it exists):
+
+```json
+{
+  "states": [
+    { "id": "Draft", "process": "editing", "from": ["I2"], "kind": "agent", "role": "author", "description": "Write the draft.", "holds": { "label": "requested", "facts": ["no draft.md exists"] }, "outcome": "draft.md holds a title and a summary.", "next": [{ "when": "the draft passed its check", "to": "Review" }] },
+    { "id": "Review", "process": "editing", "from": ["I3", "I4"], "kind": "person", "role": "editor / deputy", "description": "Accept the draft or send it back.", "holds": { "label": "drafted", "facts": ["draft.md holds a title and a summary"] }, "outcome": "verdict is accept or sendBack.", "next": [{ "when": "accepted", "to": "published" }, { "when": "sent back", "to": "Draft" }, { "when": "declined", "to": "dropped" }] }
+  ],
+  "ends": [{ "name": "published", "from": ["I10"], "requires": "draft.md was accepted" }, { "name": "dropped", "from": ["I11"], "requires": "status names who declined" }],
+  "loops": [{ "from": "Review", "back": "Draft", "bound": 3, "item": "I5" }],
+  "conflicts": [],
+  "questions": []
+}
+```
+
+Done when every state has a `process` and `holds` with a label, no two states in sequence have the same `holds`, every `step`, `decision` and `wait` item has a state, every `end` item an end, every `loop` item a loop with a bound, every non-code, non-decision state a role, and every `next.to` is a state or an end.

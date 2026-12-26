@@ -1,0 +1,207 @@
+{
+  "key": "Code",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Write the triggers, handlers, prompts and scripted stand-ins of every state, then validate the library.",
+  "outcome": "shared build/code.json holds the code files, the library validating with no warnings; or the check failed three times, shared failures/code.md naming why; or the work failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "WriteCode"
+    ],
+    [
+      "WriteCode",
+      "listed",
+      "Publish"
+    ],
+    [
+      "WriteCode",
+      "revise",
+      "WriteCode"
+    ],
+    [
+      "WriteCode",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "WriteCode",
+      "failed",
+      ""
+    ],
+    [
+      "WriteCode",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's files into this child's files.",
+      "outcome": "Every file of the files parameter is written at its path; written lists them.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "files"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "given"
+          }
+        ]
+      },
+      "events": {
+        "prepared": "The handler wrote the child's input files."
+      }
+    },
+    {
+      "key": "WriteCode",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "45m",
+      "description": "Write the triggers, handlers, prompts and scripted stand-ins of every state, then validate the library.",
+      "outcome": "out/processes/<Name>/ holds triggers, handlers, prompts and scripted stand-ins for every state of the charts; out/logs/validate.txt prints valid: with no error or warning line; written lists every file written.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "model/model.json"
+          },
+          {
+            "path": "model/events.json"
+          },
+          {
+            "path": "source.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "reason"
+          },
+          {
+            "name": "fsmCli"
+          },
+          {
+            "name": "skillDir"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/processes/*/triggers/**",
+            "required": false
+          },
+          {
+            "path": "out/processes/*/handlers/**",
+            "required": false
+          },
+          {
+            "path": "out/processes/*/prompts/**",
+            "required": false
+          },
+          {
+            "path": "out/processes/*/scripted/**",
+            "required": false
+          },
+          {
+            "path": "out/logs/validate.txt"
+          }
+        ],
+        "variables": [
+          {
+            "name": "written",
+            "description": "Every file written under out/, as a list of paths."
+          }
+        ]
+      },
+      "events": {
+        "listed": "The formalizer's code passed the check.",
+        "revise": "The check found the code failing its check.",
+        "checkFailed": "The check found the code failing a third time."
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared build/code.json holds this round's result.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler copied the result to the shared data."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "written"
+          },
+          {
+            "name": "round"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/code.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": {
+        "checkFailed": "The handler recorded the check's last reason."
+      }
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": {
+        "failed": "The work ran out of time."
+      }
+    }
+  ]
+}

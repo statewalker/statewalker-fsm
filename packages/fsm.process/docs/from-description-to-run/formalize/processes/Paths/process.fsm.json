@@ -1,0 +1,234 @@
+{
+  "key": "Paths",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Write the path files and fixtures that run the library to every end, loop and decline.",
+  "outcome": "shared build/paths.json holds the path files and fixtures, every end and loop of the model named by a path; or the check failed three times, shared failures/paths.md naming why; or the work failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "WritePaths"
+    ],
+    [
+      "WritePaths",
+      "written",
+      "CheckPaths"
+    ],
+    [
+      "WritePaths",
+      "failed",
+      ""
+    ],
+    [
+      "WritePaths",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "CheckPaths",
+      "listed",
+      "Publish"
+    ],
+    [
+      "CheckPaths",
+      "revise",
+      "WritePaths"
+    ],
+    [
+      "CheckPaths",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's files into this child's files.",
+      "outcome": "Every file of the files parameter is written at its path; written lists them.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "files"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "given"
+          }
+        ]
+      },
+      "events": {
+        "prepared": "The handler wrote the child's input files."
+      }
+    },
+    {
+      "key": "WritePaths",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "20m",
+      "description": "Write the path files and fixtures that run the library to every end, loop and decline.",
+      "outcome": "out/paths/*.json and out/fixtures/ give every end a path, every loop a path looping twice, one reaching its bound and one leaving after a round, and every person's decline a path; model/paths.json indexes them {file, expect, covers}; written lists every file written.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "model/model.json"
+          },
+          {
+            "path": "model/events.json"
+          },
+          {
+            "path": "source.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "reason"
+          },
+          {
+            "name": "skillDir"
+          },
+          {
+            "name": "fsmCli"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/paths/*.json",
+            "required": false
+          },
+          {
+            "path": "out/fixtures/**",
+            "required": false
+          },
+          {
+            "path": "model/paths.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "written",
+            "description": "Every file written under out/, as a list of paths."
+          }
+        ]
+      },
+      "events": {
+        "written": "The formalizer wrote the paths."
+      }
+    },
+    {
+      "key": "CheckPaths",
+      "description": "Check the paths against the model: every end, loop and person's decline named by a path whose file exists.",
+      "outcome": "pathProblems lists what is missing (empty when every end, loop and decline has its path).",
+      "inputs": {
+        "files": [
+          {
+            "path": "model/model.json"
+          },
+          {
+            "path": "model/paths.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "written"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pathProblems"
+          }
+        ]
+      },
+      "events": {
+        "listed": "The check found every end, loop and decline named by a path.",
+        "revise": "The check found the paths failing its check.",
+        "checkFailed": "The check found the paths failing a third time."
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared build/paths.json holds this round's result.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler copied the result to the shared data."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "written"
+          },
+          {
+            "name": "round"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/paths.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": {
+        "checkFailed": "The handler recorded the check's last reason."
+      }
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": {
+        "failed": "The work ran out of time."
+      }
+    }
+  ]
+}

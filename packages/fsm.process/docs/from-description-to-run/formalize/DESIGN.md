@@ -1,0 +1,155 @@
+# Formalize: a process that turns a written process into an FSM process library
+
+The skill `fsm-process-from-description` is one long document an agent reads up front and then applies as a whole. **Formalize** is the same work as a process run by `@statewalker/fsm.process`. It is split into stages, each with a short prompt of its own, and a code check after each stage sends the work back with a reason. Independent stages run in parallel. Gaps in the source become explicit questions, which an owner answers.
+
+## States are facts
+
+A state is what is true of the entity the process is about while the process is in it, constant until the state changes. It is one of two things, or both:
+- a **label**: the entity's stage in its lifecycle (`active`, `outdated`, `adult`), which the transition sets and nothing else needs to observe;
+- **characteristics** an observer can check on the entity: an engine is on while it turns; a document is approved while its first page carries a signature.
+
+An **event** is an observable fact of its own, and need not be a characteristic of either state. It may be:
+- a measured time: 30 days since publication turn an `active` document `outdated`;
+- a measure crossing a threshold: a teenager becomes an `adult` at 20 years of age;
+- an act or a signal: a person's answer, a reply from an outside system, a check's verdict on a file.
+
+The event's fact is what triggers the change; the new state's label or characteristics are what the change leaves.
+
+So every state in the model holds:
+- `holds`: its `label`, and the `facts` observable on the entity while in it (none for a pure label);
+- `outcome`: what the state's work leaves true when it ends.
+
+A resting state of a lifecycle (Active, Outdated) has `holds` and no work. A working step of a workflow (Draft the report) has an `outcome` that becomes the next state's `holds`. Two states in sequence differ in their label or their facts: if nothing changes, they are one state.
+
+A process is one of two kinds, or both nested:
+- a **lifecycle**: the states of one entity (a request: submitted, under review, approved, ordered);
+- a **workflow**: a sequence of stages that produce or change entities (gather, draft, review, publish).
+
+A workflow's stage may drive an entity's lifecycle, and a lifecycle's state may contain a workflow.
+
+This file is the source for building Formalize itself: it is converted with the skill like any other source (`processes/`, `paths/`, `MAPPING.md` beside it).
+
+## Inputs and result
+
+Start parameters, all host paths except `answerer`:
+- `source`: the written process (a procedure, a runbook, or an agent skill's `SKILL.md`).
+- `target`: the folder the result is exported to (created if missing).
+- `fsmCli`: the engine's CLI script (`packages/fsm.process/scripts/cli.mjs`).
+- `checkScript`: the skill's `scripts/check.sh`.
+- `ownerNotes` (optional): a file of what the process's owner knows beyond the source.
+- `answerer`: `agent` (the default: an agent answers the questions as the owner would) or `person` (a form asks a person).
+
+The result is a **work folder** exported to `target`, in the skill's layout:
+- `MAPPING.md`: one row per stage of the source, the Cast and the Goals;
+- `processes/<Name>/`: chart, triggers, handlers, prompts, scripted stand-ins;
+- `paths/`, `fixtures/`;
+- `RESULT.md`: the paths run and their ends, the assumptions made, the questions asked and their answers, and what is untested.
+
+The run's own files hold the model the stages build: `source.md`, `model/*.json` and `out/` (the work folder before export).
+
+## Stages
+
+Every agent stage is followed by its **check**, a code trigger over the stage's JSON. A failed check sends the work back to the stage with the reason, as `facts.reason`. After the third failure the run ends `checkFailed` and names the stage and its reason.
+
+1. **Intake.** Copy the source into `source.md` and number its lines. Done when `source.md` holds the source's text unchanged.
+
+2. **Inventory.** Find every element the source names, each with the exact text it comes from. `model/inventory.json`:
+   - `items`: `{ id, kind, text, quote }`. `kind` is one of `entity`, `step`, `decision`, `wait`, `loop`, `end`, `actor`, `artifact`, `system`, `rule`, `context`; `quote` is the source's exact words. An `entity` is a thing whose state the source tracks (a request, a document, an issue), with the characteristics the source observes on it (`facts: [...]`).
+   - `processes`: `{ name, kind: lifecycle|workflow, entity?, from: [item ids] }`: each entity with states of its own is a lifecycle, and each sequence of stages producing or changing entities is a workflow.
+   - `lines`: for each non-blank line of `source.md`, `{ line, items: [ids] }` or `{ line, ignored: "<reason>" }`.
+
+   **Check:**
+   - every quote occurs in `source.md`, whitespace normalised;
+   - every non-blank line is covered or ignored with a reason;
+   - every item is covered by some line;
+   - every process names its items, and every lifecycle names an `entity` item.
+
+3. **Analyse**, four children in parallel, each with its own small FSM (agent, check, revise). Each reads `source.md`, `model/inventory.json` and `model/answers.json` (empty before the first round). Each writes one file, holding the field `questions` (`{ id, about, question, options? }`) for what the source leaves open.
+   - **Cast** → `model/cast.json`. `roles` are `{ name, kind: person|agent|service, from: [item ids], starts?, outOfRun?, assumed? }`. A role is one job, never a person's name. Alternatives for one act share a role (`a / b`). The role that starts the run is marked. A role an end hands to is `outOfRun`.
+
+     Check: every `actor` item belongs to some role, and exactly one role `starts`.
+   - **Data** → `model/data.json`. `parameters` (`{ name, type, from }`), `variables` and `files` (`{ name | path, producedBy, usedBy }`, by step item id).
+
+     Check: everything used is produced or is a parameter, and everything produced is used or is a result of the run.
+   - **Outside** → `model/outside.json`. `systems` are `{ name, from, actions: [{ name, writes }], capabilities, fake }`: what the run reads or changes outside itself, what each can do (learned before the first write), and how a test fakes it.
+
+     Check: every `system` item has an entry, and every writing action names its step.
+   - **States** → `model/states.json`. `states` are `{ id, process, from: [item ids], kind: person|agent|code|decision|wait|rest|perItem|parallel, role, description, holds, outcome }`. `holds` is `{ label, facts: [...] }`: the entity's stage and its observable characteristics while in the state (`rest`: a lifecycle state the entity stays in until an event); `outcome` is what the state's work leaves true (empty for `rest`). `ends` are `{ name, from, requires }`, and `loops` are `{ from, back, bound, item }`. An outcome is a fact a trigger can check in a file or variable, true on every route in. An end is named for its result, and results the caller acts on differently are different ends.
+
+     Check: every `step`, `decision` and `wait` item has a state; every `end` item has an end; every `loop` item has a loop with a bound; every non-code state has a role; every state has `holds` with a label, and no two states in sequence have the same `holds`.
+
+   The join waits for all four. A child that fails ends the run `childFailed`.
+
+4. **Gaps** (code). Merge the four files into `model/model.json` and detect what is missing. Each gap becomes a question, added to those the children asked:
+   - a state with no role, or a role with no state;
+   - a decision with fewer than two ways out, or with no condition it reads;
+   - a loop with no bound;
+   - an end the source names that no state reaches, or a state with no way to an end;
+   - a file or variable used and never produced;
+   - an outside write with no state;
+   - a person's step with no answer for a decline;
+   - two sentences deciding one case differently (`rule` items the States child marked `conflicts`).
+
+   Questions already answered in `model/answers.json` are dropped. **Done** when `model/questions.json` lists the open questions, each with the item it concerns.
+
+5. **Clarify**, while questions are open and fewer than two rounds have run:
+   - `answerer` `agent`: an **Owner** agent answers each question from the source and `ownerNotes`. Where neither settles it, it answers `assume: <the choice it recommends>`, with the reason.
+   - `answerer` `person`: a form addressed to the owner shows the questions; the owner answers or declines each.
+
+   Answers are appended to `model/answers.json`, and the run goes back to **Analyse** with them. With no question open, or after two rounds, the run goes on. Answers marked `assume` are listed in `RESULT.md`.
+
+6. **Events.** For each state, its events as **observable facts**: `{ state, event, fact, observedOn, measure?, sender, to }`, in `model/events.json`. The fact is what triggers the change, checked where it is observed, never on how the work went:
+   - `observedOn`: `entity` (a signature now on page one), `clock` (30 days since publication), `measure` (an age of 20 or more), `actor` (a person's answer) or `system` (an outside reply);
+   - `measure`: for a clock or a measure, what is measured, from when, and the threshold (`{ of: "time since publication", threshold: "30 days" }`). The sender is a Cast role or `(check)`, `(decision)`, `(handler)`, `(join)` or `(clock)`. A person's step has its answer, its decline and any send-back. An agent's step has its success, its `revise` (the output failed its check) and `failed`. The engine's own failures, `failed`, `childFailed` and `timedOut`, carry no domain wording.
+
+   **Check:**
+   - no fact joins two facts with " or ", or with " and " before a second verb;
+   - a non-person sender's fact never starts with a role;
+   - every state has a way out, and every event's `to` is another state or an end;
+   - a `clock` or `measure` event names what it measures and its threshold, and its sender is `(clock)` or `(check)`;
+   - every end is reached by some event.
+
+7. **Chart.** Write `out/processes/<Name>/process.fsm.json` and `process.json` from the model: one process per composite (a per-item step, a reused group), transitions in the source's order, loops with their bounds, every end. Run `fsmCli validate out/processes` and keep its output in `out/logs/validate.txt`.
+
+   **Check:** the output reports only P1 and A3, the missing triggers and prompts the next stage writes.
+
+8. **Build**, two children in parallel:
+   - **Code**: triggers, handlers, prompts and scripted stand-ins for every state, under `out/processes/`. Done when `fsmCli validate` prints `valid:` with no warnings; its output goes to `out/logs/validate.txt`.
+   - **Paths**: `out/paths/*.json` and `out/fixtures/`, giving every end a path; every loop a path that loops twice, one reaching its bound and one leaving normally after a round; and every person's decline on some path. Done when each end and loop of the model has a path naming it.
+
+9. **Verify.** Run `checkScript out` and keep its summary in `out/logs/check/summary.txt`. A failing path goes back to the stage at fault: a wrong route or end to **Chart**, a code error to **Build**'s Code child, a wrong check to its Paths child. At most three rounds.
+
+   **Check:** every path prints PASS, with no `AMBIGUOUS` line and no lint line. After the third round the run goes on to Report and ends `unverified`.
+
+10. **Report.** Write `out/MAPPING.md` (stage rows with the source's quotes, `Cast`, `Goals`) and `out/RESULT.md` from the model and the check's summary, then copy `out/` to `target`.
+
+    **Check:** both files exist, and every end and loop of the model is named in `MAPPING.md`.
+
+## Ends
+
+- `formalized`: every path passed and the result is exported.
+- `unverified`: Verify's rounds ran out; the result is exported, and `RESULT.md` names the failing paths.
+- `checkFailed`: a stage's check failed three times; the run names the stage and its last reason.
+- `childFailed`, `failed`, `timedOut`: the engine's own failures.
+
+## Prompts
+
+Each agent stage's prompt holds only the rules that stage needs, taken from the skill's `SKILL.md` and `reference/*.md`, and the JSON shape it writes. No prompt holds the whole skill. The rules each stage takes:
+
+| stage | rules |
+|---|---|
+| Cast | SKILL step 1's Cast; people.md roles |
+| States | SKILL step 2; chart.md outcomes and ends; agents.md's agent-skill paragraph |
+| Events | chart.md events, "an event is one fact"; people.md declines; agents.md bounded checks |
+| Chart | the engine rules; chart.md; children.md; waits.md; shapes.md |
+| Code | code.md; agents.md stand-ins and prompts; outside.md fakes |
+| Paths | testing.md; each branch file's Paths section |
+
+Agent stages declare `Read`, `Write` and `read_data`, and `Bash` where they run `fsmCli` or `checkScript`.
+
+## How it is tested
+
+- **Scripted paths** run Formalize on a short sample source with stand-ins, through every end, the question loop twice, a check's bound, and Verify sending back to Build.
+- **The real comparison** runs Formalize with the real agent on scenarios s1 and s3, through the engine CLI (`start`, `inspect`, `answer` with `--agent claude`), with `answerer: person` and no `ownerNotes`.
+  - The Clarify form is answered by an **expert**: a separate agent with a fresh context, outside the run. It reads only the source and the form's questions, and answers as the process's owner would: `fact` where the text or common practice settles a question, `assume` with its reason otherwise.
+  - Its answers are recorded with the run. Each export is scored by the evaluator of `evals/criteria.md`, against the skill's sessions of iterations 16 and 17 on the same scenarios: score, wall time, agent calls, and questions asked and how they were settled.

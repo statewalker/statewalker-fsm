@@ -1,0 +1,68 @@
+# RESULT (Formalize)
+
+Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`: a root process `Formalize` and six children (`Cast`, `Data`, `Outside`, `States`, `Code`, `Paths`), each agent stage followed by a code check that sends the work back with `facts.reason` and ends `checkFailed` on the third failure. `MAPPING.md` maps each stage of DESIGN.md; `LOG.md` holds every action.
+
+## Check
+
+`cli validate processes`: `valid: Cast, Code, Data, Formalize, Outside, Paths, States`, no warning. `check.sh .` (scripted stand-ins, `logs/check/summary.txt`):
+
+```
+validate: ok; build: ok
+PASS       cast-bound (checkFailed)
+PASS       child-fails (childFailed)
+PASS       formalized (formalized)
+PASS       inventory-bound (checkFailed)
+PASS       missing-source (failed)
+PASS       paths-bound (checkFailed)
+PASS       person-declines (formalized)
+PASS       person (formalized)
+PASS       two-rounds (formalized)
+PASS       unverified (unverified)
+PASS       verify-sendback (formalized)
+```
+
+No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. Counts: 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
+
+## Paths
+
+| path | source (fixture) | end | what it shows |
+| --- | --- | --- | --- |
+| `formalized` | `sample.md` | `formalized` | one question round by the Owner agent, Events revised once (a fact joining two facts), every stage once |
+| `two-rounds` | `two-rounds.md` | `formalized` | the questions loop twice (a new role, then its state's missing decline), then settles at the two-round bound |
+| `person` | `sample.md`, `answerer: person` | `formalized` | the form's message (id, item, the source's quote, the default), answered as `[{ id, answer, kind }]`; `by: expert`, `kind: fact` in answers.json and RESULT.md |
+| `person-declines` | `sample.md`, `answerer: person` | `formalized` | an unusable answer re-asks; the decline assumes for all (`kind: assume`, `by: expert`) |
+| `missing-source` | `missing.md` | `failed` | Intake cannot read the source |
+| `inventory-bound` | `quoted.md` | `checkFailed` | Inventory's check fails three times (typographic quotes copied as straight ones) |
+| `cast-bound` | `anyone.md` | `checkFailed` | a child's bound: Cast keeps two starting roles; the join names it and its reason (`failures/cast.md`) |
+| `child-fails` | `unreadable.md` | `childFailed` | the States child's agent fails |
+| `verify-sendback` | `sendback.md` | `formalized` | Verify sends back to Code once (Code twice, Paths once) |
+| `unverified` | `offline.md` | `unverified` | Verify faults chart, paths, code; the rounds run out; Report still runs |
+| `paths-bound` | `expires.md` | `checkFailed` | the Paths child's CheckPaths bound (the clock's end `expired` never gets a path) |
+| `real-s1`, `real-s3` | the s1 and s3 `source.md` | `formalized` (expected) | for the real agent only; dry runs below |
+
+The sample source (`processes/Formalize/scripted/sources.json`, written to `$FIXTURES/sources/` by `fixtures/setup.sh`) is a leave request: the request's lifecycle (pending, signed by the lead, approved, booked; expired when nobody reviews it within two days) driven by a two-step approval workflow (lead, then head), with one agent step (a coverage note) and one send-back. Each variant adds one line that its stand-ins key on.
+
+## Real paths (step 5b)
+
+`real-s1.json` and `real-s3.json`: `answerer: person` (the questions go to an expert agent outside the run, through the Clarify form, driven with `cli start`/`inspect`/`answer`); plain start parameters in `real-s1.params.json` and `real-s3.params.json`. Their `answers` decline the form twice, so an unattended `check.sh <work> claude real-s1` assumes for all. Checks: the route through every stage, `model/inventory.json` holding `processes`, `model/events.json` holding `observedOn`, `model/answers.json` an expert's answer, `out/MAPPING.md` with `## Cast` and `## Goals`, `out/logs/check/summary.txt` with `PASS`, `out/logs/mapping.txt` `MAPPING.md: ok`, `verified: true`.
+
+Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). The stand-ins cannot read host files, so for a source outside their table Intake plays the sample: the dry run proves the wiring and the parameters, not the real sources' content. By hand, in a fresh copy of the skill's example: Intake's `cp`/`cmp`, Chart's and Code's `cli validate out/processes`, Verify's `check.sh out` (23 s, all PASS), Report's `check.sh --mapping out` and export `cp -R out/. <target>`, each once. Not run with the real agent (as asked).
+
+## Departures from DESIGN.md
+
+- **Intake and Report are agent states** (Bash `cp`), not code: handlers run in an isolate with no host files.
+- **Files cross to and from the build children as maps**: a `files` parameter down, a shared `build/<kind>.json` up, each agent returning `written`; `Assemble` writes them back into `out/`.
+- **The States shape gains `next: [{ when, to }]`, `reads` and `conflicts`**: Gaps needs routes and a decision's condition, which DESIGN's shape lacks.
+- **`holds` is `{ label, facts }`, events carry `observedOn` and `measure`** (DESIGN's "States are facts", as refined); the States check requires a label and no two states in sequence with the same `holds`, the Events check `observedOn` and, for a clock or a measure, what it measures, its threshold and a `(clock)`/`(check)` sender.
+- **The Clarify form's answer is JSON text in one string field** (`answers`), because the engine's answer schemas are flat (string, number, integer, boolean): `[{ "id", "answer", "kind": "fact" | "assume" }]`. An id left out is `assume` with the formalizer's recommended choice; a decline assumes for all and goes on to Record (DESIGN: "answers or declines each").
+- **Each answer records `kind` and `by`** (`expert` from the form, `owner agent` otherwise); Report's check requires every answer in RESULT.md.
+- **Chart's check** accepts only P1 and A3 on the first visit, the code-owned codes once code exists (a revisit from Verify).
+- **Verify leaves the lint lines on `MAPPING.md`** to Report, which writes it and must reach `MAPPING.md: ok`.
+- **The Paths child's check is a code leaf** (`CheckPaths`, handler plus trigger): it reads path files at computed paths, which a trigger cannot watch.
+- **Rewritten outputs of the build children are optional**: the engine wants every required output changed on a state's first visit (src/core/instance.ts `checkOutputs`), and a later round is given the previous files.
+- **Agent timeouts are leaf `timeout`s** (Chart, Code, Verify 45m; the others 20m), so `timedOut` is an end; a child's `timedOut` goes to its `TimedOut` leaf, which fails it.
+
+## Assumptions and untested
+
+- Every scripted answer is a stand-in's (`Owner` assumes; `person` paths answer by script).
+- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's `revise`, `toChart` followed by a pass, and every real agent state. The real runs on s1 and s3 are the next step.

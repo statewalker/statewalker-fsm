@@ -1,0 +1,72 @@
+// Paths's handlers: the parent's files in as a map, the written files out as one shared JSON file.
+type Shared = { content: string; version: string };
+type Ctx = {
+  variables: Record<string, any>;
+  visit: number;
+  enteredReason?: string;
+  previousReason?: string;
+  files: { read(p: string): Promise<string | undefined>; write(p: string, c: string): Promise<void> };
+  shared: { read(p: string): Promise<Shared | undefined>; write(p: string, c: string, o?: { version?: string }): Promise<string> };
+};
+// Read first: an existing shared file is overwritten only with its current version.
+async function share(ctx: Ctx, path: string, text: string) {
+  const old = await ctx.shared.read(path);
+  if (old?.content !== text) await ctx.shared.write(path, text, old ? { version: old.version } : undefined);
+}
+
+export async function Prepare(ctx: Ctx) {
+  const files: Record<string, string> = ctx.variables.files ?? {};
+  for (const [p, t] of Object.entries(files)) await ctx.files.write(p, String(t));
+  ctx.variables.given = Object.keys(files);
+}
+export async function Publish(ctx: Ctx) {
+  const files: Record<string, string> = {};
+  for (const p of Array.isArray(ctx.variables.written) ? ctx.variables.written : []) {
+    const t = await ctx.files.read(String(p));
+    if (t !== undefined) files[String(p)] = t;
+  }
+  await share(ctx, "build/paths.json", JSON.stringify({ round: ctx.variables.round, files }));
+  ctx.variables.published = "build/paths.json@" + ctx.variables.round;
+}
+export async function Stopped(ctx: Ctx) {
+  const reason = ctx.enteredReason ?? ctx.previousReason ?? "the check failed three times";
+  await share(ctx, "failures/paths.md", reason);
+  ctx.variables.stopped = reason;
+}
+
+// The paths' check reads files at computed paths, so a handler gathers the problems the trigger judges.
+export async function CheckPaths(ctx: Ctx) {
+  const parse = (t: string | undefined): any => {
+    try {
+      return t?.trim() ? JSON.parse(t) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+  const problems: string[] = [];
+  const model = parse(await ctx.files.read("model/model.json")) ?? {};
+  const index = parse(await ctx.files.read("model/paths.json"));
+  const written = list(ctx.variables.written).map(String);
+  if (!index || !Array.isArray(index.paths)) problems.push("model/paths.json is not { paths: [{ file, expect, covers }] }");
+  const paths = list(index?.paths);
+  const covers = new Set<string>();
+  for (const p of paths) {
+    const file = String(p?.file ?? "");
+    if (!/^out\/paths\/[^/]+\.json$/.test(file)) { problems.push(`path file "${file}" is not out/paths/<name>.json`); continue; }
+    if (!written.includes(file)) problems.push(`${file} is not in written`);
+    const body = parse(await ctx.files.read(file));
+    if (!body) { problems.push(`${file} is missing or not JSON`); continue; }
+    if (!body.process) problems.push(`${file} names no process`);
+    if (String(body.expect) !== String(p?.expect)) problems.push(`${file} expects "${body.expect}" but model/paths.json says "${p?.expect}"`);
+    covers.add(String(p?.expect));
+    for (const c of list(p?.covers)) covers.add(String(c));
+  }
+  for (const e of list(model?.states?.ends)) if (!covers.has(String(e?.name))) problems.push(`no path ends on ${e?.name}`);
+  for (const l of list(model?.states?.loops)) {
+    const id = String(l?.item ?? `${l?.from}-${l?.back}`);
+    for (const how of ["twice", "bound", "exit"]) if (!covers.has(`loop:${id}:${how}`)) problems.push(`no path covers loop:${id}:${how}`);
+  }
+  for (const s of list(model?.states?.states)) if (s?.kind === "person" && !covers.has(`decline:${s.id}`)) problems.push(`no path covers decline:${s.id}`);
+  ctx.variables.pathProblems = problems;
+}

@@ -1,0 +1,187 @@
+{
+  "key": "Cast",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Find the roles of the source: who starts, acts, decides and receives.",
+  "outcome": "shared model/cast.json holds the cast analysis passing its check; or the check failed three times, shared failures/cast.md naming why; or the work failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "ListRoles"
+    ],
+    [
+      "ListRoles",
+      "listed",
+      "Publish"
+    ],
+    [
+      "ListRoles",
+      "revise",
+      "ListRoles"
+    ],
+    [
+      "ListRoles",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "ListRoles",
+      "failed",
+      ""
+    ],
+    [
+      "ListRoles",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's source, inventory and answers into this child's files.",
+      "outcome": "source.md, model/inventory.json and model/answers.json hold the parameters' texts.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "sourceText"
+          },
+          {
+            "name": "inventory"
+          },
+          {
+            "name": "answers"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "events": {
+        "prepared": "The handler wrote the child's input files."
+      }
+    },
+    {
+      "key": "ListRoles",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "20m",
+      "description": "Find the roles of the source: who starts, acts, decides and receives.",
+      "outcome": "model/cast.json lists roles {name, kind, from, starts?, outOfRun?, assumed?}, every actor item in some role, exactly one role starting the run, and questions {id, about, question, options?}.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model/cast.json"
+          }
+        ]
+      },
+      "events": {
+        "listed": "The formalizer's cast passed the check.",
+        "revise": "The check found the cast failing its check.",
+        "checkFailed": "The check found the cast failing a third time."
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared model/cast.json holds this round's result.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler copied the result to the shared data."
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "model/cast.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "round"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/cast.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": {
+        "checkFailed": "The handler recorded the check's last reason."
+      }
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": {
+        "failed": "The work ran out of time."
+      }
+    }
+  ]
+}
