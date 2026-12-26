@@ -1,0 +1,48 @@
+# Evaluation: i17 / s6-to-tickets-skill
+
+Total **23 / 24**, C9 **pass**. Rerun by the evaluator on two copies (`scratchpad/eval-i17/s6-to-tickets-skill/a`, `…/b`) with a frozen copy of the v19 scripts, `FSM_CLI` set.
+
+| Id | Score | Evidence |
+| --- | --- | --- |
+| C1 | 3 | `cli validate processes` → `valid: ToTickets`, no warning; `cli build processes --home <tmp>` → `ToTickets 7d6f2c58…`; check.sh `validate: ok; build: ok` on both copies. |
+| C2 | 3 | 11/11 scripted paths PASS on copy a and on copy b (`cancelled`, `draft-bound`, `github-native`, `github-partial`, `github-text`, `local-explore`, `local-revise`, `missing-reference`, `unconfigured`, `unsupported`, `wide-refactor`); no `AMBIGUOUS`; `check.sh --mapping` → `MAPPING.md: ok`. Every expected end and loop has a path: published (local and github), declined (`cancelled`), the draft send-back loop (`wide-refactor`) and its bound (`draft-bound`), agent failing (`missing-reference`), the quiz loop twice (`local-revise`, Draft 3, Quiz 5). The cycle rule specifically is caught in code but no path drives it (finding 1). |
+| C3 | 3 | MAPPING.md rows cover every sentence of the source (stages l.9–18, moved/left-out l.24–42, required contents l.48–59); chart matches. Narrowings (`unsupported`, GitHub only), the `cancelled` end, `unusable` re-ask and the layers reading are recorded in RESULT.md. The parent issue is never written: PublishIssues prompt "Do NOT close, edit or comment on the source issue", real path's log checks `!"op":"close"`, `!"op":"comment"`, `!…"number":12}` edit. Nothing invented beyond recorded assumptions. |
+| C4 | 3 | Quiz is an `asks` form addressed to `user`; Setup/Explored/Mode are data decisions; Gather/Explore/Draft/PublishIssues are prompts with stand-ins, tools listing `Write` where files are written (Draft writes only variables: `read_data`, `Read`); the tracker is reached by the agent through `gh -R`; publishing in dependency order is one actor's ordered work, reasoned at MAPPING.md:3 and :38. No waits in the source; none in the chart. |
+| C5 | 2 | Descriptions imperative; events one fact each, each naming its sender ("The ticket agent's tickets passed the check.", "The user declined the form.", "The handler wrote one file per ticket."); `failed` is not declared with domain wording. Gaps: the root outcome (process.fsm.json:27) says "a check failed three times", but PublishIssues fails on the second (`recheck` once, :557); its failure clause names "a reference or tracker it could not read" but Explore's `failed` (codebase missing) is not covered; Setup's outcome (:179) says unconfigured when the tracker "is missing", while github without `trackerRepo` also routes there. Goals section maps every fact to a state and role. |
+| C6 | 3 | triggers/to-tickets.ts: each trigger reads only its `watch` keys and returns one event; counters in triggers (`gatherTries`, `exploreTries`, `draftTries` reset on success, `publishTries`), bounds 3/3/3/2; PublishLocal writes fixed paths (idempotent); only `@statewalker/fsm.process/triggers` imported. Cycle/forward edge refused at l.86 (`b >= 1 && b < i + 1`). |
+| C7 | 3 | Copies a and b: identical `ended`, `route:`, `visits:`, `vars:` and `form` lines for all 11 paths (after normalising run ids and the copy's path); the written `.scratch/…` tickets and `published.md` byte-identical; no children in either. |
+| C8 | 3 | LOG.md: 3 direct validates (01 is the expected step-2 P1/A3 run, 03 had A2 warnings, 04 clean), 2 full check.sh runs both 11/11, 2 real runs (first failed on the session's own `vars` check, fixed in one edit), 15 minutes wall time. No dead end. |
+| C9 | pass | Evaluator's `check.sh a claude real-github`: `PASS real-github (published)`, all four agent states run by claude. |
+
+## Expectations
+
+- Sequence gather → optional explore → draft → quiz → publish: chart transitions; `local-explore` route `Setup:configured, Gather, Explored:explore, Explore, Draft:drafted, Quiz:approved, Mode:local, PublishLocal`. Met.
+- Quiz is a person-driven loop; feedback reaches the next draft; decline publishes nothing: `Quiz -changesAsked-> Draft` with `feedback` an input of Draft and the reason; `local-revise` pins the second round's form (`breakdown#5` contains "As asked again: Split the filter ticket…"); Draft's trigger refuses unchanged tickets after feedback (l.110); `cancelled` checks `!.scratch/…/01-….md`. Met.
+- Drafting is agent work with title, blocked by, delivers, criteria and the expand–migrate–contract sequence: Draft prompt and its check (l.94–102); `wide-refactor` sends back a contract not blocked by every migrate, then publishes 04 blocked by 02 and 03. Met.
+- Publishing branch on a start-given tracker; local files at `.scratch/<slug>/issues/<NN>-<slug>.md`; real tracker via an agent with tools: `Mode`, `PublishLocal` handler, `PublishIssues` with `Bash`. Met.
+- Dependency order: numbering check (l.80, l.86) plus issue numbers rising (l.154); plain ordered loop reasoned in MAPPING.md. Met.
+- A blocking cycle is caught: yes, a blocker that is not an earlier ticket is refused (l.86), so a cycle cannot pass. Not driven by any path (finding 1). Met in code.
+- Parent never changed: prompt + fake log checks on the real path; my rerun's log has `edit` only on the new #14–#17 (finding 2), none on #12. Met.
+- Ends published, declined, cycle sent back/failed, agent failing: all present.
+- Outside resources as start inputs, tools listed: `request`, `reference`, `repo`, `tracker`, `trackerRepo`; tools per agent state. Met.
+
+## Path checks
+
+Each path pins its difference: the two `published` local paths differ by `Explored:explore`/`skip`, visits and ticket files; `github-native`/`github-text` by `vars.edges` and `parent`; `unconfigured`/`unsupported` by `vars.status`/`todo`. `cancelled`'s and `unsupported`'s `vars.status` are implied by their end (only path to it): harmless, tells nothing. No vacuous `forms` check: `local-revise` pins each of five forms by what only that visit shows. `real-github` checks only the trigger-normalised `parentIssue`, files by the prompt's fixed headings and the fake's log: right.
+
+## C9: real agent
+
+Ended `published` on the expected route, no loop taken. `context.md` holds #12's body and both comments; `exploration.md` the glossary (with code names marked as such), both ADRs, and a prefactoring tied to ADR 0002 and dev-li's comment; five tickets (a tests-first prefactor, the read model, then three slices), issues #13–#17 labelled `ready-for-agent`, each a sub-issue of #12, a native `blocked_by` chain. Differences from the session's own run: five tickets instead of four, a linear chain. The agent created each issue with a `## Blocked by` section and then edited #14–#17 to remove it once the native links succeeded (the prompt fixes the body before the capability is known: finding 2).
+
+## Cast
+
+`MAPPING.md` Cast (l.95–103) names `user` (out of run, starts the run, answers the quiz), one `ticket agent` for every agent state (the agent-skill-is-one-role rule), `tracker` as an outside service, and `(check)`/`(handler)` senders; every event is assigned one sender. The chart's `roles` are roles only (`user`, `ticket agent`, `tracker`), never people; `Quiz`'s `addressee.roles` is `["user"]`, the role whose answer ends the state; event descriptions name the sender; `failed` carries no domain wording. No role of the source is missing (`/setup-matt-pocock-skills` is the user's act before the run, the `unconfigured` end's `todo`). The cast rules cost the session nothing visible: no FRICTION line about them, and the Cast was written with the rest of MAPPING.md in one step (LOG 01:37:44).
+
+## Findings
+
+1. **skill, medium** (agents.md, Paths): one wrong-once path per check let the Draft check's five binding rules share one path; the cycle rule the expectations name is never driven, and RESULT.md's check table does not list it as untested. Fix: "A check holding several rules the source states separately: one wrong-once path per rule a later step or outside effect depends on (one path may break several, its reason naming each), or list the untested rules in RESULT.md."
+2. **skill, medium** (outside.md, capability bullet): the prompt writes each body before learning whether native links exist, so the real agent wrote four issues twice (create, then edit). Fix: "learn the capability before the first write (a start parameter, or a read-only probe run first), so each record is written once."
+3. **skill, low** (testing.md, vars): FRICTION 01:43:57, "agents.md says no vars of the stand-in's values … only in the real-agent section, while testing.md presents vars without that caveat"; cost one real run. Fix: add the caveat to testing.md's `vars` bullet.
+4. **skill, low** (SKILL.md step 3): the root outcome's "three times" and its list of failure causes were not checked against each state's bound and each `failed` route; the step-3 re-read "changed nothing". Fix: ask the re-read to compare the root outcome's counts and causes with each bound and each resource leading to `failed`.
+5. **skill, low**: the known `check.sh --mapping` "no path file" defect at step 3 (FRICTION 01:38:31; cost small, not docked) and SKILL.md step 6's `summary-claude[-<path>]` name (FRICTION). Fix: skip the path-file check before `paths/` exists; name the file `summary-claude-<path>.txt`.
+6. **skill, low** (people.md, Paths): FRICTION "silent on how a person-in-the-loop repeat … meets a writer check that refuses unchanged output after feedback". Fix: point from people.md's repeated-round rule to agents.md's "as asked again" stand-in rule.
