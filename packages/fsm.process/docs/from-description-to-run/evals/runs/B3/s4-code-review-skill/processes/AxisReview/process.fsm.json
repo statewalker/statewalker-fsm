@@ -1,0 +1,374 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff on one axis alone, reporting what that axis asks for.",
+  "outcome": "The run's shared data holds the axis's report, reviews/<axis>.md, with its number of findings with its worst issue in reviews/<axis>.txt.",
+  "roles": [
+    "standards reviewer",
+    "spec reviewer"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "constants": {
+    "smells": [
+      "Mysterious Name",
+      "Duplicated Code",
+      "Feature Envy",
+      "Data Clumps",
+      "Primitive Obsession",
+      "Repeated Switches",
+      "Shotgun Surgery",
+      "Divergent Change",
+      "Speculative Generality",
+      "Message Chains",
+      "Middle Man",
+      "Refused Bequest"
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "findings",
+        "description": "The axis's findings, each { title, kind, basis, where, detail, hunk }; empty when there is none."
+      },
+      {
+        "name": "worst",
+        "description": "The place of the axis's worst issue in findings, counted from 1; 0 when there is no finding."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PickAxis"
+    ],
+    [
+      "PickAxis",
+      "standardsAxis",
+      "ReviewStandards"
+    ],
+    [
+      "PickAxis",
+      "specAxis",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewStandards",
+      "standardsReviewed",
+      "PublishReport"
+    ],
+    [
+      "ReviewStandards",
+      "revise",
+      "ReviewStandards"
+    ],
+    [
+      "ReviewStandards",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReviewStandards",
+      "failed",
+      ""
+    ],
+    [
+      "ReviewSpec",
+      "specReviewed",
+      "PublishReport"
+    ],
+    [
+      "ReviewSpec",
+      "revise",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewSpec",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReviewSpec",
+      "failed",
+      ""
+    ],
+    [
+      "PublishReport",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Send the review to the sub-agent of its axis.",
+      "outcome": "The axis parameter reads spec or standards.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "axis",
+            "description": "The axis this review covers."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "specAxis",
+          "description": "The decision read the axis as spec.",
+          "when": "params.axis == \"spec\""
+        },
+        {
+          "event": "standardsAxis",
+          "description": "The decision read the axis as standards.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff against the repository's documented standards, then against the smell baseline.",
+      "outcome": "findings lists every breach of a documented standard, citing its file with the rule, then every baseline smell, named with its hunk quoted; kind tells hard violations from judgement calls, a smell never being a hard violation; worst is the place of the worst one.",
+      "roles": [
+        "standards reviewer"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The absolute path of the git repository under review."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The diff command, captured once: git diff <fixed point>...HEAD in the repository (three dots: against the merge-base)."
+          },
+          {
+            "name": "commits",
+            "description": "The commits since the fixed point, one line each, as git log <fixed point>..HEAD --oneline prints them."
+          },
+          {
+            "name": "standards",
+            "description": "The repository's files that document how code should be written, as paths relative to the repository."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The axis's findings, each { title, kind, basis, where, detail, hunk }; empty when there is none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "basis": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "where": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "detail": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hunk": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "kind",
+                  "basis",
+                  "where",
+                  "detail",
+                  "hunk"
+                ]
+              }
+            }
+          },
+          {
+            "name": "worst",
+            "description": "The place of the axis's worst issue in findings, counted from 1; 0 when there is no finding.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "standardsReviewed",
+          "description": "The standards reviewer's findings passed the check.",
+          "when": "outputs.findings.all(f, f.kind == \"smell\" ? (f.basis in constants.smells && f.title.startsWith(\"possible \") && trim(f.hunk) != \"\") : (f.kind in [\"violation\", \"judgement\"] && params.standards.exists(s, f.basis.contains(s)))) && (size(outputs.findings) == 0 ? outputs.worst == 0 : outputs.worst >= 1 && outputs.worst <= size(outputs.findings)) && outputs.findings.all(f, !f.title.contains(\"\\n\"))",
+          "message": "Check: each finding is a smell (kind \"smell\", basis the smell's name exactly as in the baseline, title starting \"possible \", hunk quoting the diff) or a breach of a documented standard (kind \"violation\" or \"judgement\", basis naming a file of standards, written as there, with the rule). worst must be the place (from 1) of the worst finding, 0 when findings is empty; each title stays on one line."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review the diff against the originating spec.",
+      "outcome": "findings lists the requirements missing or partial, the behaviour nobody asked for, the requirements that look implemented wrongly, each quoting its spec line; worst is the place of the worst one.",
+      "roles": [
+        "spec reviewer"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The absolute path of the git repository under review."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The diff command, captured once: git diff <fixed point>...HEAD in the repository (three dots: against the merge-base)."
+          },
+          {
+            "name": "commits",
+            "description": "The commits since the fixed point, one line each, as git log <fixed point>..HEAD --oneline prints them."
+          },
+          {
+            "name": "specSource",
+            "description": "Where the spec was found."
+          },
+          {
+            "name": "spec",
+            "description": "The spec's text."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The axis's findings, each { title, kind, basis, where, detail, hunk }; empty when there is none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "basis": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "where": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "detail": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hunk": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "kind",
+                  "basis",
+                  "where",
+                  "detail",
+                  "hunk"
+                ]
+              }
+            }
+          },
+          {
+            "name": "worst",
+            "description": "The place of the axis's worst issue in findings, counted from 1; 0 when there is no finding.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "specReviewed",
+          "description": "The spec reviewer's findings passed the check.",
+          "when": "outputs.findings.all(f, f.kind in [\"missing\", \"scope creep\", \"wrong\"] && containsLoose(params.spec, f.basis)) && (size(outputs.findings) == 0 ? outputs.worst == 0 : outputs.worst >= 1 && outputs.worst <= size(outputs.findings)) && outputs.findings.all(f, !f.title.contains(\"\\n\"))",
+          "message": "Check: each finding has kind \"missing\", \"scope creep\" or \"wrong\", and basis quotes one unbroken passage of the spec, word for word. worst must be the place (from 1) of the worst finding, 0 when findings is empty; each title stays on one line."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PublishReport",
+      "description": "Write the axis's report from the sub-agent's findings, unchanged, for the parent to aggregate.",
+      "outcome": "reviews/<axis>.md holds every finding, reviews/<axis>.txt their number with the worst issue's title.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The axis's findings, each { title, kind, basis, where, detail, hunk }; empty when there is none."
+          },
+          {
+            "name": "worst",
+            "description": "The place of the axis's worst issue in findings, counted from 1; 0 when there is no finding."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"reviews/\" + params.axis + \".md\"",
+          "shared": true,
+          "content": "size(vars.findings) == 0 ? \"No findings.\\n\" : join(vars.findings.map(f, \"- **\" + f.title + \"** (\" + f.kind + \"), \" + f.where + \"\\n  - \" + (params.axis == \"spec\" ? \"Spec line: \" : f.kind == \"smell\" ? \"Smell: \" : \"Standard: \") + join(lines(f.basis), \" \") + \"\\n  - \" + join(lines(f.detail), \" \") + (trim(f.hunk) == \"\" ? \"\" : \"\\n\\n    ````diff\\n    \" + join(lines(f.hunk), \"\\n    \") + \"\\n    ````\") + \"\\n\"), \"\\n\")"
+        },
+        {
+          "path": "\"reviews/\" + params.axis + \".txt\"",
+          "shared": true,
+          "content": "string(size(vars.findings)) + (size(vars.findings) == 1 ? \" finding\" : \" findings\") + (vars.worst == 0 ? \"\" : \", worst: \" + vars.findings[int(vars.worst) - 1].title)"
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The handler wrote the axis's report.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
