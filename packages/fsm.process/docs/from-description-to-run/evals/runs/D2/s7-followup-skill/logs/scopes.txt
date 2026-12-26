@@ -1,0 +1,154 @@
+process Followup
+cell                  scope                 readers                                                    writers
+file checkpoint.md    Followup              DraftCheckpoint,DraftNote,PostCheckpoint,Report            DraftCheckpoint
+file handoff-note.md  Followup              CommitNote,DraftNote                                       DraftNote
+file lane-brief.md    Followup              BriefLanes,RunLanes                                        BriefLanes
+file report.md        local Report          -                                                          Report
+file results.md       Followup              DraftCheckpoint,DraftNote,Report                           Gather
+file set-aside.md     Followup              Collect,Gather                                             Collect
+var checkpointUrl     local PostCheckpoint  -                                                          PostCheckpoint
+var humanMark         local MarkTicket      -                                                          MarkTicket
+var lanePlans         Followup              RunLanes                                                   BriefLanes
+var lanes             Followup              BriefLanes,Gather,Prepare,RunLanes                         Collect
+var noteCommentUrl    local CommitNote      -                                                          CommitNote
+var noteCommit        local CommitNote      -                                                          CommitNote
+var repositories      Followup              BriefLanes                                                 Prepare
+var rootTicket        Followup              AnyWaiting,CommitNote,MarkTicket,PostCheckpoint,RootNamed  Collect
+var waiting           Followup              AnyWaiting,Finish,MarkTicket,Report                        DraftCheckpoint
+imports: parameters request, projectRoot, reposDir, sessionBranch; shared lanes/*.md
+exports: ends checkFailed, failed, childFailed, waitingOnHuman, resolved
+Followup: shares checkpoint.md, handoff-note.md, lane-brief.md, results.md, set-aside.md, lanePlans, lanes, repositories, rootTicket, waiting; reads from outside -; writes up -
+flow DraftCheckpoint -> DraftNote: file checkpoint.md
+flow DraftCheckpoint -> PostCheckpoint: file checkpoint.md
+flow DraftCheckpoint -> Report: file checkpoint.md
+flow DraftNote -> CommitNote: file handoff-note.md
+flow BriefLanes -> RunLanes: file lane-brief.md
+flow Gather -> DraftCheckpoint: file results.md
+flow Gather -> DraftNote: file results.md
+flow Gather -> Report: file results.md
+flow Collect -> Gather: file set-aside.md
+flow BriefLanes -> RunLanes: variable lanePlans
+flow Collect -> BriefLanes: variable lanes
+flow Collect -> Gather: variable lanes
+flow Collect -> Prepare: variable lanes
+flow Collect -> RunLanes: variable lanes
+flow Prepare -> BriefLanes: variable repositories
+flow Collect -> AnyWaiting: variable rootTicket
+flow Collect -> CommitNote: variable rootTicket
+flow Collect -> MarkTicket: variable rootTicket
+flow Collect -> PostCheckpoint: variable rootTicket
+flow Collect -> RootNamed: variable rootTicket
+flow DraftCheckpoint -> AnyWaiting: variable waiting
+flow DraftCheckpoint -> Finish: variable waiting
+flow DraftCheckpoint -> MarkTicket: variable waiting
+flow DraftCheckpoint -> Report: variable waiting
+
+process Gate
+cell              scope         readers                                        writers
+file findings.md  Gate          Judge,Review                                   Review
+file verdict.md   Gate          FixCritical,FixForMerge,Judge,Pass,RecordHeld  Judge
+var head          Gate          Pass,Review                                    FixCritical,FixForMerge,Review
+var humanSteps    Gate          RecordHeld                                     Hold
+var reviewedSha   local Review  Review                                         Review
+var verifyRounds  local Judge   Judge                                          Judge
+imports: parameters key, repo, pr, headSha, ticket, risk, checkout, projectRoot, laneBrief
+exports: shared gate/*.md (by key); ends checkFailed, failed, passed, held
+Gate: shares findings.md, verdict.md, head, humanSteps; reads from outside -; writes up -
+flow Review -> Judge: file findings.md
+flow Judge -> FixCritical: file verdict.md
+flow Judge -> FixForMerge: file verdict.md
+flow Judge -> Pass: file verdict.md
+flow Judge -> RecordHeld: file verdict.md
+flow FixCritical -> Pass: variable head
+flow FixCritical -> Review: variable head
+flow FixForMerge -> Pass: variable head
+flow FixForMerge -> Review: variable head
+flow Review -> Pass: variable head
+flow Hold -> RecordHeld: variable humanSteps
+
+process Lane
+cell                 scope        readers                                                                       writers
+file gate-record.md  Lane         Merge,MergeVersion                                                            TakeRecord,TakeVersionRecord
+file lane.md         Lane         -                                                                             Open,RecordMerge
+var branch           Lane         AskBranch,Work                                                                AskBranch,Open
+var filed            Lane         GateIssue                                                                     Work
+var filedAll         Lane         GateIssue,HandBack                                                            GateIssue,Open
+var gateKeys         Lane         GateIssue,HandBack                                                            GateIssue,Open
+var headSha          Lane         GateIssue                                                                     Work
+var issue            Lane         GateIssue,Merge,RecordMerge,Work                                              NextIssue,Open
+var issueState       local Merge  -                                                                             Merge
+var mergeCommit      Lane         RecordMerge                                                                   Merge
+var missingPackages  Lane         AskTrust                                                                      ConfirmPublish
+var newPackages      Lane         AskFirstPublish,FirstPublish                                                  FindVersion
+var position         Lane         NextIssue,RestLeft                                                            NextIssue,Open
+var pr               Lane         AskBranch,GateIssue,Merge,RecordMerge,TakeRecord                              Work
+var published        Lane         HandBack                                                                      ConfirmPublish
+var releaseWait      Lane         HandBack                                                                      AskFirstPublish,AskTrust
+var risk             Lane         GateIssue                                                                     Work
+var rows             Lane         AskBranch,GateIssue,HandBack,RecordMerge                                      AskBranch,GateIssue,Open,RecordMerge
+var versionCommit    Lane         ConfirmPublish                                                                MergeVersion
+var versionPr        Lane         AskFirstPublish,AskTrust,GateVersion,HandBack,MergeVersion,TakeVersionRecord  FindVersion
+var versionSha       Lane         GateVersion                                                                   FindVersion
+imports: parameters repo, checkout, sessionBranch, issues, notes, release, laneBrief, projectRoot; shared gate/*-*.md, gate/*.md
+exports: shared lanes/*.md (by repo); ends checkFailed, failed, childFailed, handedBack
+Lane: shares gate-record.md, lane.md, branch, filed, filedAll, gateKeys, headSha, issue, mergeCommit, missingPackages, newPackages, position, pr, published, releaseWait, risk, rows, versionCommit, versionPr, versionSha; reads from outside -; writes up -
+flow TakeRecord -> Merge: file gate-record.md
+flow TakeRecord -> MergeVersion: file gate-record.md
+flow TakeVersionRecord -> Merge: file gate-record.md
+flow TakeVersionRecord -> MergeVersion: file gate-record.md
+flow AskBranch -> Work: variable branch
+flow Open -> AskBranch: variable branch
+flow Open -> Work: variable branch
+flow Work -> GateIssue: variable filed
+flow GateIssue -> HandBack: variable filedAll
+flow Open -> GateIssue: variable filedAll
+flow Open -> HandBack: variable filedAll
+flow GateIssue -> HandBack: variable gateKeys
+flow Open -> GateIssue: variable gateKeys
+flow Open -> HandBack: variable gateKeys
+flow Work -> GateIssue: variable headSha
+flow NextIssue -> GateIssue: variable issue
+flow NextIssue -> Merge: variable issue
+flow NextIssue -> RecordMerge: variable issue
+flow NextIssue -> Work: variable issue
+flow Open -> GateIssue: variable issue
+flow Open -> Merge: variable issue
+flow Open -> RecordMerge: variable issue
+flow Open -> Work: variable issue
+flow Merge -> RecordMerge: variable mergeCommit
+flow ConfirmPublish -> AskTrust: variable missingPackages
+flow FindVersion -> AskFirstPublish: variable newPackages
+flow FindVersion -> FirstPublish: variable newPackages
+flow NextIssue -> RestLeft: variable position
+flow Open -> NextIssue: variable position
+flow Open -> RestLeft: variable position
+flow Work -> AskBranch: variable pr
+flow Work -> GateIssue: variable pr
+flow Work -> Merge: variable pr
+flow Work -> RecordMerge: variable pr
+flow Work -> TakeRecord: variable pr
+flow ConfirmPublish -> HandBack: variable published
+flow AskFirstPublish -> HandBack: variable releaseWait
+flow AskTrust -> HandBack: variable releaseWait
+flow Work -> GateIssue: variable risk
+flow AskBranch -> GateIssue: variable rows
+flow AskBranch -> HandBack: variable rows
+flow AskBranch -> RecordMerge: variable rows
+flow GateIssue -> AskBranch: variable rows
+flow GateIssue -> HandBack: variable rows
+flow GateIssue -> RecordMerge: variable rows
+flow Open -> AskBranch: variable rows
+flow Open -> GateIssue: variable rows
+flow Open -> HandBack: variable rows
+flow Open -> RecordMerge: variable rows
+flow RecordMerge -> AskBranch: variable rows
+flow RecordMerge -> GateIssue: variable rows
+flow RecordMerge -> HandBack: variable rows
+flow MergeVersion -> ConfirmPublish: variable versionCommit
+flow FindVersion -> AskFirstPublish: variable versionPr
+flow FindVersion -> AskTrust: variable versionPr
+flow FindVersion -> GateVersion: variable versionPr
+flow FindVersion -> HandBack: variable versionPr
+flow FindVersion -> MergeVersion: variable versionPr
+flow FindVersion -> TakeVersionRecord: variable versionPr
+flow FindVersion -> GateVersion: variable versionSha

@@ -1,0 +1,34 @@
+process TicketFile
+cell  scope  readers  writers
+imports: parameters number, title, whatToBuild, criteria, blockedBy, featureSlug, status
+exports: shared .scratch/*/issues/*-*.md (by featureSlug, number, title); ends written
+
+process ToTickets
+cell              scope                readers                                writers
+file codebase.md  ToTickets            Draft,Explore                          Explore,KeepNotes
+file setup.md     local TellSetup      -                                      TellSetup
+file source.md    ToTickets            Draft,Explore,Fetch                    Fetch,TakeConversation
+var featureSlug   ToTickets            WriteTickets                           Draft
+var fetchNote     local Fetch          -                                      Fetch
+var issues        local PublishIssues  -                                      PublishIssues
+var parentIssue   ToTickets            PublishIssues                          Fetch
+var publishNote   local PublishIssues  -                                      PublishIssues
+var quizNotes     ToTickets            Draft                                  Quiz
+var tickets       ToTickets            Draft,PublishIssues,Quiz,WriteTickets  Draft
+imports: parameters request, reference, tracker, trackerRepo, triageLabel, codebaseNotes, repository
+exports: ends setupNeeded, referenceNotFound, checkFailed, failed, cancelled, published, childFailed, publishFailed
+ToTickets: shares codebase.md, source.md, featureSlug, parentIssue, quizNotes, tickets; reads from outside -; writes up -
+flow Explore -> Draft: file codebase.md
+flow KeepNotes -> Draft: file codebase.md
+flow KeepNotes -> Explore: file codebase.md
+flow Fetch -> Draft: file source.md
+flow Fetch -> Explore: file source.md
+flow TakeConversation -> Draft: file source.md
+flow TakeConversation -> Explore: file source.md
+flow TakeConversation -> Fetch: file source.md
+flow Draft -> WriteTickets: variable featureSlug
+flow Fetch -> PublishIssues: variable parentIssue
+flow Quiz -> Draft: variable quizNotes
+flow Draft -> PublishIssues: variable tickets
+flow Draft -> Quiz: variable tickets
+flow Draft -> WriteTickets: variable tickets

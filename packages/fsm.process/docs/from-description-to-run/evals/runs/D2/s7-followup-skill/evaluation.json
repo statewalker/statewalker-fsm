@@ -1,0 +1,78 @@
+{
+  "scenario": "s7-followup-skill",
+  "iteration": "D2",
+  "scores": {
+    "C1": 3,
+    "C2": 0,
+    "C3": 2,
+    "C4": 1,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 17,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler D: no generated path enters any branch of a child. The base for child paths is the shortest success route, which here is Collect:noneReady (no lanes, no spawn), so childCovering is never called. All of the scenario's required tests are missing: two lanes, two issues in sequence, a re-verified critical fix, the three-pass limit, a brand-new package. RESULT.md itself reports Gate 23 of 26 and Lane 36 of 50 pairs unproved, yet says 'Verified'. Path waiting-on-human collects no issue ('closed already') and still reports 'review acme/widgets#31'.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts generatePaths: pick as `happy` a success route that takes the spawn's join. Tried on a copy: 16 paths instead of 13, adding a lane with nothing to release and one with the 404; all three new paths pass. Then also: recurse into grandchildren (Gate under Lane), let childCovering take `missing` edges and non-first agent outcomes, and generate one path with two items and one with a two-element list. alternatives/D-compiler/check.sh / compile.ts --report: do not print 'Verified' while a child's branches are unproved."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler D: a crashed or malformed child is reported as a business result, or loses its siblings. (1) A Gate ending checkFailed matches spawn.missing, so GateIssue sends gateHeld and the lane records 'open, waiting on human' with no comment posted and no steps (evaluator path x-gate-check-failed). (2) A Lane whose agent fails ends the whole run childFailed: no results.md, no report, and the other lane's result is lost (x-lane-failed), against the model's own assumption that 'the hand-off goes on'. (3) In the real run a failed PostCheckpoint ended the run before Report, so the human got no report. model.ts:205 forces every unlisted end, checkFailed included, into the one `missing` event.",
+      "fix": "alternatives/D-compiler/model.schema.json and compiler/model.ts, chart.ts: let `missing` list the ends it covers and give engine ends (checkFailed, childFailed) an event of their own; make --check report a spawn over several items whose childFailed is unrouted. alternatives/D-compiler/writer/GUIDE.md: a failing item is reported with its siblings' results, never as the child's business end; the final report does not depend on a posting step succeeding."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler D: Lane/Work has one outcome, workHandedBack (CI green). The source says each issue ends 'merged and closed, or waiting on human'. In the real run the lane could not push (no remote), so it returned workHandedBack for PR #31 while saying in `risk` 'DO NOT MERGE ... NOT the lane's commit'. Without that note, the only exits are checkFailed or failed.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md, agent outcomes: when the source names a blocked state for the item (waiting on human), every agent step that can meet it gets that outcome, with the steps for the human in a cell."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler D: nothing ties `waiting` to the lanes' results. With a held pull request in results.md and the checkpoint agent returning waiting [], the run ends resolved and the report says 'Blocked on you: Nothing.' (evaluator path y-held-unreported). DraftCheckpoint's check compares the agent's answer only with itself.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: a value that decides an end is checked against the data it summarises (here: results.md contains 'waiting on human' implies waiting is non-empty), or composed by a write step from the children's results."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler D: tiers come from the role, so all of the session's non-posting steps are big/high: Prepare (reading release mechanics), BriefLanes and DraftCheckpoint (filling a table from results.md) should be normal/medium or lower.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: set tier and effort per step where a role does unlike work. alternatives/D-compiler/compiler/model.ts --check: warn when a big/high role covers steps whose writes are only extraction or a table."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler D: 12 Lane and Gate prompts say gh works 'on the resource the start parameter `reposDir` names', but neither process has that parameter. Work, FixForMerge and FixCritical write tests first and have no Write tool; Work has no Read either.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts promptOf (line 39): name the parameter only when paramOf(p, ...) exists. alternatives/D-compiler/compiler/chart.ts toolsOf: give a step with Edit also Read and Write."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The skill's check.sh can stop a live real-agent run. The first C9 run was quit while Lane/Work was still working ('waits on nothing'): trace.mjs `waits` treats only pending, blocked and running jobs as active, but an agent job without a handle is recorded as `started` (packages/fsm.process/src/core/jobs.ts:405). With `started` added on a copy, the run went on.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/trace.mjs:282: add \"started\" to the list of active job statuses."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler D: the fakes cannot carry a real run to `resolved`. The repository has no git remote, `gh` returns a fixed head (4f2a9c1d) the agent never made, `pr view 40` answers for PR 31, and '.*' answers 'ok' to anything. The real agents noticed and refused to merge, and PostCheckpoint then failed because a comment on acme/research#7 came back with a URL on acme/widgets#12.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts fixtures: make a bare `origin` for each fake repository. alternatives/D-compiler/model.schema.json: let a response take the real branch head and the number asked for; alternatives/D-compiler/writer/GUIDE.md: no catch-all 'ok' response."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Compiler D: the source has the session run the gate; the model has the lane spawn it. That is a sound choice, but MAPPING.md gives no reason. RESULT.md also lists path mark-ticket-revised, which was dropped, so label-the-ticket (AnyWaiting:ticketWaits) is untested.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: moving work to another process than the source's is a departure with a why. alternatives/D-compiler/compiler/compile.ts:167: list the kept paths only, and dropped ones as gaps."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "Expectations name five tests but give no way to tell a chart that handles them from one that tests them. Eight of the evaluator's nine added paths ended as expected, though C2 can only score the session's own.",
+      "fix": "criteria.md C2: ask the evaluator to report beside the score which missing paths the chart handles when they are added."
+    }
+  ]
+}

@@ -1,0 +1,489 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff along one axis, apart from the other.",
+  "outcome": "The axis's report and summary, or the note that it was not reviewed, are in the shared data.",
+  "roles": [
+    "user",
+    "standards reviewer",
+    "spec reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "report.md",
+        "description": "The axis's report."
+      }
+    ],
+    "variables": [
+      {
+        "name": "findings",
+        "description": "The report's findings, in its order: basis is the standard's file and rule, the smell's name, or the quoted spec line.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "severity",
+              "where",
+              "basis",
+              "text"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "documented",
+                  "smell",
+                  "missing",
+                  "scopeCreep",
+                  "wrong"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "hard",
+                  "judgement"
+                ]
+              },
+              "where": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "worst",
+        "description": "The worst issue within the axis, in a few words; empty when there is no finding.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "total",
+        "description": "The number of findings.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "worstIssue",
+        "description": "The worst issue as the check accepted it; empty when there is no finding.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PickAxis"
+    ],
+    [
+      "PickAxis",
+      "specAxis",
+      "ReviewSpec"
+    ],
+    [
+      "PickAxis",
+      "standardsAxis",
+      "ReviewStandards"
+    ],
+    [
+      "ReviewStandards",
+      "standardsReviewed",
+      "Publish"
+    ],
+    [
+      "ReviewStandards",
+      "revise",
+      "ReviewStandards"
+    ],
+    [
+      "ReviewStandards",
+      "checkFailed",
+      "PublishFailure"
+    ],
+    [
+      "ReviewStandards",
+      "failed",
+      "PublishFailure"
+    ],
+    [
+      "ReviewSpec",
+      "specReviewed",
+      "Publish"
+    ],
+    [
+      "ReviewSpec",
+      "revise",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewSpec",
+      "checkFailed",
+      "PublishFailure"
+    ],
+    [
+      "ReviewSpec",
+      "failed",
+      "PublishFailure"
+    ],
+    [
+      "Publish",
+      "reviewed",
+      ""
+    ],
+    [
+      "PublishFailure",
+      "unreviewed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Route to the axis's reviewer.",
+      "outcome": "The standards axis goes to the standards reviewer, the spec axis to the spec reviewer.",
+      "events": [
+        {
+          "event": "specAxis",
+          "description": "The decision read the spec axis.",
+          "when": "params.axis == \"spec\""
+        },
+        {
+          "event": "standardsAxis",
+          "description": "The decision read the standards axis.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff against the documented standards and the smell baseline.",
+      "outcome": "report.md holds the report under wordLimit words; findings lists each finding, no smell as a hard violation; worst names the worst.",
+      "roles": [
+        "standards reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "standardsReviewed: The standards reviewer's report passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "standardsReviewed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "findings",
+            "description": "The report's findings, in its order: basis is the standard's file and rule, the smell's name, or the quoted spec line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "severity",
+                  "where",
+                  "basis",
+                  "text"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "documented",
+                      "smell",
+                      "missing",
+                      "scopeCreep",
+                      "wrong"
+                    ]
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "hard",
+                      "judgement"
+                    ]
+                  },
+                  "where": {
+                    "type": "string"
+                  },
+                  "basis": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "worst",
+            "description": "The worst issue within the axis, in a few words; empty when there is no finding.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "standardsReviewed",
+          "description": "The standards reviewer's report passed the check.",
+          "when": "outputs.event == \"standardsReviewed\" && \"report.md\" in files && files[\"report.md\"] != \"\" && (size(normalize(((\"report.md\" in files) ? files[\"report.md\"] : \"\")).split(\" \")) < params.wordLimit && has(outputs.findings) && has(outputs.worst) && (size(outputs.findings) == 0 || size(trim(outputs.worst)) > 0) && outputs.findings.all(f, f.kind in [\"documented\", \"smell\"] && trim(f.basis) != \"\" && (f.kind != \"smell\" || f.severity == \"judgement\")))",
+          "message": "Keep report.md under wordLimit words; return findings and worst; give each finding kind documented or smell and a basis; a smell's severity is always judgement.",
+          "set": {
+            "total": "size(outputs.findings)",
+            "worstIssue": "outputs.worst"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review the diff against the spec.",
+      "outcome": "report.md holds the report under wordLimit words; findings lists each finding with the spec line it quotes; worst names the worst.",
+      "roles": [
+        "spec reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "specReviewed: The spec reviewer's report passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "specReviewed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "findings",
+            "description": "The report's findings, in its order: basis is the standard's file and rule, the smell's name, or the quoted spec line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "severity",
+                  "where",
+                  "basis",
+                  "text"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "documented",
+                      "smell",
+                      "missing",
+                      "scopeCreep",
+                      "wrong"
+                    ]
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "hard",
+                      "judgement"
+                    ]
+                  },
+                  "where": {
+                    "type": "string"
+                  },
+                  "basis": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "worst",
+            "description": "The worst issue within the axis, in a few words; empty when there is no finding.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "specReviewed",
+          "description": "The spec reviewer's report passed the check.",
+          "when": "outputs.event == \"specReviewed\" && \"report.md\" in files && files[\"report.md\"] != \"\" && (size(normalize(((\"report.md\" in files) ? files[\"report.md\"] : \"\")).split(\" \")) < params.wordLimit && has(outputs.findings) && has(outputs.worst) && (size(outputs.findings) == 0 || size(trim(outputs.worst)) > 0) && outputs.findings.all(f, f.kind in [\"missing\", \"scopeCreep\", \"wrong\"] && trim(f.basis) != \"\" && containsLoose(params.spec, f.basis)))",
+          "message": "Keep report.md under wordLimit words; return findings and worst; give each finding kind missing, scopeCreep or wrong, and in basis a line quoted word for word from the spec.",
+          "set": {
+            "total": "size(outputs.findings)",
+            "worstIssue": "outputs.worst"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Put the axis's report and summary in the run's shared data.",
+      "outcome": "reviews/<axis>.md holds the report; reviews/<axis>-summary.md its total of findings and worst issue.",
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's report."
+          }
+        ],
+        "variables": [
+          {
+            "name": "total",
+            "description": "The number of findings.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "worstIssue",
+            "description": "The worst issue as the check accepted it; empty when there is no finding.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"reviews/\" + string(params.axis) + \".md\"",
+          "content": "string(((\"report.md\" in files) ? files[\"report.md\"] : \"\"))",
+          "shared": true
+        },
+        {
+          "path": "\"reviews/\" + string(params.axis) + \"-summary.md\"",
+          "content": "string(string(vars.total)) + \" findings\" + string(vars.total > 0 ? \", worst: \" + join(lines(vars.worstIssue), \" \") : \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The handler wrote the report and its summary to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "PublishFailure",
+      "description": "Mark the axis as not reviewed in the run's shared data.",
+      "outcome": "reviews/<axis>.md and reviews/<axis>-summary.md say the axis was not reviewed, never that it has no findings.",
+      "write": [
+        {
+          "path": "\"reviews/\" + string(params.axis) + \".md\"",
+          "content": "\"Not reviewed: the \" + string(params.axis) + \" sub-agent failed to return a usable report. This does not mean there are no findings.\"",
+          "shared": true
+        },
+        {
+          "path": "\"reviews/\" + string(params.axis) + \"-summary.md\"",
+          "content": "\"not reviewed (the sub-agent failed)\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "unreviewed",
+          "description": "The handler wrote to the shared data that the axis was not reviewed.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

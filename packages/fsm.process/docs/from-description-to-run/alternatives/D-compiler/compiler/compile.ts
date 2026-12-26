@@ -12,7 +12,7 @@ import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.
 import { answerValue, defaultRows, fixtures, generatePaths, promptOf } from "./artifacts.ts";
 import { mappingMd, senderOf } from "./docs.ts";
 import { type Json, type Model, cellOf, edgesOf, modelProblems, normalizeEvents } from "./model.ts";
-import { mustWritten } from "./routes.ts";
+import { durationMs, mustWritten, setChildCanFail, setSoftPins } from "./routes.ts";
 import { decider, loadEngine, simulate } from "./simulate.ts";
 import { validateSchema } from "./schema-check.ts";
 
@@ -76,7 +76,24 @@ export async function compile(m0: Model, work: string, source: string): Promise<
   if (problems.length) return { files, problems, notes: [] };
   // the generated paths, each replayed through the engine's tables: only realizable ones are kept
   const engine = await loadEngine(SKILL_SCRIPTS, join(work, ".home/_cli"));
-  const proposed = generatePaths(m, root, decider(engine, raw));
+  // routes searched twice (a last branch pinning its example, then not), every realizable one kept once
+  const decide = decider(engine, raw);
+  setChildCanFail((s) => { const c = m.processes.find((x) => x.name === s.spawn?.process); return !!c?.steps.some((x) => x.kind === "agent"); });
+  setSoftPins(false);
+  const strict = generatePaths(m, root, decide);
+  setSoftPins(true);
+  const soft = generatePaths(m, root, decide);
+  setSoftPins(false);
+  const seen = new Set(strict.paths.map((g) => JSON.stringify([g.json.route, g.json.answers])));
+  const names = new Set(strict.paths.map((g) => g.name));
+  const extra = soft.paths.filter((g) => !seen.has(JSON.stringify([g.json.route, g.json.answers]))).map((g) => {
+    let n = g.name;
+    for (let i = 2; names.has(n); i++) n = `${g.name}-${i}`;
+    names.add(n);
+    const rows = JSON.parse(JSON.stringify(g.rows).split(`{"path":${JSON.stringify(g.name)}}`).join(`{"path":${JSON.stringify(n)}}`));
+    return { ...g, name: n, rows };
+  });
+  const proposed = { paths: [...strict.paths, ...extra], routes: [...strict.routes], notes: [...strict.notes] };
   const sim = simulate(engine, m, raw, proposed.paths);
   const gen = { ...proposed, paths: sim.kept, notes: [...proposed.notes, ...sim.notes] };
   simFindings = sim.findings;
@@ -99,8 +116,18 @@ export async function compile(m0: Model, work: string, source: string): Promise<
   for (const g of gen.paths) files[`paths/${g.name}.json`] = json(g.json);
   // a real-agent path (check.sh <work> claude real-…): the first success route, its answers, only its end checked
   const hasAgents = m.processes.some((p) => p.steps.some((s) => s.kind === "agent"));
-  const happy = gen.paths.find((g) => root.ends.some((e) => e.event === g.json.expect && e.success !== false));
-  if (hasAgents && happy) files[`paths/real-${happy.name}.json`] = json({ process: happy.json.process, expect: happy.json.expect, ...(happy.json.params ? { params: happy.json.params } : {}), answers: happy.json.answers });
+  // the route a real agent takes from the example parameters: every agent hop its first outcome (the guide asks the
+  // writer to put first the outcome those parameters lead to), else the first success route
+  const success = gen.paths.filter((g) => root.ends.some((e) => e.event === g.json.expect && e.success !== false));
+  const firstOutcomes = (g: (typeof success)[0]) => g.plan.every((ps) => { const st = root.steps.find((x) => x.id === ps.step); return st?.kind !== "agent" || ps.event === st.outcomes?.[0]?.event; });
+  const baseParams = (g: (typeof success)[0]) => (root.parameters ?? []).every((prm) => prm.example === undefined || JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example));
+  const happy = success.find((g) => firstOutcomes(g) && baseParams(g)) ?? success.find(baseParams) ?? success.find(firstOutcomes) ?? success[0];
+  if (hasAgents && happy) {
+    // and an answer for every other form it may open, should the real agent go another way
+    const answers = [...happy.json.answers];
+    for (const st of root.steps) if (st.kind === "form" && !answers.some((a: Json) => a.request === askIdOf(st))) { const a = (st.answers ?? []).find((x) => !x.declined); const value = a ? answerValue(st, a.event, 1) : undefined; if (value) answers.push({ request: askIdOf(st), value }); }
+    files[`paths/real-${happy.name}.json`] = json({ process: happy.json.process, expect: happy.json.expect, ...(happy.json.params ? { params: happy.json.params } : {}), answers });
+  }
   // the rules layer's hand cases: each decision branch's example, which must give that branch
   const cases: Json = {};
   for (const p of m.processes) for (const s of p.steps) for (const b of s.branches ?? []) {
@@ -122,11 +149,24 @@ export async function compile(m0: Model, work: string, source: string): Promise<
       if (loop) cases[`${p.name}/${s.id}`].push({ name: `the generated answer for ${a.event} at the bound of ${loop.id}`, forms: form, vars: { [loop.id]: loop.bound }, expect: loop.exhausted.event });
     }
   }
+  // and each agent outcome a kept path plays: its stand-in row as a case (outputs are read from the variables)
+  for (const g of gen.paths) for (const ps of g.plan) {
+    const st = root.steps.find((x) => x.id === ps.step);
+    if (st?.kind !== "agent" || ps.how !== "outcome" || !ps.simVars) continue;
+    const list = (cases[`${root.name}/${st.id}`] ??= []);
+    if (list.some((c: Json) => c.expect === ps.event)) continue;
+    const vars = Object.fromEntries(Object.entries(ps.simVars).filter(([k]) => !(root.parameters ?? []).some((x) => x.name === k)));
+    list.push({ name: `the generated stand-in for ${ps.event}, as the replayed path ${g.name} gives it`, vars, ...(Object.keys(ps.simFiles ?? {}).length ? { files: ps.simFiles } : {}), visit: ps.visit, expect: ps.event });
+  }
   if (Object.keys(cases).length) files["processes/cases.json"] = json(cases);
   for (const [rel, text] of Object.entries(fixtures(m))) files[`fixtures/${rel}`] = text;
   files["MAPPING.md"] = mappingMd(m, gen.paths, source);
   files["model.json"] = json(m0);
   const notes = [...gen.notes];
+  for (const p of m.processes) for (const s of p.steps) {
+    const ms = s.deadline?.after ? durationMs(s.deadline.after) : undefined;
+    if (ms !== undefined && ms > 5000) notes.push(`${p.name}/${s.id}: its deadline (${s.deadline!.after}, then ${s.deadline!.event}) is proved by the routes layer only: no generated path waits that long`);
+  }
   const stats = {
     modelLines: json(m).split("\n").length - 1,
     modelWords: JSON.stringify(m).split(/\s+/).length,
@@ -138,7 +178,7 @@ export async function compile(m0: Model, work: string, source: string): Promise<
     generatedFiles: Object.keys(files).length + 1,
     generatedLines: Object.values(files).reduce((n, t) => n + t.split("\n").length - 1, 0),
   };
-  files["logs/compile.json"] = json({ stats, problems, notes, data: [...pruned, ...simFindings, ...dataFindings(m)], routes: gen.routes.map((r) => ({ name: r.name, why: r.why, end: r.end, hops: r.hops.map((h) => `${h.e.step}:${h.e.event}`) })) });
+  files["logs/compile.json"] = json({ stats, problems, notes, data: [...pruned, ...simFindings, ...dataFindings(m)], routes: gen.paths.map((g) => ({ name: g.name, why: g.why, end: g.json.expect, hops: g.json.route, ...(g.speculative ? { speculative: true } : {}) })), speculative: gen.paths.filter((g) => g.speculative).map((g) => g.name) });
   return { files, problems, notes };
 }
 
@@ -164,7 +204,10 @@ function report(m: Model, work: string) {
   const data = [read("logs/data.txt").trim(), read("logs/phases.txt").trim()].filter(Boolean).join("\n");
   L.push("The data check (`logs/data.txt`: each cell read written on every route into its reader, each phase sharing a cell; computed on the model's graph by the compiler):", "", "```", data || "ok", "```", "");
   L.push("## Generated paths", "", "No path is written by an agent: the compiler takes one covering route per end, per loop bound and per loop through a person, answers its forms from the form schemas, and plays its agent states with stand-in rows keyed by the path (`when: { path }`, `attempt`), the outputs sampled from the output schemas and the decisions' examples. They run in one `check.sh` run with the stand-ins (the smoke run).", "", "| path | end | covers |", "| --- | --- | --- |");
-  for (const r of c.routes ?? []) L.push(`| \`${r.name}\` | \`${r.end}\` | ${r.why} |`);
+  const droppedNames = new Set(read("logs/speculative.txt").split("\n").map((l) => l.split(" ")[0]).filter(Boolean));
+  for (const r of c.routes ?? []) if (!droppedNames.has(r.name)) L.push(`| \`${r.name}\` | \`${r.end}\` | ${r.why}${r.speculative ? " (speculative)" : ""} |`);
+  const spec = read("logs/speculative.txt").trim();
+  if (spec) L.push("", "Speculative paths dropped after the run (a child's own route, a child stopping short or failing: the replay does not follow children, so such a path is kept only when it passes):", "", "```", spec, "```");
   if ((c.notes ?? []).length) L.push("", "Notes:", ...c.notes.map((n: string) => `- ${n}`));
   L.push("", "## Questions and answers", "");
   if ((m.answers ?? []).length) {

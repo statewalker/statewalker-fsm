@@ -11,7 +11,7 @@ export type Loop = { id: string; step: string; event: string; bound: number; exh
 export type Field = { name: string; type: string; description: string; required?: boolean; enum?: string[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; format?: string; example?: Json };
 export type FormAnswer = { event: string; description: string; declined?: boolean; when?: string | Record<string, Json>; require?: string[]; message?: string; set?: Record<string, string>; reason?: string };
 export type Outcome = { event: string; description: string; requires?: string[]; check?: string; message?: string; set?: Record<string, string>; reason?: string; example?: Record<string, Json> };
-export type Branch = { event: string; description: string; when: string; example?: Record<string, Json>; set?: Record<string, string> };
+export type Branch = { event: string; description: string; when: string; example?: Record<string, Json>; set?: Record<string, string>; reason?: string };
 export type Step = {
   id: string; kind: "form" | "agent" | "decision" | "spawn" | "write"; description: string; outcome: string; role?: string;
   reads?: string[]; writes?: string[]; uses?: string[]; src: string; next: Record<string, string>;

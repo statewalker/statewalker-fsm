@@ -1,0 +1,47 @@
+%% Report
+sequenceDiagram
+  participant Report as Report
+  actor Person
+  participant Report_agent as Report agent
+  participant Section as Section
+  participant Section_agent as Section agent
+  participant Shared as Run's shared data
+  Report->>Person: Brief: asks brief
+  Person-->>Report: answers brief
+  Report->>Report_agent: Outline (audience, outlineComments, questions, reportTitle, sections, subject)
+  Report_agent-->>Report: Outline_rounds, reportTitle, sections
+  Report->>Person: ApproveOutline: asks approveOutline
+  Person-->>Report: answers approveOutline
+  loop each item of vars.sections
+    Report->>+Section: Sections spawns Section (id, heading, question, bullets, subject, audience, changeRequest, previousReport)
+      Section->>Section_agent: Draft (section.md, reviewNotes)
+      Section_agent-->>Section: section.md, Draft_rounds
+      Section->>Section_agent: Review (section.md, fixRounds)
+      Section_agent-->>Section: Review_rounds, fixRounds, remainingNotes, reviewNotes
+      Section->>Shared: KeepDraft writes drafts/*.md
+      Section->>Shared: KeepDraft writes status/*.md
+      Section->>Shared: Publish writes sections/*.md
+      Section->>Shared: Publish writes notes/*.md
+      Section->>Shared: Publish writes status/*.md
+      Note over Section: again: Draft —failed→ KeepDraft
+      Note over Section: again: Review —acceptedAsIs→ Publish
+      Note over Section: again: Review —fixesNeeded→ Draft
+      Note over Section: again: Review —checkFailed→ KeepDraft
+      Note over Section: again: Review —failed→ KeepDraft
+    Section-->>-Report: accepted | notAccepted (Sections joins)
+  end
+  Note over Report: Assembly
+  Shared-->>Report: Join reads drafts/*.md
+  Shared-->>Report: Join reads notes/*.md
+  Shared-->>Report: Join reads sections/*.md
+  Shared-->>Report: Join reads status/*.md
+  Report->>Report_agent: Frame (body.md, conclusion.md, introduction.md, audience, reportTitle, subject)
+  Report_agent-->>Report: conclusion.md, introduction.md, Frame_rounds
+  Shared-->>Report: ListMissing reads status/*.md
+  Report->>Person: ApproveReport: asks approveReport
+  Person-->>Report: answers approveReport
+  Note over Report: again: ApproveOutline —outlineSentBack→ Outline
+  Note over Report: again: Attempts —attemptsRemain→ Sections
+  Note over Report: again: Attempts —attemptsSpent→ Assembly
+  Note over Report: again: NamedSections —sectionsKnown→ Sections
+  Note over Report: again: NamedSections —sectionUnknown→ ApproveReport

@@ -19,6 +19,12 @@ node "$FSM_CLI" validate "$work/processes" --strict > "$work/logs/validate-stric
 node "$FSM_CLI" scopes "$work/processes" --flows > "$work/logs/scopes.txt" 2>&1
 node "$FSM_CLI" sequence "$work/processes" > "$work/logs/sequence.txt" 2>&1
 sed 's/^/strict: /' "$work/logs/validate-strict.txt" | head -20
+# the fakes' setup runs once in a scratch copy: a failing setup.sh is a finding (check.sh's paths would hide it)
+if [ -f "$work/fixtures/setup.sh" ]; then
+  fx=$(mktemp -d); cp -r "$work/fixtures/." "$fx/"
+  if ! (cd "$fx" && WORK="$work" sh setup.sh) > "$work/logs/setup.txt" 2>&1; then echo "FIXTURE fixtures/setup.sh fails: $(tail -1 "$work/logs/setup.txt")" | tee -a "$work/logs/data.txt"; fi
+  rm -rf "$fx"
+fi
 CHECK_LIMIT=${CHECK_LIMIT:-60} "$repo/.claude/skills/fsm-process-from-description/scripts/check.sh" "$work" > "$work/logs/check-run.txt" 2>&1; cs=$?
 [ -f "$work/logs/check/summary.txt" ] || cp "$work/logs/check-run.txt" "$work/logs/check/summary.txt" 2>/dev/null || { mkdir -p "$work/logs/check"; cp "$work/logs/check-run.txt" "$work/logs/check/summary.txt"; }
 grep -q "^validate: ok" "$work/logs/check-run.txt" || cp "$work/logs/check-run.txt" "$work/logs/check/summary.txt"
@@ -29,6 +35,16 @@ if grep -q "^LAYERS FAILED" "$work/logs/check/summary.txt"; then
   { cat "$work/logs/check/layers.txt"; echo "(the paths, run all the same with CHECK_LAYERS=0:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|AMBIGUOUS)" "$work/logs/check/summary.txt"; } > "$work/logs/check/summary.all.txt"
   cp "$work/logs/check/summary.all.txt" "$work/logs/check/summary.txt"; cs=1
 fi
+# a speculative generated path that does not pass is dropped (paths/ keeps the others), with its line in logs/speculative.txt
+: > "$work/logs/speculative.txt"
+for name in $(node -e 'try{for(const n of require(process.argv[1]).speculative??[])console.log(n)}catch{}' "$work/logs/compile.json"); do
+  line=$(grep -E "^(FAIL|NOT ENDED|REFUSED) +$name " "$work/logs/check/summary.txt" | head -1)
+  [ -n "$line" ] || continue
+  echo "$name: $line" >> "$work/logs/speculative.txt"; mkdir -p "$work/logs/dropped-paths"; mv "$work/paths/$name.json" "$work/logs/dropped-paths/"
+  grep -vE "^(FAIL|NOT ENDED|REFUSED) +$name |^    " "$work/logs/check/summary.txt" > "$work/logs/check/summary.tmp"; mv "$work/logs/check/summary.tmp" "$work/logs/check/summary.txt"
+  grep -v "path \`$name\`" "$work/MAPPING.md" > "$work/MAPPING.tmp"; mv "$work/MAPPING.tmp" "$work/MAPPING.md"
+done
+[ -s "$work/logs/speculative.txt" ] && sed 's/^/dropped speculative path /' "$work/logs/speculative.txt"
 cat "$work/logs/check/summary.txt"
 node "$here/compiler/compile.ts" --report "$model" "$work" > /dev/null
 # a path line other than PASS is a finding; AMBIGUOUS (two generated paths the checks cannot tell apart) only advises

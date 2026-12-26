@@ -1,0 +1,87 @@
+%% Onboarding
+sequenceDiagram
+  participant Onboarding as Onboarding
+  actor Person
+  participant BeforeDayOne as BeforeDayOne
+  participant Shared as Run's shared data
+  participant TeamPreparation as TeamPreparation
+  Onboarding->>Person: Request: asks request
+  Person-->>Onboarding: answers request
+  Onboarding->>Person: ReturnRequest: asks returnRequest
+  Person-->>Onboarding: answers returnRequest
+  loop each item of ["preparation", "cancellation"]
+    Onboarding->>+BeforeDayOne: Prepare spawns BeforeDayOne (track, newHire, jobRole, team, startDate, laptop, contractFile, confirmWorkingDays, sendWorkingDays)
+      BeforeDayOne->>Shared: RecordDates writes arrival/*.md
+      BeforeDayOne->>Person: WatchOffer: asks watchOffer
+      Person-->>BeforeDayOne: answers watchOffer
+      Shared-->>BeforeDayOne: Teams reads choices/contract-payroll.md
+      Shared-->>BeforeDayOne: Teams reads choices/laptop-it.md
+      Shared-->>BeforeDayOne: Teams reads teams/*.md
+      loop each item of ["it", "facilities", "payroll"]
+        BeforeDayOne->>+TeamPreparation: Teams spawns TeamPreparation (owner, newHire, jobRole, team, startDate, confirmBy, laptop, contractFile)
+          TeamPreparation->>Person: Equip: asks equip
+          Person-->>TeamPreparation: answers equip
+          TeamPreparation->>Person: PrepareDesk: asks prepareDesk
+          Person-->>TeamPreparation: answers prepareDesk
+          TeamPreparation->>Person: RegisterContract: asks registerContract
+          Person-->>TeamPreparation: answers registerContract
+          TeamPreparation->>Shared: Publish writes teams/*.md
+          TeamPreparation->>Person: PickLaptop: asks pickLaptop
+          Person-->>TeamPreparation: answers pickLaptop
+          TeamPreparation->>Person: AttachContract: asks attachContract
+          Person-->>TeamPreparation: answers attachContract
+          TeamPreparation->>Shared: KeepLaptop writes choices/laptop-*.md
+          TeamPreparation->>Shared: KeepContract writes choices/contract-*.md
+          Note over TeamPreparation: again: PrepareDesk —done→ Publish
+          Note over TeamPreparation: again: RegisterContract —done→ Publish
+          Note over TeamPreparation: again: PickLaptop —waitChosen→ Equip
+          Note over TeamPreparation: again: KeepLaptop —kept→ Equip
+          Note over TeamPreparation: again: KeepContract —contractKept→ RegisterContract
+        TeamPreparation-->>-BeforeDayOne: unconfirmed | confirmed (Teams joins)
+      end
+      Shared-->>BeforeDayOne: CheckMoved reads arrival/preparation.md
+      Shared-->>BeforeDayOne: CollectConfirmations reads teams/facilities.md
+      Shared-->>BeforeDayOne: CollectConfirmations reads teams/it.md
+      Shared-->>BeforeDayOne: CollectConfirmations reads teams/payroll.md
+      Shared-->>BeforeDayOne: ListConfirmed reads teams/facilities.md
+      Shared-->>BeforeDayOne: ListConfirmed reads teams/it.md
+      Shared-->>BeforeDayOne: ListConfirmed reads teams/payroll.md
+      Note over BeforeDayOne: Welcome
+      BeforeDayOne->>Person: WriteWelcome: asks writeWelcome
+      Person-->>BeforeDayOne: answers writeWelcome
+      Shared-->>BeforeDayOne: ComposeWelcome reads teams/facilities.md
+      BeforeDayOne->>Person: ReviewWelcome: asks reviewWelcome
+      Person-->>BeforeDayOne: answers reviewWelcome
+      Note over BeforeDayOne: again: ReviewWelcome —changesAsked→ WriteWelcome
+      BeforeDayOne->>Person: Escalate: asks escalate
+      Person-->>BeforeDayOne: answers escalate
+      BeforeDayOne->>Person: SendWelcome: asks sendWelcome
+      Person-->>BeforeDayOne: answers sendWelcome
+      BeforeDayOne->>Person: SendAsItStands: asks sendAsItStands
+      Person-->>BeforeDayOne: answers sendAsItStands
+      BeforeDayOne->>Person: TellTeams: asks tellTeams
+      Person-->>BeforeDayOne: answers tellTeams
+      Note over BeforeDayOne: again: CheckMoved —later→ WatchOffer
+      Note over BeforeDayOne: again: Welcome —notReviewed→ SendAsItStands
+      Note over BeforeDayOne: again: Welcome —sendDue→ SendAsItStands
+      Note over BeforeDayOne: again: TellTeams —told→ RecordDates
+    BeforeDayOne-->>-Onboarding: childFailed | failed | prepared (Prepare joins)
+  end
+  Onboarding->>Person: CompleteRequest: asks completeRequest
+  Person-->>Onboarding: answers completeRequest
+  Onboarding->>Person: AssignBuddy: asks assignBuddy
+  Person-->>Onboarding: answers assignBuddy
+  Onboarding->>Person: MeetBuddy: asks meetBuddy
+  Person-->>Onboarding: answers meetBuddy
+  Onboarding->>Person: Survey: asks survey
+  Person-->>Onboarding: answers survey
+  Onboarding->>Person: RemindSurvey: asks remindSurvey
+  Person-->>Onboarding: answers remindSurvey
+  Onboarding->>Person: FollowUp: asks followUp
+  Person-->>Onboarding: answers followUp
+  Note over Onboarding: again: CheckRequest —incomplete→ ReturnRequest
+  Note over Onboarding: again: CompleteRequest —completed→ CheckRequest
+  Note over Onboarding: again: CompleteRequest —notCompleted→ ReturnRequest
+  Note over Onboarding: again: AssignBuddy —assigned→ MeetBuddy
+  Note over Onboarding: again: MeetBuddy —unavailable→ AssignBuddy
+  Note over Onboarding: again: RemindSurvey —reminded→ Survey

@@ -1,0 +1,623 @@
+{
+  "key": "Gate",
+  "description": "Run the merge gate on one pull request: a fresh review, a judged verdict, its fixes.",
+  "outcome": "gate/<key>.md in the shared data holds the record with the approved head SHA, or what the human must do.",
+  "roles": [
+    "human",
+    "session",
+    "lane",
+    "reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "findings.md",
+        "description": "The reviewer's findings on this pass."
+      },
+      {
+        "path": "verdict.md",
+        "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed."
+      }
+    ],
+    "variables": [
+      {
+        "name": "head",
+        "description": "The pull request's current head.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "humanSteps",
+        "description": "The posted `Waiting on human` comment: the exact steps and its URL.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Review"
+    ],
+    [
+      "Review",
+      "reviewed",
+      "Judge"
+    ],
+    [
+      "Review",
+      "revise",
+      "Review"
+    ],
+    [
+      "Review",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Judge",
+      "mergeNow",
+      "Pass"
+    ],
+    [
+      "Judge",
+      "fixThenMerge",
+      "FixForMerge"
+    ],
+    [
+      "Judge",
+      "passesSpent",
+      "Hold"
+    ],
+    [
+      "Judge",
+      "criticalFix",
+      "FixCritical"
+    ],
+    [
+      "Judge",
+      "needsHuman",
+      "Hold"
+    ],
+    [
+      "Judge",
+      "revise",
+      "Judge"
+    ],
+    [
+      "Judge",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Judge",
+      "failed",
+      ""
+    ],
+    [
+      "FixForMerge",
+      "fixed",
+      "Pass"
+    ],
+    [
+      "FixForMerge",
+      "revise",
+      "FixForMerge"
+    ],
+    [
+      "FixForMerge",
+      "checkFailed",
+      ""
+    ],
+    [
+      "FixForMerge",
+      "failed",
+      ""
+    ],
+    [
+      "FixCritical",
+      "criticalFixed",
+      "Review"
+    ],
+    [
+      "FixCritical",
+      "revise",
+      "FixCritical"
+    ],
+    [
+      "FixCritical",
+      "checkFailed",
+      ""
+    ],
+    [
+      "FixCritical",
+      "failed",
+      ""
+    ],
+    [
+      "Hold",
+      "holdPosted",
+      "RecordHeld"
+    ],
+    [
+      "Hold",
+      "revise",
+      "Hold"
+    ],
+    [
+      "Hold",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Hold",
+      "failed",
+      ""
+    ],
+    [
+      "Pass",
+      "passed",
+      ""
+    ],
+    [
+      "RecordHeld",
+      "held",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "description": "Review the pull request and try to break it.",
+      "outcome": "findings.md holds this pass's findings and reviewedSha the commit reviewed.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "head",
+            "description": "The pull request's current head.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The last reviewed commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "findings.md",
+            "description": "The reviewer's findings on this pass.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewed: The reviewer's findings passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The last reviewed commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer's findings passed the check.",
+          "when": "outputs.event == \"reviewed\" && \"findings.md\" in files && files[\"findings.md\"] != \"\" && hasHeading(files[\"findings.md\"], \"Findings\") && has(outputs.reviewedSha) && trim(outputs.reviewedSha) != \"\"",
+          "message": "Return event reviewed with findings.md with ## Findings, reviewedSha (string).",
+          "set": {
+            "head": "outputs.reviewedSha"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric and decide.",
+      "outcome": "verdict.md holds each finding's severity and reason, the record rows and gate line; the event is the decision.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "findings.md",
+            "description": "The reviewer's findings on this pass."
+          },
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "mergeNow: The session decided to merge the head as reviewed. fixThenMerge: The session decided to merge after a fix. criticalFix: The session asked for a critical fix and its re-verification. needsHuman: The session decided the pull request waits on a human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mergeNow",
+                "fixThenMerge",
+                "criticalFix",
+                "needsHuman"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "mergeNow",
+          "description": "The session decided to merge the head as reviewed.",
+          "when": "outputs.event == \"mergeNow\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Record\") && hasHeading(files[\"verdict.md\"], \"Filed issues\") && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "verdict.md needs the record's `<!-- gate: ... -->` line under ## Record."
+        },
+        {
+          "event": "fixThenMerge",
+          "description": "The session decided to merge after a fix.",
+          "when": "outputs.event == \"fixThenMerge\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Record\") && hasHeading(files[\"verdict.md\"], \"Filed issues\") && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "verdict.md needs the record's `<!-- gate: ... -->` line under ## Record."
+        },
+        {
+          "event": "passesSpent",
+          "description": "The check found three review passes spent with a critical finding open.",
+          "when": "outputs.event == \"criticalFix\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Record\") && hasHeading(files[\"verdict.md\"], \"Filed issues\") && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\")) && (has(vars.verifyRounds) ? int(vars.verifyRounds) : 0) >= 2"
+        },
+        {
+          "event": "criticalFix",
+          "description": "The session asked for a critical fix and its re-verification.",
+          "when": "outputs.event == \"criticalFix\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Record\") && hasHeading(files[\"verdict.md\"], \"Filed issues\") && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\")) && (has(vars.verifyRounds) ? int(vars.verifyRounds) : 0) < 2",
+          "message": "verdict.md needs the record's `<!-- gate: ... -->` line under ## Record.",
+          "reason": "((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\")",
+          "set": {
+            "verifyRounds": "(has(vars.verifyRounds) ? int(vars.verifyRounds) : 0) + 1"
+          }
+        },
+        {
+          "event": "needsHuman",
+          "description": "The session decided the pull request waits on a human.",
+          "when": "outputs.event == \"needsHuman\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && hasHeading(files[\"verdict.md\"], \"Findings\") && hasHeading(files[\"verdict.md\"], \"Record\") && hasHeading(files[\"verdict.md\"], \"Filed issues\") && (((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "verdict.md needs the record's `<!-- gate: ... -->` line under ## Record."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FixForMerge",
+      "description": "Make the fixes the verdict asks for before the merge.",
+      "outcome": "head holds the fixed head SHA with CI green.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "fixed: The lane pushed the fixes with CI green.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fixed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "head",
+            "description": "The pull request's current head.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The lane pushed the fixes with CI green.",
+          "when": "outputs.event == \"fixed\" && has(outputs.head) && trim(outputs.head) != \"\"",
+          "message": "Return event fixed with head (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FixCritical",
+      "description": "Fix the critical findings for re-verification.",
+      "outcome": "head holds the fixed head SHA with CI green.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "criticalFixed: The lane pushed the critical fixes with CI green.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "criticalFixed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "head",
+            "description": "The pull request's current head.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "criticalFixed",
+          "description": "The lane pushed the critical fixes with CI green.",
+          "when": "outputs.event == \"criticalFixed\" && has(outputs.head) && trim(outputs.head) != \"\"",
+          "message": "Return event criticalFixed with head (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Hold",
+      "description": "Leave the pull request open and say on its issue what the human must do.",
+      "outcome": "humanSteps holds the posted Waiting on human comment and its URL.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "holdPosted: The session posted the Waiting on human comment.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "holdPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "humanSteps",
+            "description": "The posted `Waiting on human` comment: the exact steps and its URL.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "holdPosted",
+          "description": "The session posted the Waiting on human comment.",
+          "when": "outputs.event == \"holdPosted\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (outputs.humanSteps.contains(\"Waiting on human:\"))",
+          "message": "The comment must start `Waiting on human:`."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Pass",
+      "description": "Hand back the record of the pull request to merge.",
+      "outcome": "gate/<key>.md holds the approved head SHA and the verdict.",
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed."
+          }
+        ],
+        "variables": [
+          {
+            "name": "head",
+            "description": "The pull request's current head.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gate/\" + string(params.key) + \".md\"",
+          "content": "\"# Gate of \" + string(params.repo) + \"#\" + string(string(params.pr)) + \"\\n\\nApproved head: \" + string(vars.head) + \"\\n\\n\" + string(((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\"))",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "passed",
+          "description": "The handler wrote the approved record to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "RecordHeld",
+      "description": "Hand back the record of the pull request left open.",
+      "outcome": "gate/<key>.md holds the human's steps and the verdict.",
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict: every pass's findings with judged severity and reason, the record rows with the gate line, the issues filed.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "humanSteps",
+            "description": "The posted `Waiting on human` comment: the exact steps and its URL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gate/\" + string(params.key) + \".md\"",
+          "content": "\"# Gate of \" + string(params.repo) + \"#\" + string(string(params.pr)) + \"\\n\\n\" + string(vars.humanSteps) + \"\\n\\n\" + string(((\"verdict.md\" in files) ? files[\"verdict.md\"] : \"\"))",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "held",
+          "description": "The handler wrote the held record to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

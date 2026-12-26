@@ -1,0 +1,31 @@
+process Incident
+cell                  scope                 readers                                                    writers
+file diagnosis.md     Incident              Decide,Diagnose,Mitigate,Postmortem                        Diagnose
+file postmortem.md    local Postmortem      Postmortem                                                 Postmortem
+var acknowledgedBy    Incident              Decide,Mitigate                                            PageBackup,PageOnCall
+var mitigationNotes   Incident              CommanderConfirm,EngineerConfirm,Mitigate,Postmortem       Mitigate
+var notBackReason     Incident              Mitigate                                                   CommanderConfirm,EngineerConfirm
+var rediagnoseReason  Incident › Diagnosis  Diagnose                                                   Decide
+var rediagnoses       local Decide          Decide                                                     Decide
+var severity          Incident              CommanderConfirm,Confirmer,EngineerConfirm,PostmortemNeed  Diagnose
+imports: parameters alert
+exports: ends escalated, checkFailed, failed, falseAlarm, resolved
+Incident: shares diagnosis.md, acknowledgedBy, mitigationNotes, notBackReason, severity; reads from outside -; writes up -
+Incident › Diagnosis: shares rediagnoseReason; reads from outside diagnosis.md, acknowledgedBy; writes up diagnosis.md, severity
+flow Diagnose -> Decide: file diagnosis.md
+flow Diagnose -> Mitigate: file diagnosis.md
+flow Diagnose -> Postmortem: file diagnosis.md
+flow PageBackup -> Decide: variable acknowledgedBy
+flow PageBackup -> Mitigate: variable acknowledgedBy
+flow PageOnCall -> Decide: variable acknowledgedBy
+flow PageOnCall -> Mitigate: variable acknowledgedBy
+flow Mitigate -> CommanderConfirm: variable mitigationNotes
+flow Mitigate -> EngineerConfirm: variable mitigationNotes
+flow Mitigate -> Postmortem: variable mitigationNotes
+flow CommanderConfirm -> Mitigate: variable notBackReason
+flow EngineerConfirm -> Mitigate: variable notBackReason
+flow Decide -> Diagnose: variable rediagnoseReason
+flow Diagnose -> CommanderConfirm: variable severity
+flow Diagnose -> Confirmer: variable severity
+flow Diagnose -> EngineerConfirm: variable severity
+flow Diagnose -> PostmortemNeed: variable severity

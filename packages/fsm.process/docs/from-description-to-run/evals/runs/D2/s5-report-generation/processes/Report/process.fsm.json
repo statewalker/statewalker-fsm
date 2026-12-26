@@ -1,0 +1,1503 @@
+{
+  "key": "Report",
+  "description": "Take a requester's brief through an approved outline and sections written at the same time to an approved technical report.",
+  "outcome": "report.md holds the report the requester approved; else the report is abandoned.",
+  "roles": [
+    "requester",
+    "assistant"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "missing.md",
+        "description": "The ids of the sections that were not accepted, one per line."
+      }
+    ],
+    "variables": [
+      {
+        "name": "subject",
+        "description": "The report's subject.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "audience",
+        "description": "Who the report is for.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "questions",
+        "description": "The questions the report must answer, one to eight.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      {
+        "name": "reportTitle",
+        "description": "The report's title.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "sections",
+        "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "question",
+              "heading",
+              "bullets"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "heading": {
+                "type": "string"
+              },
+              "bullets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 2,
+                "maxItems": 3
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "outlineComments",
+        "description": "The requester's comments on the outline sent back.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "redoSections",
+        "description": "The ids of the sections to write again (named by the requester, or missing); empty while every section is to be written.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "changeRequest",
+        "description": "The changes the requester asks for in the named sections; empty before any.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "attempts",
+        "description": "The fresh attempts at missing sections so far, since the requester's last answer.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "report.md",
+        "description": "The report: title, introduction, sections in outline order, conclusion, and an appendix of the reviewers' remaining notes.",
+        "required": false
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Brief"
+    ],
+    [
+      "Brief",
+      "briefed",
+      "Outline"
+    ],
+    [
+      "Brief",
+      "abandoned",
+      ""
+    ],
+    [
+      "Outline",
+      "proposed",
+      "ApproveOutline"
+    ],
+    [
+      "Outline",
+      "revise",
+      "Outline"
+    ],
+    [
+      "Outline",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Outline",
+      "failed",
+      ""
+    ],
+    [
+      "ApproveOutline",
+      "outlineApproved",
+      "Sections"
+    ],
+    [
+      "ApproveOutline",
+      "outlineSentBack",
+      "Outline"
+    ],
+    [
+      "ApproveOutline",
+      "abandoned",
+      ""
+    ],
+    [
+      "Sections",
+      "sectionsAccepted",
+      "Assembly"
+    ],
+    [
+      "Sections",
+      "sectionMissing",
+      "ListMissing"
+    ],
+    [
+      "Sections",
+      "childFailed",
+      ""
+    ],
+    [
+      "ListMissing",
+      "missingListed",
+      "Attempts"
+    ],
+    [
+      "Attempts",
+      "attemptsRemain",
+      "Sections"
+    ],
+    [
+      "Attempts",
+      "attemptsSpent",
+      "Assembly"
+    ],
+    [
+      "Assembly",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Assembly",
+      "failed",
+      ""
+    ],
+    [
+      "Assembly",
+      "assembled",
+      "ApproveReport"
+    ],
+    [
+      "ApproveReport",
+      "approved",
+      ""
+    ],
+    [
+      "ApproveReport",
+      "changesAsked",
+      "NamedSections"
+    ],
+    [
+      "ApproveReport",
+      "abandoned",
+      ""
+    ],
+    [
+      "NamedSections",
+      "sectionsKnown",
+      "Sections"
+    ],
+    [
+      "NamedSections",
+      "sectionUnknown",
+      "ApproveReport"
+    ]
+  ],
+  "states": [
+    {
+      "key": "Brief",
+      "description": "Give the report's subject, its audience and up to eight questions it must answer.",
+      "outcome": "subject, audience and questions hold the brief.",
+      "roles": [
+        "requester"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "subject",
+            "description": "The report's subject.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "questions",
+            "description": "The questions the report must answer, one to eight.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 8
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "brief": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "requester"
+            ]
+          },
+          "message": "What should the report cover? Give one to eight questions it must answer.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "description": "The report's subject.",
+                "minLength": 1
+              },
+              "audience": {
+                "type": "string",
+                "description": "Who will read it.",
+                "minLength": 1
+              },
+              "question1": {
+                "type": "string",
+                "description": "The first question the report must answer.",
+                "minLength": 1
+              },
+              "question2": {
+                "type": "string",
+                "description": "The second question the report must answer (none: leave it empty)."
+              },
+              "question3": {
+                "type": "string",
+                "description": "The third question the report must answer (none: leave it empty)."
+              },
+              "question4": {
+                "type": "string",
+                "description": "The fourth question the report must answer (none: leave it empty)."
+              },
+              "question5": {
+                "type": "string",
+                "description": "The fifth question the report must answer (none: leave it empty)."
+              },
+              "question6": {
+                "type": "string",
+                "description": "The sixth question the report must answer (none: leave it empty)."
+              },
+              "question7": {
+                "type": "string",
+                "description": "The seventh question the report must answer (none: leave it empty)."
+              },
+              "question8": {
+                "type": "string",
+                "description": "The eighth question the report must answer (none: leave it empty)."
+              }
+            },
+            "required": [
+              "subject",
+              "audience",
+              "question1"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "briefed",
+          "description": "The requester submitted the brief.",
+          "when": "forms.brief.status == \"answered\" && trim(forms.brief.value.subject) != \"\" && trim(forms.brief.value.audience) != \"\" && trim(forms.brief.value.question1) != \"\"",
+          "message": "Give a subject, an audience and at least one question.",
+          "set": {
+            "subject": "trim(forms.brief.value.subject)",
+            "audience": "trim(forms.brief.value.audience)",
+            "questions": "[has(forms.brief.value.question1) ? trim(forms.brief.value.question1) : \"\", has(forms.brief.value.question2) ? trim(forms.brief.value.question2) : \"\", has(forms.brief.value.question3) ? trim(forms.brief.value.question3) : \"\", has(forms.brief.value.question4) ? trim(forms.brief.value.question4) : \"\", has(forms.brief.value.question5) ? trim(forms.brief.value.question5) : \"\", has(forms.brief.value.question6) ? trim(forms.brief.value.question6) : \"\", has(forms.brief.value.question7) ? trim(forms.brief.value.question7) : \"\", has(forms.brief.value.question8) ? trim(forms.brief.value.question8) : \"\"].filter(q, q != \"\")"
+          }
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester cancelled the report.",
+          "when": "forms.brief.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Outline",
+      "description": "Propose the report's outline, or revise it from the requester's comments.",
+      "outcome": "reportTitle holds the title; sections holds one section per question, each with a heading and two or three bullet points.",
+      "roles": [
+        "assistant"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "subject",
+            "description": "The report's subject.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "questions",
+            "description": "The questions the report must answer, one to eight.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 8
+            }
+          },
+          {
+            "name": "outlineComments",
+            "description": "The requester's comments on the outline sent back.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "reportTitle",
+            "description": "The report's title.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "proposed: The assistant's outline passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "proposed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "reportTitle",
+            "description": "The report's title.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "proposed",
+          "description": "The assistant's outline passed the check.",
+          "when": "outputs.event == \"proposed\" && has(outputs.reportTitle) && trim(outputs.reportTitle) != \"\" && has(outputs.sections) && size(outputs.sections) > 0 && (size(outputs.sections) == size(vars.questions) && outputs.sections.all(s, trim(s.heading) != \"\" && size(s.bullets) >= 2 && size(s.bullets) <= 3 && s.id != \"\" && s.id == slug(s.id) && size(outputs.sections.filter(t, t.id == s.id)) == 1))",
+          "message": "Return exactly one section per question, each with a heading, two or three bullets and a unique id of lower-case words joined by hyphens."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ApproveOutline",
+      "description": "Approve the outline, or send it back with comments.",
+      "outcome": "The outline is approved, or outlineComments holds what to revise.",
+      "roles": [
+        "requester"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "reportTitle",
+            "description": "The report's title.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "outlineComments",
+            "description": "The requester's comments on the outline sent back.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "redoSections",
+            "description": "The ids of the sections to write again (named by the requester, or missing); empty while every section is to be written.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "changeRequest",
+            "description": "The changes the requester asks for in the named sections; empty before any.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "attempts",
+            "description": "The fresh attempts at missing sections so far, since the requester's last answer.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "approveOutline": {
+          "kind": "approval",
+          "addressee": {
+            "roles": [
+              "requester"
+            ]
+          },
+          "message": "Outline of \"${vars.reportTitle}\":\n\n${join(vars.sections.map(s, \"## \" + s.heading + \" (\" + s.id + \")\\nAnswers: \" + s.question + \"\\n\" + join(s.bullets.map(b, \"- \" + b), \"\\n\")), \"\\n\\n\")}\n\nApprove it, or reject it with comments to have it revised. Cancel to abandon the report."
+        }
+      },
+      "events": [
+        {
+          "event": "outlineApproved",
+          "description": "The requester approved the outline.",
+          "when": "forms.approveOutline.status == \"answered\" && forms.approveOutline.value.decision == \"approve\"",
+          "set": {
+            "redoSections": "[]",
+            "changeRequest": "\"\"",
+            "attempts": "0"
+          }
+        },
+        {
+          "event": "outlineSentBack",
+          "description": "The requester sent the outline back with comments.",
+          "when": "forms.approveOutline.status == \"answered\" && forms.approveOutline.value.decision == \"reject\" && has(forms.approveOutline.value.comment) && trim(forms.approveOutline.value.comment) != \"\"",
+          "message": "Say what to change in the outline.",
+          "reason": "forms.approveOutline.value.comment",
+          "set": {
+            "outlineComments": "has(forms.approveOutline.value.comment) ? forms.approveOutline.value.comment : \"\""
+          }
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester cancelled the report.",
+          "when": "forms.approveOutline.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Sections",
+      "description": "Write every section at the same time; on a later visit, only those the requester named or that are missing.",
+      "outcome": "Every accepted section's text is in the shared data, sections/<id>.md, with its remaining notes in notes/<id>.md.",
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report: title, introduction, sections in outline order, conclusion, and an appendix of the reviewers' remaining notes.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "subject",
+            "description": "The report's subject.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redoSections",
+            "description": "The ids of the sections to write again (named by the requester, or missing); empty while every section is to be written.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "changeRequest",
+            "description": "The changes the requester asks for in the named sections; empty before any.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "spawns": [
+        "Section"
+      ],
+      "spawn": {
+        "forEach": "vars.sections",
+        "key": "\"section-\" + string(item.id) + \"-v\" + string(state.visit)",
+        "process": "Section",
+        "parameters": {
+          "id": "item.id",
+          "heading": "item.heading",
+          "question": "item.question",
+          "bullets": "item.bullets",
+          "subject": "vars.subject",
+          "audience": "vars.audience",
+          "changeRequest": "vars.changeRequest",
+          "previousReport": "((\"report.md\" in files) ? files[\"report.md\"] : \"\")"
+        },
+        "skipIf": "size(vars.redoSections) > 0 && !(item.id in vars.redoSections)"
+      },
+      "events": [
+        {
+          "event": "sectionsAccepted",
+          "description": "Every section came back accepted.",
+          "when": "children.all(c, c.status == \"done\" && c.end in [\"accepted\"])"
+        },
+        {
+          "event": "sectionMissing",
+          "description": "A section stopped without being accepted.",
+          "when": "children.all(c, c.status == \"done\") && children.exists(c, !(c.end in [\"accepted\"]))"
+        }
+      ]
+    },
+    {
+      "key": "ListMissing",
+      "description": "List the sections that were not accepted, to write only those again.",
+      "outcome": "missing.md holds the ids of the missing sections.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "missing.md",
+            "description": "The ids of the sections that were not accepted, one per line.",
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"missing.md\"",
+          "content": "string(join(vars.sections.filter(s, ((\"status/\" + s.id + \".md\") in shared && trim(shared[\"status/\" + s.id + \".md\"]) == \"missing\")).map(s, s.id), \"\\n\")) + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "missingListed",
+          "description": "The handler wrote missing.md.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Attempts",
+      "description": "Send the missing sections to be written again while fresh attempts remain.",
+      "outcome": "attempts counts the fresh attempt started and redoSections names the missing sections, or the report goes on with its gaps.",
+      "inputs": {
+        "files": [
+          {
+            "path": "missing.md",
+            "description": "The ids of the sections that were not accepted, one per line."
+          }
+        ],
+        "variables": [
+          {
+            "name": "attempts",
+            "description": "The fresh attempts at missing sections so far, since the requester's last answer.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "attempts",
+            "description": "The fresh attempts at missing sections so far, since the requester's last answer.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "name": "redoSections",
+            "description": "The ids of the sections to write again (named by the requester, or missing); empty while every section is to be written.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "attemptsRemain",
+          "description": "The decision read attempts below missingAttempts.",
+          "when": "vars.attempts < params.missingAttempts",
+          "set": {
+            "attempts": "vars.attempts + 1",
+            "redoSections": "((\"missing.md\" in files) ? files[\"missing.md\"] : \"\").split(\"\\n\").map(t, trim(t)).filter(t, t != \"\")"
+          }
+        },
+        {
+          "event": "attemptsSpent",
+          "description": "The decision read attempts at missingAttempts.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Assembly",
+      "description": "Join the accepted sections with an introduction, a conclusion and the appendix of notes.",
+      "outcome": "report.md holds the assembled report.",
+      "cells": {
+        "files": [
+          {
+            "path": "body.md",
+            "description": "The accepted sections, joined in outline order, each under its heading."
+          },
+          {
+            "path": "appendix.md",
+            "description": "The reviewers' remaining notes and the sections not accepted, by section."
+          },
+          {
+            "path": "introduction.md",
+            "description": "The introduction's text, without a heading."
+          },
+          {
+            "path": "conclusion.md",
+            "description": "The conclusion's text, without a heading."
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "subject",
+            "description": "The report's subject.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "reportTitle",
+            "description": "The report's title.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report: title, introduction, sections in outline order, conclusion, and an appendix of the reviewers' remaining notes.",
+            "required": false
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "Join"
+        ],
+        [
+          "Join",
+          "joined",
+          "Frame"
+        ],
+        [
+          "Frame",
+          "framed",
+          "Compose"
+        ],
+        [
+          "Frame",
+          "revise",
+          "Frame"
+        ],
+        [
+          "Frame",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Frame",
+          "failed",
+          ""
+        ],
+        [
+          "Compose",
+          "assembled",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Join",
+          "description": "Join the accepted sections in outline order and list the reviewers' remaining notes and the gaps.",
+          "outcome": "body.md holds the sections in outline order; appendix.md holds the remaining notes and the gaps.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "sections",
+                "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "question",
+                      "heading",
+                      "bullets"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "question": {
+                        "type": "string"
+                      },
+                      "heading": {
+                        "type": "string"
+                      },
+                      "bullets": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 3
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "body.md",
+                "description": "The accepted sections, joined in outline order, each under its heading.",
+                "required": false,
+                "creates": true
+              },
+              {
+                "path": "appendix.md",
+                "description": "The reviewers' remaining notes and the sections not accepted, by section.",
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"body.md\"",
+              "content": "string(join(vars.sections.map(s, \"## \" + s.heading + \"\\n\\n\" + (((\"status/\" + s.id + \".md\") in shared && trim(shared[\"status/\" + s.id + \".md\"]) == \"missing\") ? \"**Gap: this section was not accepted after repeated attempts.**\\n\\n\" + ((\"drafts/\" + s.id + \".md\") in shared && trim(shared[\"drafts/\" + s.id + \".md\"]) != \"\" ? \"Unreviewed draft:\\n\\n\" + trim(shared[\"drafts/\" + s.id + \".md\"]) : ((\"sections/\" + s.id + \".md\") in shared ? \"Earlier accepted text, without the requested changes:\\n\\n\" + trim(shared[\"sections/\" + s.id + \".md\"]) : \"No draft was produced.\")) : ((\"sections/\" + s.id + \".md\") in shared ? trim(shared[\"sections/\" + s.id + \".md\"]) : \"\"))), \"\\n\\n\")) + \"\\n\""
+            },
+            {
+              "path": "\"appendix.md\"",
+              "content": "string(join(vars.sections.filter(s, ((\"status/\" + s.id + \".md\") in shared && trim(shared[\"status/\" + s.id + \".md\"]) == \"missing\") || ((\"notes/\" + s.id + \".md\") in shared && trim(shared[\"notes/\" + s.id + \".md\"]) != \"\")).map(s, \"### \" + s.heading + \"\\n\\n\" + (((\"status/\" + s.id + \".md\") in shared && trim(shared[\"status/\" + s.id + \".md\"]) == \"missing\") ? \"Gap: this section was not accepted.\" : trim(shared[\"notes/\" + s.id + \".md\"]))), \"\\n\\n\")) + \"\\n\""
+            }
+          ],
+          "events": [
+            {
+              "event": "joined",
+              "description": "The handler wrote body.md and appendix.md.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "Frame",
+          "description": "Write the report's introduction and conclusion.",
+          "outcome": "introduction.md and conclusion.md hold their texts.",
+          "roles": [
+            "assistant"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "body.md",
+                "description": "The accepted sections, joined in outline order, each under its heading."
+              }
+            ],
+            "variables": [
+              {
+                "name": "reportTitle",
+                "description": "The report's title.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "subject",
+                "description": "The report's subject.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "audience",
+                "description": "Who the report is for.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "introduction.md",
+                "description": "The introduction's text, without a heading.",
+                "required": false,
+                "creates": true
+              },
+              {
+                "path": "conclusion.md",
+                "description": "The conclusion's text, without a heading.",
+                "required": false,
+                "creates": true
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "description": "framed: The assistant's introduction and conclusion passed the check.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "framed"
+                  ]
+                },
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "framed",
+              "description": "The assistant's introduction and conclusion passed the check.",
+              "when": "outputs.event == \"framed\" && \"introduction.md\" in files && files[\"introduction.md\"] != \"\" && \"conclusion.md\" in files && files[\"conclusion.md\"] != \"\"",
+              "message": "Return event framed with introduction.md, conclusion.md."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Compose",
+          "description": "Assemble the report from its title, introduction, sections, conclusion and appendix.",
+          "outcome": "report.md holds the assembled report, with an appendix when notes or gaps remain.",
+          "inputs": {
+            "files": [
+              {
+                "path": "introduction.md",
+                "description": "The introduction's text, without a heading."
+              },
+              {
+                "path": "body.md",
+                "description": "The accepted sections, joined in outline order, each under its heading."
+              },
+              {
+                "path": "conclusion.md",
+                "description": "The conclusion's text, without a heading."
+              },
+              {
+                "path": "appendix.md",
+                "description": "The reviewers' remaining notes and the sections not accepted, by section."
+              }
+            ],
+            "variables": [
+              {
+                "name": "reportTitle",
+                "description": "The report's title.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "report.md",
+                "description": "The report: title, introduction, sections in outline order, conclusion, and an appendix of the reviewers' remaining notes.",
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"report.md\"",
+              "content": "\"# \" + string(vars.reportTitle) + \"\\n\\n## Introduction\\n\\n\" + string(trim(((\"introduction.md\" in files) ? files[\"introduction.md\"] : \"\"))) + \"\\n\\n\" + string(trim(((\"body.md\" in files) ? files[\"body.md\"] : \"\"))) + \"\\n\\n## Conclusion\\n\\n\" + string(trim(((\"conclusion.md\" in files) ? files[\"conclusion.md\"] : \"\"))) + \"\\n\" + string(trim(((\"appendix.md\" in files) ? files[\"appendix.md\"] : \"\")) != \"\" ? \"\\n## Appendix: remaining reviewer notes and gaps\\n\\n\" + trim(((\"appendix.md\" in files) ? files[\"appendix.md\"] : \"\")) + \"\\n\" : \"\")"
+            }
+          ],
+          "events": [
+            {
+              "event": "assembled",
+              "description": "The handler wrote report.md.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "ApproveReport",
+      "description": "Approve the report, or ask for changes to named sections.",
+      "outcome": "The report is approved, or redoSections names the sections to change and changeRequest the changes.",
+      "roles": [
+        "requester"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report: title, introduction, sections in outline order, conclusion, and an appendix of the reviewers' remaining notes."
+          }
+        ],
+        "variables": [
+          {
+            "name": "reportTitle",
+            "description": "The report's title.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "redoSections",
+            "description": "The ids of the sections to write again (named by the requester, or missing); empty while every section is to be written.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "changeRequest",
+            "description": "The changes the requester asks for in the named sections; empty before any.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "attempts",
+            "description": "The fresh attempts at missing sections so far, since the requester's last answer.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "approveReport": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "requester"
+            ]
+          },
+          "message": "The report \"${vars.reportTitle}\" is assembled in report.md. Approve it, or ask for changes to sections, named by id:\n\n${join(vars.sections.map(s, \"- \" + s.id + \": \" + s.heading), \"\\n\")}\n\nCancel to abandon the report.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "verdict": {
+                "type": "string",
+                "description": "Approve the report, or ask for changes.",
+                "enum": [
+                  "approve",
+                  "change"
+                ]
+              },
+              "sectionIds": {
+                "type": "string",
+                "description": "The ids of the sections to change, separated by commas."
+              },
+              "changes": {
+                "type": "string",
+                "description": "What to change in them."
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          },
+          "display": {
+            "kind": "file",
+            "path": "report.md"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The requester approved the report.",
+          "when": "forms.approveReport.status == \"answered\" && forms.approveReport.value.verdict == \"approve\""
+        },
+        {
+          "event": "changesAsked",
+          "description": "The requester asked for changes to named sections.",
+          "when": "forms.approveReport.status == \"answered\" && forms.approveReport.value.verdict == \"change\" && has(forms.approveReport.value.sectionIds) && trim(forms.approveReport.value.sectionIds) != \"\" && has(forms.approveReport.value.changes) && trim(forms.approveReport.value.changes) != \"\"",
+          "message": "Name the sections to change and say what to change in them.",
+          "reason": "forms.approveReport.value.changes",
+          "set": {
+            "redoSections": "forms.approveReport.value.sectionIds.split(\",\").map(t, slug(trim(t))).filter(t, t != \"\")",
+            "changeRequest": "trim(forms.approveReport.value.changes)",
+            "attempts": "0"
+          }
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester cancelled the report.",
+          "when": "forms.approveReport.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "NamedSections",
+      "description": "Send the named sections to be written again, once every name is a section of the outline.",
+      "outcome": "Named sections of the outline go to Sections; a name the outline does not have goes back to the requester.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "redoSections",
+            "description": "The ids of the sections to write again (named by the requester, or missing); empty while every section is to be written.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "sections",
+            "description": "The outline's sections in order, one per question: a short unique id (lower-case words joined by hyphens), the question it answers, its heading, and two or three bullet points of what it will say.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "question",
+                  "heading",
+                  "bullets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "question": {
+                    "type": "string"
+                  },
+                  "heading": {
+                    "type": "string"
+                  },
+                  "bullets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "sectionsKnown",
+          "description": "The decision read every named section in the outline.",
+          "when": "size(vars.redoSections) > 0 && vars.redoSections.all(r, vars.sections.exists(s, s.id == r))"
+        },
+        {
+          "event": "sectionUnknown",
+          "description": "The decision read a name that is not a section of the outline.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

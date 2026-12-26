@@ -142,6 +142,7 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
   } else if (s.kind === "decision") {
     for (const b of s.branches ?? []) {
       const rule: Json = { event: b.event, description: b.description, when: guardFiles(b.when) };
+      if (b.reason) rule.reason = guardFiles(b.reason);
       if (b.set) rule.set = Object.fromEntries(Object.entries(b.set).map(([k, v]) => [k, guardFiles(v)]));
       rules.push(rule);
     }

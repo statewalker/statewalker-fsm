@@ -3,6 +3,14 @@
 import { type Edge, type Json, type Model, type Process, type Step, cellOf, edgesOf, endOf, entryStep, kebab, paramOf, stepOf, writesOf } from "./model.ts";
 import { allReads } from "./chart.ts";
 
+/** Whether a spawn's child has an agent (a stand-in made to fail makes the child fail). */
+let childCanFail: (s: Step) => boolean = () => false;
+export const setChildCanFail = (f: (s: Step) => boolean) => { childCanFail = f; };
+
+/** Whether a decision's last branch pins nothing (two route searches, strict and soft, give more realizable routes). */
+let softPins = false;
+export const setSoftPins = (v: boolean) => { softPins = v; };
+
 /** For each step, the cells written on every route reaching it (a must-assign fixpoint). */
 export function mustWritten(p: Process): Map<string, Set<string>> {
   const all = new Set((p.cells ?? []).map((c) => c.name));
@@ -68,7 +76,7 @@ export function cellSample(p: Process, name: string, i = 1): Json {
 // Covering routes
 
 export type Hop = { e: Edge; visit: number };
-type Node = { step: string; counts: Record<string, number>; visits: Record<string, number>; memo?: Record<string, string> };
+type Node = { step: string; counts: Record<string, number>; visits: Record<string, number>; memo?: Record<string, string>; pins?: Record<string, string> };
 const cost = (e: Edge) => ({ answer: 1, branch: 1, outcome: 1, join: 1, write: 1, exhausted: 1, decline: 3, deadline: 4, revise: 6, checkFailed: 20, missing: 30, failed: 40, childFailed: 60, timedOut: 1e9 })[e.how];
 
 /** Which edges a route may take: expiry only on a short `after` or a parameter's `at`; never a timeout. */
@@ -81,8 +89,10 @@ function usable(p: Process, e: Edge, child: boolean): boolean {
     return ms !== undefined && ms <= 5000;
   }
   if (child) return ["answer", "branch", "write", "join", "exhausted"].includes(e.how) || (e.how === "outcome" && s.outcomes?.[0]?.event === e.event);
-  if (e.how === "missing") return false;
-  if (e.how === "childFailed") { const sp = s.spawn!; return false && !!sp; }
+  // a child stopping short (its first item declines, the others go on) and a child failing (its agent cannot
+  // work): both generated through the first item's or every item's own route
+  if (e.how === "childFailed") return childCanFail(s);
+  if (e.how === "missing") return true;
   return true;
 }
 export const durationMs = (d: string): number | undefined => {
@@ -105,16 +115,25 @@ function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
   else delete counts[rk];
   // a decision whose data no step rewrote since its last visit decides as it did then
   const memo = { ...(n.memo ?? {}) };
+  const pins = { ...(n.pins ?? {}) };
   if (s.kind === "decision") {
     if (memo[s.id] !== undefined && memo[s.id] !== e.event && e.how !== "exhausted") return undefined;
     memo[s.id] = e.event;
+    // two decisions on one unchanged value agree: the branch's example may not contradict a value pinned earlier
+    // (the last branch takes whatever the others leave: its example is one witness among many, so it pins nothing)
+    const bs = s.branches ?? [];
+    const isDefault = softPins && bs.length > 0 && bs[bs.length - 1].event === e.event;
+    const ex = isDefault ? {} : bs.find((b) => b.event === e.event)?.example ?? {};
+    for (const [k, v] of Object.entries(ex)) { const j = JSON.stringify(v); if (pins[k] !== undefined && pins[k] !== j) return undefined; }
+    for (const [k, v] of Object.entries(ex)) pins[k] = JSON.stringify(v);
   } else {
     const w = new Set(writesOf(p, s));
     for (const d of p.steps) if (d.kind === "decision" && memo[d.id] !== undefined && allReads(p, d).some((r) => w.has(r.name))) delete memo[d.id];
+    for (const k of Object.keys(pins)) if (w.has(k)) delete pins[k];
   }
   const visits = { ...n.visits, [s.id]: (n.visits[s.id] ?? 0) + 1 };
   const to = e.to ? entryStep(p, e.to)! : "";
-  return { step: to, counts, visits, memo };
+  return { step: to, counts, visits, memo, pins };
 }
 
 /** The cheapest route from a node to an edge that `goal` accepts. */
@@ -126,7 +145,7 @@ function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, chi
     queue.sort((a, b) => a.c - b.c || a.hops.length - b.hops.length);
     const it = queue.shift()!;
     if (it.hops.length > maxLen) continue;
-    const key = `${it.node.step}|${JSON.stringify(it.node.counts)}|${JSON.stringify(it.node.memo ?? {})}`;
+    const key = `${it.node.step}|${JSON.stringify(it.node.counts)}|${JSON.stringify(it.node.memo ?? {})}|${JSON.stringify(it.node.pins ?? {})}`;
     if ((best.get(key) ?? Infinity) <= it.c && it.hops.length) continue;
     best.set(key, it.c);
     const s = stepOf(p, it.node.step);
@@ -200,10 +219,27 @@ export function coveringRoutes(p: Process): Route[] {
   }
   // every decision branch and form answer not yet taken
   for (const s of p.steps) for (const e of edgesOf(p, s)) {
-    if (!["branch", "answer", "outcome", "decline"].includes(e.how)) continue;
+    if (!["branch", "answer", "outcome", "decline", "missing", "childFailed"].includes(e.how)) continue;
     if (routes.some((r) => r.hops.some((h) => h.e.step === s.id && h.e.event === e.event))) continue;
     const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
     if (a) add(`${kebab(s.id)}-${kebab(e.event)}`, `\`${s.id}\` sends \`${e.event}\``, a.node.step ? concat(a, toEnd(a.node)) : a);
+  }
+  // every success end reached through each branch of each decision (the modes, the categories): a route per pair
+  // the routes so far do not take, a decision's branch then an end, so each end is reached from each mode
+  const successEnds = p.ends.filter((e) => e.success !== false).map((e) => e.event);
+  let extra = 0;
+  for (const s of p.steps) {
+    if (s.kind !== "decision" || (s.branches ?? []).length < 2) continue;
+    for (const e of edgesOf(p, s)) {
+      if (e.how !== "branch" || !e.to) continue;
+      for (const end of successEnds) {
+        if (extra >= 24) break;
+        if (routes.some((r) => r.end === end && r.hops.some((h) => h.e.step === s.id && h.e.event === e.event))) continue;
+        const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
+        const b = a && a.node.step ? search(p, a.node, (x) => !x.to && (x.end ?? x.event) === end, false) : undefined;
+        if (a && b) { add(`${kebab(s.id)}-${kebab(e.event)}-${kebab(end)}`, `\`${s.id}\` sends \`${e.event}\`, then the end \`${end}\``, concat(a, b)); extra++; }
+      }
+    }
   }
   return routes;
 }
@@ -234,6 +270,11 @@ export function childCovering(c: Process, ends: string[]): { why: string; hops: 
     if (a && b) out.push({ why: `in each ${c.name}, \`${s.id}\` sends \`${e.event}\``, hops: [...a.hops, ...b.hops] });
   }
   return out;
+}
+
+/** The cheapest route from a start node to an edge `goal` accepts, any edge allowed (a child's way to stop short). */
+export function searchRoute(c: Process, start: { step: string; counts: Record<string, number>; visits: Record<string, number> }, goal: (e: Edge) => boolean): Hop[] | undefined {
+  return search(c, start, (e) => goal(e), false)?.hops;
 }
 
 /** A child's route to one of the ends its parent joins on, through forms and first outcomes only. */

@@ -1,0 +1,76 @@
+# Evaluation: D (compiler) run D2, s1-purchase-request
+
+**Total: 24 / 24. C9: not applicable (no agent states).**
+
+I reran everything on fresh copies with a frozen copy of the skill's scripts. I also recompiled `model.json`: `processes/`, `paths/` and `MAPPING.md` came out byte-identical to the work folder. I added six paths of my own and eight mutations of the chart.
+
+## Scores
+
+| Id | Score | Evidence |
+| --- | --- | --- |
+| C1 | 3 | `validate --strict` prints `valid: PurchaseRequest`, no warnings. `check.sh` prints `validate: ok; build: ok` on both copies. |
+| C2 | 3 | All 8 generated paths pass on both copies, and every expected route is covered (table below). |
+| C3 | 3 | Every step, person, decision, loop and end of the source is in the chart; nothing is invented. Amounts above 1000 go to finance: 1000 exactly goes to `Order`, and my 1000.01 path went to `FinanceReview`. The declines go to `rejected`, an end the source names, as the owner answered. "Their manager" as a role is a recorded departure. "The requester again" has the same limit and is not recorded (finding 2). |
+| C4 | 3 | People are `asks` addressed to roles; the amount is a decision from data. No agent, child, timer or composite, and none is needed: six leaves sharing the same request. `orderNumber` is a declared root output written by `Order`. |
+| C5 | 3 | Descriptions are imperatives and outcomes name cells. Each event description names one fact, in its sender's words. Small flaw: `AmountCheck`'s outcome says "any other is ordered", but the orderer may still decline. |
+| C6 | 3 | No handler code: CEL tables only, one event at a time, assignments without increments. The only loop goes through people. A `1243 cases` rules layer found nothing. |
+| C7 | 3 | All 8 `.trace.json` files are identical between the copies; the `.txt` files are the same once run ids and timings are masked. No children and no files in either. |
+| C8 | 3 | 1 validate attempt (`compile.ts --check`), 1 check run, no dead end. Wall time 82 s, 70 s without the expert's wait; 3 agent calls, $0.92. |
+
+### Expected paths
+
+| expected | path | result |
+| --- | --- | --- |
+| small, approved, ordered | `ordered` | ended (ordered) |
+| large, approved by both, ordered | `amount-check-above-threshold` | ended (ordered) |
+| the manager rejects | `manager-review-rejected` | ended (rejected) |
+| finance rejects | `finance-review-rejected` | ended (rejected) |
+| sent back once, then approved | contained in `edit-edited`; run alone by my `edit-raises` | ended (ordered) |
+| sent back twice with the same question, the second resubmission unchanged | `edit-edited`: `Question 1` twice, the second edit equal to the first | ended (ordered), `ManagerReview` 3 visits |
+
+My own paths also end as expected: a send-back with no question is asked again, blank text is asked again, an edit raising the amount to 1500 reaches finance, and the manager's and finance's declines end `rejected`.
+
+### Agent states, tiers and prompts
+
+There are none, so there is no tier, effort or "Where this state sits" section to judge.
+
+### The path checks
+
+`check.sh` prints no `AMBIGUOUS` line. Each path pins its route, visits, variables and forms.
+
+| mutation | caught by |
+| --- | --- |
+| threshold `>` changed to `>=` | the rules layer (the case at exactly 1000) |
+| the question removed from the Edit message | 2 paths |
+| Edit no longer stores the amount | `edit-edited` |
+| a blank question accepted | the rules layer |
+| the manager's decline rule removed | the rules layer |
+| the orderer's decline rule removed | `validate` |
+| **Edit's pre-filled values removed** | **nothing** |
+| **the Order message changed to "approve-pending"** | **nothing: the `approve` check matches static text** |
+
+## What the model could not express
+
+- **One particular person.** Forms are addressed to roles. "Their manager" is recorded as a departure; "goes to the requester again" is not. The engine supports the second case (`ctx.form`'s `to`, README.md:876-879), so this is a limit of the model, not of the engine.
+- **An event to an end under its own name.** `givenUp` and `notPlaced` are sent as `rejected`. The chart keeps each one's own description.
+- The source asks for nothing else that the library lacks.
+
+## Findings
+
+1. **skill, medium: vacuous form checks.** `compiler/simulate.ts:94` pins any variable whose value occurs in the message text. `ask` matches "Your manager asks" and `approve` matches "approved", though neither form shows a verdict. Fix: pin only cells the message's own expressions read.
+2. **skill, medium: a form cannot return to the same person.** Any requester may answer `Edit`. Fix: a `sameAs` field in `model.schema.json` and `compiler/chart.ts`; until then, `writer/GUIDE.md` should ask for a departure on each such step.
+3. **skill, medium: pre-filled values are unchecked.** Fix: a defaults check in the skill's `scripts/trace.mjs` and `check.sh`, generated by `compiler/simulate.ts`. Also reported for D1.
+4. **skill, low: re-asks and two declines are never run.** `check.sh` prints 5 of 18 pairs `unproved`, all `reask`. Fix: `compiler/routes.ts`, last loop of `coveringRoutes`.
+5. **skill, low: decline reasons are supported but undocumented.** Fix: `writer/GUIDE.md` and `model.schema.json`.
+6. **skill, low: `RESULT.md` names events the library does not have.** The writer noted it: "The `applied` notes in `answers` still use my names." Fix: `compiler/compile.ts --report`.
+7. **engine, low: `cli sequence` calls a forward edge a repeat** ("again: FinanceReview —approved→ Order"). Fix: `reachOrder` in `packages/fsm.process/src/definitions/scopes.ts:1062`. Also reported for D1.
+
+There are no `FRICTION:` lines to quote: this run has no skill session log.
+
+## Top three changes to the compiler
+
+The score is already the maximum, so these would raise confidence in the checks and fidelity, not the total.
+
+1. `compiler/simulate.ts`: derive form checks from the message's expressions, and add checks on pre-filled values (with the skill's `scripts/trace.mjs`).
+2. `model.schema.json` and `compiler/chart.ts`: let a form go back to the person who answered an earlier one.
+3. `compiler/routes.ts`: generate paths for re-asks and for declines that share an answer's event.

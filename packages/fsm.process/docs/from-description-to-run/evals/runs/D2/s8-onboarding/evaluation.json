@@ -1,0 +1,66 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "D2",
+  "scores": {
+    "C1": 3,
+    "C2": 0,
+    "C3": 1,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 2,
+    "C8": 2
+  },
+  "total": 15,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler (alternative D), not the skill: 10 of the 11 generated paths are NOT ENDED. They stop at Equip, PrepareDesk and RegisterContract in root.1.1 to root.1.3, because the generator writes answers for the forms of a spawned child but not for those of the child's own children. With three answers added per path (equip, prepareDesk, registerContract) all 11 pass on an unchanged library. The writer reported it: \"the compiler's path generator doesn't write answers for a child process's own children\".",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts, the spawn branch of the path builder (the loop over `ihops`, which handles only form, decision and agent hops): make it recursive, so a `join` hop of a child emits the answers and rows of each grandchild's route."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler: no generated path covers the escalation, a withdrawal, the stock question or the missing contract. search() never takes a childFailed edge (compiler/routes.ts:85 returns false), so Prepare:childFailed, the only way a withdrawal or a Head of People cancel ends the run, can never be generated. Children get covering routes only one level down.",
+      "fix": "alternatives/D-compiler/compiler/routes.ts: allow childFailed and missing edges, with a child route that reaches that end, and apply childCovering at every spawn depth. Fail or report by name every child branch no path takes."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Model schema: a pure wait cannot be expressed (`deadline` exists only beside a form), so three waits of the source are only words in a form message: IT tries again the next working day, the approved email goes out three working days before the start, the survey is at the end of the week. In the runs Equip reopens at once, and the survey opens as soon as the buddy answers. The engine can do it (reference/waits.md: `after`, `at`).",
+      "fix": "alternatives/D-compiler/model.schema.json, compiler/model.ts and compiler/chart.ts: add a step kind `wait` with `at` or `after` (CEL or a parameter), an event and a description; name it in writer/GUIDE.md and drop \"a pure wait with no one to answer\" from its list of departures."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Withdrawal has no primitive of its own. BeforeDayOne does two unrelated jobs chosen by a `track` parameter, and a withdrawal or a cancel is sent as `failed` to stop the sibling. An engine failure in the preparation therefore ends the run `cancelled` and writes cancelled.md. Before the request is complete, only a declined ReturnRequest can cancel; once a moved date comes after the old one has passed, the watch is gone. The last three are recorded as departures.",
+      "fix": "alternatives/D-compiler/model.schema.json and compiler/chart.ts: a process-level interruption (a form or notice open beside a set of steps, its event routed from their parent), and a join that settles on a named child end while stopping the siblings; describe it in writer/GUIDE.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The welcome email, natural agent work, is a People Ops form plus a template; neither MAPPING.md nor RESULT.md says why no agent writes it.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: for drafting text from data, choose an agent, or record in `assumptions` why a person types it."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Hierarchy: Onboarding is flat (13 leaves, no phases for the request, the first week or the survey), and BeforeDayOne declares no `outputs`: welcomeSent, currentStart and welcome.md stop there. After a move the root still holds the old startDate, which RecordCancellation prints as the requested start date.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md (the phases rule, \"Never a phase by topic alone\") and compiler/chart.ts: keep source sections as phases when they have one checkable outcome, and declare child outputs the parent's outcome names."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "RESULT.md lists the path complete-request-completed in its table of generated paths although it was dropped (its own Notes say so) and no file exists: 12 rows, 11 files.",
+      "fix": "alternatives/D-compiler/compiler/compile.ts (--report): build the table from the emitted paths, not the routes."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "check.sh waits out the whole CHECK_LIMIT (300 s by default) for a path stuck on a form it never answers; the early stop covers only forms the path answers at least once. With the default limit one copy was not done after 10 minutes.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/check.sh: stop early when an open form is named by no answer in the path, no job runs and no timer is armed."
+    }
+  ]
+}

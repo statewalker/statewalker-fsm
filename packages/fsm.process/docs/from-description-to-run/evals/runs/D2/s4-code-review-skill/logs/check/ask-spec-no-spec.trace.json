@@ -1,0 +1,194 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckFixedPoint"
+   ],
+   "event": "trackerProvided",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "PinDiff"
+   ],
+   "event": "pointSupplied",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinDiff"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "specNotFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "noSpec",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Review"
+   ],
+   "event": "standardsListed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "allReviewed",
+   "from": [
+    "CodeReview",
+    "Review"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "CheckFixedPoint": 1,
+  "PinDiff": 1,
+  "FindSpec": 1,
+  "AskSpec": 1,
+  "FindStandards": 1,
+  "Review": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 1
+ },
+ "files": {
+  "review.md": "## Standards\n\nsrc/discount.ts, applyDiscount:\n\n- Hard: throws a bare string. CODING_STANDARDS.md: \"Throw a typed error, never a bare string.\"\n- Judgement call: possible Data Clumps, `code: string, amount: number, expired: boolean`.\n\n\n## Spec\n\nNo spec available: the Spec review was skipped.\n\nSummary: Standards: 2 findings, worst: applyDiscount throws a bare string; Spec: no spec available.\n",
+  "root.1/report.md": "src/discount.ts, applyDiscount:\n\n- Hard: throws a bare string. CODING_STANDARDS.md: \"Throw a typed error, never a bare string.\"\n- Judgement call: possible Data Clumps, `code: string, amount: number, expired: boolean`.\n",
+  "shared/reviews/standards-summary.md": "2 findings, worst: applyDiscount throws a bare string",
+  "shared/reviews/standards.md": "src/discount.ts, applyDiscount:\n\n- Hard: throws a bare string. CODING_STANDARDS.md: \"Throw a typed error, never a bare string.\"\n- Judgement call: possible Data Clumps, `code: string, amount: number, expired: boolean`.\n",
+  "fixtures/.server/gh.json": "{\n  \"tool\": \"gh\",\n  \"responses\": [\n    {\n      \"match\": \"issue view.*45\",\n      \"stdout\": \"title:\\tDiscount codes on orders\\nstate:\\tOPEN\\nnumber:\\t45\\n--\\n# Discount codes on orders\\n\\nAn order accepts one discount code.\\nAn expired code is refused with an error.\\nThe discount never brings the total below zero.\\n\",\n      \"exit\": 0\n    },\n    {\n      \"match\": \".*\",\n      \"stdout\": \"no issue found\\n\",\n      \"exit\": 1\n    }\n  ]\n}\n",
+  "fixtures/.server/gh.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repo/CODING_STANDARDS.md": "# Coding standards\n\n- Every exported function has a doc comment.\n- Throw a typed error, never a bare string.\n",
+  "fixtures/repo/CONTRIBUTING.md": "# Contributing\n\nName each commit after the issue it closes. Prettier formats the code.\n",
+  "fixtures/repo/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub. Read one with `gh issue view <number>`.\n",
+  "fixtures/repo/src/orders.ts": "/** The order's total. */\nexport function total(prices: number[]): number {\n  return prices.reduce((a, b) => a + b, 0);\n}\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes each fake repository a git repository: its files as the first commit on main, then each further commit\n# on its branch, at fixed dates (so ids are fixed).\nset -e\nG=\"git -c user.name=fixture -c user.email=fixture@example.org\"\n(cd \"repo\" && git init -q -b main && git add -A && GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z $G commit -q --allow-empty -m \"Initial state\"\n  && git checkout -q -B \"discount-codes\"\n  && mkdir -p \"$(dirname \"src/discount.ts\")\" && printf '%s' 'export function applyDiscount(total: number, code: string, amount: number, expired: boolean) {\n  if (expired) throw \"expired\";\n  return total - amount;\n}\n' > \"src/discount.ts\"\n  && git add -A && GIT_AUTHOR_DATE=2026-01-01T00:01:00Z GIT_COMMITTER_DATE=2026-01-01T00:01:00Z $G commit -q --allow-empty -m 'Add discount codes to orders (#45)'\n)\n"
+ },
+ "vars": {
+  "repo": "/tmp/claude-0/s/803252319537/scratchpad/druns/D2/s4-code-review-skill/.home/ask-spec-no-spec/world/repo",
+  "fixedPoint": "main",
+  "specPath": "",
+  "trackerDoc": "docs/agents/issue-tracker.md",
+  "pinnedPoint": "main",
+  "event": "standardsListed",
+  "resolvedCommit": "4f2a9c1d7be03561a8c4e2f09b7d6153ac80e4f2",
+  "commits": "9c31e07 Add discount codes to orders (#45)",
+  "diffCommand": "git diff main...HEAD",
+  "specSearched": "Spec searched 1",
+  "axes": [
+   "standards"
+  ],
+  "foundFiles": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "namedDocs": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "standardsFiles": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standardsAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "standardsReviewed",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "reviewed",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "askSpec",
+   "message": "No spec was found for these changes. Looked in:\n\nSpec searched 1\n\nWhere is the spec?"
+  }
+ ],
+ "errors": []
+}

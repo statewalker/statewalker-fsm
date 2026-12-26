@@ -1,0 +1,103 @@
+%% Followup
+sequenceDiagram
+  participant Followup as Followup
+  participant Followup_agent as Followup agent
+  participant Shared as Run's shared data
+  participant Lane as Lane
+  participant Lane_agent as Lane agent
+  participant Gate as Gate
+  participant Gate_agent as Gate agent
+  actor Person
+  Followup->>Followup_agent: Collect (set-aside.md)
+  Followup_agent-->>Followup: set-aside.md, Collect_rounds, lanes, rootTicket
+  Followup->>Followup_agent: Prepare (lanes)
+  Followup_agent-->>Followup: Prepare_rounds, repositories
+  Shared-->>Followup: Gather reads lanes/*.md
+  Followup->>Followup_agent: BriefLanes (lane-brief.md, lanes, repositories)
+  Followup_agent-->>Followup: lane-brief.md, BriefLanes_rounds, lanePlans
+  Followup->>Followup_agent: DraftCheckpoint (checkpoint.md, results.md)
+  Followup_agent-->>Followup: checkpoint.md, DraftCheckpoint_rounds, waiting
+  loop each item of vars.lanePlans.filter(q, vars.lanes.exists(l, l.repo == q.repo))
+    Followup->>+Lane: RunLanes spawns Lane (repo, checkout, sessionBranch, issues, notes, release, laneBrief, projectRoot)
+      Lane->>Lane_agent: Work (branch, issue)
+      Lane_agent-->>Lane: Work_rounds, filed, headSha, pr, risk
+      loop each item of [vars.pr]
+        Lane->>+Gate: GateIssue spawns Gate (key, repo, pr, headSha, ticket, risk, checkout, projectRoot, laneBrief)
+          Gate->>Gate_agent: Review (findings.md, head, reviewedSha)
+          Gate_agent-->>Gate: findings.md, Review_rounds, head, reviewedSha
+          Gate->>Gate_agent: Judge (findings.md, verdict.md, verifyRounds)
+          Gate_agent-->>Gate: verdict.md, Judge_rounds, verifyRounds
+          Gate->>Shared: Pass writes gate/*.md
+          Gate->>Gate_agent: FixForMerge (verdict.md)
+          Gate_agent-->>Gate: FixForMerge_rounds, head
+          Gate->>Gate_agent: Hold
+          Gate_agent-->>Gate: Hold_rounds, humanSteps
+          Gate->>Gate_agent: FixCritical (verdict.md)
+          Gate_agent-->>Gate: FixCritical_rounds, head
+          Gate->>Shared: RecordHeld writes gate/*.md
+          Note over Gate: again: Judge —needsHuman→ Hold
+          Note over Gate: again: FixForMerge —fixed→ Pass
+          Note over Gate: again: FixCritical —criticalFixed→ Review
+        Gate-->>-Lane: checkFailed | failed | passed | held (GateIssue joins)
+      end
+      Shared-->>Lane: TakeRecord reads gate/*-*.md
+      Lane->>Lane_agent: Merge (gate-record.md, issue, pr)
+      Lane_agent-->>Lane: Merge_rounds, issueState, mergeCommit
+      Lane->>Person: AskBranch: asks askBranch
+      Person-->>Lane: answers askBranch
+      Lane->>Lane_agent: FindVersion
+      Lane_agent-->>Lane: FindVersion_rounds, newPackages, versionPr, versionSha
+      loop each item of [vars.versionPr]
+        Lane->>+Gate: GateVersion spawns Gate (key, repo, pr, headSha, ticket, risk, checkout, projectRoot, laneBrief)
+          Gate->>Gate_agent: Review (findings.md, head, reviewedSha)
+          Gate_agent-->>Gate: findings.md, Review_rounds, head, reviewedSha
+          Gate->>Gate_agent: Judge (findings.md, verdict.md, verifyRounds)
+          Gate_agent-->>Gate: verdict.md, Judge_rounds, verifyRounds
+          Gate->>Shared: Pass writes gate/*.md
+          Gate->>Gate_agent: FixForMerge (verdict.md)
+          Gate_agent-->>Gate: FixForMerge_rounds, head
+          Gate->>Gate_agent: Hold
+          Gate_agent-->>Gate: Hold_rounds, humanSteps
+          Gate->>Gate_agent: FixCritical (verdict.md)
+          Gate_agent-->>Gate: FixCritical_rounds, head
+          Gate->>Shared: RecordHeld writes gate/*.md
+          Note over Gate: again: Judge —needsHuman→ Hold
+          Note over Gate: again: FixForMerge —fixed→ Pass
+          Note over Gate: again: FixCritical —criticalFixed→ Review
+        Gate-->>-Lane: checkFailed | failed | passed | held (GateVersion joins)
+      end
+      Shared-->>Lane: HandBack reads gate/*-*.md
+      Shared-->>Lane: HandBack reads gate/*.md
+      Lane->>Shared: HandBack writes lanes/*.md
+      Lane->>Lane_agent: AskFirstPublish (newPackages, versionPr)
+      Lane_agent-->>Lane: AskFirstPublish_rounds, releaseWait
+      Shared-->>Lane: TakeVersionRecord reads gate/*-*.md
+      Lane->>Lane_agent: MergeVersion (gate-record.md, versionPr)
+      Lane_agent-->>Lane: MergeVersion_rounds, versionCommit
+      Lane->>Lane_agent: ConfirmPublish (versionCommit)
+      Lane_agent-->>Lane: ConfirmPublish_rounds, missingPackages, published
+      Lane->>Lane_agent: AskTrust (missingPackages, versionPr)
+      Lane_agent-->>Lane: AskTrust_rounds, releaseWait
+      Note over Lane: again: AskBranch —branchRefused→ FindVersion
+      Note over Lane: again: RecordMerge —mergeRecorded→ NextIssue
+      Note over Lane: again: NextIssue —issueLeft→ Work
+      Note over Lane: again: NextIssue —issuesDone→ FindVersion
+      Note over Lane: again: GateVersion —gateHeld→ HandBack
+      Note over Lane: again: AskFirstPublish —firstPublishAsked→ HandBack
+      Note over Lane: again: ConfirmPublish —versionsServed→ HandBack
+      Note over Lane: again: AskTrust —trustAsked→ HandBack
+    Lane-->>-Followup: checkFailed | failed | childFailed | handedBack (RunLanes joins)
+  end
+  Followup->>Followup_agent: DraftNote (checkpoint.md, handoff-note.md, results.md)
+  Followup_agent-->>Followup: handoff-note.md, DraftNote_rounds
+  Followup->>Followup_agent: PostCheckpoint (checkpoint.md, rootTicket)
+  Followup_agent-->>Followup: PostCheckpoint_rounds, checkpointUrl
+  Followup->>Followup_agent: CommitNote (handoff-note.md, rootTicket)
+  Followup_agent-->>Followup: CommitNote_rounds, noteCommentUrl, noteCommit
+  Followup->>Followup_agent: MarkTicket (rootTicket, waiting)
+  Followup_agent-->>Followup: MarkTicket_rounds, humanMark
+  Note over Followup: again: RunLanes —lanesDone→ Gather
+  Note over Followup: again: RunLanes —laneStopped→ Gather
+  Note over Followup: again: PostCheckpoint —checkpointed→ DraftNote
+  Note over Followup: again: CommitNote —noteLinked→ AnyWaiting
+  Note over Followup: again: MarkTicket —marked→ Report

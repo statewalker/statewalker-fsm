@@ -116,7 +116,8 @@ export function simulate(engine: Json, m: Model, raw: Lib, gen: GenPath[]): { ke
           if (n && ps.childVisits && !skipShared && !unknownCount.size) for (const [st, c] of Object.entries(ps.childVisits)) childVisits[`root.${spawned + 1 + (ps.childAt ?? 0)}/${st}`] = c;
           if (n && ps.childRouteSteps && !skipShared && !unknownCount.size) for (const x of ps.childRouteSteps) childRoute.push(`root.${spawned + 1 + (ps.childAt ?? 0)}/${x}`);
           spawned += n;
-          data.children = Array.from({ length: n }, () => ({ status: "done", end: ps.childEnd ?? "" }));
+          if (ps.how === "childFailed") { reason = ""; continue; }
+          data.children = Array.from({ length: n }, (_, k) => ({ status: "done", end: ps.childEnds?.[k] ?? ps.childEnd ?? "" }));
         } catch (e) { findings.add(`SPAWN   ${root.name}/${ps.step}: the spawn's list fails: ${String((e as Error).message).split("\n")[0]}`); broken = `${ps.step}: the spawn fails`; break; }
       } else if (table.entry.writes?.length) {
         for (const w of table.entry.writes) {
@@ -126,8 +127,12 @@ export function simulate(engine: Json, m: Model, raw: Lib, gen: GenPath[]): { ke
             const content = String(plain(w.content(ctx())));
             if (!w.shared) {
               files[path] = content; data.files[path] = content;
+              // its headings, and lines carrying the run's data (a value some step wrote), as the path's file check
               const heads = content.split("\n").filter((l) => /^#{1,4} \S/.test(l)).map((l) => `\n${l}`);
-              if (heads.length) fileChecks[path] = [...new Set(heads)].slice(0, 6);
+              const values = Object.values(data.vars).filter((v) => typeof v === "string" && v.length >= 6 && !v.includes("\n") && !v.startsWith("/")) as string[];
+              const lines = content.split("\n").map((l) => l.trim()).filter((l) => l.length >= 12 && !/^#/.test(l) && values.some((v) => l.includes(v)));
+              const checks = [...new Set([...heads.slice(0, 6), ...lines.slice(0, 4)])];
+              if (checks.length) fileChecks[path] = checks;
             }
           } catch (e) {
             const msg = String((e as Error).message).split("\n")[0];
@@ -138,6 +143,7 @@ export function simulate(engine: Json, m: Model, raw: Lib, gen: GenPath[]): { ke
       const out = evaluateTable(table, data);
       const got = out.proposal?.event;
       if (expectNone ? got !== undefined && got !== ps.event : got !== ps.event) { broken = `${ps.step} sends ${got ?? "nothing"}, not ${ps.event}${out.failure ? ` (${String(out.failure).slice(0, 120)})` : ""}`; break; }
+      if (leaf.agent && !expectNone) { ps.simVars = plain(data.vars) as Json; ps.simFiles = { ...data.files }; }
       for (const [k, v] of Object.entries(data.vars)) vars[k] = v;
       for (const [k, v] of Object.entries(data.files)) files[k] = v as string;
       for (const [k, v] of Object.entries(out.proposal?.assign ?? {})) vars[k] = v;
