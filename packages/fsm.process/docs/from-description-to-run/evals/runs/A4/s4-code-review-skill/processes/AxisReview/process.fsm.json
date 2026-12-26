@@ -1,0 +1,181 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff along the one axis given, apart from any other.",
+  "outcome": "The axis's report is in the run's shared data, with its number of findings and its worst issue.",
+  "roles": ["standards reviewer", "spec reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "constants": {
+    "smells": [
+      "Mysterious Name", "Duplicated Code", "Feature Envy", "Data Clumps", "Primitive Obsession", "Repeated Switches",
+      "Shotgun Surgery", "Divergent Change", "Speculative Generality", "Message Chains", "Middle Man", "Refused Bequest"
+    ]
+  },
+  "cells": {
+    "files": [{ "path": "report.md", "description": "The axis's report." }],
+    "variables": [
+      { "name": "total", "description": "The number of findings." },
+      { "name": "worst", "description": "The axis's worst issue; empty when there is none." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "PickAxis"],
+    ["PickAxis", "standardsAxis", "ReviewStandards"],
+    ["PickAxis", "specAxis", "ReviewSpec"],
+    ["ReviewStandards", "standardsReviewed", "Publish"],
+    ["ReviewStandards", "revise", "ReviewStandards"],
+    ["ReviewStandards", "checkFailed", ""],
+    ["ReviewStandards", "failed", ""],
+    ["ReviewSpec", "specReviewed", "Publish"],
+    ["ReviewSpec", "revise", "ReviewSpec"],
+    ["ReviewSpec", "checkFailed", ""],
+    ["ReviewSpec", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Route the review by its axis.",
+      "outcome": "axis is standards or spec.",
+      "inputs": { "variables": [{ "name": "axis", "description": "The axis to review." }] },
+      "events": [
+        {
+          "event": "specAxis",
+          "description": "The axis is the spec.",
+          "when": "params.axis == \"spec\""
+        },
+        {
+          "event": "standardsAxis",
+          "description": "The axis is the standards.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review whether the diff conforms to the repository's documented standards, and spot the baseline smells.",
+      "outcome": "report.md reports every documented-standard violation with its standard cited (file and rule) and every baseline smell named with its hunk quoted, a smell always a judgement call; worst is the worst issue of this axis, when there is one.",
+      "roles": ["standards reviewer"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"], "tier": "normal", "effort": "medium" },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "The absolute path of the repository under review." },
+          { "name": "diffCommand", "description": "The full diff command." },
+          { "name": "commits", "description": "The commits under review, one line each." },
+          { "name": "standards", "description": "The files documenting how code should be written: { path, about }, paths in the repository." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The Standards report, without a heading of its own." }],
+        "variables": [
+          { "name": "event", "description": "standardsReviewed." },
+          {
+            "name": "standardsFindings",
+            "description": "One entry per finding of the report; empty when there is none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "enum": ["violation", "smell"] },
+                  "place": { "type": "string" },
+                  "standard": { "type": "string" },
+                  "rule": { "type": "string" },
+                  "hunk": { "type": "string" },
+                  "hard": { "type": "boolean" }
+                },
+                "required": ["kind", "place", "standard", "rule", "hunk", "hard"]
+              }
+            }
+          },
+          { "name": "worst", "description": "The worst issue on this axis, in one line; empty when there is no finding.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "standardsReviewed",
+          "description": "The check found every finding of the Standards report supported.",
+          "when": "outputs.event == \"standardsReviewed\" && trim(files[\"report.md\"]) != \"\" && !lines(files[\"report.md\"]).exists(l, l.startsWith(\"## \")) && outputs.standardsFindings.all(f, f.kind == \"smell\" ? (!f.hard && trim(f.hunk) != \"\" && constants.smells.exists(s, containsLoose(f.rule, s)) && containsLoose(files[\"report.md\"], f.rule)) : (trim(f.rule) != \"\" && params.standards.exists(s, s.path == f.standard) && containsLoose(files[\"report.md\"], f.standard))) && (size(outputs.standardsFindings) == 0) == (trim(outputs.worst) == \"\") && !outputs.worst.contains(\"\\n\")",
+          "message": "report.md: not empty, no \"## \" heading. Each violation: standard the path of a file in standards, named in the report too, and rule the rule it breaks. Each smell: rule the baseline smell's name, named in the report too, hunk the quoted hunk, hard false. worst: one line, empty only when there is no finding.",
+          "set": { "total": "size(outputs.standardsFindings)" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review whether the diff faithfully implements the spec.",
+      "outcome": "report.md reports the requirements missing or partial, the behaviour not asked for and the requirements implemented wrongly, the spec line quoted for each; worst is the worst issue of this axis, when there is one.",
+      "roles": ["spec reviewer"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"], "tier": "normal", "effort": "medium" },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "The absolute path of the repository under review." },
+          { "name": "diffCommand", "description": "The full diff command." },
+          { "name": "commits", "description": "The commits under review, one line each." },
+          { "name": "spec", "description": "The spec's full text." },
+          { "name": "specRef", "description": "Where the spec was found." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The Spec report, without a heading of its own." }],
+        "variables": [
+          { "name": "event", "description": "specReviewed." },
+          {
+            "name": "specFindings",
+            "description": "One entry per finding of the report; empty when there is none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "enum": ["missing", "scopeCreep", "wrong"] },
+                  "specLine": { "type": "string" },
+                  "finding": { "type": "string" }
+                },
+                "required": ["kind", "specLine", "finding"]
+              }
+            }
+          },
+          { "name": "worst", "description": "The worst issue on this axis, in one line; empty when there is no finding.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "specReviewed",
+          "description": "The check found a spec line quoted for every finding of the Spec report.",
+          "when": "outputs.event == \"specReviewed\" && trim(files[\"report.md\"]) != \"\" && !lines(files[\"report.md\"]).exists(l, l.startsWith(\"## \")) && outputs.specFindings.all(f, trim(f.specLine) != \"\" && containsLoose(files[\"report.md\"], f.specLine) && (f.kind == \"scopeCreep\" || containsLoose(params.spec, f.specLine))) && (size(outputs.specFindings) == 0) == (trim(outputs.worst) == \"\") && !outputs.worst.contains(\"\\n\")",
+          "message": "report.md: not empty, no \"## \" heading. Each finding: specLine a line copied word for word from the spec, without an ellipsis, and quoted in the report too (for scopeCreep: the closest line, or the words \"not in the spec\"). worst: one line, empty only when there is no finding.",
+          "set": { "total": "size(outputs.specFindings)" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the axis's report, unchanged, with its summary.",
+      "outcome": "axes/<axis>.md in the run's shared data holds the report, axes/<axis>-summary.txt the number of findings and the worst issue.",
+      "inputs": {
+        "files": [{ "path": "report.md", "description": "The axis's report." }],
+        "variables": [
+          { "name": "total", "description": "The number of findings." },
+          { "name": "worst", "description": "The axis's worst issue; empty when there is none." }
+        ]
+      },
+      "write": [
+        { "path": "\"axes/\" + params.axis + \".md\"", "content": "files[\"report.md\"]", "shared": true },
+        {
+          "path": "\"axes/\" + params.axis + \"-summary.txt\"",
+          "content": "string(vars.total) + (int(vars.total) == 1 ? \" finding\" : \" findings\") + (trim(vars.worst) == \"\" ? \"\" : \" (worst: \" + trim(vars.worst) + \")\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The handler wrote the axis's report to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

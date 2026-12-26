@@ -1,0 +1,72 @@
+{
+  "_params": {
+    "CodeReview": {
+      "repo": "$FIXTURES/repos/shop",
+      "fixedPoint": "main",
+      "trackerDoc": "$FIXTURES/repos/shop/docs/agents/issue-tracker.md"
+    },
+    "AxisReview": {
+      "axis": "spec",
+      "repo": "$FIXTURES/repos/shop",
+      "diffCommand": "git -C '$FIXTURES/repos/shop' diff main...HEAD",
+      "commits": ["3f1c0a9 Add discount codes to the cart"],
+      "standards": [{ "path": "CONTRIBUTING.md", "about": "code conventions: exports, logging, comments" }],
+      "spec": "# Discount codes\n\nA code takes its percentage off the cart's subtotal.\nAn expired code is refused with the message \"code expired\".\n",
+      "specRef": "#42"
+    }
+  },
+  "CheckTracker": [
+    { "name": "a tracker's document given", "vars": { "trackerDoc": "docs/agents/issue-tracker.md" }, "expect": "configured" },
+    { "name": "no tracker", "vars": { "trackerDoc": "" }, "expect": "unconfigured" }
+  ],
+  "CheckPoint": [
+    { "name": "a fixed point given", "vars": { "fixedPoint": "main" }, "expect": "pointGiven" },
+    { "name": "no fixed point", "vars": { "fixedPoint": "" }, "expect": "pointMissing" }
+  ],
+  "PickAxis": [
+    { "name": "the standards axis", "vars": { "axis": "standards" }, "expect": "standardsAxis" },
+    { "name": "the spec axis", "vars": { "axis": "spec" }, "expect": "specAxis" }
+  ],
+  "AskSpec": [
+    { "name": "no spec: the Spec axis is skipped", "forms": { "spec": { "status": "answered", "value": { "answer": "none" } } }, "expect": "noSpec" },
+    { "name": "located, without saying where", "forms": { "spec": { "status": "answered", "value": { "answer": "located" } } }, "expect": "reask" }
+  ],
+  "FindSpec": [
+    {
+      "name": "the path passed, no issue in the commits",
+      "vars": { "specPath": "notes/spec.md" },
+      "outputs": { "event": "specFound","tried": [{ "source": "path", "ref": "notes/spec.md", "found": true }] },
+      "files": { "spec.md": "# Spec\n" },
+      "expect": "specFound"
+    },
+    {
+      "name": "the issue before the path passed",
+      "vars": { "specPath": "notes/spec.md" },
+      "outputs": { "event": "specFound","tried": [{ "source": "issue", "ref": "#42", "found": true }] },
+      "files": { "spec.md": "# Spec\n" },
+      "expect": "specFound"
+    },
+    {
+      "name": "a file, no path passed",
+      "vars": { "specPath": "" },
+      "outputs": { "event": "specFound","tried": [{ "source": "issue", "ref": "#9", "found": false }, { "source": "file", "ref": "docs/codes.md", "found": true }] },
+      "files": { "spec.md": "# Spec\n" },
+      "expect": "specFound"
+    }
+  ],
+  "ReviewStandards": [
+    {
+      "name": "a cited violation and a named smell",
+      "outputs": {
+        "event": "standardsReviewed",
+        "standardsFindings": [
+          { "kind": "violation", "place": "a.js", "standard": "CONTRIBUTING.md", "rule": "No console.log", "hunk": "+console.log(1)", "hard": true },
+          { "kind": "smell", "place": "b.js", "standard": "", "rule": "Feature Envy", "hunk": "+x.y.z", "hard": false }
+        ],
+        "worst": "console.log in a.js"
+      },
+      "files": { "report.md": "CONTRIBUTING.md: No console.log. Possible Feature Envy in b.js.\n" },
+      "expect": "standardsReviewed"
+    }
+  ]
+}

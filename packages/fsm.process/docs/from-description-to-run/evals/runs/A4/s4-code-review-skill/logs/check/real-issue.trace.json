@@ -1,0 +1,256 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "FixedPoint",
+    "CheckPoint"
+   ],
+   "event": "configured",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "AskPoint"
+   ],
+   "event": "pointMissing",
+   "from": [
+    "CodeReview",
+    "FixedPoint",
+    "CheckPoint"
+   ]
+  },
+  {
+   "entered": [
+    "Pin"
+   ],
+   "event": "pointNamed",
+   "from": [
+    "CodeReview",
+    "FixedPoint",
+    "AskPoint"
+   ]
+  },
+  {
+   "entered": [
+    "Sources",
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "FixedPoint",
+    "Pin"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "specFound",
+   "from": [
+    "CodeReview",
+    "Sources",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Review"
+   ],
+   "event": "standardsListed",
+   "from": [
+    "CodeReview",
+    "Sources",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Report"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Review"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Report"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "FixedPoint": 1,
+  "CheckPoint": 1,
+  "AskPoint": 1,
+  "Pin": 1,
+  "Sources": 1,
+  "FindSpec": 1,
+  "FindStandards": 1,
+  "Review": 1,
+  "Report": 1
+ },
+ "children": {
+  "AxisReview": 2
+ },
+ "files": {
+  "review.md": "## Standards\n\n**Hard violations**\n\n1. `src/cart.js`, `total`: breaks `CONTRIBUTING.md`, \"Money is an integer number of cents, never a float.\"\n   ```js\n   return (cart.discounts ?? []).reduce((sum, d) => sum - sum * (d.percent / 100), subtotal(cart));\n   ```\n   The result is not rounded: 999 cents less 10% gives about 899.1.\n\n2. `src/cart.js`, `applyDiscount`: breaks `CONTRIBUTING.md`, \"Every exported function has a JSDoc comment saying what it returns.\"\n   ```js\n   export function applyDiscount(cart, code) {\n   ```\n\n3. `src/cart.js`, `applyDiscount`: breaks `CONTRIBUTING.md`, \"No `console.log` under `src/`: use `log` from `src/log.js`.\"\n   ```js\n   console.log(\"applying\", code);\n   ```\n\n4. Commit `f0c2046` \"Count loyalty points\": breaks `CONTRIBUTING.md`, \"Reference the issue a commit serves (`Closes #12`).\" Its message names no issue.\n\n**Judgement calls (baseline smells)**\n\n5. `src/discounts.js`, `codes`: possible Speculative Generality. `expires` is stored but nothing in the diff reads it.\n   ```js\n   { code: \"SPRING10\", percent: 10, expires: \"2026-05-31\" },\n   { code: \"WELCOME5\", percent: 5, expires: \"2027-01-01\" },\n   ```\n   Remove the field, or check it if expiry is meant to apply.\n\n## Spec\n\n### Missing or partial\n\n1. **Expired codes are accepted.** Spec: \"An expired code is refused with the error \"code expired\".\" `findDiscount` (`src/discounts.js`) never reads `expires`, and nothing throws \"code expired\". For example, `SPRING10` (expired 2026-05-31) still applies.\n\n### Scope creep\n\n2. **Loyalty points.** Spec: not in the spec. The new `src/loyalty.js` adds `loyaltyPoints(cart)`, one point per full euro (commit `f0c2046`).\n3. **Debug logging of codes.** Spec: not in the spec. `applyDiscount` calls `console.log(\"applying\", code)`, which prints every attempted valid code.\n\n### Implemented wrongly\n\n4. **A second code stacks instead of replacing.** Spec: \"Only one code can be applied to a cart; applying a second one replaces the first.\" `applyDiscount` appends to `cart.discounts`, and `total` applies every entry in turn, so two codes compound (applying the same code twice also discounts twice).\n5. **No rounding to whole cents.** Spec: \"A code takes its percentage off the cart's subtotal, rounded down to a whole cent.\" `total` returns the raw floating-point result: 10% off 999 cents gives 899.1. Rounding the discount down would give a total of 900.\n\nSummary: Standards: 5 findings (worst: `total` in src/cart.js can return fractional cents after a discount, breaking the integer-cents rule in CONTRIBUTING.md.); Spec: 5 findings (worst: Expired codes are still accepted: `expires` is never checked, so \"code expired\" is never raised and SPRING10 keeps discounting.)\n",
+  "spec.md": "# 42: Discount codes in the cart\n\nStatus: open\n\nA customer can apply a discount code to the cart.\n\n## Requirements\n\n- A code takes its percentage off the cart's subtotal, rounded down to a whole cent.\n- An expired code is refused with the error \"code expired\".\n- An unknown code is refused with the error \"unknown code\".\n- Only one code can be applied to a cart; applying a second one replaces the first.\n",
+  "root.1/report.md": "**Hard violations**\n\n1. `src/cart.js`, `total`: breaks `CONTRIBUTING.md`, \"Money is an integer number of cents, never a float.\"\n   ```js\n   return (cart.discounts ?? []).reduce((sum, d) => sum - sum * (d.percent / 100), subtotal(cart));\n   ```\n   The result is not rounded: 999 cents less 10% gives about 899.1.\n\n2. `src/cart.js`, `applyDiscount`: breaks `CONTRIBUTING.md`, \"Every exported function has a JSDoc comment saying what it returns.\"\n   ```js\n   export function applyDiscount(cart, code) {\n   ```\n\n3. `src/cart.js`, `applyDiscount`: breaks `CONTRIBUTING.md`, \"No `console.log` under `src/`: use `log` from `src/log.js`.\"\n   ```js\n   console.log(\"applying\", code);\n   ```\n\n4. Commit `f0c2046` \"Count loyalty points\": breaks `CONTRIBUTING.md`, \"Reference the issue a commit serves (`Closes #12`).\" Its message names no issue.\n\n**Judgement calls (baseline smells)**\n\n5. `src/discounts.js`, `codes`: possible Speculative Generality. `expires` is stored but nothing in the diff reads it.\n   ```js\n   { code: \"SPRING10\", percent: 10, expires: \"2026-05-31\" },\n   { code: \"WELCOME5\", percent: 5, expires: \"2027-01-01\" },\n   ```\n   Remove the field, or check it if expiry is meant to apply.\n",
+  "root.2/report.md": "### Missing or partial\n\n1. **Expired codes are accepted.** Spec: \"An expired code is refused with the error \"code expired\".\" `findDiscount` (`src/discounts.js`) never reads `expires`, and nothing throws \"code expired\". For example, `SPRING10` (expired 2026-05-31) still applies.\n\n### Scope creep\n\n2. **Loyalty points.** Spec: not in the spec. The new `src/loyalty.js` adds `loyaltyPoints(cart)`, one point per full euro (commit `f0c2046`).\n3. **Debug logging of codes.** Spec: not in the spec. `applyDiscount` calls `console.log(\"applying\", code)`, which prints every attempted valid code.\n\n### Implemented wrongly\n\n4. **A second code stacks instead of replacing.** Spec: \"Only one code can be applied to a cart; applying a second one replaces the first.\" `applyDiscount` appends to `cart.discounts`, and `total` applies every entry in turn, so two codes compound (applying the same code twice also discounts twice).\n5. **No rounding to whole cents.** Spec: \"A code takes its percentage off the cart's subtotal, rounded down to a whole cent.\" `total` returns the raw floating-point result: 10% off 999 cents gives 899.1. Rounding the discount down would give a total of 900.\n",
+  "shared/axes/spec-summary.txt": "5 findings (worst: Expired codes are still accepted: `expires` is never checked, so \"code expired\" is never raised and SPRING10 keeps discounting.)",
+  "shared/axes/spec.md": "### Missing or partial\n\n1. **Expired codes are accepted.** Spec: \"An expired code is refused with the error \"code expired\".\" `findDiscount` (`src/discounts.js`) never reads `expires`, and nothing throws \"code expired\". For example, `SPRING10` (expired 2026-05-31) still applies.\n\n### Scope creep\n\n2. **Loyalty points.** Spec: not in the spec. The new `src/loyalty.js` adds `loyaltyPoints(cart)`, one point per full euro (commit `f0c2046`).\n3. **Debug logging of codes.** Spec: not in the spec. `applyDiscount` calls `console.log(\"applying\", code)`, which prints every attempted valid code.\n\n### Implemented wrongly\n\n4. **A second code stacks instead of replacing.** Spec: \"Only one code can be applied to a cart; applying a second one replaces the first.\" `applyDiscount` appends to `cart.discounts`, and `total` applies every entry in turn, so two codes compound (applying the same code twice also discounts twice).\n5. **No rounding to whole cents.** Spec: \"A code takes its percentage off the cart's subtotal, rounded down to a whole cent.\" `total` returns the raw floating-point result: 10% off 999 cents gives 899.1. Rounding the discount down would give a total of 900.\n",
+  "shared/axes/standards-summary.txt": "5 findings (worst: `total` in src/cart.js can return fractional cents after a discount, breaking the integer-cents rule in CONTRIBUTING.md.)",
+  "shared/axes/standards.md": "**Hard violations**\n\n1. `src/cart.js`, `total`: breaks `CONTRIBUTING.md`, \"Money is an integer number of cents, never a float.\"\n   ```js\n   return (cart.discounts ?? []).reduce((sum, d) => sum - sum * (d.percent / 100), subtotal(cart));\n   ```\n   The result is not rounded: 999 cents less 10% gives about 899.1.\n\n2. `src/cart.js`, `applyDiscount`: breaks `CONTRIBUTING.md`, \"Every exported function has a JSDoc comment saying what it returns.\"\n   ```js\n   export function applyDiscount(cart, code) {\n   ```\n\n3. `src/cart.js`, `applyDiscount`: breaks `CONTRIBUTING.md`, \"No `console.log` under `src/`: use `log` from `src/log.js`.\"\n   ```js\n   console.log(\"applying\", code);\n   ```\n\n4. Commit `f0c2046` \"Count loyalty points\": breaks `CONTRIBUTING.md`, \"Reference the issue a commit serves (`Closes #12`).\" Its message names no issue.\n\n**Judgement calls (baseline smells)**\n\n5. `src/discounts.js`, `codes`: possible Speculative Generality. `expires` is stored but nothing in the diff reads it.\n   ```js\n   { code: \"SPRING10\", percent: 10, expires: \"2026-05-31\" },\n   { code: \"WELCOME5\", percent: 5, expires: \"2027-01-01\" },\n   ```\n   Remove the field, or check it if expiry is meant to apply.\n",
+  "fixtures/repos/shop/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Every exported function has a JSDoc comment saying what it returns.\n- No `console.log` under `src/`: use `log` from `src/log.js`.\n- Money is an integer number of cents, never a float.\n\n## Commits\n\n- Reference the issue a commit serves (`Closes #12`).\n",
+  "fixtures/repos/shop/README.md": "# shop\n\nThe cart of the web shop.\n",
+  "fixtures/repos/shop/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues are Markdown files in the folder `../tracker`, beside this repository's root, one per issue, named by\nits number. To fetch issue `#12`, read `../tracker/12.md` (from the repository's root). An issue without a file\ndoes not exist.\n",
+  "fixtures/repos/shop/package.json": "{ \"name\": \"shop\", \"version\": \"1.4.0\", \"type\": \"module\", \"private\": true }\n",
+  "fixtures/repos/shop/src/cart.js": "import { findDiscount } from \"./discounts.js\";\n\n/** Returns the cart's subtotal in cents. */\nexport function subtotal(cart) {\n  return cart.items.reduce((sum, item) => sum + item.cents * item.quantity, 0);\n}\n\nexport function applyDiscount(cart, code) {\n  const discount = findDiscount(code);\n  console.log(\"applying\", code);\n  return { ...cart, discounts: [...(cart.discounts ?? []), discount] };\n}\n\n/** Returns the cart's total in cents. */\nexport function total(cart) {\n  return (cart.discounts ?? []).reduce((sum, d) => sum - sum * (d.percent / 100), subtotal(cart));\n}\n",
+  "fixtures/repos/shop/src/discounts.js": "const codes = [\n  { code: \"SPRING10\", percent: 10, expires: \"2026-05-31\" },\n  { code: \"WELCOME5\", percent: 5, expires: \"2027-01-01\" },\n];\n\n/** Returns the discount of a code, or throws when the code is unknown. */\nexport function findDiscount(code) {\n  const found = codes.find((c) => c.code === code);\n  if (!found) throw new Error(\"unknown code\");\n  return found;\n}\n",
+  "fixtures/repos/shop/src/log.js": "/** Writes one line to the application log. Returns nothing. */\nexport function log(message) {\n  process.stderr.write(`${message}\\n`);\n}\n",
+  "fixtures/repos/shop/src/loyalty.js": "import { total } from \"./cart.js\";\n\n/** Returns the loyalty points the cart earns: one per full euro. */\nexport function loyaltyPoints(cart) {\n  return Math.floor(total(cart) / 100);\n}\n",
+  "fixtures/repos/tracker/17.md": "# 17: Show the delivery date in the cart\n\nStatus: open\n\nThe cart page shows the earliest delivery date of its items.\n",
+  "fixtures/repos/tracker/42.md": "# 42: Discount codes in the cart\n\nStatus: open\n\nA customer can apply a discount code to the cart.\n\n## Requirements\n\n- A code takes its percentage off the cart's subtotal, rounded down to a whole cent.\n- An expired code is refused with the error \"code expired\".\n- An unknown code is refused with the error \"unknown code\".\n- Only one code can be applied to a cart; applying a second one replaces the first.\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Builds repos/shop (a git repository on the branch discount-codes, two commits after main) and repos/tracker (its issues).\nset -e\nmkdir -p repos/shop/src repos/shop/docs/agents repos/tracker\ncd repos/shop\ngit init -q -b main .\ngit config user.name \"Shop dev\"\ngit config user.email \"dev@shop.example\"\n\ncat > package.json <<'EOF'\n{ \"name\": \"shop\", \"version\": \"1.4.0\", \"type\": \"module\", \"private\": true }\nEOF\n\ncat > README.md <<'EOF'\n# shop\n\nThe cart of the web shop.\nEOF\n\ncat > CONTRIBUTING.md <<'EOF'\n# Contributing\n\n## Code\n\n- Every exported function has a JSDoc comment saying what it returns.\n- No `console.log` under `src/`: use `log` from `src/log.js`.\n- Money is an integer number of cents, never a float.\n\n## Commits\n\n- Reference the issue a commit serves (`Closes #12`).\nEOF\n\ncat > docs/agents/issue-tracker.md <<'EOF'\n# Issue tracker\n\nIssues are Markdown files in the folder `../tracker`, beside this repository's root, one per issue, named by\nits number. To fetch issue `#12`, read `../tracker/12.md` (from the repository's root). An issue without a file\ndoes not exist.\nEOF\n\ncat > src/log.js <<'EOF'\n/** Writes one line to the application log. Returns nothing. */\nexport function log(message) {\n  process.stderr.write(`${message}\\n`);\n}\nEOF\n\ncat > src/cart.js <<'EOF'\n/** Returns the cart's subtotal in cents. */\nexport function subtotal(cart) {\n  return cart.items.reduce((sum, item) => sum + item.cents * item.quantity, 0);\n}\n\n/** Returns the cart's total in cents. */\nexport function total(cart) {\n  return subtotal(cart);\n}\nEOF\n\ncat > ../tracker/17.md <<'EOF'\n# 17: Show the delivery date in the cart\n\nStatus: open\n\nThe cart page shows the earliest delivery date of its items.\nEOF\n\ncat > ../tracker/42.md <<'EOF'\n# 42: Discount codes in the cart\n\nStatus: open\n\nA customer can apply a discount code to the cart.\n\n## Requirements\n\n- A code takes its percentage off the cart's subtotal, rounded down to a whole cent.\n- An expired code is refused with the error \"code expired\".\n- An unknown code is refused with the error \"unknown code\".\n- Only one code can be applied to a cart; applying a second one replaces the first.\nEOF\n\nexport GIT_AUTHOR_DATE=\"2026-03-02T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-03-02T09:00:00Z\"\ngit add -A\ngit commit -q -m \"Cart with subtotal and total\"\n\ngit checkout -q -b discount-codes\n\ncat > src/discounts.js <<'EOF'\nconst codes = [\n  { code: \"SPRING10\", percent: 10, expires: \"2026-05-31\" },\n  { code: \"WELCOME5\", percent: 5, expires: \"2027-01-01\" },\n];\n\n/** Returns the discount of a code, or throws when the code is unknown. */\nexport function findDiscount(code) {\n  const found = codes.find((c) => c.code === code);\n  if (!found) throw new Error(\"unknown code\");\n  return found;\n}\nEOF\n\ncat > src/cart.js <<'EOF'\nimport { findDiscount } from \"./discounts.js\";\n\n/** Returns the cart's subtotal in cents. */\nexport function subtotal(cart) {\n  return cart.items.reduce((sum, item) => sum + item.cents * item.quantity, 0);\n}\n\nexport function applyDiscount(cart, code) {\n  const discount = findDiscount(code);\n  console.log(\"applying\", code);\n  return { ...cart, discounts: [...(cart.discounts ?? []), discount] };\n}\n\n/** Returns the cart's total in cents. */\nexport function total(cart) {\n  return (cart.discounts ?? []).reduce((sum, d) => sum - sum * (d.percent / 100), subtotal(cart));\n}\nEOF\n\nexport GIT_AUTHOR_DATE=\"2026-03-04T10:00:00Z\" GIT_COMMITTER_DATE=\"2026-03-04T10:00:00Z\"\ngit add -A\ngit commit -q -m \"Add discount codes to the cart\" -m \"Closes #42\"\n\ncat > src/loyalty.js <<'EOF'\nimport { total } from \"./cart.js\";\n\n/** Returns the loyalty points the cart earns: one per full euro. */\nexport function loyaltyPoints(cart) {\n  return Math.floor(total(cart) / 100);\n}\nEOF\n\nexport GIT_AUTHOR_DATE=\"2026-03-04T11:30:00Z\" GIT_COMMITTER_DATE=\"2026-03-04T11:30:00Z\"\ngit add -A\ngit commit -q -m \"Count loyalty points\"\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A4/s4-code-review-skill/.home/real-issue/world/repos/shop",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A4/s4-code-review-skill/.home/real-issue/world/repos/shop/docs/agents/issue-tracker.md",
+  "point": "main",
+  "diffCommand": "git -C '/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A4/s4-code-review-skill/.home/real-issue/world/repos/shop' diff main...HEAD",
+  "event": "standardsListed",
+  "commit": "161d89eac1c55a2b49e6c426f3220819b8a391b0",
+  "commits": [
+   "f0c2046 Count loyalty points",
+   "0216473 Add discount codes to the cart"
+  ],
+  "changedFiles": [
+   "src/cart.js",
+   "src/discounts.js",
+   "src/loyalty.js"
+  ],
+  "tried": [
+   {
+    "source": "issue",
+    "ref": "#42",
+    "found": true
+   }
+  ],
+  "spec": "# 42: Discount codes in the cart\n\nStatus: open\n\nA customer can apply a discount code to the cart.\n\n## Requirements\n\n- A code takes its percentage off the cart's subtotal, rounded down to a whole cent.\n- An expired code is refused with the error \"code expired\".\n- An unknown code is refused with the error \"unknown code\".\n- Only one code can be applied to a cart; applying a second one replaces the first.\n",
+  "specRef": "#42",
+  "standards": [
+   {
+    "path": "CONTRIBUTING.md",
+    "about": "code rules (JSDoc on exported functions, use log instead of console.log under src/, money as integer cents) and commit rules (reference the issue)"
+   }
+  ],
+  "mustList": [
+   "CONTRIBUTING.md"
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standardsAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "standardsReviewed",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewSpec"
+    ],
+    "event": "specAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "specReviewed",
+    "from": [
+     "AxisReview",
+     "ReviewSpec"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "point",
+   "message": "Review the changes in /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A4/s4-code-review-skill/.home/real-issue/world/repos/shop since which fixed point?"
+  }
+ ],
+ "errors": []
+}
