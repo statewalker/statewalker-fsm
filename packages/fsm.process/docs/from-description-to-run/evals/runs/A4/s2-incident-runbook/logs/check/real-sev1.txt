@@ -1,0 +1,405 @@
+run dd08140f-3045-457e-a37c-5d945e8a999e: hosted
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/PageOnCall/1/pageOnCall
+│ ▌ You are paged as the on-call engineer. Monitoring raised this alert:
+│ 
+│ ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.
+│ 
+│ Approve to acknowledge: the incident is then yours. Without your acknowledgement in time, the backup engineer is paged.
+│ <ChoicePicker input_decision>
+│ Comment: []
+│ Reason (when declining): []
+│ [▶ Submit]   [ Decline ]
+│ open 
+└─
+answers[0] answers root/PageOnCall/pageOnCall
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ Tool calls: 0
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ Tool calls: 0 · inputTokens 2, outputTokens 3, cacheReadTokens 4075, cacheWriteTokens 2695
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Write
+│ 
+│ Tool calls: 1 · inputTokens 2, outputTokens 3, cacheReadTokens 4075, cacheWriteTokens 2695
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Write
+│ > tool submit_outputs
+│ 
+│ Tool calls: 2 · inputTokens 4, outputTokens 36, cacheReadTokens 10845, cacheWriteTokens 3601
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Write
+│ > tool submit_outputs
+│ > tool StructuredOutput
+│ 
+│ Tool calls: 3 · inputTokens 6, outputTokens 61, cacheReadTokens 18521, cacheWriteTokens 3733
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/1/agent-progress
+│ Done (claude, claude-sonnet-5-6)
+│ 
+│ > tool Write
+│ > tool submit_outputs
+│ > tool StructuredOutput
+│ 
+│ Tool calls: 3 · inputTokens 6, outputTokens 1093, cacheReadTokens 18521, cacheWriteTokens 3733, costUsd 0.027726100000000004, claude-sonnet-5-6/inputTokens 6, claude-sonnet-5-6/outputTokens 1093, claude-sonnet-5-6/cacheReadTokens 18521, claude-sonnet-5-6/cacheWriteTokens 3733, claude-sonnet-5-6/costUsd 0.027726100000000004
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Decide/1/decide
+│ ▌ For the on-call engineer who acknowledged this alert:
+│ 
+│ ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.
+│ 
+│ The assistant's diagnosis (SEV1):
+│ 
+│ ▌ Probable cause
+│ 
+│ checkout-api v412 has most likely used up the connection slots on orders-db. As a result, checkout-api cannot get the database connections it needs, and `POST /checkout` returns HTTP 503.
+│ 
+│ What the alert says:
+│ 
+│ - 100% of `POST /checkout` requests have returned HTTP 503 since 14:02 UTC, in every region. Customers cannot pay.
+│ - The log from orders-db reads `FATAL: remaining connection slots are reserved`.
+│ - checkout-api v412 was deployed at 13:58 UTC, 4 minutes before the errors started. It raised the connection pool size from 20 to 200 per instance, a tenfold increase.
+│ 
+│ Assumptions (inferred, not verified):
+│ 
+│ - The log message is the one PostgreSQL gives when only reserved slots are left, so orders-db is taken to be PostgreSQL and at its connection limit.
+│ - The 200-per-instance pool, multiplied by the number of instances, exceeds that limit. The alert gives neither the instance count nor the limit.
+│ - The 503s result from checkout-api failing to get a connection.
+│ - All regions share orders-db, which would explain why they all fail.
+│ 
+│ Suggested mitigation: roll back v412, or set the pool size back to 20 per instance. Then check that orders-db connections drop and `POST /checkout` recovers. If old connections stay open, the v412 instances may need a restart.
+│ 
+│ ▌ Affected services
+│ 
+│ checkout-api
+│ orders-db
+│ 
+│ Assumption: any other client of orders-db may also be unable to connect. The alert names none.
+│ 
+│ ▌ Severity
+│ 
+│ SEV1. Every `POST /checkout` request is failing in every region and customers cannot pay. This is a total outage of a revenue-critical function, and it is ongoing as far as the alert shows.
+│ 
+│ 
+│ What do you do? Rediagnoses used: 0 of 2.
+│ <ChoicePicker input_decision>
+│ What is wrong with the diagnosis: []
+│ Reason (when declining): []
+│ [▶ Submit]   [ Decline ]
+│ open 
+└─
+answers[1] answers root/Decide/decide
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/2/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ Tool calls: 0
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/2/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ Tool calls: 0 · inputTokens 2, outputTokens 17, cacheReadTokens 4075, cacheWriteTokens 2903
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/2/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ 
+│ Tool calls: 1 · inputTokens 2, outputTokens 17, cacheReadTokens 4075, cacheWriteTokens 2903
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/2/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ 
+│ Tool calls: 1 · inputTokens 4, outputTokens 20, cacheReadTokens 11053, cacheWriteTokens 3623
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/2/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ > tool Write
+│ 
+│ Tool calls: 2 · inputTokens 4, outputTokens 20, cacheReadTokens 11053, cacheWriteTokens 3623
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/2/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ > tool Write
+│ > tool submit_outputs
+│ 
+│ Tool calls: 3 · inputTokens 6, outputTokens 53, cacheReadTokens 18751, cacheWriteTokens 4789
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Diagnose/2/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ > tool Write
+│ > tool submit_outputs
+│ > tool StructuredOutput
+│ 
+│ Tool calls: 4 · inputTokens 8, outputTokens 78, cacheReadTokens 27615, cacheWriteTokens 4928
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Decide/2/decide
+│ ▌ For the on-call engineer who acknowledged this alert:
+│ 
+│ ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.
+│ 
+│ The assistant's diagnosis (SEV1):
+│ 
+│ ▌ Probable cause
+│ 
+│ The reporting job ledger-export is most likely holding the connection slots on orders-db. As a result, checkout-api cannot get the database connections it needs, and `POST /checkout` returns HTTP 503.
+│ 
+│ What the alert says:
+│ 
+│ - 100% of `POST /checkout` requests have returned HTTP 503 since 14:02 UTC, in every region. Customers cannot pay.
+│ - The log from orders-db reads `FATAL: remaining connection slots are reserved`.
+│ - checkout-api v412 was deployed at 13:58 UTC and raised the connection pool size from 20 to 200 per instance.
+│ 
+│ What the engineer reports (not in the alert, not verified here):
+│ 
+│ - v412 was rolled back at 14:10 and the 503s went on.
+│ - ledger-export started at 14:00, 2 minutes before the errors, and holds 480 idle connections on orders-db.
+│ 
+│ This replaces the previous diagnosis, which named v412 as the cause. The failures continued after the rollback, so v412 alone does not explain them.
+│ 
+│ Assumptions (inferred, not verified):
+│ 
+│ - The 480 idle connections take up enough of the orders-db connection limit to leave only reserved slots. The limit is not known.
+│ - The 503s result from checkout-api failing to get a connection.
+│ - All regions share orders-db, which would explain why they all fail.
+│ - v412 may have added to the pressure on connections. This is not ruled out: it is not known whether the rollback closed all of v412's connections.
+│ 
+│ Suggested mitigation:
+│ 
+│ 1. Stop ledger-export, so that it does not reconnect.
+│ 2. Terminate any of its connections that remain open on orders-db.
+│ 3. Check that the connection count drops and `POST /checkout` recovers.
+│ 4. If it does not recover, list the orders-db connections by client, including any left by v412.
+│ 
+│ Keep v412 rolled back until the connection limit has been checked against its pool size. Stopping ledger-export interrupts the report, which may need to be rerun.
+│ 
+│ ▌ Affected services
+│ 
+│ checkout-api
+│ orders-db
+│ ledger-export
+│ 
+│ checkout-api is failing and orders-db is out of available connection slots. ledger-export is listed as affected on the engineer's report; it is also the suspected source of the connections.
+│ 
+│ ▌ Severity
+│ 
+│ SEV1. Every `POST /checkout` request is failing in every region and customers cannot pay. This is a total outage of a revenue-critical function, and the 503s continued after the 14:10 rollback.
+│ 
+│ 
+│ What do you do? Rediagnoses used: 1 of 2.
+│ <ChoicePicker input_decision>
+│ What is wrong with the diagnosis: []
+│ Reason (when declining): []
+│ [▶ Submit]   [ Decline ]
+│ open 
+└─
+answers[2] answers root/Decide/decide
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Mitigate/1/record
+│ ▌ For the on-call engineer: fix the SEV1 incident, then record what you did.
+│ 
+│ The diagnosis:
+│ 
+│ ▌ Probable cause
+│ 
+│ The reporting job ledger-export is most likely holding the connection slots on orders-db. As a result, checkout-api cannot get the database connections it needs, and `POST /checkout` returns HTTP 503.
+│ 
+│ What the alert says:
+│ 
+│ - 100% of `POST /checkout` requests have returned HTTP 503 since 14:02 UTC, in every region. Customers cannot pay.
+│ - The log from orders-db reads `FATAL: remaining connection slots are reserved`.
+│ - checkout-api v412 was deployed at 13:58 UTC and raised the connection pool size from 20 to 200 per instance.
+│ 
+│ What the engineer reports (not in the alert, not verified here):
+│ 
+│ - v412 was rolled back at 14:10 and the 503s went on.
+│ - ledger-export started at 14:00, 2 minutes before the errors, and holds 480 idle connections on orders-db.
+│ 
+│ This replaces the previous diagnosis, which named v412 as the cause. The failures continued after the rollback, so v412 alone does not explain them.
+│ 
+│ Assumptions (inferred, not verified):
+│ 
+│ - The 480 idle connections take up enough of the orders-db connection limit to leave only reserved slots. The limit is not known.
+│ - The 503s result from checkout-api failing to get a connection.
+│ - All regions share orders-db, which would explain why they all fail.
+│ - v412 may have added to the pressure on connections. This is not ruled out: it is not known whether the rollback closed all of v412's connections.
+│ 
+│ Suggested mitigation:
+│ 
+│ 1. Stop ledger-export, so that it does not reconnect.
+│ 2. Terminate any of its connections that remain open on orders-db.
+│ 3. Check that the connection count drops and `POST /checkout` recovers.
+│ 4. If it does not recover, list the orders-db connections by client, including any left by v412.
+│ 
+│ Keep v412 rolled back until the connection limit has been checked against its pool size. Stopping ledger-export interrupts the report, which may need to be rerun.
+│ 
+│ ▌ Affected services
+│ 
+│ checkout-api
+│ orders-db
+│ ledger-export
+│ 
+│ checkout-api is failing and orders-db is out of available connection slots. ledger-export is listed as affected on the engineer's report; it is also the suspected source of the connections.
+│ 
+│ ▌ Severity
+│ 
+│ SEV1. Every `POST /checkout` request is failing in every region and customers cannot pay. This is a total outage of a revenue-critical function, and the 503s continued after the 14:10 rollback.
+│ 
+│ What you did*: []
+│ <CheckBox input_serviceBack>
+│ Reason (when declining): []
+│ [▶ Submit]   [ Decline ]
+│ open 
+└─
+answers[3] answers root/Mitigate/record
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/ConfirmService/1/confirmService
+│ ▌ For the incident commander: a SEV1 incident was mitigated. The alert:
+│ 
+│ ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.
+│ 
+│ What the engineer did:
+│ 
+│ 14:25 UTC: stopped ledger-export and killed its idle connections on orders-db. 14:27: checkout-api answers 200 again.
+│ 
+│ Approve to confirm that the service is back. Reject when it is not, and say in the comment what is still wrong.
+│ <ChoicePicker input_decision>
+│ Comment: []
+│ Reason (when declining): []
+│ [▶ Submit]   [ Decline ]
+│ open 
+└─
+answers[4] answers root/ConfirmService/confirmService
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Postmortem/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ Tool calls: 0
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Postmortem/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ Tool calls: 0 · inputTokens 2, outputTokens 17, cacheReadTokens 0, cacheWriteTokens 6190
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Postmortem/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ 
+│ Tool calls: 1 · inputTokens 2, outputTokens 17, cacheReadTokens 0, cacheWriteTokens 6190
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Postmortem/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ 
+│ Tool calls: 1 · inputTokens 4, outputTokens 34, cacheReadTokens 6190, cacheWriteTokens 7161
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Postmortem/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ > tool Write
+│ 
+│ Tool calls: 2 · inputTokens 4, outputTokens 34, cacheReadTokens 6190, cacheWriteTokens 7161
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Postmortem/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ > tool Write
+│ > tool submit_outputs
+│ 
+│ Tool calls: 3 · inputTokens 6, outputTokens 67, cacheReadTokens 13351, cacheWriteTokens 8329
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+┌─ root/Postmortem/1/agent-progress
+│ Working (claude, claude-sonnet-5-6)
+│ 
+│ > tool Read
+│ > tool Write
+│ > tool submit_outputs
+│ > tool StructuredOutput
+│ 
+│ Tool calls: 4 · inputTokens 8, outputTokens 92, cacheReadTokens 21680, cacheWriteTokens 8396
+└─
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: running, held: 0  [pause | continue | step]
+
+── run dd08140f-3045-457e-a37c-5d945e8a999e ──
+Run control: not live  [pause | continue | step]
+
+run dd08140f-3045-457e-a37c-5d945e8a999e: ended (resolved)
+route: Incident > Acknowledge > PageOnCall -acknowledged-> Assess > Diagnose -diagnosed-> Decide -rediagnose-> Diagnose -diagnosed-> Decide -mitigate-> Restore > Mitigate -recorded-> RouteBySeverity -sev1-> ConfirmService -confirmed-> Postmortem -drafted-> Close -resolved-> (end)
+visits: {"Incident":1,"Acknowledge":1,"PageOnCall":1,"Assess":1,"Diagnose":2,"Decide":2,"Restore":1,"Mitigate":1,"RouteBySeverity":1,"ConfirmService":1,"Postmortem":1,"Close":1} children: {}
+vars: {"alert":"ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.","maxRediagnoses":2,"acknowledgedBy":"on-call engineer","event":"drafted","severity":"SEV1","affectedServices":["checkout-api","orders-db","ledger-export"],"feedback":"v412 was rolled back at 14:10 and the 503s went on. A reporting job, ledger-export, started at 14:00 and holds 480 idle connections on orders-db: look there. ledger-export is affected too.","rediagnoses":1,"mitigationNotes":"14:25 UTC: stopped ledger-export and killed its idle connections on orders-db. 14:27: checkout-api answers 200 again.","postmortemDrafted":true,"postmortemStatus":"drafted"}
+form pageOnCall#1: You are paged as the on-call engineer. Monitoring raised this alert: ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region
+form decide#1: For the on-call engineer who acknowledged this alert: ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers can
+form decide#2: For the on-call engineer who acknowledged this alert: ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers can
+form record#1: For the on-call engineer: fix the SEV1 incident, then record what you did. The diagnosis: ## Probable cause The reporting job ledger-export is most likely holdi
+form confirmService#1: For the incident commander: a SEV1 incident was mitigated. The alert: ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every regio

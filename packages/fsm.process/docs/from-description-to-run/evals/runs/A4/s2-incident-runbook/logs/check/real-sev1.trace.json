@@ -1,0 +1,188 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Acknowledge",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Assess",
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Acknowledge",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Assess",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Assess",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Assess",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Restore",
+    "Mitigate"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Assess",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "RouteBySeverity"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Restore",
+    "Mitigate"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmService"
+   ],
+   "event": "sev1",
+   "from": [
+    "Incident",
+    "Restore",
+    "RouteBySeverity"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Incident",
+    "Restore",
+    "ConfirmService"
+   ]
+  },
+  {
+   "entered": [
+    "Close"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Close"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Acknowledge": 1,
+  "PageOnCall": 1,
+  "Assess": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Restore": 1,
+  "Mitigate": 1,
+  "RouteBySeverity": 1,
+  "ConfirmService": 1,
+  "Postmortem": 1,
+  "Close": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "## Probable cause\n\nThe reporting job ledger-export is most likely holding the connection slots on orders-db. As a result, checkout-api cannot get the database connections it needs, and `POST /checkout` returns HTTP 503.\n\nWhat the alert says:\n\n- 100% of `POST /checkout` requests have returned HTTP 503 since 14:02 UTC, in every region. Customers cannot pay.\n- The log from orders-db reads `FATAL: remaining connection slots are reserved`.\n- checkout-api v412 was deployed at 13:58 UTC and raised the connection pool size from 20 to 200 per instance.\n\nWhat the engineer reports (not in the alert, not verified here):\n\n- v412 was rolled back at 14:10 and the 503s went on.\n- ledger-export started at 14:00, 2 minutes before the errors, and holds 480 idle connections on orders-db.\n\nThis replaces the previous diagnosis, which named v412 as the cause. The failures continued after the rollback, so v412 alone does not explain them.\n\nAssumptions (inferred, not verified):\n\n- The 480 idle connections take up enough of the orders-db connection limit to leave only reserved slots. The limit is not known.\n- The 503s result from checkout-api failing to get a connection.\n- All regions share orders-db, which would explain why they all fail.\n- v412 may have added to the pressure on connections. This is not ruled out: it is not known whether the rollback closed all of v412's connections.\n\nSuggested mitigation:\n\n1. Stop ledger-export, so that it does not reconnect.\n2. Terminate any of its connections that remain open on orders-db.\n3. Check that the connection count drops and `POST /checkout` recovers.\n4. If it does not recover, list the orders-db connections by client, including any left by v412.\n\nKeep v412 rolled back until the connection limit has been checked against its pool size. Stopping ledger-export interrupts the report, which may need to be rerun.\n\n## Affected services\n\ncheckout-api\norders-db\nledger-export\n\ncheckout-api is failing and orders-db is out of available connection slots. ledger-export is listed as affected on the engineer's report; it is also the suspected source of the connections.\n\n## Severity\n\nSEV1. Every `POST /checkout` request is failing in every region and customers cannot pay. This is a total outage of a revenue-critical function, and the 503s continued after the 14:10 rollback.\n",
+  "postmortem.md": "# Postmortem (draft): checkout-api returning HTTP 503\n\n**Severity:** SEV1\n\n## Alert\n\n- **Reported:** `checkout-api`: 100% of `POST /checkout` requests returning HTTP 503 since 14:02 UTC, in every region.\n- **Impact:** customers could not pay.\n- **Log:** `FATAL: remaining connection slots are reserved`, from `orders-db`.\n- **Last deploy:** `checkout-api` v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.\n- **Not known:** the time the alert fired, and the number of customers or failed payments affected.\n\n## Diagnosis\n\n### Probable cause\n\nThe reporting job `ledger-export` was most likely holding the connection slots on `orders-db`. As a result, `checkout-api` could not get the database connections it needed, and `POST /checkout` returned HTTP 503. This is a probable cause, not a confirmed one.\n\nThe engineer reported the following, which the alert does not show and the diagnosis did not verify:\n\n- v412 was rolled back at 14:10 UTC and the 503s continued.\n- `ledger-export` started at 14:00 UTC, 2 minutes before the errors, and held 480 idle connections on `orders-db`.\n\nThis diagnosis replaced an earlier one that named v412 as the cause. Because the failures continued after the rollback, v412 alone does not explain them.\n\n### Assumptions (inferred, not verified)\n\n- The 480 idle connections took up enough of the `orders-db` connection limit to leave only reserved slots. The limit is not known.\n- The 503s resulted from `checkout-api` failing to get a connection.\n- All regions share `orders-db`, which would explain why they all failed.\n- v412 may have added to the connection pressure. This is not ruled out, as it is not known whether the rollback closed all of v412's connections.\n\n### Affected services\n\n- `checkout-api`: failing.\n- `orders-db`: out of available connection slots.\n- `ledger-export`: listed as affected on the engineer's report, and also the suspected source of the connections.\n\n### Severity\n\nSEV1: every `POST /checkout` request was failing in every region and customers could not pay, a total outage of a revenue-critical function.\n\n## Mitigation\n\n- **14:25 UTC:** the engineer stopped `ledger-export` and killed its idle connections on `orders-db`.\n- **14:27 UTC:** `checkout-api` answered 200 again.\n\nThe errors lasted about 25 minutes, from 14:02 to 14:27 UTC (assumption: they were continuous until the recovery).\n\nRecovery after stopping `ledger-export` is consistent with the probable cause (an inference, not a confirmation).\n\nThe mitigation notes do not say:\n\n- how many connections were killed, or what the connection count was afterwards;\n- whether `ledger-export` has been restarted, or whether its report needs to be rerun;\n- whether the `orders-db` connection limit has been checked against v412's pool size. The diagnosis advised keeping v412 rolled back until then.\n"
+ },
+ "vars": {
+  "alert": "ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.",
+  "maxRediagnoses": 2,
+  "acknowledgedBy": "on-call engineer",
+  "event": "drafted",
+  "severity": "SEV1",
+  "affectedServices": [
+   "checkout-api",
+   "orders-db",
+   "ledger-export"
+  ],
+  "feedback": "v412 was rolled back at 14:10 and the 503s went on. A reporting job, ledger-export, started at 14:00 and holds 480 idle connections on orders-db: look there. ledger-export is affected too.",
+  "rediagnoses": 1,
+  "mitigationNotes": "14:25 UTC: stopped ledger-export and killed its idle connections on orders-db. 14:27: checkout-api answers 200 again.",
+  "postmortemDrafted": true,
+  "postmortemStatus": "drafted"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "pageOnCall",
+   "message": "You are paged as the on-call engineer. Monitoring raised this alert:\n\nALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.\n\nApprove to acknowledge: the incident is then yours. Without your acknowledgement in time, the backup engineer is paged."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer who acknowledged this alert:\n\nALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.\n\nThe assistant's diagnosis (SEV1):\n\n## Probable cause\n\ncheckout-api v412 has most likely used up the connection slots on orders-db. As a result, checkout-api cannot get the database connections it needs, and `POST /checkout` returns HTTP 503.\n\nWhat the alert says:\n\n- 100% of `POST /checkout` requests have returned HTTP 503 since 14:02 UTC, in every region. Customers cannot pay.\n- The log from orders-db reads `FATAL: remaining connection slots are reserved`.\n- checkout-api v412 was deployed at 13:58 UTC, 4 minutes before the errors started. It raised the connection pool size from 20 to 200 per instance, a tenfold increase.\n\nAssumptions (inferred, not verified):\n\n- The log message is the one PostgreSQL gives when only reserved slots are left, so orders-db is taken to be PostgreSQL and at its connection limit.\n- The 200-per-instance pool, multiplied by the number of instances, exceeds that limit. The alert gives neither the instance count nor the limit.\n- The 503s result from checkout-api failing to get a connection.\n- All regions share orders-db, which would explain why they all fail.\n\nSuggested mitigation: roll back v412, or set the pool size back to 20 per instance. Then check that orders-db connections drop and `POST /checkout` recovers. If old connections stay open, the v412 instances may need a restart.\n\n## Affected services\n\ncheckout-api\norders-db\n\nAssumption: any other client of orders-db may also be unable to connect. The alert names none.\n\n## Severity\n\nSEV1. Every `POST /checkout` request is failing in every region and customers cannot pay. This is a total outage of a revenue-critical function, and it is ongoing as far as the alert shows.\n\n\nWhat do you do? Rediagnoses used: 0 of 2."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer who acknowledged this alert:\n\nALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.\n\nThe assistant's diagnosis (SEV1):\n\n## Probable cause\n\nThe reporting job ledger-export is most likely holding the connection slots on orders-db. As a result, checkout-api cannot get the database connections it needs, and `POST /checkout` returns HTTP 503.\n\nWhat the alert says:\n\n- 100% of `POST /checkout` requests have returned HTTP 503 since 14:02 UTC, in every region. Customers cannot pay.\n- The log from orders-db reads `FATAL: remaining connection slots are reserved`.\n- checkout-api v412 was deployed at 13:58 UTC and raised the connection pool size from 20 to 200 per instance.\n\nWhat the engineer reports (not in the alert, not verified here):\n\n- v412 was rolled back at 14:10 and the 503s went on.\n- ledger-export started at 14:00, 2 minutes before the errors, and holds 480 idle connections on orders-db.\n\nThis replaces the previous diagnosis, which named v412 as the cause. The failures continued after the rollback, so v412 alone does not explain them.\n\nAssumptions (inferred, not verified):\n\n- The 480 idle connections take up enough of the orders-db connection limit to leave only reserved slots. The limit is not known.\n- The 503s result from checkout-api failing to get a connection.\n- All regions share orders-db, which would explain why they all fail.\n- v412 may have added to the pressure on connections. This is not ruled out: it is not known whether the rollback closed all of v412's connections.\n\nSuggested mitigation:\n\n1. Stop ledger-export, so that it does not reconnect.\n2. Terminate any of its connections that remain open on orders-db.\n3. Check that the connection count drops and `POST /checkout` recovers.\n4. If it does not recover, list the orders-db connections by client, including any left by v412.\n\nKeep v412 rolled back until the connection limit has been checked against its pool size. Stopping ledger-export interrupts the report, which may need to be rerun.\n\n## Affected services\n\ncheckout-api\norders-db\nledger-export\n\ncheckout-api is failing and orders-db is out of available connection slots. ledger-export is listed as affected on the engineer's report; it is also the suspected source of the connections.\n\n## Severity\n\nSEV1. Every `POST /checkout` request is failing in every region and customers cannot pay. This is a total outage of a revenue-critical function, and the 503s continued after the 14:10 rollback.\n\n\nWhat do you do? Rediagnoses used: 1 of 2."
+  },
+  {
+   "instance": "root",
+   "id": "record",
+   "message": "For the on-call engineer: fix the SEV1 incident, then record what you did.\n\nThe diagnosis:\n\n## Probable cause\n\nThe reporting job ledger-export is most likely holding the connection slots on orders-db. As a result, checkout-api cannot get the database connections it needs, and `POST /checkout` returns HTTP 503.\n\nWhat the alert says:\n\n- 100% of `POST /checkout` requests have returned HTTP 503 since 14:02 UTC, in every region. Customers cannot pay.\n- The log from orders-db reads `FATAL: remaining connection slots are reserved`.\n- checkout-api v412 was deployed at 13:58 UTC and raised the connection pool size from 20 to 200 per instance.\n\nWhat the engineer reports (not in the alert, not verified here):\n\n- v412 was rolled back at 14:10 and the 503s went on.\n- ledger-export started at 14:00, 2 minutes before the errors, and holds 480 idle connections on orders-db.\n\nThis replaces the previous diagnosis, which named v412 as the cause. The failures continued after the rollback, so v412 alone does not explain them.\n\nAssumptions (inferred, not verified):\n\n- The 480 idle connections take up enough of the orders-db connection limit to leave only reserved slots. The limit is not known.\n- The 503s result from checkout-api failing to get a connection.\n- All regions share orders-db, which would explain why they all fail.\n- v412 may have added to the pressure on connections. This is not ruled out: it is not known whether the rollback closed all of v412's connections.\n\nSuggested mitigation:\n\n1. Stop ledger-export, so that it does not reconnect.\n2. Terminate any of its connections that remain open on orders-db.\n3. Check that the connection count drops and `POST /checkout` recovers.\n4. If it does not recover, list the orders-db connections by client, including any left by v412.\n\nKeep v412 rolled back until the connection limit has been checked against its pool size. Stopping ledger-export interrupts the report, which may need to be rerun.\n\n## Affected services\n\ncheckout-api\norders-db\nledger-export\n\ncheckout-api is failing and orders-db is out of available connection slots. ledger-export is listed as affected on the engineer's report; it is also the suspected source of the connections.\n\n## Severity\n\nSEV1. Every `POST /checkout` request is failing in every region and customers cannot pay. This is a total outage of a revenue-critical function, and the 503s continued after the 14:10 rollback.\n",
+   "default": {}
+  },
+  {
+   "instance": "root",
+   "id": "confirmService",
+   "message": "For the incident commander: a SEV1 incident was mitigated. The alert:\n\nALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance.\n\nWhat the engineer did:\n\n14:25 UTC: stopped ledger-export and killed its idle connections on orders-db. 14:27: checkout-api answers 200 again.\n\nApprove to confirm that the service is back. Reject when it is not, and say in the comment what is still wrong."
+  }
+ ],
+ "errors": []
+}

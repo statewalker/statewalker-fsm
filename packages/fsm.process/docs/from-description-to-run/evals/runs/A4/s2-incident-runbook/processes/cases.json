@@ -1,0 +1,61 @@
+{
+  "_params": {
+    "Incident": {
+      "alert": "ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay."
+    }
+  },
+  "Decide": [
+    {
+      "name": "first rediagnosis, with a reason",
+      "forms": { "decide": { "status": "answered", "value": { "decision": "rediagnose", "why": "The deploy was rolled back already." } } },
+      "vars": { "acknowledgedBy": "on-call engineer", "severity": "SEV1", "maxRediagnoses": 2 },
+      "expect": "rediagnose"
+    },
+    {
+      "name": "owner: a third rediagnosis is refused",
+      "forms": { "decide": { "status": "answered", "value": { "decision": "rediagnose", "why": "Still wrong." } } },
+      "vars": { "acknowledgedBy": "on-call engineer", "severity": "SEV1", "rediagnoses": 2, "maxRediagnoses": 2 },
+      "expect": "reask"
+    },
+    {
+      "name": "a rediagnosis without a reason is asked again",
+      "forms": { "decide": { "status": "answered", "value": { "decision": "rediagnose" } } },
+      "vars": { "acknowledgedBy": "on-call engineer", "severity": "SEV1", "maxRediagnoses": 2 },
+      "expect": "reask"
+    },
+    {
+      "name": "owner: a closed decision is escalated",
+      "forms": { "decide": { "status": "declined", "reason": "I am off shift" } },
+      "vars": { "acknowledgedBy": "backup engineer", "severity": "SEV2" },
+      "expect": "steppedOut"
+    }
+  ],
+  "Mitigate": [
+    {
+      "name": "SEV1: the engineer's own view does not hold the record back",
+      "forms": { "record": { "status": "answered", "value": { "actions": "Rolled back v412.", "serviceBack": false } } },
+      "vars": { "severity": "SEV1", "acknowledgedBy": "on-call engineer" },
+      "expect": "recorded"
+    },
+    {
+      "name": "SEV2: not back yet, asked again",
+      "forms": { "record": { "status": "answered", "value": { "actions": "Restarted the cache.", "serviceBack": false } } },
+      "vars": { "severity": "SEV2", "acknowledgedBy": "on-call engineer" },
+      "expect": "reask"
+    },
+    {
+      "name": "SEV3: the engineer's confirmation is enough",
+      "forms": { "record": { "status": "answered", "value": { "actions": "Rotated the logs.", "serviceBack": true } } },
+      "vars": { "severity": "SEV3", "acknowledgedBy": "backup engineer" },
+      "expect": "recorded"
+    }
+  ],
+  "ConfirmService": [
+    {
+      "name": "owner: not back goes back to the engineer",
+      "forms": { "confirmService": { "status": "answered", "value": { "decision": "reject", "comment": "Payments still fail in EU." } } },
+      "vars": { "mitigationNotes": "Rolled back v412." },
+      "expect": "stillDown"
+    }
+  ]
+}

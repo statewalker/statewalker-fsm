@@ -1,0 +1,20 @@
+{
+  "process": "Incident",
+  "expect": "resolved",
+  "params": {
+    "alert": "ALERT checkout-api: 100% of POST /checkout return HTTP 503 since 14:02 UTC, in every region. Customers cannot pay. Log: 'FATAL: remaining connection slots are reserved' from orders-db. Last deploy: checkout-api v412 at 13:58 UTC, which raised the connection pool size from 20 to 200 per instance."
+  },
+  "answers": [
+    { "request": "pageOnCall", "value": { "decision": "approve" } },
+    { "request": "decide", "value": { "decision": "rediagnose", "why": "v412 was rolled back at 14:10 and the 503s went on. A reporting job, ledger-export, started at 14:00 and holds 480 idle connections on orders-db: look there. ledger-export is affected too." } },
+    { "request": "decide", "value": { "decision": "mitigate" } },
+    { "request": "record", "value": { "actions": "14:25 UTC: stopped ledger-export and killed its idle connections on orders-db. 14:27: checkout-api answers 200 again.", "serviceBack": true } },
+    { "request": "confirmService", "value": { "decision": "approve" } }
+  ],
+  "route": ["PageOnCall:acknowledged", "Diagnose:diagnosed", "Decide:rediagnose", "Diagnose:diagnosed", "Decide:mitigate", "Mitigate:recorded", "RouteBySeverity:sev1", "ConfirmService:confirmed", "Postmortem:drafted", "Close:resolved"],
+  "files": {
+    "diagnosis.md": ["## Probable cause", "## Affected services", "## Severity", "SEV1"],
+    "postmortem.md": ["## Alert", "## Diagnosis", "## Mitigation", "ledger-export"]
+  },
+  "vars": { "severity": "SEV1", "postmortemStatus": "drafted" }
+}
