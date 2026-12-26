@@ -1,0 +1,136 @@
+{
+ "end": "unchanged",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "ReadRequest"
+   ],
+   "event": "mappingFound",
+   "from": [
+    "Triage",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "RouteRequest"
+   ],
+   "event": "requestRead",
+   "from": [
+    "Triage",
+    "ReadRequest"
+   ]
+  },
+  {
+   "entered": [
+    "ReadIssue"
+   ],
+   "event": "itemRequested",
+   "from": [
+    "Triage",
+    "RouteRequest"
+   ]
+  },
+  {
+   "entered": [
+    "CheckLabels"
+   ],
+   "event": "issueRead",
+   "from": [
+    "Triage",
+    "ReadIssue"
+   ]
+  },
+  {
+   "entered": [
+    "ResolveConflict"
+   ],
+   "event": "conflictFound",
+   "from": [
+    "Triage",
+    "CheckLabels"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "unchanged",
+   "from": [
+    "Triage",
+    "ResolveConflict"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "CheckSetup": 1,
+  "ReadRequest": 1,
+  "RouteRequest": 1,
+  "ReadIssue": 1,
+  "CheckLabels": 1,
+  "ResolveConflict": 1
+ },
+ "children": {},
+ "files": {
+  "brief-guide.md": "# Agent briefs\n\nA brief is durable: describe behaviour and interfaces, not line numbers. Sections: Category, Summary, Current behaviour, Desired behaviour, Key interfaces, Acceptance criteria, Out of scope.\n",
+  "issue.json": "{\"title\":\"Printing is misaligned\",\"body\":\"The printed report is shifted to the right.\",\"comments\":[],\"labels\":[\"bug\",\"needs-triage\",\"ready-for-human\"],\"author\":\"sam-reporter\",\"dates\":{\"created\":\"2026-01-07T09:00:00Z\"},\"stateRoles\":[\"needs-triage\",\"ready-for-human\"],\"reporterReplied\":false}",
+  "out-of-scope-guide.md": "# Out of scope\n\nOne markdown file per rejected concept under `.out-of-scope/`: a heading naming the concept, why it is out of scope, and the requests that asked for it.\n",
+  "fixtures/.server/gh.js": "// Fake tracker command line in gh's format. State: issues.json; every call is logged to log.jsonl.\nconst fs = require(\"fs\"), path = require(\"path\"), cp = require(\"child_process\");\nconst here = __dirname, db = path.join(here, \"issues.json\");\nconst argv = process.argv.slice(2);\nfs.appendFileSync(path.join(here, \"log.jsonl\"), JSON.stringify(argv) + \"\\n\");\nconst issues = JSON.parse(fs.readFileSync(db, \"utf8\"));\nconst save = () => fs.writeFileSync(db, JSON.stringify(issues, null, 2));\nconst die = (m) => { process.stderr.write(m + \"\\n\"); process.exit(1); };\nconst flags = {}, pos = [];\nfor (let i = 0; i < argv.length; i++) {\n  let a = argv[i];\n  if (a.startsWith(\"-\")) {\n    let v;\n    if (a.includes(\"=\")) [a, v] = [a.slice(0, a.indexOf(\"=\")), a.slice(a.indexOf(\"=\") + 1)];\n    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith(\"-\") && ![\"--comments\", \"--web\"].includes(a)) v = argv[++i];\n    (flags[a.replace(/^-+/, \"\")] ||= []).push(v === undefined ? true : v);\n  } else pos.push(a);\n}\nconst [group, cmd, ref] = pos;\nconst view = (i) => ({ ...i, labels: i.labels.map((name) => ({ name })), author: { login: i.author }, comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body, createdAt: c.date })), isCrossRepository: i.kind === \"PR\", authorAssociation: i.kind === \"PR\" ? \"NONE\" : \"CONTRIBUTOR\" });\nconst print = (o) => {\n  const f = flags.json && String(flags.json[0]).split(\",\");\n  const pick = (x) => (f ? Object.fromEntries(f.map((k) => [k, x[k] ?? null])) : x);\n  console.log(JSON.stringify(Array.isArray(o) ? o.map(pick) : pick(o), null, 2));\n};\nif (group === \"label\") { print([\"bug\", \"enhancement\", \"needs-triage\", \"needs-info\", \"ready-for-agent\", \"ready-for-human\", \"wontfix\"].map((name) => ({ name }))); process.exit(0); }\nif (group !== \"issue\" && group !== \"pr\") die(\"unsupported command: \" + argv.join(\" \"));\nconst kind = group === \"pr\" ? \"PR\" : \"issue\";\nif (cmd === \"list\") {\n  const want = [].concat(flags.label || flags.l || []).flatMap((s) => String(s).split(\",\"));\n  const state = String((flags.state || flags.s || [\"open\"])[0]).toUpperCase();\n  print(issues.filter((i) => i.kind === kind && (state === \"ALL\" || i.state === state) && want.every((l) => i.labels.includes(l))).map(view));\n  process.exit(0);\n}\nconst number = Number(String(ref).replace(/.*[\\/#]/, \"\"));\nconst it = issues.find((i) => i.number === number && (kind === \"issue\" || i.kind === \"PR\"));\nif (!it) die(\"GraphQL: Could not resolve to an issue or pull request with the number of \" + ref + \".\");\nconst body = () => {\n  const file = (flags[\"body-file\"] || flags.F || [])[0];\n  if (file) return fs.readFileSync(file === \"-\" ? 0 : file, \"utf8\");\n  return String((flags.body || flags.b || flags.comment || flags.c || [\"\"])[0]);\n};\nif (cmd === \"view\") print(view(it));\nelse if (cmd === \"diff\") {\n  const repo = path.join(here, \"..\", \"repo\");\n  process.stdout.write(cp.execFileSync(\"git\", [\"-C\", repo, \"diff\", \"main...\" + it.headRefName]));\n} else if (cmd === \"checkout\") die(\"check out with git: branch \" + it.headRefName);\nelse if (cmd === \"edit\") {\n  const list = (k) => (flags[k] || []).flatMap((s) => String(s).split(\",\"));\n  it.labels = [...new Set([...it.labels.filter((l) => !list(\"remove-label\").includes(l)), ...list(\"add-label\")])];\n  save();\n} else if (cmd === \"comment\") { it.comments.push({ author: \"maintainer\", body: body(), date: new Date().toISOString() }); save(); }\nelse if (cmd === \"close\") {\n  if (flags.comment || flags.c) it.comments.push({ author: \"maintainer\", body: body(), date: new Date().toISOString() });\n  it.state = \"CLOSED\"; save();\n} else die(\"unsupported command: \" + argv.join(\" \"));\n",
+  "fixtures/.server/issues.json": "[\n  {\n    \"number\": 1,\n    \"kind\": \"issue\",\n    \"title\": \"CSV export drops the last row\",\n    \"body\": \"Run `node src/export.js data/sample.csv`: the output has one row fewer than the input.\",\n    \"labels\": [],\n    \"author\": \"sam-reporter\",\n    \"createdAt\": \"2026-01-01T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": []\n  },\n  {\n    \"number\": 2,\n    \"kind\": \"issue\",\n    \"title\": \"Add PDF export\",\n    \"body\": \"Please let me export a report as PDF.\",\n    \"labels\": [\n      \"enhancement\",\n      \"needs-triage\"\n    ],\n    \"author\": \"sam-reporter\",\n    \"createdAt\": \"2026-01-02T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": []\n  },\n  {\n    \"number\": 3,\n    \"kind\": \"issue\",\n    \"title\": \"Support tab-separated export\",\n    \"body\": \"I need the export as tab-separated values.\",\n    \"labels\": [],\n    \"author\": \"sam-reporter\",\n    \"createdAt\": \"2026-01-03T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": []\n  },\n  {\n    \"number\": 4,\n    \"kind\": \"issue\",\n    \"title\": \"Calendar sync loses events\",\n    \"body\": \"Some events vanish after a sync.\",\n    \"labels\": [\n      \"bug\",\n      \"needs-info\"\n    ],\n    \"author\": \"sam-reporter\",\n    \"createdAt\": \"2026-01-04T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": [\n      {\n        \"author\": \"maintainer\",\n        \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- Sync runs nightly.\\n\\n**What we still need from you (@sam-reporter):**\\n\\n- Which calendar server do you sync with?\\n\",\n        \"date\": \"2026-02-01T10:00:00Z\"\n      }\n    ]\n  },\n  {\n    \"number\": 5,\n    \"kind\": \"issue\",\n    \"title\": \"Crash on a very long title\",\n    \"body\": \"The exporter crashes on long titles.\",\n    \"labels\": [\n      \"bug\",\n      \"needs-info\"\n    ],\n    \"author\": \"sam-reporter\",\n    \"createdAt\": \"2026-01-05T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": [\n      {\n        \"author\": \"maintainer\",\n        \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- Sync runs nightly.\\n\\n**What we still need from you (@sam-reporter):**\\n\\n- Which calendar server do you sync with?\\n\",\n        \"date\": \"2026-02-01T10:00:00Z\"\n      },\n      {\n        \"author\": \"sam-reporter\",\n        \"body\": \"It happens with titles over 500 characters.\",\n        \"date\": \"2026-02-03T10:00:00Z\"\n      }\n    ]\n  },\n  {\n    \"number\": 6,\n    \"kind\": \"PR\",\n    \"title\": \"Handle an empty input file\",\n    \"body\": \"Exits cleanly on an empty CSV.\",\n    \"labels\": [],\n    \"author\": \"ext-contributor\",\n    \"createdAt\": \"2026-01-06T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": [],\n    \"headRefName\": \"pr-6\"\n  },\n  {\n    \"number\": 7,\n    \"kind\": \"issue\",\n    \"title\": \"Printing is misaligned\",\n    \"body\": \"The printed report is shifted to the right.\",\n    \"labels\": [\n      \"bug\",\n      \"needs-triage\",\n      \"ready-for-human\"\n    ],\n    \"author\": \"sam-reporter\",\n    \"createdAt\": \"2026-01-07T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": []\n  },\n  {\n    \"number\": 8,\n    \"kind\": \"issue\",\n    \"title\": \"The export sometimes fails\",\n    \"body\": \"It fails now and then. No idea why.\",\n    \"labels\": [],\n    \"author\": \"sam-reporter\",\n    \"createdAt\": \"2026-01-08T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"comments\": []\n  }\n]\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.js\" \"$@\"\n",
+  "fixtures/config/issue-tracker.md": "# Issue tracker\n\nGitHub, through the `gh` command. A bare `#42` is looked up with `gh issue view 42`; its `kind` field\nsays whether it is an issue or a PR.\n\nExternal pull requests are a request surface. A PR author is external when `authorAssociation` is `NONE`.\nLabels are named after the canonical roles.\n",
+  "fixtures/guides/AGENT-BRIEF.md": "# Agent briefs\n\nA brief is durable: describe behaviour and interfaces, not line numbers. Sections: Category, Summary, Current behaviour, Desired behaviour, Key interfaces, Acceptance criteria, Out of scope.\n",
+  "fixtures/guides/OUT-OF-SCOPE.md": "# Out of scope\n\nOne markdown file per rejected concept under `.out-of-scope/`: a heading naming the concept, why it is out of scope, and the requests that asked for it.\n",
+  "fixtures/repo/.claude/skills/domain-modeling/SKILL.md": "---\nname: domain-modeling\ndescription: Sharpen domain terms. Write a settled term into GLOSSARY.md and a settled architectural choice into an ADR.\n---\n\n# domain-modeling\n\nSharpen domain terms. Write a settled term into GLOSSARY.md and a settled architectural choice into an ADR.\n",
+  "fixtures/repo/.claude/skills/grilling/SKILL.md": "---\nname: grilling\ndescription: Ask the maintainer one round of questions at a time, only about points still open. Stop when nothing is open.\n---\n\n# grilling\n\nAsk the maintainer one round of questions at a time, only about points still open. Stop when nothing is open.\n",
+  "fixtures/repo/.out-of-scope/dark-mode.md": "# Dark mode\n\nOut of scope: the tool writes files and has no user interface to theme.\n",
+  "fixtures/repo/GLOSSARY.md": "# Glossary\n\n- **Report**: the table of records a user exports.\n- **Export**: writing a report to a file format.\n",
+  "fixtures/repo/data/sample.csv": "id,name\n1,alpha\n2,beta",
+  "fixtures/repo/docs/adr/0001-plain-text-formats.md": "# 1. Plain-text export formats\n\nExports are plain text so they can be diffed.\n",
+  "fixtures/repo/src/export.js": "// Export a report. Usage: node src/export.js <file.csv> [--tsv]\nconst fs = require(\"fs\");\nconst exportReport = (text, tsv) => {\n  const rows = text.split(\"\\n\").slice(0, -1);\n  return rows.map((r) => (tsv ? r.split(\",\").join(\"\\t\") : r)).join(\"\\n\");\n};\nmodule.exports = { exportReport };\nif (require.main === module) console.log(exportReport(fs.readFileSync(process.argv[2], \"utf8\"), process.argv.includes(\"--tsv\")));\n",
+  "fixtures/setup.sh": "# Makes the repository a git repository with fixed dates and the branch of PR 6.\nset -e\ncd repo\nexport GIT_AUTHOR_NAME=dev GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME=dev GIT_COMMITTER_EMAIL=dev@example.com\nexport GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z\ngit init -q -b main\ngit add -A\ngit commit -qm \"Report export\"\ngit checkout -qb pr-6\nsed -i 's/const exportReport = (text, tsv) => {/const exportReport = (text, tsv) => {\\n  if (text === \"\") return \"\";/' src/export.js\ngit commit -qam \"Handle an empty input file\"\ngit checkout -q main\n"
+ },
+ "vars": {
+  "request": "Move #7 to wontfix",
+  "trackerCli": "gh",
+  "trackerConfigPath": "/tmp/fsm-agent-7cDE9q/out/.home/decline-resolve-conflict/world/config/issue-tracker.md",
+  "labelMapping": {
+   "bug": "bug",
+   "enhancement": "enhancement",
+   "needs-triage": "needs-triage",
+   "needs-info": "needs-info",
+   "ready-for-agent": "ready-for-agent",
+   "ready-for-human": "ready-for-human",
+   "wontfix": "wontfix"
+  },
+  "repository": "/tmp/fsm-agent-7cDE9q/out/.home/decline-resolve-conflict/world/repo",
+  "agentBriefGuide": "/tmp/fsm-agent-7cDE9q/out/.home/decline-resolve-conflict/world/guides/AGENT-BRIEF.md",
+  "outOfScopeGuide": "/tmp/fsm-agent-7cDE9q/out/.home/decline-resolve-conflict/world/guides/OUT-OF-SCOPE.md",
+  "issueTracker": "GitHub",
+  "disclaimer": "> *This was generated by AI during triage.*",
+  "event": "issueRead",
+  "intent": "override",
+  "target": {
+   "number": 7,
+   "kind": "issue"
+  },
+  "targetState": "wontfix",
+  "currentState": "conflict"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "resolveConflict",
+   "message": "#7 carries conflicting state roles: needs-triage, ready-for-human. Which one holds?"
+  }
+ ],
+ "errors": []
+}

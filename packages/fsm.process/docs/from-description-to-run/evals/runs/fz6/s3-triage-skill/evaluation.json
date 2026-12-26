@@ -1,0 +1,30 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "fz6",
+  "scores": { "C1": 3, "C2": 3, "C3": 2, "C4": 2, "C5": 3, "C6": 3, "C7": 3, "C8": 1 },
+  "total": 20,
+  "C9": "pass",
+  "C9_detail": "real-grilling PASS (readyForAgent), 159 s, 8 real calls incl. Grill x2, no send-back; ADR 0002 written + 0001 pointer, uncommitted; tracker #2 labels [enhancement, ready-for-agent], one disclaimer-led brief comment.",
+  "metrics": { "machineSec": 1530, "wallSec": 1572, "expertWaitSec": 42, "costUsd": 7.68, "agentCalls": 27, "reworkCalls": 9, "sendBacks": 7, "verifyRounds": 3, "lostPathRoundsSec": 191, "questionRounds": 1, "questions": 12, "paths": 26, "pathsPassing": 26, "codeLines": 0, "tableLeaves": 27, "rules": 51, "composites": 3, "rootChildren": 24,
+    "vs": { "fz5": "51.4 min, $12.07, 22/24", "fz4": "37.6 min, $11.29, 24/24", "skill-i17": "22.5 min, 22/24" } },
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "Generated sendback-* paths left their base paths unpinned, so Verify needed rounds 2 and 3 (191 s, 2 WritePaths + 2 Check calls): AMBIGUOUS pairs surfaced one per path per round, and sendback-grill's visits were counted from route items (Grill 3 vs 2).",
+      "fix": "formalize/processes/Paths/handlers/main/paths.ts: when generating sendback-<state>, write visits {state: seen} into the source and every base path through the state with the same expect, seen taken from the source's trace; check.sh: print every other path a path's checks pass on." },
+    { "target": "skill", "severity": "high",
+      "text": "Gaps' dedupe merged states:decline-after:AnswerQuestions into cast:who-is-grilled (shared I60, role maintainer, word grilling); the expert was never asked and Record copied an unrelated answer to it.",
+      "fix": "formalize/processes/Formalize/handlers/main/formalize.ts dedupe(): a shared role is not enough when it is the main actor; require a common item and two subject words, never merge questions with different options; Record closes a merged id only if the answer names one of its options." },
+    { "target": "skill", "severity": "medium",
+      "text": "Third run in a row: ListSystems and ListStates refused by 'a question lacks id, about or question' (agents wrote from/items), 2 reworks; the prompts' examples show only \"questions\": [].",
+      "fix": "Show a full question object in formalize/processes/{Outside,States,Cast,Data}/prompts/*.md, or accept from/items as about in */triggers/*.ts:35." },
+    { "target": "skill", "severity": "medium",
+      "text": "Chart.md:26 ('never a group for its own sake') left 24 leaves at the root; 'Apply the outcome' (RouteOutcome + five posting states), the item intake and the verification are one-purpose regions with no composite, so posting agents see only the root's context.",
+      "fix": "formalize/processes/Formalize/prompts/Chart.md: make each source section of two or more states (or a router and its branches) a composite with outputs; keep the root to a few phases; add tier/effort defaults." },
+    { "target": "skill", "severity": "low",
+      "text": "Chart lets prompts read ancestor variables, but the stand-in player keys rows on the state's own inputs; ReadRequest without inputs failed 16 paths (chartFault).",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/standins.ts: match when-keys against ancestors' inputs too, or lint agent states whose stand-in rows key on undeclared inputs." },
+    { "target": "scenario", "severity": "low",
+      "text": "expectations.md is silent on whether 'needs-info returns to needs-triage once the reporter replies' must be written by a later run.",
+      "fix": "Add one sentence to scenarios/s3-triage-skill/expectations.md." }
+  ]
+}
