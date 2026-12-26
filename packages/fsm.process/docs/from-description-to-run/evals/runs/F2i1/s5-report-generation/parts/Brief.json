@@ -1,0 +1,57 @@
+{
+  "key": "Brief",
+  "description": "Collect the report's brief from the requester.",
+  "outcome": "brief holds the subject, the audience and at least one question, at most maxQuestions.",
+  "roles": ["requester"],
+  "outputs": {
+    "variables": [
+      {
+        "name": "brief",
+        "description": "The brief: { subject, audience, questions }.",
+        "creates": true,
+        "required": false,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "subject": { "type": "string" },
+            "audience": { "type": "string" },
+            "questions": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    ]
+  },
+  "asks": {
+    "brief": {
+      "kind": "questions",
+      "message": "What should the technical report be about, for whom, and which questions must it answer?",
+      "addressee": { "kinds": ["person"], "roles": ["requester"] },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "subject": { "type": "string", "title": "Subject", "minLength": 1 },
+          "audience": { "type": "string", "title": "Audience", "description": "Who will read the report.", "minLength": 1 },
+          "questions": { "type": "string", "title": "Questions", "description": "The questions the report must answer, one per line, at most ${params.maxQuestions}.", "minLength": 1 }
+        },
+        "required": ["subject", "audience", "questions"]
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "briefed",
+      "description": "The requester gave the brief.",
+      "when": "forms.brief.status == \"answered\" && trim(forms.brief.value.subject) != \"\" && trim(forms.brief.value.audience) != \"\" && size(lines(forms.brief.value.questions).filter(q, trim(q) != \"\")) > 0 && size(lines(forms.brief.value.questions).filter(q, trim(q) != \"\")) <= params.maxQuestions",
+      "message": "Give a subject, an audience and at least one question, one per line, no more than the form allows.",
+      "set": {
+        "brief": "{\"subject\": trim(forms.brief.value.subject), \"audience\": trim(forms.brief.value.audience), \"questions\": lines(forms.brief.value.questions).map(q, trim(q)).filter(q, q != \"\")}"
+      }
+    },
+    {
+      "event": "notBriefed",
+      "description": "The requester declined the brief.",
+      "when": "forms.brief.status == \"declined\"",
+      "reason": "\"The report waits for its brief.\""
+    }
+  ]
+}

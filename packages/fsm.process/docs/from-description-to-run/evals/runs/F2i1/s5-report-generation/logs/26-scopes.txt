@@ -1,0 +1,49 @@
+process Report
+cell              scope              readers                                                             writers
+file body.md      Report › Assemble  Introduce,JoinSections                                              JoinSections
+file report.md    Report             Compose,FinalApproval                                               Compose
+var brief         Report             Introduce,Propose,Sections                                          Brief
+var changes       Report             Sections                                                            FinalApproval
+var comments      Report › Outline   Propose                                                             ApproveOutline
+var conclusion    Report › Assemble  Compose                                                             Introduce
+var introduction  Report › Assemble  Compose                                                             Introduce
+var outline       Report             ApproveOutline,Compose,FinalApproval,JoinSections,Propose,Sections  Propose
+var redo          Report             Sections                                                            FinalApproval
+imports: parameters maxQuestions; shared notes/*.md, sections/*.md
+exports: ends abandoned, checkFailed, failed, childFailed, approved
+Report: shares report.md, brief, changes, outline, redo; reads from outside -; writes up -
+Report › Outline: shares comments; reads from outside brief, outline; writes up outline
+Report › Assemble: shares body.md, conclusion, introduction; reads from outside report.md, brief, outline; writes up report.md
+flow JoinSections -> Introduce: file body.md
+flow Compose -> FinalApproval: file report.md
+flow Brief -> Introduce: variable brief
+flow Brief -> Propose: variable brief
+flow Brief -> Sections: variable brief
+flow FinalApproval -> Sections: variable changes
+flow ApproveOutline -> Propose: variable comments
+flow Introduce -> Compose: variable conclusion
+flow Introduce -> Compose: variable introduction
+flow Propose -> ApproveOutline: variable outline
+flow Propose -> Compose: variable outline
+flow Propose -> FinalApproval: variable outline
+flow Propose -> JoinSections: variable outline
+flow Propose -> Sections: variable outline
+flow FinalApproval -> Sections: variable redo
+
+process Section
+cell             scope                            readers               writers
+file section.md  Section › WriteSection           Draft,Publish,Review  Draft
+var bullets      Section › WriteSection (import)  Draft,Review          -
+var change       Section › WriteSection (import)  Draft,Review          -
+var fixes        local Rounds                     Rounds                Rounds
+var heading      Section › WriteSection (import)  Draft,Review          -
+var notes        Section › WriteSection           Draft,Publish         Review
+var previous     local Draft (import)             Draft                 -
+var question     Section › WriteSection (import)  Draft,Review          -
+imports: parameters number, question, heading, bullets, previous, change, fixRounds
+exports: shared sections/*.md (by number), notes/*.md (by number); ends accepted, checkFailed, failed
+Section › WriteSection: shares section.md, bullets, change, heading, notes, question; reads from outside -; writes up -
+flow Draft -> Publish: file section.md
+flow Draft -> Review: file section.md
+flow Review -> Draft: variable notes
+flow Review -> Publish: variable notes

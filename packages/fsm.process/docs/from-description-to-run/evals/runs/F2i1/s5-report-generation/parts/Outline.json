@@ -1,0 +1,70 @@
+{
+  "key": "Outline",
+  "description": "Have an outline of the report approved by the requester.",
+  "outcome": "outline holds a title and one section per question of the brief, approved by the requester.",
+  "roles": ["assistant", "requester"],
+  "inputs": { "variables": [{ "name": "brief", "description": "The brief: { subject, audience, questions }." }] },
+  "outputs": { "variables": [{ "name": "outline", "description": "The outline: { title, sections }, each section { number, question, heading, bullets }.", "required": false }] },
+  "cells": { "variables": [{ "name": "comments", "description": "The requester's comments on the outline sent back." }] },
+  "transitions": [
+    ["", "*", "Propose"],
+    ["Propose", "proposed", "ApproveOutline"],
+    ["Propose", "checkFailed", ""],
+    ["Propose", "failed", ""],
+    ["ApproveOutline", "outlined", ""],
+    ["ApproveOutline", "sentBack", "Propose"],
+    ["ApproveOutline", "abandoned", ""]
+  ],
+  "states": [
+    {
+      "key": "Propose",
+      "description": "Propose the report's outline from the brief, following the requester's comments.",
+      "outcome": "outline holds a title and one section per question, each with a heading and two or three bullet points.",
+      "roles": ["assistant"],
+      "inputs": {
+        "variables": [
+          { "name": "brief", "description": "The brief." },
+          { "name": "comments", "description": "The requester's comments, once sent back.", "required": false }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "outline", "description": "The outline.", "required": false }] },
+      "asks": {
+        "stub": {
+          "kind": "questions",
+          "message": "Stub Propose ${vars.brief.subject}${has(vars.comments) ? vars.comments : \"\"}: pick its outcome.",
+          "schema": { "type": "object", "required": ["outcome"], "properties": { "outcome": { "type": "string", "enum": ["proposed", "checkFailed", "failed"] } } }
+        }
+      },
+      "events": [
+        {
+          "event": "proposed",
+          "description": "The assistant's outline passed the check.",
+          "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"proposed\"",
+          "set": { "outline": "{\"title\": \"stub\", \"sections\": [{\"number\": 1, \"question\": \"stub\", \"heading\": \"stub\", \"bullets\": [\"stub\", \"stub\"]}]}" }
+        },
+        { "event": "checkFailed", "description": "The check found the outline failing a third time.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"checkFailed\"" },
+        { "event": "failed", "description": "The work failed.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"failed\"" }
+      ]
+    },
+    {
+      "key": "ApproveOutline",
+      "description": "Have the requester approve the outline or send it back with comments.",
+      "outcome": "The outline is approved, or comments say what to change.",
+      "roles": ["requester"],
+      "inputs": { "variables": [{ "name": "outline", "description": "The outline." }] },
+      "outputs": { "variables": [{ "name": "comments", "description": "The requester's comments.", "required": false }] },
+      "asks": {
+        "stub": {
+          "kind": "questions",
+          "message": "Stub ApproveOutline ${vars.outline.title}: pick its outcome.",
+          "schema": { "type": "object", "required": ["outcome"], "properties": { "outcome": { "type": "string", "enum": ["outlined", "sentBack", "abandoned"] } } }
+        }
+      },
+      "events": [
+        { "event": "outlined", "description": "The requester approved the outline.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"outlined\"" },
+        { "event": "sentBack", "description": "The requester sent the outline back with comments.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"sentBack\"", "set": { "comments": "\"stub\"" } },
+        { "event": "abandoned", "description": "The requester cancelled the report at the outline.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"abandoned\"" }
+      ]
+    }
+  ]
+}

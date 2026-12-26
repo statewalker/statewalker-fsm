@@ -1,0 +1,401 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Outline",
+    "Propose"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "proposed",
+   "from": [
+    "Report",
+    "Outline",
+    "Propose"
+   ]
+  },
+  {
+   "entered": [
+    "Propose"
+   ],
+   "event": "sentBack",
+   "from": [
+    "Report",
+    "Outline",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "proposed",
+   "from": [
+    "Report",
+    "Outline",
+    "Propose"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "outlined",
+   "from": [
+    "Report",
+    "Outline",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble",
+    "JoinSections"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Introduce"
+   ],
+   "event": "joined",
+   "from": [
+    "Report",
+    "Assemble",
+    "JoinSections"
+   ]
+  },
+  {
+   "entered": [
+    "Compose"
+   ],
+   "event": "introduced",
+   "from": [
+    "Report",
+    "Assemble",
+    "Introduce"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble",
+    "Compose"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble",
+    "JoinSections"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Introduce"
+   ],
+   "event": "joined",
+   "from": [
+    "Report",
+    "Assemble",
+    "JoinSections"
+   ]
+  },
+  {
+   "entered": [
+    "Compose"
+   ],
+   "event": "introduced",
+   "from": [
+    "Report",
+    "Assemble",
+    "Introduce"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble",
+    "Compose"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "Outline": 1,
+  "Propose": 2,
+  "ApproveOutline": 2,
+  "Sections": 2,
+  "Assemble": 2,
+  "JoinSections": 2,
+  "Introduce": 2,
+  "Compose": 2,
+  "FinalApproval": 2
+ },
+ "children": {
+  "Section": 3
+ },
+ "files": {
+  "body.md": "# SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\n\n## From rollback journal to write-ahead log: what changes\n\nBy default, SQLite uses a rollback journal. Before changing the database file, it saves the original content of the affected pages in a separate journal file, then overwrites those pages in place. If the transaction fails or the process crashes, the saved pages are used to restore the database.\n\nWAL mode reverses this. Changes are appended to a `-wal` file next to the database, and the main file is left untouched at commit time. A later step, called a checkpoint, copies the changes from the WAL into the database. By default, SQLite runs a checkpoint automatically once the WAL reaches about 1,000 pages.\n\n### Concurrency\n\nIn rollback journal mode, a write eventually needs exclusive access to the database file, so readers and the writer can block each other. In WAL mode, readers and the writer no longer block each other in normal operation: each reader sees a consistent snapshot of the database while the writer appends to the WAL.\n\nThere is still **only one writer at a time**. A second connection that tries to write while another write is in progress gets `SQLITE_BUSY`, and this can also happen in a few less common cases, such as during recovery after a crash. Your application therefore still needs to handle it:\n\n- Set a busy timeout (for example, `PRAGMA busy_timeout=5000;`) so that SQLite waits for the lock instead of failing at once.\n- Keep write transactions short.\n- Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that reads first and writes later can get `SQLITE_BUSY` without the busy timeout helping, and then has to be rolled back and retried.\n\n### Turning it on\n\nRun this once on the database:\n\n```sql\nPRAGMA journal_mode=WAL;\n```\n\nThe statement returns `wal` if the change succeeded. The setting persists in the database file, so it stays in effect after you close and reopen the database.\n\nWhile the database is in use, expect two extra files beside it: `-wal`, which holds changes that may not yet be in the main file, and `-shm`, a shared-memory index that connections use to find data in the WAL. Treat the `-wal` file as part of the database: do not delete it, and do not copy the main file alone and assume the copy is complete.\n\nYou may also see `synchronous=NORMAL` recommended alongside WAL. Unlike the journal mode, it is set per connection:\n\n```sql\nPRAGMA synchronous=NORMAL;\n```\n\nIt makes commits faster because SQLite no longer syncs the WAL to disk on every commit. The trade-off is durability: after a power loss or operating system crash, the most recently committed transactions may be lost, although the database is not corrupted. A crash of your application alone does not lose them. If every confirmed write must survive a power failure, use `synchronous=FULL`.\n\n## When to stay with the rollback journal\n\nStay with the default rollback journal, or look closely before switching, in the following cases.\n\n### The database is on a network filesystem\n\nWAL does not work over a network filesystem. Processes using a WAL database coordinate through shared memory, so they must all be on the same host. If several web or application servers open one database file on a shared network drive, do not use WAL.\n\n### The three files cannot stay together and accessible\n\nA WAL database in use is more than one file: the database itself, plus the `-wal` and `-shm` files next to it. Be careful wherever these cannot stay together and accessible:\n\n- **Read-only media or directories.** Readers need the `-wal` and `-shm` files to be there already, or need permission to create them. SQLite can otherwise open the database if you declare it immutable, which is safe only if nothing can change it.\n- **Backups and file copies.** Committed changes may still be only in the `-wal` file, so copying just the main file can produce a backup that is missing data or is corrupt. Copying the files one by one while the application is writing is not safe either. Use SQLite's backup API or `VACUUM INTO` to get a consistent copy.\n\n### You need atomicity across databases, or have long-running reads\n\nIf you use `ATTACH` and one transaction changes several databases, WAL keeps the transaction atomic within each database but not across them as a set. A crash during the commit can leave some databases updated and others not.\n\nLong-running reads are another reason to reconsider. A checkpoint cannot move changes into the database past the point that the oldest active reader still relies on. A long query or a read transaction left open, or a constant stream of overlapping reads, can therefore stall checkpoints. The `-wal` file then keeps growing, which uses disk space and can slow reads. If your application has such reads, keep read transactions short where you can, or stay with the rollback journal.\n\nRule of thumb: use WAL when the database and all its processes live together on one host's local disk, and otherwise, or if you need cross-database atomicity or cannot keep reads short, stay with the rollback journal.\n",
+  "report.md": "# SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\n\n## Introduction\n\nThis report looks at SQLite's write-ahead log (WAL) mode. It is written for web developers who use SQLite but have never changed its journal mode.\n\nIt answers two questions:\n\n- **What does WAL mode change compared with the default rollback journal?** The first section covers how changes are written and checkpointed, what this means for concurrent readers and writers, how to turn WAL on, and the durability trade-off of `synchronous=NORMAL`.\n- **When should a web application not use WAL mode?** The second section covers network filesystems, situations where the database files cannot stay together and accessible, transactions across attached databases, and long-running reads. It ends with a short rule of thumb.\n\n## From rollback journal to write-ahead log: what changes\n\nBy default, SQLite uses a rollback journal. Before changing the database file, it saves the original content of the affected pages in a separate journal file, then overwrites those pages in place. If the transaction fails or the process crashes, the saved pages are used to restore the database.\n\nWAL mode reverses this. Changes are appended to a `-wal` file next to the database, and the main file is left untouched at commit time. A later step, called a checkpoint, copies the changes from the WAL into the database. By default, SQLite runs a checkpoint automatically once the WAL reaches about 1,000 pages.\n\n### Concurrency\n\nIn rollback journal mode, a write eventually needs exclusive access to the database file, so readers and the writer can block each other. In WAL mode, readers and the writer no longer block each other in normal operation: each reader sees a consistent snapshot of the database while the writer appends to the WAL.\n\nThere is still **only one writer at a time**. A second connection that tries to write while another write is in progress gets `SQLITE_BUSY`, and this can also happen in a few less common cases, such as during recovery after a crash. Your application therefore still needs to handle it:\n\n- Set a busy timeout (for example, `PRAGMA busy_timeout=5000;`) so that SQLite waits for the lock instead of failing at once.\n- Keep write transactions short.\n- Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that reads first and writes later can get `SQLITE_BUSY` without the busy timeout helping, and then has to be rolled back and retried.\n\n### Turning it on\n\nRun this once on the database:\n\n```sql\nPRAGMA journal_mode=WAL;\n```\n\nThe statement returns `wal` if the change succeeded. The setting persists in the database file, so it stays in effect after you close and reopen the database.\n\nWhile the database is in use, expect two extra files beside it: `-wal`, which holds changes that may not yet be in the main file, and `-shm`, a shared-memory index that connections use to find data in the WAL. Treat the `-wal` file as part of the database: do not delete it, and do not copy the main file alone and assume the copy is complete.\n\nYou may also see `synchronous=NORMAL` recommended alongside WAL. Unlike the journal mode, it is set per connection:\n\n```sql\nPRAGMA synchronous=NORMAL;\n```\n\nIt makes commits faster because SQLite no longer syncs the WAL to disk on every commit. The trade-off is durability: after a power loss or operating system crash, the most recently committed transactions may be lost, although the database is not corrupted. A crash of your application alone does not lose them. If every confirmed write must survive a power failure, use `synchronous=FULL`.\n\n## When to stay with the rollback journal\n\nStay with the default rollback journal, or look closely before switching, in the following cases.\n\n### The database is on a network filesystem\n\nWAL does not work over a network filesystem. Processes using a WAL database coordinate through shared memory, so they must all be on the same host. If several web or application servers open one database file on a shared network drive, do not use WAL.\n\n### The three files cannot stay together and accessible\n\nA WAL database in use is more than one file: the database itself, plus the `-wal` and `-shm` files next to it. Be careful wherever these cannot stay together and accessible:\n\n- **Read-only media or directories.** Readers need the `-wal` and `-shm` files to be there already, or need permission to create them. SQLite can otherwise open the database if you declare it immutable, which is safe only if nothing can change it.\n- **Backups and file copies.** Committed changes may still be only in the `-wal` file, so copying just the main file can produce a backup that is missing data or is corrupt. Copying the files one by one while the application is writing is not safe either. Use SQLite's backup API or `VACUUM INTO` to get a consistent copy.\n\n### You need atomicity across databases, or have long-running reads\n\nIf you use `ATTACH` and one transaction changes several databases, WAL keeps the transaction atomic within each database but not across them as a set. A crash during the commit can leave some databases updated and others not.\n\nLong-running reads are another reason to reconsider. A checkpoint cannot move changes into the database past the point that the oldest active reader still relies on. A long query or a read transaction left open, or a constant stream of overlapping reads, can therefore stall checkpoints. The `-wal` file then keeps growing, which uses disk space and can slow reads. If your application has such reads, keep read transactions short where you can, or stay with the rollback journal.\n\nRule of thumb: use WAL when the database and all its processes live together on one host's local disk, and otherwise, or if you need cross-database atomicity or cannot keep reads short, stay with the rollback journal.\n\n## Conclusion\n\n**What WAL mode changes.** Instead of saving the original pages and then overwriting the database, SQLite appends changes to a `-wal` file and copies them into the database later, at a checkpoint. In normal operation, readers and the writer no longer block each other. There is still only one writer at a time, so your application must handle `SQLITE_BUSY`: set a busy timeout, keep write transactions short and start writing transactions with `BEGIN IMMEDIATE`. The journal mode persists in the database file, and you should expect `-wal` and `-shm` files beside the database while it is in use. The optional `synchronous=NORMAL` setting makes commits faster, but recent commits may be lost after a power failure or operating system crash.\n\n**When not to use it.** Do not use WAL if the database is on a network filesystem, because all processes using it must be on the same host. Look closely before switching if the database sits on read-only media or in a read-only directory, if a transaction must be atomic across attached databases, or if long-running or constantly overlapping reads could stall checkpoints and let the WAL grow. Whenever the application may be writing, make backups with SQLite's backup API or `VACUUM INTO` rather than by copying files.\n\nIf your database and all the processes using it live on one host's local disk, and none of the limitations above applies, WAL is a reasonable choice.\n",
+  "root.1/section.md": "By default, SQLite uses a rollback journal. Before changing the database file, it saves the original content of the affected pages in a separate journal file, then overwrites those pages in place. If the transaction fails or the process crashes, the saved pages are used to restore the database.\n\nWAL mode reverses this. Changes are appended to a `-wal` file next to the database, and the main file is left untouched at commit time. A later step, called a checkpoint, copies the changes from the WAL into the database. By default, SQLite runs a checkpoint automatically once the WAL reaches about 1,000 pages.\n\n### Concurrency\n\nIn rollback journal mode, a write eventually needs exclusive access to the database file, so readers and the writer can block each other. In WAL mode, readers and the writer no longer block each other in normal operation: each reader sees a consistent snapshot of the database while the writer appends to the WAL.\n\nThere is still **only one writer at a time**. A second connection that tries to write while another write is in progress gets `SQLITE_BUSY`, and this can also happen in a few less common cases, such as during recovery after a crash. Your application therefore still needs to handle it:\n\n- Set a busy timeout (for example, `PRAGMA busy_timeout=5000;`) so that SQLite waits for the lock instead of failing at once.\n- Keep write transactions short.\n- Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that reads first and writes later can get `SQLITE_BUSY` without the busy timeout helping, and then has to be rolled back and retried.\n\n### Turning it on\n\nRun this once on the database:\n\n```sql\nPRAGMA journal_mode=WAL;\n```\n\nThe statement returns `wal` if the change succeeded. The setting persists in the database file, so it stays in effect after you close and reopen the database.\n\nWhile the database is in use, expect two extra files beside it: `-wal`, which holds changes that may not yet be in the main file, and `-shm`, a shared-memory index that connections use to find data in the WAL. Treat the `-wal` file as part of the database: do not delete it, and do not copy the main file alone and assume the copy is complete.\n\nYou may also see `synchronous=NORMAL` recommended alongside WAL. Unlike the journal mode, it is set per connection:\n\n```sql\nPRAGMA synchronous=NORMAL;\n```\n\nIt makes commits faster because SQLite no longer syncs the WAL to disk on every commit. The trade-off is durability: after a power loss or operating system crash, the most recently committed transactions may be lost, although the database is not corrupted. A crash of your application alone does not lose them. If every confirmed write must survive a power failure, use `synchronous=FULL`.\n",
+  "root.2/section.md": "Stay with the default rollback journal, or look closely before switching, in the following cases.\n\n### The database is on a network filesystem\n\nWAL does not work over a network filesystem. Processes using a WAL database coordinate through shared memory, so they must all be on the same host. If several web or application servers open one database file on a shared network drive, do not use WAL.\n\n### The three files cannot stay together and accessible\n\nA WAL database in use is more than one file: the database itself, plus the `-wal` and `-shm` files next to it. Be careful wherever these cannot stay together and accessible:\n\n- **Read-only media or directories.** Readers need the `-wal` and `-shm` files to be there already, or need permission to create them. SQLite can otherwise open the database if you declare it immutable, which is safe only if nothing can change it.\n- **Backups and file copies.** Committed changes may still be only in the `-wal` file, so copying just the main file can produce a backup that is missing data or is corrupt. Copying the files one by one while the application is writing is not safe either. Use SQLite's backup API or `VACUUM INTO` to get a consistent copy.\n\n### You need atomicity across databases, or have long-running reads\n\nIf you use `ATTACH` and one transaction changes several databases, WAL keeps the transaction atomic within each database but not across them as a set. A crash during the commit can leave some databases updated and others not.\n\nLong-running reads are another reason to reconsider. A checkpoint cannot move changes into the database past the point that the oldest active reader still relies on. A long query or a read transaction left open, or a constant stream of overlapping reads, can therefore stall checkpoints. The `-wal` file then keeps growing, which uses disk space and can slow reads. If your application has such reads, keep read transactions short where you can, or stay with the rollback journal.\n",
+  "root.3/section.md": "Stay with the default rollback journal, or look closely before switching, in the following cases.\n\n### The database is on a network filesystem\n\nWAL does not work over a network filesystem. Processes using a WAL database coordinate through shared memory, so they must all be on the same host. If several web or application servers open one database file on a shared network drive, do not use WAL.\n\n### The three files cannot stay together and accessible\n\nA WAL database in use is more than one file: the database itself, plus the `-wal` and `-shm` files next to it. Be careful wherever these cannot stay together and accessible:\n\n- **Read-only media or directories.** Readers need the `-wal` and `-shm` files to be there already, or need permission to create them. SQLite can otherwise open the database if you declare it immutable, which is safe only if nothing can change it.\n- **Backups and file copies.** Committed changes may still be only in the `-wal` file, so copying just the main file can produce a backup that is missing data or is corrupt. Copying the files one by one while the application is writing is not safe either. Use SQLite's backup API or `VACUUM INTO` to get a consistent copy.\n\n### You need atomicity across databases, or have long-running reads\n\nIf you use `ATTACH` and one transaction changes several databases, WAL keeps the transaction atomic within each database but not across them as a set. A crash during the commit can leave some databases updated and others not.\n\nLong-running reads are another reason to reconsider. A checkpoint cannot move changes into the database past the point that the oldest active reader still relies on. A long query or a read transaction left open, or a constant stream of overlapping reads, can therefore stall checkpoints. The `-wal` file then keeps growing, which uses disk space and can slow reads. If your application has such reads, keep read transactions short where you can, or stay with the rollback journal.\n\nRule of thumb: use WAL when the database and all its processes live together on one host's local disk, and otherwise, or if you need cross-database atomicity or cannot keep reads short, stay with the rollback journal.\n",
+  "shared/notes/1.md": "",
+  "shared/notes/2.md": "",
+  "shared/sections/1.md": "## From rollback journal to write-ahead log: what changes\n\nBy default, SQLite uses a rollback journal. Before changing the database file, it saves the original content of the affected pages in a separate journal file, then overwrites those pages in place. If the transaction fails or the process crashes, the saved pages are used to restore the database.\n\nWAL mode reverses this. Changes are appended to a `-wal` file next to the database, and the main file is left untouched at commit time. A later step, called a checkpoint, copies the changes from the WAL into the database. By default, SQLite runs a checkpoint automatically once the WAL reaches about 1,000 pages.\n\n### Concurrency\n\nIn rollback journal mode, a write eventually needs exclusive access to the database file, so readers and the writer can block each other. In WAL mode, readers and the writer no longer block each other in normal operation: each reader sees a consistent snapshot of the database while the writer appends to the WAL.\n\nThere is still **only one writer at a time**. A second connection that tries to write while another write is in progress gets `SQLITE_BUSY`, and this can also happen in a few less common cases, such as during recovery after a crash. Your application therefore still needs to handle it:\n\n- Set a busy timeout (for example, `PRAGMA busy_timeout=5000;`) so that SQLite waits for the lock instead of failing at once.\n- Keep write transactions short.\n- Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that reads first and writes later can get `SQLITE_BUSY` without the busy timeout helping, and then has to be rolled back and retried.\n\n### Turning it on\n\nRun this once on the database:\n\n```sql\nPRAGMA journal_mode=WAL;\n```\n\nThe statement returns `wal` if the change succeeded. The setting persists in the database file, so it stays in effect after you close and reopen the database.\n\nWhile the database is in use, expect two extra files beside it: `-wal`, which holds changes that may not yet be in the main file, and `-shm`, a shared-memory index that connections use to find data in the WAL. Treat the `-wal` file as part of the database: do not delete it, and do not copy the main file alone and assume the copy is complete.\n\nYou may also see `synchronous=NORMAL` recommended alongside WAL. Unlike the journal mode, it is set per connection:\n\n```sql\nPRAGMA synchronous=NORMAL;\n```\n\nIt makes commits faster because SQLite no longer syncs the WAL to disk on every commit. The trade-off is durability: after a power loss or operating system crash, the most recently committed transactions may be lost, although the database is not corrupted. A crash of your application alone does not lose them. If every confirmed write must survive a power failure, use `synchronous=FULL`.\n",
+  "shared/sections/2.md": "## When to stay with the rollback journal\n\nStay with the default rollback journal, or look closely before switching, in the following cases.\n\n### The database is on a network filesystem\n\nWAL does not work over a network filesystem. Processes using a WAL database coordinate through shared memory, so they must all be on the same host. If several web or application servers open one database file on a shared network drive, do not use WAL.\n\n### The three files cannot stay together and accessible\n\nA WAL database in use is more than one file: the database itself, plus the `-wal` and `-shm` files next to it. Be careful wherever these cannot stay together and accessible:\n\n- **Read-only media or directories.** Readers need the `-wal` and `-shm` files to be there already, or need permission to create them. SQLite can otherwise open the database if you declare it immutable, which is safe only if nothing can change it.\n- **Backups and file copies.** Committed changes may still be only in the `-wal` file, so copying just the main file can produce a backup that is missing data or is corrupt. Copying the files one by one while the application is writing is not safe either. Use SQLite's backup API or `VACUUM INTO` to get a consistent copy.\n\n### You need atomicity across databases, or have long-running reads\n\nIf you use `ATTACH` and one transaction changes several databases, WAL keeps the transaction atomic within each database but not across them as a set. A crash during the commit can leave some databases updated and others not.\n\nLong-running reads are another reason to reconsider. A checkpoint cannot move changes into the database past the point that the oldest active reader still relies on. A long query or a read transaction left open, or a constant stream of overlapping reads, can therefore stall checkpoints. The `-wal` file then keeps growing, which uses disk space and can slow reads. If your application has such reads, keep read transactions short where you can, or stay with the rollback journal.\n\nRule of thumb: use WAL when the database and all its processes live together on one host's local disk, and otherwise, or if you need cross-database atomicity or cannot keep reads short, stay with the rollback journal.\n"
+ },
+ "vars": {
+  "maxQuestions": 8,
+  "brief": {
+   "subject": "SQLite's write-ahead log (WAL) mode",
+   "audience": "web developers who use SQLite but never changed its journal mode",
+   "questions": [
+    "What does WAL mode change compared with the default rollback journal?",
+    "When should a web application not use WAL mode?"
+   ]
+  },
+  "event": "introduced",
+  "outline": {
+   "title": "SQLite's WAL Mode for Web Developers: What Changes and When to Skip It",
+   "sections": [
+    {
+     "number": 1,
+     "question": "What does WAL mode change compared with the default rollback journal?",
+     "heading": "From rollback journal to write-ahead log: what changes",
+     "bullets": [
+      "Changes are appended to a -wal file and copied into the database later by checkpoints, instead of overwriting the database after saving the original pages.",
+      "Readers and the writer no longer block each other, but there is still only one writer, so handle SQLITE_BUSY.",
+      "Enable it with PRAGMA journal_mode=WAL (it persists); expect -wal and -shm files, and know that synchronous=NORMAL trades some durability for speed."
+     ]
+    },
+    {
+     "number": 2,
+     "question": "When should a web application not use WAL mode?",
+     "heading": "When to stay with the rollback journal",
+     "bullets": [
+      "WAL does not work over a network filesystem: all processes using the database must be on the same host.",
+      "Be careful where the database, -wal and -shm files can't stay together and accessible, such as read-only media or backups that copy only the main file.",
+      "Reconsider if you need atomic transactions across attached databases, or if long-running reads would stall checkpoints and let the WAL grow."
+     ]
+    }
+   ]
+  },
+  "comments": "Say in the section on when not to use it that WAL does not work over a network filesystem. Keep each section short: about 150 words.",
+  "introduction": "This report looks at SQLite's write-ahead log (WAL) mode. It is written for web developers who use SQLite but have never changed its journal mode.\n\nIt answers two questions:\n\n- **What does WAL mode change compared with the default rollback journal?** The first section covers how changes are written and checkpointed, what this means for concurrent readers and writers, how to turn WAL on, and the durability trade-off of `synchronous=NORMAL`.\n- **When should a web application not use WAL mode?** The second section covers network filesystems, situations where the database files cannot stay together and accessible, transactions across attached databases, and long-running reads. It ends with a short rule of thumb.",
+  "conclusion": "**What WAL mode changes.** Instead of saving the original pages and then overwriting the database, SQLite appends changes to a `-wal` file and copies them into the database later, at a checkpoint. In normal operation, readers and the writer no longer block each other. There is still only one writer at a time, so your application must handle `SQLITE_BUSY`: set a busy timeout, keep write transactions short and start writing transactions with `BEGIN IMMEDIATE`. The journal mode persists in the database file, and you should expect `-wal` and `-shm` files beside the database while it is in use. The optional `synchronous=NORMAL` setting makes commits faster, but recent commits may be lost after a power failure or operating system crash.\n\n**When not to use it.** Do not use WAL if the database is on a network filesystem, because all processes using it must be on the same host. Look closely before switching if the database sits on read-only media or in a read-only directory, if a transaction must be atomic across attached databases, or if long-running or constantly overlapping reads could stall checkpoints and let the WAL grow. Whenever the application may be writing, make backups with SQLite's backup API or `VACUUM INTO` rather than by copying files.\n\nIf your database and all the processes using it live on one host's local disk, and none of the limitations above applies, WAL is a reasonable choice.",
+  "redo": [
+   2
+  ],
+  "changes": "End the section with a one-line rule of thumb that starts with the words Rule of thumb:"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "WriteSection",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "passed",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "WriteSection",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "passed",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Publish"
+    ]
+   }
+  ],
+  "root.3": [
+   {
+    "entered": [
+     "Section",
+     "WriteSection",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "passed",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "WriteSection",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the technical report be about, for whom, and which questions must it answer?"
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve this outline, or send it back with comments. Decline to cancel the report.\n\n# SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\n\n1. From rollback journal to write-ahead log: what changes (What does WAL mode change compared with the default rollback journal?)\n   - The rollback journal saves original pages and then changes the database file; WAL appends changes to a separate -wal file, which checkpoints later copy back into the database.\n   - Readers and the writer no longer block each other, but there is still only one writer at a time, so your app still needs to handle SQLITE_BUSY.\n   - Enable it with PRAGMA journal_mode=WAL (the setting persists in the database), then plan for the -wal and -shm files, checkpoints and the durability trade-off of synchronous=NORMAL.\n2. When to stay with the rollback journal (When should a web application not use WAL mode?)\n   - Don't use WAL if processes on different machines share the database, such as over a network filesystem: all of them must be on the same host.\n   - Be careful where the deployment can't keep the database, -wal and -shm files together and accessible, for example on read-only media or with backups that copy only the main file.\n   - Reconsider if you need transactions that are atomic across several attached databases, or if long-running reads would keep checkpoints from finishing and let the WAL grow."
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve this outline, or send it back with comments. Decline to cancel the report.\n\n# SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\n\n1. From rollback journal to write-ahead log: what changes (What does WAL mode change compared with the default rollback journal?)\n   - Changes are appended to a -wal file and copied into the database later by checkpoints, instead of overwriting the database after saving the original pages.\n   - Readers and the writer no longer block each other, but there is still only one writer, so handle SQLITE_BUSY.\n   - Enable it with PRAGMA journal_mode=WAL (it persists); expect -wal and -shm files, and know that synchronous=NORMAL trades some durability for speed.\n2. When to stay with the rollback journal (When should a web application not use WAL mode?)\n   - WAL does not work over a network filesystem: all processes using the database must be on the same host.\n   - Be careful where the database, -wal and -shm files can't stay together and accessible, such as read-only media or backups that copy only the main file.\n   - Reconsider if you need atomic transactions across attached databases, or if long-running reads would stall checkpoints and let the WAL grow."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report \"SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\", or name the sections to change. Decline to cancel the report.\n\n# SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\n\n## Introduction\n\nThis report is about SQLite's write-ahead log (WAL) mode. It is written for web developers who use SQLite but have never changed its journal mode.\n\nIt answers two questions, one in each of the sections that follow:\n\n- **What does WAL mode change compared with the default rollback journal?** The first section explains how writes reach the database, what this means for concurrent readers and writers, and how to turn WAL on, including the extra files it creates and the durability trade-off of `synchronous=NORMAL`.\n- **When should a web application not use WAL mode?** The second section covers the cases where you should stay with the rollback journal, or look closely before switching.\n\n## From rollback journal to write-ahead log: what changes\n\nBy default, SQLite uses a rollback journal. Before changing the database file, it saves the original content of the affected pages in a separate journal file, then overwrites those pages in place. If the transaction fails or the process crashes, the saved pages are used to restore the database.\n\nWAL mode reverses this. Changes are appended to a `-wal` file next to the database, and the main file is left untouched at commit time. A later step, called a checkpoint, copies the changes from the WAL into the database. By default, SQLite runs a checkpoint automatically once the WAL reaches about 1,000 pages.\n\n### Concurrency\n\nIn rollback journal mode, a write eventually needs exclusive access to the database file, so readers and the writer can block each other. In WAL mode, readers and the writer no longer block each other in normal operation: each reader sees a consistent snapshot of the database while the writer appends to the WAL.\n\nThere is still **only one writer at a time**. A second connection that tries to write while another write is in progress gets `SQLITE_BUSY`, and this can also happen in a few less common cases, such as during recovery after a crash. Your application therefore still needs to handle it:\n\n- Set a busy timeout (for example, `PRAGMA busy_timeout=5000;`) so that SQLite waits for the lock instead of failing at once.\n- Keep write transactions short.\n- Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that reads first and writes later can get `SQLITE_BUSY` without the busy timeout helping, and then has to be rolled back and retried.\n\n### Turning it on\n\nRun this once on the database:\n\n```sql\nPRAGMA journal_mode=WAL;\n```\n\nThe statement returns `wal` if the change succeeded. The setting persists in the database file, so it stays in effect after you close and reopen the database.\n\nWhile the database is in use, expect two extra files beside it: `-wal`, which holds changes that may not yet be in the main file, and `-shm`, a shared-memory index that connections use to find data in the WAL. Treat the `-wal` file as part of the database: do not delete it, and do not copy the main file alone and assume the copy is complete.\n\nYou may also see `synchronous=NORMAL` recommended alongside WAL. Unlike the journal mode, it is set per connection:\n\n```sql\nPRAGMA synchronous=NORMAL;\n```\n\nIt makes commits faster because SQLite no longer syncs the WAL to disk on every commit. The trade-off is durability: after a power loss or operating system crash, the most recently committed transactions may be lost, although the database is not corrupted. A crash of your application alone does not lose them. If every confirmed write must survive a power failure, use `synchronous=FULL`.\n\n## When to stay with the rollback journal\n\nStay with the default rollback journal, or look closely before switching, in the following cases.\n\n### The database is on a network filesystem\n\nWAL does not work over a network filesystem. Processes using a WAL database coordinate through shared memory, so they must all be on the same host. If several web or application servers open one database file on a shared network drive, do not use WAL.\n\n### The three files cannot stay together and accessible\n\nA WAL database in use is more than one file: the database itself, plus the `-wal` and `-shm` files next to it. Be careful wherever these cannot stay together and accessible:\n\n- **Read-only media or directories.** Readers need the `-wal` and `-shm` files to be there already, or need permission to create them. SQLite can otherwise open the database if you declare it immutable, which is safe only if nothing can change it.\n- **Backups and file copies.** Committed changes may still be only in the `-wal` file, so copying just the main file can produce a backup that is missing data or is corrupt. Copying the files one by one while the application is writing is not safe either. Use SQLite's backup API or `VACUUM INTO` to get a consistent copy.\n\n### You need atomicity across databases, or have long-running reads\n\nIf you use `ATTACH` and one transaction changes several databases, WAL keeps the transaction atomic within each database but not across them as a set. A crash during the commit can leave some databases updated and others not.\n\nLong-running reads are another reason to reconsider. A checkpoint cannot move changes into the database past the point that the oldest active reader still relies on. A long query or a read transaction left open, or a constant stream of overlapping reads, can therefore stall checkpoints. The `-wal` file then keeps growing, which uses disk space and can slow reads. If your application has such reads, keep read transactions short where you can, or stay with the rollback journal.\n\n## Conclusion\n\n**What WAL mode changes.** The rollback journal saves the original pages and then overwrites the database in place. WAL mode appends changes to a `-wal` file, and checkpoints copy them into the database later. As a result, readers and the writer no longer block each other in normal operation. There is still only one writer at a time, so your application must still handle `SQLITE_BUSY`: set a busy timeout, keep write transactions short, start writing transactions with `BEGIN IMMEDIATE`, and be prepared to roll back and retry.\n\nYou enable it with `PRAGMA journal_mode=WAL;`, and the setting persists in the database file. While the database is in use, expect `-wal` and `-shm` files beside it, and treat the `-wal` file as part of the database. `synchronous=NORMAL` is a separate, per-connection choice: it makes commits faster, but a power loss or operating system crash may lose the most recent transactions. Use `synchronous=FULL` if every confirmed write must survive a power failure.\n\n**When not to use it.** Do not use WAL if the database is on a network filesystem, since all processes using it must be on the same host. Look closely before switching if any of these apply:\n\n- The database, `-wal` and `-shm` files cannot stay together and accessible, as can happen with read-only media or directories.\n- Your backups or file copies take only the main file, or copy the files one by one while the application is writing. Use SQLite's backup API or `VACUUM INTO` instead.\n- You need a transaction to be atomic across several attached databases.\n- Long-running or constantly overlapping reads could stall checkpoints and let the `-wal` file keep growing.\n"
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report \"SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\", or name the sections to change. Decline to cancel the report.\n\n# SQLite's WAL Mode for Web Developers: What Changes and When to Skip It\n\n## Introduction\n\nThis report looks at SQLite's write-ahead log (WAL) mode. It is written for web developers who use SQLite but have never changed its journal mode.\n\nIt answers two questions:\n\n- **What does WAL mode change compared with the default rollback journal?** The first section covers how changes are written and checkpointed, what this means for concurrent readers and writers, how to turn WAL on, and the durability trade-off of `synchronous=NORMAL`.\n- **When should a web application not use WAL mode?** The second section covers network filesystems, situations where the database files cannot stay together and accessible, transactions across attached databases, and long-running reads. It ends with a short rule of thumb.\n\n## From rollback journal to write-ahead log: what changes\n\nBy default, SQLite uses a rollback journal. Before changing the database file, it saves the original content of the affected pages in a separate journal file, then overwrites those pages in place. If the transaction fails or the process crashes, the saved pages are used to restore the database.\n\nWAL mode reverses this. Changes are appended to a `-wal` file next to the database, and the main file is left untouched at commit time. A later step, called a checkpoint, copies the changes from the WAL into the database. By default, SQLite runs a checkpoint automatically once the WAL reaches about 1,000 pages.\n\n### Concurrency\n\nIn rollback journal mode, a write eventually needs exclusive access to the database file, so readers and the writer can block each other. In WAL mode, readers and the writer no longer block each other in normal operation: each reader sees a consistent snapshot of the database while the writer appends to the WAL.\n\nThere is still **only one writer at a time**. A second connection that tries to write while another write is in progress gets `SQLITE_BUSY`, and this can also happen in a few less common cases, such as during recovery after a crash. Your application therefore still needs to handle it:\n\n- Set a busy timeout (for example, `PRAGMA busy_timeout=5000;`) so that SQLite waits for the lock instead of failing at once.\n- Keep write transactions short.\n- Start transactions that will write with `BEGIN IMMEDIATE`. A transaction that reads first and writes later can get `SQLITE_BUSY` without the busy timeout helping, and then has to be rolled back and retried.\n\n### Turning it on\n\nRun this once on the database:\n\n```sql\nPRAGMA journal_mode=WAL;\n```\n\nThe statement returns `wal` if the change succeeded. The setting persists in the database file, so it stays in effect after you close and reopen the database.\n\nWhile the database is in use, expect two extra files beside it: `-wal`, which holds changes that may not yet be in the main file, and `-shm`, a shared-memory index that connections use to find data in the WAL. Treat the `-wal` file as part of the database: do not delete it, and do not copy the main file alone and assume the copy is complete.\n\nYou may also see `synchronous=NORMAL` recommended alongside WAL. Unlike the journal mode, it is set per connection:\n\n```sql\nPRAGMA synchronous=NORMAL;\n```\n\nIt makes commits faster because SQLite no longer syncs the WAL to disk on every commit. The trade-off is durability: after a power loss or operating system crash, the most recently committed transactions may be lost, although the database is not corrupted. A crash of your application alone does not lose them. If every confirmed write must survive a power failure, use `synchronous=FULL`.\n\n## When to stay with the rollback journal\n\nStay with the default rollback journal, or look closely before switching, in the following cases.\n\n### The database is on a network filesystem\n\nWAL does not work over a network filesystem. Processes using a WAL database coordinate through shared memory, so they must all be on the same host. If several web or application servers open one database file on a shared network drive, do not use WAL.\n\n### The three files cannot stay together and accessible\n\nA WAL database in use is more than one file: the database itself, plus the `-wal` and `-shm` files next to it. Be careful wherever these cannot stay together and accessible:\n\n- **Read-only media or directories.** Readers need the `-wal` and `-shm` files to be there already, or need permission to create them. SQLite can otherwise open the database if you declare it immutable, which is safe only if nothing can change it.\n- **Backups and file copies.** Committed changes may still be only in the `-wal` file, so copying just the main file can produce a backup that is missing data or is corrupt. Copying the files one by one while the application is writing is not safe either. Use SQLite's backup API or `VACUUM INTO` to get a consistent copy.\n\n### You need atomicity across databases, or have long-running reads\n\nIf you use `ATTACH` and one transaction changes several databases, WAL keeps the transaction atomic within each database but not across them as a set. A crash during the commit can leave some databases updated and others not.\n\nLong-running reads are another reason to reconsider. A checkpoint cannot move changes into the database past the point that the oldest active reader still relies on. A long query or a read transaction left open, or a constant stream of overlapping reads, can therefore stall checkpoints. The `-wal` file then keeps growing, which uses disk space and can slow reads. If your application has such reads, keep read transactions short where you can, or stay with the rollback journal.\n\nRule of thumb: use WAL when the database and all its processes live together on one host's local disk, and otherwise, or if you need cross-database atomicity or cannot keep reads short, stay with the rollback journal.\n\n## Conclusion\n\n**What WAL mode changes.** Instead of saving the original pages and then overwriting the database, SQLite appends changes to a `-wal` file and copies them into the database later, at a checkpoint. In normal operation, readers and the writer no longer block each other. There is still only one writer at a time, so your application must handle `SQLITE_BUSY`: set a busy timeout, keep write transactions short and start writing transactions with `BEGIN IMMEDIATE`. The journal mode persists in the database file, and you should expect `-wal` and `-shm` files beside the database while it is in use. The optional `synchronous=NORMAL` setting makes commits faster, but recent commits may be lost after a power failure or operating system crash.\n\n**When not to use it.** Do not use WAL if the database is on a network filesystem, because all processes using it must be on the same host. Look closely before switching if the database sits on read-only media or in a read-only directory, if a transaction must be atomic across attached databases, or if long-running or constantly overlapping reads could stall checkpoints and let the WAL grow. Whenever the application may be writing, make backups with SQLite's backup API or `VACUUM INTO` rather than by copying files.\n\nIf your database and all the processes using it live on one host's local disk, and none of the limitations above applies, WAL is a reasonable choice.\n"
+  }
+ ],
+ "errors": []
+}

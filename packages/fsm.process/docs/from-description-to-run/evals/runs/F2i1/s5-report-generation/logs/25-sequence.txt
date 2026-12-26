@@ -1,0 +1,39 @@
+%% Report
+sequenceDiagram
+  participant Report as Report
+  actor role_requester as requester
+  participant Report_agent as Report agent
+  participant Shared as Run's shared data
+  participant Section as Section
+  participant Section_agent as Section agent
+  Report->>role_requester: Brief: asks brief
+  role_requester-->>Report: answers brief
+  Note over Report: Outline
+  Report->>Report_agent: Propose (brief, comments, outline)
+  Report_agent-->>Report: Propose_rounds, outline
+  Report->>role_requester: ApproveOutline: asks outline
+  role_requester-->>Report: answers outline
+  Note over Report: again: ApproveOutline —sentBack→ Propose
+  Shared-->>Report: Sections reads sections/*.md
+  loop each item of vars.outline.sections
+    Report->>+Section: Sections spawns Section (number, question, heading, bullets, previous, change)
+      Note over Section: WriteSection
+      Section->>Section_agent: Draft (section.md, bullets, change, heading, notes, previous, question)
+      Section_agent-->>Section: section.md, Draft_rounds
+      Section->>Section_agent: Review (section.md, bullets, change, heading, question)
+      Section_agent-->>Section: Review_rounds, notes
+      Section->>Shared: Publish writes sections/*.md
+      Section->>Shared: Publish writes notes/*.md
+      Note over Section: again: Rounds —fixAgain→ Draft
+      Note over Section: again: Rounds —acceptedAsIs→ Publish
+    Section-->>-Report: accepted | checkFailed | failed (Sections joins)
+  end
+  Note over Report: Assemble
+  Shared-->>Report: JoinSections reads sections/*.md
+  Report->>Report_agent: Introduce (body.md, brief)
+  Report_agent-->>Report: Introduce_rounds, conclusion, introduction
+  Shared-->>Report: Compose reads notes/*.md
+  Shared-->>Report: Compose reads sections/*.md
+  Report->>role_requester: FinalApproval: asks final
+  role_requester-->>Report: answers final
+  Note over Report: again: FinalApproval —changesAsked→ Sections

@@ -1,0 +1,43 @@
+{
+  "key": "ApproveOutline",
+  "description": "Have the requester approve the outline or send it back with comments.",
+  "outcome": "The outline is approved, or comments say what to change.",
+  "roles": ["requester"],
+  "inputs": { "variables": [{ "name": "outline", "description": "The outline: { title, sections }." }] },
+  "outputs": { "variables": [{ "name": "comments", "description": "The requester's comments.", "required": false, "schema": { "type": "string" } }] },
+  "asks": {
+    "outline": {
+      "kind": "questions",
+      "message": "Approve this outline, or send it back with comments. Decline to cancel the report.\n\n# ${vars.outline.title}\n\n${join(vars.outline.sections.map(s, string(s.number) + \". \" + s.heading + \" (\" + s.question + \")\\n\" + join(s.bullets.map(b, \"   - \" + b), \"\\n\")), \"\\n\")}",
+      "addressee": { "kinds": ["person"], "roles": ["requester"] },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "decision": { "type": "string", "title": "Decision", "enum": ["approve", "sendBack"] },
+          "comments": { "type": "string", "title": "Comments", "description": "What to change in the outline, when you send it back." }
+        },
+        "required": ["decision"]
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "outlined",
+      "description": "The requester approved the outline.",
+      "when": "forms.outline.status == \"answered\" && forms.outline.value.decision == \"approve\""
+    },
+    {
+      "event": "sentBack",
+      "description": "The requester sent the outline back with comments.",
+      "when": "forms.outline.status == \"answered\" && forms.outline.value.decision == \"sendBack\" && has(forms.outline.value.comments) && trim(forms.outline.value.comments) != \"\"",
+      "message": "Say in the comments what to change in the outline you send back.",
+      "reason": "\"The requester sent the outline back: \" + trim(forms.outline.value.comments)",
+      "set": { "comments": "trim(forms.outline.value.comments)" }
+    },
+    {
+      "event": "abandoned",
+      "description": "The requester cancelled the report at the outline.",
+      "when": "forms.outline.status == \"declined\""
+    }
+  ]
+}

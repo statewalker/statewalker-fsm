@@ -1,0 +1,55 @@
+{
+  "key": "FinalApproval",
+  "description": "Have the requester approve the report, or name the sections to change.",
+  "outcome": "The report is approved, or redo and changes name the sections to change with the change asked.",
+  "roles": ["requester"],
+  "inputs": {
+    "files": [{ "path": "report.md", "description": "The assembled report." }],
+    "variables": [{ "name": "outline", "description": "The approved outline: its sections' numbers and headings." }]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "redo", "description": "The numbers of the sections sent back.", "required": false, "schema": { "type": "array", "items": { "type": "integer" } } },
+      { "name": "changes", "description": "What to change in them.", "required": false, "schema": { "type": "string" } }
+    ]
+  },
+  "asks": {
+    "final": {
+      "kind": "questions",
+      "message": "Approve the report \"${vars.outline.title}\", or name the sections to change. Decline to cancel the report.\n\n${files[\"report.md\"]}",
+      "addressee": { "kinds": ["person"], "roles": ["requester"] },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "decision": { "type": "string", "title": "Decision", "enum": ["approve", "change"] },
+          "sections": { "type": "string", "title": "Sections to change", "description": "Their numbers, separated by commas: ${join(vars.outline.sections.map(s, string(s.number) + \" \" + s.heading), \"; \")}." },
+          "changes": { "type": "string", "title": "Changes", "description": "What to change in the sections named." }
+        },
+        "required": ["decision"]
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "approved",
+      "description": "The requester approved the report.",
+      "when": "forms.final.status == \"answered\" && forms.final.value.decision == \"approve\""
+    },
+    {
+      "event": "changesAsked",
+      "description": "The requester asked for changes to named sections.",
+      "when": "forms.final.status == \"answered\" && forms.final.value.decision == \"change\" && has(forms.final.value.sections) && has(forms.final.value.changes) && trim(forms.final.value.changes) != \"\" && forms.final.value.sections.split(\",\").all(t, vars.outline.sections.exists(s, string(s.number) == trim(t)))",
+      "message": "To ask for changes, name sections by their numbers in the report, separated by commas, and say what to change.",
+      "reason": "\"The requester asks for changes to sections \" + forms.final.value.sections + \": \" + trim(forms.final.value.changes)",
+      "set": {
+        "redo": "vars.outline.sections.filter(s, forms.final.value.sections.split(\",\").exists(t, trim(t) == string(s.number))).map(s, s.number)",
+        "changes": "trim(forms.final.value.changes)"
+      }
+    },
+    {
+      "event": "abandoned",
+      "description": "The requester cancelled the report at the final approval.",
+      "when": "forms.final.status == \"declined\""
+    }
+  ]
+}

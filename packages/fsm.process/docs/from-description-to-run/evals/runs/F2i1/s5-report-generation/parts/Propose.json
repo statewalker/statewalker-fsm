@@ -1,0 +1,52 @@
+{
+  "key": "Propose",
+  "description": "Propose the report's outline from the brief, following the requester's comments.",
+  "outcome": "outline holds a title and one section per question, each with a heading and two or three bullet points; every comment of the requester is followed.",
+  "roles": ["assistant"],
+  "agent": { "tools": ["read_data"] },
+  "inputs": {
+    "variables": [
+      { "name": "brief", "description": "The brief: { subject, audience, questions }." },
+      { "name": "outline", "description": "The outline sent back, once there is one.", "required": false },
+      { "name": "comments", "description": "The requester's comments on it, once sent back.", "required": false }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "proposed once outline is returned." },
+      {
+        "name": "outline",
+        "description": "The outline: { title, sections }, each section { number, question, heading, bullets }.",
+        "schema": {
+          "type": "object",
+          "required": ["title", "sections"],
+          "properties": {
+            "title": { "type": "string" },
+            "sections": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["number", "question", "heading", "bullets"],
+                "properties": {
+                  "number": { "type": "integer" },
+                  "question": { "type": "string" },
+                  "heading": { "type": "string" },
+                  "bullets": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "event": "proposed",
+      "description": "The assistant's outline passed the check.",
+      "when": "outputs.event == \"proposed\" && trim(outputs.outline.title) != \"\" && size(outputs.outline.sections) == size(vars.brief.questions) && vars.brief.questions.all(q, outputs.outline.sections.exists(s, normalize(s.question) == normalize(q))) && outputs.outline.sections.all(s, s.number >= 1 && s.number <= size(outputs.outline.sections) && outputs.outline.sections.exists_one(t, t.number == s.number) && trim(s.heading) != \"\" && size(s.bullets) >= 2 && size(s.bullets) <= 3)",
+      "message": "Check: outline needs a title and exactly one section per question of the brief, each with its number (1 for the first, then 2, 3…), its question copied word for word, a heading and two or three bullets."
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}
