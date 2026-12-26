@@ -9,10 +9,13 @@ set -u; tag=$1; sc=$2
 F1=$(cd "$(dirname "$0")/.." && pwd); REPO=$(cd "$F1/../../../../../.." && pwd)
 S=${S:-/tmp/claude-0/s/064936123472/scratchpad}; CLI=${FSM_CLI:-$REPO/packages/fsm.process/scripts/cli.mjs}
 E=$REPO/packages/fsm.process/docs/from-description-to-run/evals; SK=${SKILL_DIR:-$REPO/.claude/skills/fsm-process-from-description}
-W=$S/f1/$tag/$sc; H=$W/home; SRC=$E/scenarios/$sc/source.md
+W=$S/f1/$tag/$sc; H=$W/home
 export PATH="$F1/harness/bin:$PATH" F1_WAIT_LOG=$W/slot-waits.log
 log() { echo "$(date +%H:%M:%S) $*" >> $W/driver.log; }
-rm -rf $W; mkdir -p $W/expert $W/frozen
+rm -rf $W; mkdir -p $W/expert $W/frozen $W/src
+# The agents and the expert get a copy of the source in the run's own folder, never the scenario folder (which holds
+# the evaluator's expectations.md).
+cp $E/scenarios/$sc/source.md $W/src/source.md; SRC=$W/src/source.md
 cp -r $F1/processes $W/frozen/processes   # the library as it was when the run started
 P=$(python3 -c "import json,sys;print(json.dumps({'source':'$SRC','target':'$W/out','fsmCli':'$CLI','checkScript':'$SK/scripts/check.sh','skillDir':'$SK'}))")
 echo "$P" > $W/params.json; nproc > $W/cpus.txt
