@@ -12,6 +12,13 @@ One agent session (the **skill**: one session following written instructions) fo
 | `driver/expert.sh` | the owner: a fresh-context expert (`evals/harness/expert-prompt.md`, the source only), called by `skill/scripts/ask-owner.sh` |
 | `driver/metrics.mjs` | `logs/metrics.json` from the session's stream, the owner calls and the real-agent runs |
 | `RESULTS.md` | scores, time, cost, variance, size, lessons |
+| `tests/` | the skill's own layer tests (`scripts-test`), moved out of the skill so sessions do not see a near-answer to s1 |
+
+## Versions
+
+- **v20** (tag A1): the list below.
+- **v21** (A2): the route walk (proof and smoke walk each route with layer 2's cases and the variables earlier steps set); the shared generator (`scripts/shared/`, the parent's `check.sh --static --paths`) plus `paths/walk-<end>.json` for ends it leaves; harness fixes (`started` jobs live, advice never fails the exit code, cases from current traces only).
+- **v22** (A3, A3b, and what `skill/` holds now): a join waits for every child; a send-back's question shown through a variable; outputs flow up to the root; tier examples; the shared generator at b0479f66; generated parameters never from run homes, regenerated only on a full check.
 
 ## v20 against the shared skill (v19 + Formalize-era layers)
 
