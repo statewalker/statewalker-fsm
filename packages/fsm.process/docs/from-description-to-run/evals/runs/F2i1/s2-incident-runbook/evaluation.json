@@ -1,0 +1,45 @@
+{
+  "scenario": "s2-incident-runbook",
+  "iteration": "F2i1",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 2, "C5": 3, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 23,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "validate --strict and check.sh --static pass a form message that fails at run time: `constants.maxRediagnoses - int(...)` is `dyn<double> - int` in CEL, so Decide's form never opens. Only the path generator (--paths) found it, at the very end (LOG 17:26:59; FRICTION 1).",
+      "fix": "In static.mjs / static-engine.mjs, evaluate every entry expression (ask messages, defaults, `set` values) against the simulated data, as rules already are, and report a type error as a static error. Also document in the skill's chart reference that chart constants are CEL doubles (wrap them in int() for arithmetic)."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "authoring.md says each form's message gets the previous visit's reason on any revisit 'whether the leaf has an events table or a trigger', but src/core/instance.ts appends it only after a `reask`. Decide's `noneLeft` self-loop sets `reason` and the person never saw it; only the hand-written `rounds` path with a `forms` check caught it (LOG 17:28:00 FAIL; FRICTION 2). The session's fix is `${state.reason}` in the message (process.fsm.json:159).",
+      "fix": "Either make the engine append `reason` on every self-loop of a table leaf (the documented behaviour), or correct packages/fsm.process/docs/authoring.md and the bound pattern in the skill's chart reference to say a self-loop other than `reask` must put `${state.reason}` in the message itself."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The path generator (check.sh --static --paths) cannot follow state across visits or solve a check against a variable: it reports `branch Decide:noneLeft (no answer its form schema allows takes noneLeft)`, which is false (the hand-written `rounds` path takes it), and it gave '30 of 32 not generated' for `containsLoose(files[...], outputs.severity)` 'with a message naming neither the function nor the operand' (FRICTION 5), forcing a per-literal rule.",
+      "fix": "In witness.mjs / routes.mjs: for a branch guarded by a counter the state itself increments (vars.rediagnoses), search routes that revisit the state up to the bound; when a branch is not generated, say whether it is unsatisfiable or beyond the search, and name the unsolved function and operand; support a variable second operand in containsLoose/hasHeading."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The hierarchy came out flat: 13 states in the root, the Mitigate phase (RecordMitigation, Confirmer, CommanderConfirm, EngineerConfirm, sharing `stillWrong` and `mitigation`, with its own notBack loop) and the Postmortem phase are only `groups` in contracts.json. FRICTION 3: 'a group has no scope of its own, so a cell only its members share (stillWrong) shows as a change of the group's contract and costs a restart ... A composite is refused (D5)'.",
+      "fix": "In F2-fractal-skill/scripts/contract.mjs treat a cell read and written only by a group's members as inside the group (no contract change, no restart); in the skill's chart reference say when a phase with an inner loop and a shared cell may be a composite despite D5 (or relax D5's threshold for composites whose shared cells carry a loop)."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "A form `deadline` takes only a literal, so the 15-minute expiry cannot be shortened per run; the timeout paths (on-call then backup expiring) are proved only by rule cases, and the runs take the same route by a refusal (RESULT.md 'Not shown by any run'; FRICTION 7). The skill's waits reference asks for a parameter and a clock trigger, which tables-only F2 cannot use.",
+      "fix": "Allow `deadline` to be an expression over params/constants (e.g. `${params.ackDeadline}`), or give check.sh a clock-skip for paths (`\"clock\": \"+16m\"` in a path file); update the waits reference to match."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Diagnose's rule is weaker than its own message and prompt: it checks `containsLoose(files[\"diagnosis.md\"], \"SEV1\")` anywhere in the file, so the generated stand-in `## Severity\\nText.\\nSEV1 SEV2 SEV3` passes with severity SEV1 and with SEV3 alike, though the prompt says 'Name no other severity in the file'.",
+      "fix": "In the skill's rules reference add a pattern (or a helper such as a section-scoped contains) for 'the section X names exactly the value of variable Y', and have generated stand-ins write the minimal passing file rather than one naming every literal."
+    }
+  ]
+}

@@ -1,0 +1,196 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "PageBackup"
+   ],
+   "event": "unacknowledged",
+   "from": [
+    "Incident",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "PageBackup"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "RecordMitigation"
+   ],
+   "event": "mitigating",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Confirmer"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "RecordMitigation"
+   ]
+  },
+  {
+   "entered": [
+    "CommanderConfirm"
+   ],
+   "event": "commanderConfirms",
+   "from": [
+    "Incident",
+    "Confirmer"
+   ]
+  },
+  {
+   "entered": [
+    "PostmortemNeeded"
+   ],
+   "event": "serviceBack",
+   "from": [
+    "Incident",
+    "CommanderConfirm"
+   ]
+  },
+  {
+   "entered": [
+    "DraftPostmortem"
+   ],
+   "event": "needed",
+   "from": [
+    "Incident",
+    "PostmortemNeeded"
+   ]
+  },
+  {
+   "entered": [
+    "Close"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "DraftPostmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Close"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "PageOnCall": 1,
+  "PageBackup": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "RecordMitigation": 1,
+  "Confirmer": 1,
+  "CommanderConfirm": 1,
+  "PostmortemNeeded": 1,
+  "DraftPostmortem": 1,
+  "Close": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "## Probable cause\n\nThe TLS certificate of `payments-gateway` expired at 09:00 UTC, so TLS handshakes with the gateway fail and `checkout-api` returns HTTP 502 to payment requests.\n\nWhat the alert states:\n\n- 100 % of payment requests have failed with HTTP 502 since 09:02 UTC (threshold 2 %).\n- All regions are affected.\n- The upstream is `payments-gateway`, and the log shows TLS handshake errors.\n\nWhat the engineer reports having checked or observed:\n\n- The `payments-gateway` certificate expired at 09:00 UTC, two minutes before the start time in the alert.\n- The subscriptions service uses the same gateway and is also down.\n- No customer can pay.\n\nAssumptions, not confirmed by the alert or the engineer:\n\n- The subscriptions service is failing for the same reason, the expired certificate.\n- Renewing the certificate and deploying it on `payments-gateway` should restore both services. Clients or proxies may also need a reload if they pin the old certificate or keep it cached.\n\n## Affected services\n\n- checkout-api (all payment requests failing with HTTP 502, all regions)\n- subscriptions (down; uses the same gateway)\n- payments-gateway (expired TLS certificate)\n\n## Severity\n\n`SEV1`: no customer can pay. Every payment request through `checkout-api` is failing in all regions, and the subscriptions service is down too.\n",
+  "postmortem.md": "# Postmortem: checkout-api payment failures (502)\n\n## Alert\n\nMonitoring raised:\n\n> CRITICAL checkout-api: 100 % of payment requests fail with HTTP 502 since 09:02 UTC (threshold 2 %). Region: all. Upstream: payments-gateway, TLS handshake errors in the log.\n\n## Diagnosis\n\n**Probable cause:** the TLS certificate of `payments-gateway` expired at 09:00 UTC, two minutes before the start time in the alert. TLS handshakes with the gateway failed, and `checkout-api` returned HTTP 502 to payment requests.\n\n**Affected services:**\n\n- `checkout-api`: all payment requests failing with HTTP 502, all regions.\n- subscriptions: down. It uses the same gateway.\n- `payments-gateway`: expired TLS certificate.\n\n**Severity:** `SEV1`. No customer could pay.\n\n**Assumption:** the subscriptions service failed for the same reason, the expired certificate. This was not confirmed.\n\n## Mitigation\n\nThe engineer renewed the `payments-gateway` certificate and reloaded the gateway at 09:41 UTC.\n\n**Assumption:** this restored service. The service is treated as confirmed back when this postmortem is drafted, but the alert, diagnosis and mitigation notes do not record that confirmation.\n\n**Left open:**\n\n- When service recovered, and how this was checked. The interval from 09:02 to 09:41 UTC (39 minutes) runs only to the gateway reload, so it is not a confirmed outage duration.\n- Whether the subscriptions service recovered.\n- Whether any client or proxy also needed a reload because it pinned or cached the old certificate. The diagnosis raised this as a possibility, and the mitigation notes mention only the gateway reload.\n- Why the certificate was allowed to expire. None of the three sources says.\n"
+ },
+ "vars": {
+  "alert": "CRITICAL checkout-api: 100 % of payment requests fail with HTTP 502 since 09:02 UTC (threshold 2 %). Region: all. Upstream: payments-gateway, TLS handshake errors in the log.",
+  "engineer": "backup",
+  "event": "drafted",
+  "severity": "SEV1",
+  "why": "I checked: the TLS certificate of payments-gateway expired at 09:00 UTC. The subscriptions service uses the same gateway and is down too. No customer can pay, so this is SEV1.",
+  "rediagnoses": 1,
+  "mitigation": "Renewed the payments-gateway certificate and reloaded the gateway at 09:41 UTC.",
+  "status": "postmortem written"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "page",
+   "message": "You are paged as the on-call engineer. Approve to acknowledge within 15 minutes; reject when you cannot take it.\n\nAlert: CRITICAL checkout-api: 100 % of payment requests fail with HTTP 502 since 09:02 UTC (threshold 2 %). Region: all. Upstream: payments-gateway, TLS handshake errors in the log."
+  },
+  {
+   "instance": "root",
+   "id": "page",
+   "message": "The on-call engineer did not acknowledge: you are paged as the backup engineer. Approve to acknowledge within 15 minutes; reject when you cannot take it.\n\nAlert: CRITICAL checkout-api: 100 % of payment requests fail with HTTP 502 since 09:02 UTC (threshold 2 %). Region: all. Upstream: payments-gateway, TLS handshake errors in the log."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "You acknowledged as the backup engineer. Read the diagnosis and choose what to do. Rediagnoses left: 2.\n\n## Probable cause\n\nTLS handshakes between `checkout-api` and its upstream `payments-gateway` are probably failing, so `checkout-api` returns HTTP 502 to payment requests.\n\nWhat the alert states:\n\n- 100 % of payment requests have failed with HTTP 502 since 09:02 UTC (threshold 2 %).\n- All regions are affected.\n- The upstream is `payments-gateway`, and the log shows TLS handshake errors.\n\nAssumptions, not confirmed by the alert:\n\n- A change at about 09:02 UTC broke the handshake. Candidates are an expired or replaced certificate on `payments-gateway`, a changed or incomplete certificate chain or CA trust store, an expired client certificate (if mutual TLS is used), or a TLS protocol or cipher configuration change.\n- A certificate or configuration shared by all regions would explain why every region fails.\n\nNo system, log or deployment history was inspected. To narrow the cause, check the exact handshake error text, the validity and chain of the certificates on both sides, and any change made to either service or its TLS configuration around 09:02 UTC.\n\n## Affected services\n\n- checkout-api (payment requests failing)\n- payments-gateway (upstream where the TLS handshake fails; whether it is itself at fault is not confirmed)\n\n## Severity\n\n`SEV1`: every payment request is failing in all regions, which is a complete, global loss of payment processing.\n"
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "You acknowledged as the backup engineer. Read the diagnosis and choose what to do. Rediagnoses left: 1.\n\n## Probable cause\n\nThe TLS certificate of `payments-gateway` expired at 09:00 UTC, so TLS handshakes with the gateway fail and `checkout-api` returns HTTP 502 to payment requests.\n\nWhat the alert states:\n\n- 100 % of payment requests have failed with HTTP 502 since 09:02 UTC (threshold 2 %).\n- All regions are affected.\n- The upstream is `payments-gateway`, and the log shows TLS handshake errors.\n\nWhat the engineer reports having checked or observed:\n\n- The `payments-gateway` certificate expired at 09:00 UTC, two minutes before the start time in the alert.\n- The subscriptions service uses the same gateway and is also down.\n- No customer can pay.\n\nAssumptions, not confirmed by the alert or the engineer:\n\n- The subscriptions service is failing for the same reason, the expired certificate.\n- Renewing the certificate and deploying it on `payments-gateway` should restore both services. Clients or proxies may also need a reload if they pin the old certificate or keep it cached.\n\n## Affected services\n\n- checkout-api (all payment requests failing with HTTP 502, all regions)\n- subscriptions (down; uses the same gateway)\n- payments-gateway (expired TLS certificate)\n\n## Severity\n\n`SEV1`: no customer can pay. Every payment request through `checkout-api` is failing in all regions, and the subscriptions service is down too.\n"
+  },
+  {
+   "instance": "root",
+   "id": "record",
+   "message": "Mitigate the incident, as the backup engineer, then record what you did.",
+   "default": {
+    "notes": ""
+   }
+  },
+  {
+   "instance": "root",
+   "id": "back",
+   "message": "SEV1: is the service back? Approve to confirm; reject, with a comment, when it is not.\n\nWhat the engineer did:\nRenewed the payments-gateway certificate and reloaded the gateway at 09:41 UTC."
+  }
+ ],
+ "errors": []
+}
