@@ -2,7 +2,7 @@
 // b-agent.mjs calls them when the state's tier maps to the model `code`. Each gets { vars, dir } (the input variables
 // as the prompt shows them, the step's folder) and returns the state's outputs.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,6 +54,22 @@ async function Check({ vars, dir }) {
     for (const l of st.out.split("\n")) if (/^ERROR\b/.test(l)) hard.push(`STATIC ${l.replace(/^ERROR\s+/, "")}`);
     section("static (check.sh --static)", st.out.split("\n").filter((l) => !/^ERROR\b/.test(l)).join("\n"));
     section("mapping lint (check.sh --mapping)", sh("bash", [checkScript, "--mapping", work], { env }).out);
+    // the design session's trial paths (.scratch/paths/*.json): each that passes is kept in paths/, each that fails is
+    // dropped (named in the summary); none is required
+    const trial = join(work, ".scratch", "paths");
+    if (existsSync(trial)) {
+      mkdirSync(join(work, "paths"), { recursive: true });
+      const names = readdirSync(trial).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).filter((n) => n !== "smoke" && !n.startsWith("gen-"));
+      for (const n of names) copyFileSync(join(trial, `${n}.json`), join(work, "paths", `${n}.json`));
+      if (names.length) {
+        const r = sh("bash", [checkScript, work, ...names], { env: { ...env, CHECK_LIMIT: "60", CHECK_JOBS: "2", CHECK_LAYERS: "0" }, timeout: 20 * 60 * 1000 });
+        const passed = new Set([...r.out.matchAll(/^PASS\s+(\S+)/gm)].map((m) => m[1]));
+        const dropped = names.filter((n) => !passed.has(n));
+        for (const n of dropped) rmSync(join(work, "paths", `${n}.json`), { force: true });
+        section("the design session's trial paths (.scratch/paths)", `kept ${passed.size} of ${names.length}${dropped.length ? `; dropped (not PASS): ${dropped.join(", ")}` : ""}
+${r.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED)/.test(l)).join("\n")}`);
+      }
+    }
     const hasPaths = /--paths(?![-\w])/.test(readFileSync(checkScript, "utf8"));
     const gen = sh("bash", [checkScript, "--static", hasPaths ? "--paths" : "--smoke", work], { env: { ...env, CHECK_LIMIT: "30", CHECK_JOBS: "2" }, timeout: 15 * 60 * 1000 });
     const keep = gen.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|smoke|paths|  )/.test(l)).slice(0, 60).join("\n");
