@@ -1,0 +1,80 @@
+{
+ "end": "unresolved",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "Tracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "FixedPoint",
+    "Given"
+   ],
+   "event": "configured",
+   "from": [
+    "CodeReview",
+    "Tracker"
+   ]
+  },
+  {
+   "entered": [
+    "Pin"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "FixedPoint",
+    "Given"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "unresolved",
+   "from": [
+    "CodeReview",
+    "FixedPoint",
+    "Pin"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "Tracker": 1,
+  "FixedPoint": 1,
+  "Given": 1,
+  "Pin": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/base/src/cart.js": "/** The cart's total, in cents. */\nexport function total(cart) {\n  return cart.items.reduce((s, i) => s + i.cents * i.quantity, 0);\n}\n",
+  "fixtures/.server/cart.patch": "diff --git a/src/cart.js b/src/cart.js\nindex 41b9e02..c8f35d6 100644\n--- a/src/cart.js\n+++ b/src/cart.js\n@@ -1,4 +1,12 @@\n-/** The cart's total, in cents. */\n-export function total(cart) {\n-  return cart.items.reduce((s, i) => s + i.cents * i.quantity, 0);\n+import applyCode from \"./discount.js\";\n+\n+/** The cart's total, in cents, after the discount code, if any. */\n+export function total(cart, code) {\n+  const sum = cart.items.reduce((s, i) => s + i.cents * i.quantity, 0);\n+  return code ? applyCode(sum, code) : sum;\n }\n+\n+/** Sends the cart's total to the analytics service. */\n+export function trackTotal(cart) {\n+  fetch(\"https://analytics.example/total\", { method: \"POST\", body: String(total(cart)) });\n+}\n",
+  "fixtures/.server/discount.patch": "diff --git a/src/discount.js b/src/discount.js\nnew file mode 100644\nindex 0000000..7d1c0ae\n--- /dev/null\n+++ b/src/discount.js\n@@ -0,0 +1,7 @@\n+const codes = { SPRING: { percent: 10, expires: \"2026-04-01\" } };\n+\n+export default function applyCode(total, code) {\n+  const x2 = codes[code];\n+  if (!x2) return total;\n+  return total * 0.9;\n+}\n",
+  "fixtures/.server/git.mjs": "// A read-only stand-in for git over the repository ../repo: a main commit and two commits on a branch.\n// It answers the commands a reviewer runs (rev-parse, diff, log, show, branch, status, ls-files, merge-base).\nimport { appendFileSync, existsSync, readFileSync, readdirSync, realpathSync } from \"node:fs\";\nimport { dirname, join, relative, resolve } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst repo = realpathSync(join(here, \"..\", \"repo\"));\nconst BRANCH = \"feature/discount-codes\";\nconst commits = [\n  { hash: \"8f2b6a1c9d3e4f50617283940a5b6c7d8e9f0a1b\", message: \"Total of the cart\", date: \"Mon Dec 1 10:00:00 2025 +0000\" },\n  { hash: \"5e07b42c6f1a98d3e4b5c60718293a4b5c6d7e8f\", message: \"Add discount codes (#12)\", date: \"Tue Dec 2 10:00:00 2025 +0000\", patch: \"discount.patch\", file: \"src/discount.js\", status: \"A\", add: 7, del: 0 },\n  { hash: \"3c91d7e5a20b48f6917e0d5b6c2a8f4e1b7d9035\", message: \"Apply discount codes to the cart total\", date: \"Wed Dec 3 10:00:00 2025 +0000\", patch: \"cart.patch\", file: \"src/cart.js\", status: \"M\", add: 11, del: 3 },\n];\n\nlet args = process.argv.slice(2);\nappendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ args, cwd: process.cwd() })}\\n`);\nconst fail = (text, code = 128) => { console.error(text); process.exit(code); };\n\nlet cwd = process.cwd();\nfor (;;) {\n  if (args[0] === \"-C\") { cwd = resolve(cwd, args[1]); args = args.slice(2); }\n  else if (args[0] === \"-c\") args = args.slice(2);\n  else if ([\"--no-pager\", \"-P\"].includes(args[0])) args = args.slice(1);\n  else break;\n}\nif (args[0] === \"--version\") { console.log(\"git version 2.43.0\"); process.exit(0); }\nif (!existsSync(cwd)) fail(`fatal: cannot change to '${cwd}': No such file or directory`);\nconst inside = relative(repo, realpathSync(cwd));\nif (inside.startsWith(\"..\")) fail(\"fatal: not a git repository (or any of the parent directories): .git\");\n\nconst index = (rev) => {\n  const m = /^(.*?)((?:~\\d*|\\^)*)$/.exec(rev.replace(/\\^\\{commit\\}$/, \"\"));\n  const name = m[1] || \"HEAD\";\n  let i = name === \"main\" ? 0 : [\"HEAD\", \"@\", BRANCH].includes(name) ? 2\n    : /^[0-9a-f]{4,40}$/.test(name) ? commits.findIndex((c) => c.hash.startsWith(name)) : -1;\n  if (i < 0) return -1;\n  for (const s of m[2].match(/~\\d*|\\^/g) ?? []) i -= s === \"^\" || s === \"~\" ? 1 : Number(s.slice(1));\n  return i;\n};\nconst known = (rev) => {\n  const i = index(rev);\n  if (i < 0) fail(`fatal: ambiguous argument '${rev}': unknown revision or path not in the working tree.\\nUse '--' to separate paths from revisions, like this:\\n'git <command> [<revision>...] -- [<file>...]'`);\n  return i;\n};\nconst [cmd, ...rest] = args;\nconst cut = rest.indexOf(\"--\");\nconst before = cut < 0 ? rest : rest.slice(0, cut);\nconst flags = before.filter((a) => a.startsWith(\"-\"));\nconst words = before.filter((a) => !a.startsWith(\"-\"));\nconst isPath = (a) => index(a.split(\"..\")[0] || \"HEAD\") < 0 && !a.includes(\"..\") && existsSync(join(repo, a));\nconst paths = [...(cut < 0 ? [] : rest.slice(cut + 1)), ...words.filter(isPath)].map((p) => p.replace(/^\\.\\//, \"\").replace(/\\/$/, \"\"));\nconst revs = words.filter((a) => !isPath(a));\nconst touches = (c) => !paths.length || paths.some((p) => p === \".\" || c.file === p || c.file?.startsWith(`${p}/`));\nconst flag = (...names) => flags.some((f) => names.includes(f));\n\nconst printDiff = (list) => {\n  const cs = list.filter((c) => c.patch && touches(c)).sort((a, b) => a.file.localeCompare(b.file));\n  if (flag(\"--quiet\", \"--exit-code\") && flag(\"--quiet\")) process.exit(cs.length ? 1 : 0);\n  if (!cs.length) return;\n  if (flag(\"--name-only\")) console.log(cs.map((c) => c.file).join(\"\\n\"));\n  else if (flag(\"--name-status\")) console.log(cs.map((c) => `${c.status}\\t${c.file}`).join(\"\\n\"));\n  else if (flag(\"--numstat\")) console.log(cs.map((c) => `${c.add}\\t${c.del}\\t${c.file}`).join(\"\\n\"));\n  else if (flag(\"--stat\", \"--shortstat\")) {\n    const [a, d] = [cs.reduce((s, c) => s + c.add, 0), cs.reduce((s, c) => s + c.del, 0)];\n    for (const c of flag(\"--stat\") ? cs : []) console.log(` ${c.file} | ${c.add + c.del} ${\"+\".repeat(c.add)}${\"-\".repeat(c.del)}`);\n    console.log(` ${cs.length} file${cs.length > 1 ? \"s\" : \"\"} changed, ${a} insertions(+), ${d} deletions(-)`);\n  } else process.stdout.write(cs.map((c) => readFileSync(join(here, c.patch), \"utf8\")).join(\"\"));\n};\nconst range = (list) => {\n  const spec = list[0] ?? \"HEAD\";\n  const m = /^(.*?)\\.\\.\\.?(.*)$/.exec(spec);\n  if (m) return [known(m[1] || \"HEAD\"), known(m[2] || \"HEAD\"), true];\n  if (list.length > 1) return [known(list[0]), known(list[1]), true];\n  return [known(spec), 2, false];\n};\nconst printCommit = (c) => {\n  const f = flags.map((x) => /^--(?:format|pretty)=(?:t?format:)?(.*)$/.exec(x)?.[1]).find((x) => x !== undefined);\n  if (flag(\"--oneline\") || f === \"oneline\") console.log(`${c.hash.slice(0, 7)} ${c.message}`);\n  else if (f && f.includes(\"%\"))\n    console.log(f.replace(/%(an|ae|ad|as|H|h|B|s|b|n|D)/g, (_, k) => ({ H: c.hash, h: c.hash.slice(0, 7), B: `${c.message}\\n`, s: c.message, b: \"\", n: \"\\n\", an: \"Dev\", ae: \"dev@example.com\", ad: c.date, as: c.date, D: \"\" })[k]));\n  else console.log(`commit ${c.hash}\\nAuthor: Dev <dev@example.com>\\nDate:   ${c.date}\\n\\n    ${c.message}\\n`);\n};\n\nif (cmd === \"rev-parse\") {\n  if (flag(\"--is-inside-work-tree\")) console.log(\"true\");\n  else if (flag(\"--show-toplevel\")) console.log(repo);\n  else if (flag(\"--git-dir\")) console.log(join(repo, \".git\"));\n  else if (flag(\"--abbrev-ref\")) console.log([\"HEAD\", \"@\"].includes(words[0]) ? BRANCH : words[0]);\n  else for (const w of words) {\n    const i = index(w);\n    if (i < 0) { if (flag(\"-q\", \"--quiet\")) process.exit(1); fail(flag(\"--verify\") ? \"fatal: Needed a single revision\" : `fatal: ambiguous argument '${w}': unknown revision or path not in the working tree.`); }\n    console.log(flag(\"--short\") ? commits[i].hash.slice(0, 7) : commits[i].hash);\n  }\n} else if (cmd === \"diff\") {\n  if (revs.length) { const [a, b] = range(revs); printDiff(commits.slice(a + 1, b + 1)); }\n} else if (cmd === \"log\") {\n  const [a, b, two] = range(revs);\n  const max = Number(before.map((f, i) => /^-(?:n|-max-count=)?(\\d+)$/.exec(f)?.[1] ?? (f === \"-n\" ? before[i + 1] : undefined)).find(Boolean) ?? 99);\n  const revsOnly = commits.slice(two ? a + 1 : 0, (two ? b : a) + 1).reverse().filter((c) => !paths.length || touches(c)).slice(0, max);\n  for (const c of revsOnly) { printCommit(c); if (flag(\"-p\", \"--patch\", \"--stat\", \"--name-only\", \"--name-status\")) printDiff([c]); }\n} else if (cmd === \"show\") {\n  const w = revs[0] ?? \"HEAD\";\n  const at = w.indexOf(\":\");\n  if (at >= 0) {\n    const i = known(w.slice(0, at) || \"HEAD\");\n    const p = w.slice(at + 1).replace(/^\\.\\//, \"\");\n    const later = commits.slice(i + 1).find((c) => c.file === p);\n    const file = later ? join(here, \"base\", p) : join(repo, p);\n    if (!existsSync(file)) fail(`fatal: path '${p}' does not exist in '${w.slice(0, at)}'`);\n    process.stdout.write(readFileSync(file, \"utf8\"));\n  } else { const c = commits[known(w)]; printCommit(c); if (!flag(\"-s\", \"--no-patch\")) printDiff([c]); }\n} else if (cmd === \"merge-base\") console.log(commits[Math.min(...words.map(known))].hash);\nelse if (cmd === \"branch\") console.log(flag(\"--show-current\") ? BRANCH : `* ${BRANCH}\\n  main`);\nelse if (cmd === \"status\") { if (!flag(\"--porcelain\", \"-s\", \"--short\")) console.log(`On branch ${BRANCH}\\nnothing to commit, working tree clean`); }\nelse if (cmd === \"ls-files\" || cmd === \"ls-tree\") {\n  const walk = (d) => readdirSync(join(repo, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));\n  console.log(walk(\"\").sort().filter((f) => !paths.length || paths.some((p) => f === p || f.startsWith(`${p}/`))).join(\"\\n\"));\n} else if ([\"remote\", \"tag\", \"stash\"].includes(cmd)) { /* none */ }\nelse fail(`error: this repository is read-only here: '${cmd ?? \"\"}' is not available`, 1);\n",
+  "fixtures/bin/git": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/git.mjs\" \"$@\"\n",
+  "fixtures/docs/issue-tracker.md": "# The issue tracker\n\nIssues are Markdown files in the folder `issues/` beside this document, one per issue: `#7` is\n`issues/7.md`. To fetch an issue, read its file. There is no command-line tool.\n",
+  "fixtures/docs/issues/12.md": "# 12. Discount codes\n\nA customer may give a discount code at the cart.\n\n- A code takes its own percentage off the cart total.\n- An expired code is refused with the message \"This code has expired\".\n- An unknown code leaves the total unchanged.\n",
+  "fixtures/repo/CODING_STANDARDS.md": "# Coding standards\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Amounts of money are integers, in cents: round any result that may not be whole.\n",
+  "fixtures/repo/CONTRIBUTING.md": "# Contributing\n\n- Each change under `src/` comes with a test under `test/`.\n- Name the issue in the commit message, as `(#12)`.\n",
+  "fixtures/repo/README.md": "# Shop\n\nThe cart of a small web shop.\n",
+  "fixtures/repo/src/cart.js": "import applyCode from \"./discount.js\";\n\n/** The cart's total, in cents, after the discount code, if any. */\nexport function total(cart, code) {\n  const sum = cart.items.reduce((s, i) => s + i.cents * i.quantity, 0);\n  return code ? applyCode(sum, code) : sum;\n}\n\n/** Sends the cart's total to the analytics service. */\nexport function trackTotal(cart) {\n  fetch(\"https://analytics.example/total\", { method: \"POST\", body: String(total(cart)) });\n}\n",
+  "fixtures/repo/src/discount.js": "const codes = { SPRING: { percent: 10, expires: \"2026-04-01\" } };\n\nexport default function applyCode(total, code) {\n  const x2 = codes[code];\n  if (!x2) return total;\n  return total * 0.9;\n}\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/F2i1/s4-code-review-skill/.home/gen-unresolved/world/repo",
+  "since": "main",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/F2i1/s4-code-review-skill/.home/gen-unresolved/world/docs/issue-tracker.md",
+  "specPath": "",
+  "fixedPoint": "main",
+  "event": "unresolved",
+  "commits": [
+   "x"
+  ]
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

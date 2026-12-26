@@ -1,0 +1,118 @@
+{
+  "key": "FindSpec",
+  "description": "Look for the originating spec in the source's order, stopping at the first one found: the issues the commit messages reference, the path the user passed, a file under docs/, specs/ or .scratch/ matching the branch name or the feature.",
+  "outcome": "tried lists each place searched, in order, with whether the spec was there; spec.md holds the contents of the first one found.",
+  "roles": [
+    "assistant"
+  ],
+  "agent": {
+    "tools": [
+      "read_data",
+      "Bash",
+      "Read",
+      "Write"
+    ],
+    "tier": "normal",
+    "effort": "low"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "repo",
+        "description": "Absolute path of the git repository."
+      },
+      {
+        "name": "commits",
+        "description": "The commits, one line each."
+      },
+      {
+        "name": "trackerDoc",
+        "description": "Absolute path of the tracker's document; empty when none was provided."
+      },
+      {
+        "name": "specPath",
+        "description": "The path the user passed; empty when they passed none."
+      },
+      {
+        "name": "specAnswer",
+        "description": "Where the user said the spec is, once they were asked.",
+        "required": false
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "spec.md",
+        "description": "The spec's contents, as they were found.",
+        "required": false
+      }
+    ],
+    "variables": [
+      {
+        "name": "event",
+        "description": "specFound when a spec was found, notFound when no place held one."
+      },
+      {
+        "name": "tried",
+        "description": "The places searched, in order, the last one being the one found, if any.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "place",
+              "what",
+              "found"
+            ],
+            "properties": {
+              "place": {
+                "type": "string",
+                "enum": [
+                  "issue",
+                  "argument",
+                  "file",
+                  "answer"
+                ],
+                "description": "The kind of place."
+              },
+              "what": {
+                "type": "string",
+                "description": "What was looked at: the issue references, the path, the folders."
+              },
+              "found": {
+                "type": "boolean",
+                "description": "Whether the spec was there."
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "event": "specFound",
+      "description": "The check found the spec's contents.",
+      "when": "outputs.event == \"specFound\" && files[\"spec.md\"] != \"\" && size(outputs.tried) > 0 && outputs.tried[size(outputs.tried) - 1].found && outputs.tried.filter(t, t.found).size() == 1 && outputs.tried[0].place == (has(vars.specAnswer) ? \"answer\" : params.trackerDoc != \"\" ? \"issue\" : params.specPath != \"\" ? \"argument\" : \"file\")",
+      "message": "Check: specFound needs the spec's contents in spec.md, and tried listing the places in the order of the instructions, only the last one found.",
+      "set": {
+        "specSource": "outputs.tried[size(outputs.tried) - 1].what",
+        "specNote": "outputs.tried.exists(t, !t.found) ? \"No spec was found at: \" + join(outputs.tried.filter(t, !t.found).map(t, t.what), \"; \") + \".\" : \"\""
+      }
+    },
+    {
+      "event": "notFound",
+      "description": "The check found every place searched without a spec.",
+      "when": "outputs.event == \"notFound\" && size(outputs.tried) > 0 && outputs.tried.all(t, !t.found) && outputs.tried[size(outputs.tried) - 1].place == (has(vars.specAnswer) ? \"answer\" : \"file\") && outputs.tried[0].place == (has(vars.specAnswer) ? \"answer\" : params.trackerDoc != \"\" ? \"issue\" : params.specPath != \"\" ? \"argument\" : \"file\")",
+      "message": "Check: notFound needs tried listing every place of the instructions, in their order, none of them found.",
+      "set": {
+        "specNote": "\"No spec was found at: \" + join(outputs.tried.map(t, t.what), \"; \") + \".\""
+      }
+    }
+  ],
+  "rounds": {
+    "max": 3,
+    "onExhausted": "checkFailed"
+  }
+}

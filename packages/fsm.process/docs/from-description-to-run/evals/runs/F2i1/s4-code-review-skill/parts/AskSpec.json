@@ -1,0 +1,82 @@
+{
+  "key": "AskSpec",
+  "description": "Ask the user where the spec is.",
+  "outcome": "specAnswer says where the spec is, or specSource is empty because there is none.",
+  "roles": [
+    "user"
+  ],
+  "inputs": {
+    "variables": [
+      {
+        "name": "tried",
+        "description": "The places searched."
+      }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "specAnswer",
+        "description": "Where the user says the spec is.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      },
+      {
+        "name": "specSource",
+        "description": "Empty: there is no spec.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      }
+    ]
+  },
+  "asks": {
+    "spec": {
+      "kind": "questions",
+      "message": "Where is the spec these changes implement? Nothing was found at: ${join(vars.tried.map(t, t.what), \"; \")}.",
+      "schema": {
+        "type": "object",
+        "required": [
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "title": "The spec",
+            "enum": [
+              "it is here",
+              "there is none"
+            ]
+          },
+          "where": {
+            "type": "string",
+            "title": "Where it is",
+            "description": "A path or an issue, when there is a spec."
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "specGiven",
+      "description": "The user said where the spec is.",
+      "when": "forms.spec.status == \"answered\" && forms.spec.value.answer == \"it is here\" && has(forms.spec.value.where) && trim(forms.spec.value.where) != \"\"",
+      "message": "Say where the spec is: a path or an issue.",
+      "set": {
+        "specAnswer": "trim(forms.spec.value.where)"
+      }
+    },
+    {
+      "event": "noSpec",
+      "description": "The user has no spec to give.",
+      "when": "forms.spec.status in [\"declined\", \"expired\"] || forms.spec.value.answer == \"there is none\"",
+      "set": {
+        "specSource": "\"\""
+      }
+    }
+  ]
+}

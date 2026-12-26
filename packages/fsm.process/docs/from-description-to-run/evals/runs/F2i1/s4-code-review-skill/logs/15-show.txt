@@ -1,0 +1,20 @@
+AxisReview  params: axis, commits, diffCommand, repo, spec, specSource, standards; ends: notDone, published; exports: reviews/*.md, summaries/*.txt
+  AxisReview/Review  writes: shared:reviews/*.md, shared:summaries/*.txt; outcomes: notDone, published
+    AxisReview/Review/Axis  reads: var:axis; outcomes: specAxis, standardsAxis
+    AxisReview/Review/ReviewStandards  reads: var:commits, var:diffCommand, var:repo; writes: var:findings, var:worst; outcomes: checkFailed, failed, reviewed
+    AxisReview/Review/ReviewSpec  reads: var:commits, var:diffCommand, var:repo; writes: var:findings, var:worst; outcomes: checkFailed, failed, reviewed
+    AxisReview/Review/Publish  reads: var:axis, var:findings, var:worst; writes: shared:reviews/*.md, shared:summaries/*.txt; outcomes: published
+    AxisReview/Review/NotDone  reads: var:axis; writes: shared:reviews/*.md, shared:summaries/*.txt; outcomes: notDone
+CodeReview  params: repo, since, specPath, trackerDoc; ends: checkFailed, childFailed, emptyDiff, failed, noFixedPoint, reported, unresolved; imports: reviews/spec.md, reviews/standards.md, summaries/spec.txt, summaries/standards.txt
+  CodeReview/Tracker  reads: var:trackerDoc; writes: file:/notice.md; outcomes: configured, missing
+  CodeReview/FixedPoint  reads: var:repo; writes: var:commits, var:diffCommand; outcomes: checkFailed, emptyDiff, failed, noFixedPoint, pinned, unresolved
+    CodeReview/FixedPoint/Given  writes: var:fixedPoint; outcomes: given, notGiven
+    CodeReview/FixedPoint/AskFixedPoint  writes: var:fixedPoint; outcomes: named, noFixedPoint
+    CodeReview/FixedPoint/Pin  reads: var:fixedPoint, var:repo; writes: var:commits, var:diffCommand; outcomes: checkFailed, emptyDiff, failed, pinned, unresolved
+  CodeReview/FindSpec  reads: file:/spec.md, var:commits, var:repo, var:specAnswer, var:trackerDoc; writes: file:/spec.md, var:specNote, var:specSource, var:tried; outcomes: checkFailed, failed, notFound, specFound
+  CodeReview/AskSpec  reads: var:tried; writes: var:specAnswer, var:specSource; outcomes: noSpec, specGiven
+  CodeReview/Standards  reads: var:repo; writes: var:standards; outcomes: checkFailed, failed, listed
+  CodeReview/Reviews  reads: file:/spec.md, var:commits, var:diffCommand, var:repo, var:specSource, var:standards; outcomes: childFailed, reviewed; spawns: AxisReview
+  CodeReview/Aggregate  reads: file:/notice.md, shared:reviews/spec.md, shared:reviews/standards.md, shared:summaries/spec.txt, shared:summaries/standards.txt, var:specNote, var:specSource; outcomes: reported
+  CodeReview/Spec [group FindSpec,AskSpec]  reads: file:/spec.md, var:commits, var:repo, var:specAnswer, var:trackerDoc, var:tried; writes: file:/spec.md, var:specAnswer, var:specNote, var:specSource, var:tried; outcomes: checkFailed, failed, noSpec, specFound
+stubs: none

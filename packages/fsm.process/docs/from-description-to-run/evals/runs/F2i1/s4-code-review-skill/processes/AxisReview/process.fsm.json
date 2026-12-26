@@ -1,0 +1,449 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff along one axis alone.",
+  "outcome": "reviews/<axis>.md and summaries/<axis>.txt are in the shared data: the findings, or that the review failed and was not done.",
+  "roles": [
+    "reviewer"
+  ],
+  "constants": {
+    "smells": [
+      "Mysterious Name",
+      "Duplicated Code",
+      "Feature Envy",
+      "Data Clumps",
+      "Primitive Obsession",
+      "Repeated Switches",
+      "Shotgun Surgery",
+      "Divergent Change",
+      "Speculative Generality",
+      "Message Chains",
+      "Middle Man",
+      "Refused Bequest"
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Review"
+    ],
+    [
+      "Review",
+      "published",
+      ""
+    ],
+    [
+      "Review",
+      "notDone",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "description": "Review the diff along the axis and publish the report.",
+      "outcome": "reviews/<axis>.md holds the findings, summaries/<axis>.txt their count and the worst; or both say the review was not done.",
+      "roles": [
+        "reviewer"
+      ],
+      "cells": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The findings of this axis."
+          },
+          {
+            "name": "worst",
+            "description": "The title of the worst finding; empty when there is none."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "Axis"
+        ],
+        [
+          "Axis",
+          "standardsAxis",
+          "ReviewStandards"
+        ],
+        [
+          "Axis",
+          "specAxis",
+          "ReviewSpec"
+        ],
+        [
+          "ReviewStandards",
+          "reviewed",
+          "Publish"
+        ],
+        [
+          "ReviewStandards",
+          "revise",
+          "ReviewStandards"
+        ],
+        [
+          "ReviewStandards",
+          "checkFailed",
+          "NotDone"
+        ],
+        [
+          "ReviewStandards",
+          "failed",
+          "NotDone"
+        ],
+        [
+          "ReviewSpec",
+          "reviewed",
+          "Publish"
+        ],
+        [
+          "ReviewSpec",
+          "revise",
+          "ReviewSpec"
+        ],
+        [
+          "ReviewSpec",
+          "checkFailed",
+          "NotDone"
+        ],
+        [
+          "ReviewSpec",
+          "failed",
+          "NotDone"
+        ],
+        [
+          "Publish",
+          "published",
+          ""
+        ],
+        [
+          "NotDone",
+          "notDone",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Axis",
+          "description": "Take the review of this child's axis.",
+          "outcome": "axis is standards or spec.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "axis",
+                "description": "The axis."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "standardsAxis",
+              "description": "The decision read the Standards axis.",
+              "when": "params.axis == \"standards\""
+            },
+            {
+              "event": "specAxis",
+              "description": "The decision read the Spec axis.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "ReviewStandards",
+          "description": "Report where the diff breaks a documented standard of the repo, and the baseline smells it shows.",
+          "outcome": "findings holds each breach with the standard it cites (file and rule) and each smell by its name with the hunk quoted, smells always as judgement calls; worst is the title of the worst one.",
+          "roles": [
+            "reviewer"
+          ],
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "Absolute path of the git repository."
+              },
+              {
+                "name": "diffCommand",
+                "description": "The full diff command."
+              },
+              {
+                "name": "commits",
+                "description": "The commits, one line each."
+              },
+              {
+                "name": "standards",
+                "description": "The repo's standards files."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "reviewed, once the whole diff was read."
+              },
+              {
+                "name": "findings",
+                "description": "The findings; empty when there is none.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "title",
+                      "kind",
+                      "where",
+                      "cites",
+                      "hunk",
+                      "detail"
+                    ],
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "The finding in a few words, unlike any other's."
+                      },
+                      "kind": {
+                        "type": "string",
+                        "description": "The kind of finding."
+                      },
+                      "where": {
+                        "type": "string",
+                        "description": "The file and the hunk."
+                      },
+                      "cites": {
+                        "type": "string",
+                        "description": "What it rests on."
+                      },
+                      "hunk": {
+                        "type": "string",
+                        "description": "The lines of the diff quoted."
+                      },
+                      "detail": {
+                        "type": "string",
+                        "description": "What is wrong."
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "worst",
+                "description": "The title of the worst finding; empty when there is none.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The reviewer's findings passed the check.",
+              "when": "outputs.event == \"reviewed\" && outputs.findings.all(f, f.kind == \"smell\" ? (f.cites in constants.smells && trim(f.hunk) != \"\") : (f.kind in [\"hard violation\", \"judgement call\"] && params.standards.exists(s, f.cites.startsWith(s)))) && (size(outputs.findings) == 0 ? outputs.worst == \"\" : outputs.findings.exists(f, f.title == outputs.worst))",
+              "message": "Check: each finding is a hard violation or a judgement call whose cites starts with the path of a listed standards file, or a smell whose cites is a baseline name alone and whose hunk quotes the diff; worst is the exact title of one finding, or empty when there is none."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ReviewSpec",
+          "description": "Report where the diff misses the spec, goes beyond it, or implements it wrongly.",
+          "outcome": "findings holds each missing or partial requirement, each scope creep and each wrong implementation, with the spec line quoted; worst is the title of the worst one.",
+          "roles": [
+            "reviewer"
+          ],
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "Absolute path of the git repository."
+              },
+              {
+                "name": "diffCommand",
+                "description": "The full diff command."
+              },
+              {
+                "name": "commits",
+                "description": "The commits, one line each."
+              },
+              {
+                "name": "specSource",
+                "description": "Where the spec came from."
+              },
+              {
+                "name": "spec",
+                "description": "The contents of the spec."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "reviewed, once the whole diff was read against the spec."
+              },
+              {
+                "name": "findings",
+                "description": "The findings; empty when there is none.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "title",
+                      "kind",
+                      "where",
+                      "cites",
+                      "hunk",
+                      "detail"
+                    ],
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "The finding in a few words, unlike any other's."
+                      },
+                      "kind": {
+                        "type": "string",
+                        "description": "The kind of finding."
+                      },
+                      "where": {
+                        "type": "string",
+                        "description": "The file and the hunk."
+                      },
+                      "cites": {
+                        "type": "string",
+                        "description": "What it rests on."
+                      },
+                      "hunk": {
+                        "type": "string",
+                        "description": "The lines of the diff quoted."
+                      },
+                      "detail": {
+                        "type": "string",
+                        "description": "What is wrong."
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "worst",
+                "description": "The title of the worst finding; empty when there is none.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The reviewer's findings passed the check.",
+              "when": "outputs.event == \"reviewed\" && outputs.findings.all(f, f.kind in [\"missing or partial\", \"scope creep\", \"wrong implementation\"] && trim(f.cites) != \"\" && containsLoose(params.spec, f.cites)) && (size(outputs.findings) == 0 ? outputs.worst == \"\" : outputs.findings.exists(f, f.title == outputs.worst))",
+              "message": "Check: each finding is missing or partial, scope creep or wrong implementation, and its cites is a line of the spec word for word; worst is the exact title of one finding, or empty when there is none."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Publish",
+          "description": "Publish the axis's report and its summary line.",
+          "outcome": "reviews/<axis>.md holds every finding, summaries/<axis>.txt their count and the worst.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "axis",
+                "description": "The axis."
+              },
+              {
+                "name": "findings",
+                "description": "The findings."
+              },
+              {
+                "name": "worst",
+                "description": "The worst finding's title."
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"reviews/\" + params.axis + \".md\"",
+              "content": "size(vars.findings) == 0 ? \"No findings.\" : join(vars.findings.map(f, \"- **\" + f.title + \"** (\" + (f.kind == \"smell\" ? \"judgement call, possible \" + f.cites : f.kind) + \"), \" + f.where + \": \" + f.detail + (f.kind == \"smell\" ? \"\" : \"\\n  Cites: \" + f.cites) + (trim(f.hunk) == \"\" ? \"\" : \"\\n\\n  ```diff\\n\" + join(lines(f.hunk).map(l, \"  \" + l), \"\\n\") + \"\\n  ```\")), \"\\n\")",
+              "shared": true
+            },
+            {
+              "path": "\"summaries/\" + params.axis + \".txt\"",
+              "content": "(params.axis == \"spec\" ? \"Spec: \" : \"Standards: \") + string(size(vars.findings)) + \" finding(s)\" + (vars.worst == \"\" ? \"\" : \", worst: \" + vars.worst)",
+              "shared": true
+            }
+          ],
+          "events": [
+            {
+              "event": "published",
+              "description": "The report is in the shared data.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "NotDone",
+          "description": "Say that this axis's review failed, for the report to show in its place.",
+          "outcome": "reviews/<axis>.md and summaries/<axis>.txt say the review failed and was not done.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "axis",
+                "description": "The axis."
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"reviews/\" + params.axis + \".md\"",
+              "content": "\"This review failed and was not done: nothing is known of this axis.\"",
+              "shared": true
+            },
+            {
+              "path": "\"summaries/\" + params.axis + \".txt\"",
+              "content": "(params.axis == \"spec\" ? \"Spec: \" : \"Standards: \") + \"review failed, not done\"",
+              "shared": true
+            }
+          ],
+          "events": [
+            {
+              "event": "notDone",
+              "description": "The review was not done.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

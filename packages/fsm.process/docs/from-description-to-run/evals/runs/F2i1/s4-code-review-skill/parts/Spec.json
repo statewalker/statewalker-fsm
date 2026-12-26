@@ -1,0 +1,138 @@
+{
+  "key": "Spec",
+  "description": "Find the originating spec of the changes.",
+  "outcome": "spec.md holds the spec and specSource names where it came from, or specSource is empty; specNote names where nothing was found.",
+  "roles": ["user", "assistant"],
+  "cells": {
+    "variables": [
+      { "name": "specAnswer", "description": "Where the user says the spec is." },
+      { "name": "tried", "description": "The places searched, in order." }
+    ]
+  },
+  "inputs": {
+    "variables": [
+      { "name": "repo", "description": "Absolute path of the git repository under review." },
+      { "name": "commits", "description": "The commits under review, one line each: hash and subject." },
+      { "name": "trackerDoc", "description": "Absolute path of the document saying how to use the issue tracker; empty when none was provided." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "spec.md", "description": "The spec's contents.", "required": false }],
+    "variables": [
+      { "name": "specSource", "description": "Where the spec came from.", "schema": { "type": "string" } },
+      { "name": "specNote", "description": "Where nothing was found.", "schema": { "type": "string" } }
+    ]
+  },
+  "transitions": [
+    ["", "*", "FindSpec"],
+    ["FindSpec", "specFound", ""],
+    ["FindSpec", "notFound", "AskSpec"],
+    ["FindSpec", "revise", "FindSpec"],
+    ["FindSpec", "checkFailed", ""],
+    ["FindSpec", "failed", ""],
+    ["AskSpec", "specGiven", "FindSpec"],
+    ["AskSpec", "noSpec", ""]
+  ],
+  "states": [
+    {
+      "key": "FindSpec",
+      "description": "Look for the originating spec in the source's order, stopping at the first one found: the issues the commit messages reference, the path the user passed, a file under docs/, specs/ or .scratch/ matching the branch name or the feature.",
+      "outcome": "tried lists each place searched, in order, with whether the spec was there; spec.md holds the contents of the first one found.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"], "tier": "normal", "effort": "low" },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "Absolute path of the git repository." },
+          { "name": "commits", "description": "The commits, one line each." },
+          { "name": "trackerDoc", "description": "Absolute path of the tracker's document; empty when none was provided." },
+          { "name": "specPath", "description": "The path the user passed; empty when they passed none." },
+          { "name": "specAnswer", "description": "Where the user said the spec is, once they were asked.", "required": false }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "spec.md", "description": "The spec's contents, as they were found.", "required": false }],
+        "variables": [
+          { "name": "event", "description": "specFound when a spec was found, notFound when no place held one." },
+          {
+            "name": "tried",
+            "description": "The places searched, in order, the last one being the one found, if any.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["place", "what", "found"],
+                "properties": {
+                  "place": { "type": "string", "enum": ["issue", "argument", "file", "answer"], "description": "The kind of place." },
+                  "what": { "type": "string", "description": "What was looked at: the issue references, the path, the folders." },
+                  "found": { "type": "boolean", "description": "Whether the spec was there." }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "specFound",
+          "description": "The check found the spec's contents.",
+          "when": "outputs.event == \"specFound\" && files[\"spec.md\"] != \"\" && size(outputs.tried) > 0 && outputs.tried[size(outputs.tried) - 1].found && outputs.tried.filter(t, t.found).size() == 1 && outputs.tried[0].place == (has(vars.specAnswer) ? \"answer\" : params.trackerDoc != \"\" ? \"issue\" : params.specPath != \"\" ? \"argument\" : \"file\")",
+          "message": "Check: specFound needs the spec's contents in spec.md, and tried listing the places in the order of the instructions, only the last one found.",
+          "set": {
+            "specSource": "outputs.tried[size(outputs.tried) - 1].what",
+            "specNote": "outputs.tried.exists(t, !t.found) ? \"No spec was found at: \" + join(outputs.tried.filter(t, !t.found).map(t, t.what), \"; \") + \".\" : \"\""
+          }
+        },
+        {
+          "event": "notFound",
+          "description": "The check found every place searched without a spec.",
+          "when": "outputs.event == \"notFound\" && size(outputs.tried) > 0 && outputs.tried.all(t, !t.found) && outputs.tried[size(outputs.tried) - 1].place == (has(vars.specAnswer) ? \"answer\" : \"file\") && outputs.tried[0].place == (has(vars.specAnswer) ? \"answer\" : params.trackerDoc != \"\" ? \"issue\" : params.specPath != \"\" ? \"argument\" : \"file\")",
+          "message": "Check: notFound needs tried listing every place of the instructions, in their order, none of them found.",
+          "set": { "specNote": "\"No spec was found at: \" + join(outputs.tried.map(t, t.what), \"; \") + \".\"" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "AskSpec",
+      "description": "Ask the user where the spec is.",
+      "outcome": "specAnswer says where the spec is, or specSource is empty because there is none.",
+      "roles": ["user"],
+      "inputs": { "variables": [{ "name": "tried", "description": "The places searched." }] },
+      "outputs": {
+        "variables": [
+          { "name": "specAnswer", "description": "Where the user says the spec is.", "schema": { "type": "string" }, "required": false },
+          { "name": "specSource", "description": "Empty: there is no spec.", "schema": { "type": "string" }, "required": false }
+        ]
+      },
+      "asks": {
+        "spec": {
+          "kind": "questions",
+          "message": "Where is the spec these changes implement? Nothing was found at: ${join(vars.tried.map(t, t.what), \"; \")}.",
+          "schema": {
+            "type": "object",
+            "required": ["answer"],
+            "properties": {
+              "answer": { "type": "string", "title": "The spec", "enum": ["it is here", "there is none"] },
+              "where": { "type": "string", "title": "Where it is", "description": "A path or an issue, when there is a spec." }
+            }
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "specGiven",
+          "description": "The user said where the spec is.",
+          "when": "forms.spec.status == \"answered\" && forms.spec.value.answer == \"it is here\" && has(forms.spec.value.where) && trim(forms.spec.value.where) != \"\"",
+          "message": "Say where the spec is: a path or an issue.",
+          "set": { "specAnswer": "trim(forms.spec.value.where)" }
+        },
+        {
+          "event": "noSpec",
+          "description": "The user has no spec to give.",
+          "when": "forms.spec.status in [\"declined\", \"expired\"] || forms.spec.value.answer == \"there is none\"",
+          "set": { "specSource": "\"\"" }
+        }
+      ]
+    }
+  ]
+}

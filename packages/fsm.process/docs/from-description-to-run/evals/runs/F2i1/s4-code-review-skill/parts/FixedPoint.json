@@ -1,0 +1,122 @@
+{
+  "key": "FixedPoint",
+  "description": "Pin the fixed point the changes are compared with.",
+  "outcome": "diffCommand and commits describe a non-empty diff from a fixed point that resolves.",
+  "roles": ["user", "assistant"],
+  "cells": {
+    "variables": [{ "name": "fixedPoint", "description": "The fixed point, as the user said it." }]
+  },
+  "inputs": { "variables": [{ "name": "repo", "description": "Absolute path of the git repository under review." }] },
+  "outputs": {
+    "variables": [
+      { "name": "diffCommand", "description": "The three-dot diff command.", "schema": { "type": "string" }, "required": false },
+      { "name": "commits", "description": "The commits, one line each.", "schema": { "type": "array", "items": { "type": "string" } }, "required": false }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Given"],
+    ["Given", "given", "Pin"],
+    ["Given", "notGiven", "AskFixedPoint"],
+    ["AskFixedPoint", "named", "Pin"],
+    ["AskFixedPoint", "noFixedPoint", ""],
+    ["Pin", "pinned", ""],
+    ["Pin", "unresolved", ""],
+    ["Pin", "emptyDiff", ""],
+    ["Pin", "revise", "Pin"],
+    ["Pin", "checkFailed", ""],
+    ["Pin", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Given",
+      "description": "Take the fixed point the user gave when they asked for the review.",
+      "outcome": "fixedPoint holds it, or since is empty.",
+      "roles": ["assistant"],
+      "inputs": { "variables": [{ "name": "since", "description": "The fixed point as given." }] },
+      "outputs": { "variables": [{ "name": "fixedPoint", "description": "The fixed point.", "schema": { "type": "string" }, "required": false }] },
+      "events": [
+        { "event": "given", "description": "The decision found a fixed point in the request.", "when": "trim(params.since) != \"\"", "set": { "fixedPoint": "trim(params.since)" } },
+        { "event": "notGiven", "description": "The decision found no fixed point in the request.", "when": "true" }
+      ]
+    },
+    {
+      "key": "AskFixedPoint",
+      "description": "Ask the user for the fixed point.",
+      "outcome": "fixedPoint holds what the user named.",
+      "roles": ["user"],
+      "outputs": { "variables": [{ "name": "fixedPoint", "description": "The fixed point.", "schema": { "type": "string" }, "required": false }] },
+      "asks": {
+        "fixedPoint": {
+          "kind": "questions",
+          "message": "Since which fixed point should the changes be reviewed?",
+          "schema": {
+            "type": "object",
+            "required": ["fixedPoint"],
+            "properties": {
+              "fixedPoint": { "type": "string", "title": "Fixed point", "description": "A commit, a branch, a tag or a revision such as HEAD~5.", "minLength": 1 }
+            }
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "named",
+          "description": "The user named a fixed point.",
+          "when": "forms.fixedPoint.status == \"answered\" && trim(forms.fixedPoint.value.fixedPoint) != \"\"",
+          "message": "The answer was blank: name a commit, a branch, a tag or a revision.",
+          "set": { "fixedPoint": "trim(forms.fixedPoint.value.fixedPoint)" }
+        },
+        {
+          "event": "noFixedPoint",
+          "description": "The user named no fixed point.",
+          "when": "forms.fixedPoint.status in [\"declined\", \"expired\"]",
+          "reason": "\"A fixed point is needed to review changes: nothing was reviewed.\""
+        }
+      ]
+    },
+    {
+      "key": "Pin",
+      "description": "Confirm that the fixed point resolves and that the diff from it to HEAD is not empty, and list the commits.",
+      "outcome": "commit is the hash the fixed point resolves to, changedFiles the files the three-dot diff touches, commits the one-line log from the fixed point to HEAD.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Bash"], "tier": "small", "effort": "low" },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "Absolute path of the git repository." },
+          { "name": "fixedPoint", "description": "The fixed point." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "pinned, unresolved when the fixed point does not resolve, emptyDiff when the diff is empty." },
+          { "name": "commit", "description": "The full hash git rev-parse prints for the fixed point.", "schema": { "type": "string" }, "required": false },
+          { "name": "changedFiles", "description": "The paths the diff touches; empty when the diff is empty.", "schema": { "type": "array", "items": { "type": "string" } }, "required": false },
+          { "name": "commits", "description": "The commits, one line each.", "schema": { "type": "array", "items": { "type": "string" } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "pinned",
+          "description": "The check found a non-empty diff.",
+          "when": "outputs.event == \"pinned\" && vars.fixedPoint != \"\" &&outputs.commit.matches(\"^[0-9a-f]{40,64}$\") && size(outputs.changedFiles) > 0 && size(outputs.commits) > 0",
+          "message": "Check: pinned needs commit, the full hash of the fixed point, at least one path in changedFiles and at least one line in commits.",
+          "set": { "diffCommand": "\"git diff \" + vars.fixedPoint + \"...HEAD\"" }
+        },
+        {
+          "event": "unresolved",
+          "description": "The fixed point did not resolve.",
+          "when": "outputs.event == \"unresolved\" && vars.fixedPoint != \"\"",
+          "reason": "\"The fixed point \" + vars.fixedPoint + \" does not resolve: nothing was reviewed.\""
+        },
+        {
+          "event": "emptyDiff",
+          "description": "The diff was empty.",
+          "when": "outputs.event == \"emptyDiff\" && vars.fixedPoint != \"\" &&outputs.commit.matches(\"^[0-9a-f]{40,64}$\") && size(outputs.changedFiles) == 0",
+          "message": "Check: emptyDiff needs commit, the full hash of the fixed point, and an empty changedFiles.",
+          "reason": "\"The diff from \" + vars.fixedPoint + \" to HEAD is empty: nothing was reviewed.\""
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    }
+  ]
+}
