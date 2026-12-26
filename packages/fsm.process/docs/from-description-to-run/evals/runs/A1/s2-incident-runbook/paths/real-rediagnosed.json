@@ -1,0 +1,37 @@
+{
+  "process": "IncidentRunbook",
+  "expect": "resolved",
+  "params": {
+    "alert": "ALERT checkout-api: 100% of checkout requests fail with HTTP 503 in all regions for the last 6 minutes. No customer can pay. orders-db connection pool exhausted (500/500) since 09:41 UTC. Last deploy: orders-service v4.12 at 09:40 UTC."
+  },
+  "answers": [
+    { "request": "page", "value": { "decision": "approve" } },
+    { "request": "decision", "value": { "choice": "rediagnose", "why": "It is not the v4.12 deploy: it was rolled back at 09:43 UTC and the pool stayed full. The nightly-export job has held 480 connections open since 09:41 UTC." } },
+    { "request": "decision", "value": { "choice": "mitigate" } },
+    { "request": "record", "value": { "notes": "Killed the nightly-export job at 09:58 UTC; its 480 connections were released." } },
+    { "request": "back", "value": { "decision": "reject", "comment": "Checkout still fails in the EU region." } },
+    { "request": "record", "value": { "notes": "Killed the nightly-export job at 09:58 UTC; its 480 connections were released. Restarted the EU checkout-api instances at 10:04 UTC." } },
+    { "request": "back", "value": { "decision": "approve" } }
+  ],
+  "route": [
+    "PagePrimary:acknowledged",
+    "Diagnose:diagnosed",
+    "Decide:rediagnose",
+    "Diagnose:diagnosed",
+    "Decide:mitigate",
+    "Mitigate:recorded",
+    "ChooseConfirmer:commanderNeeded",
+    "ConfirmByCommander:notBack",
+    "Mitigate:recorded",
+    "ConfirmByCommander:confirmed",
+    "PostmortemDue:due",
+    "Postmortem:written",
+    "Close:resolved",
+    "!PageBackup"
+  ],
+  "files": {
+    "diagnosis.md": ["## Probable cause", "## Affected services", "## Severity", "SEV1", "nightly-export"],
+    "postmortem.md": ["## Alert", "## Diagnosis", "## Mitigation", "10:04"]
+  },
+  "vars": { "severity": "SEV1", "rediagnoses": 1, "postmortem": "written" }
+}

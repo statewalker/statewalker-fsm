@@ -1,0 +1,228 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "IncidentRunbook",
+    "PagePrimary"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "IncidentRunbook",
+    "PagePrimary"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "IncidentRunbook",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "IncidentRunbook",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "IncidentRunbook",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate"
+   ],
+   "event": "mitigate",
+   "from": [
+    "IncidentRunbook",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseConfirmer"
+   ],
+   "event": "recorded",
+   "from": [
+    "IncidentRunbook",
+    "Mitigate"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmByCommander"
+   ],
+   "event": "commanderNeeded",
+   "from": [
+    "IncidentRunbook",
+    "ChooseConfirmer"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate"
+   ],
+   "event": "notBack",
+   "from": [
+    "IncidentRunbook",
+    "ConfirmByCommander"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseConfirmer"
+   ],
+   "event": "recorded",
+   "from": [
+    "IncidentRunbook",
+    "Mitigate"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmByCommander"
+   ],
+   "event": "commanderNeeded",
+   "from": [
+    "IncidentRunbook",
+    "ChooseConfirmer"
+   ]
+  },
+  {
+   "entered": [
+    "PostmortemDue"
+   ],
+   "event": "confirmed",
+   "from": [
+    "IncidentRunbook",
+    "ConfirmByCommander"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "due",
+   "from": [
+    "IncidentRunbook",
+    "PostmortemDue"
+   ]
+  },
+  {
+   "entered": [
+    "Close"
+   ],
+   "event": "written",
+   "from": [
+    "IncidentRunbook",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "IncidentRunbook",
+    "Close"
+   ]
+  }
+ ],
+ "visits": {
+  "IncidentRunbook": 1,
+  "PagePrimary": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 2,
+  "ChooseConfirmer": 2,
+  "ConfirmByCommander": 2,
+  "PostmortemDue": 1,
+  "Postmortem": 1,
+  "Close": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "# Diagnosis\n\n## Probable cause\n\nMost likely, the nightly-export job exhausted the orders-db connection pool by holding 480 of its 500 connections, which in turn made checkout requests fail with HTTP 503.\n\nWhat the alert and the engineer's correction say:\n- 100% of checkout requests fail with HTTP 503 in all regions, and no customer can pay.\n- The orders-db connection pool has been exhausted (500/500) since 09:41 UTC.\n- The nightly-export job has held 480 connections open since 09:41 UTC.\n- orders-service v4.12, deployed at 09:40 UTC, was rolled back at 09:43 UTC and the pool stayed full. The engineer rules it out as the cause.\n\nAssumptions, not confirmed by the alert or the correction:\n- checkout-api needs an orders-db connection to serve checkout requests, directly or through another service, so the full pool causes its 503s.\n- The reason the job holds so many connections (for example a connection leak, too much parallelism or a stuck query) is unknown.\n- Other clients of orders-db, possibly including orders-service, cannot get new connections either. No impact on orders-service is reported.\n\nConfidence is high that nightly-export is what fills the pool, and low on why it does so. To confirm, check that stopping the job frees its connections and that checkout requests then succeed.\n\n## Affected services\n\ncheckout-api\norders-db\n\n## Severity\n\nSEV1: all checkout requests are failing in all regions and no customer can pay.\n",
+  "postmortem.md": "# Postmortem: checkout-api returning HTTP 503\n\n## Alert\n\nMonitoring raised this alert on checkout-api:\n\n- 100% of checkout requests were failing with HTTP 503 in all regions, and had been for 6 minutes. No customer could pay.\n- The orders-db connection pool had been exhausted (500/500) since 09:41 UTC.\n- The last deploy was orders-service v4.12 at 09:40 UTC.\n\nThe alert does not say when it was raised. Assumption: if the failures began when the pool filled at 09:41 UTC, it was raised at about 09:47 UTC.\n\n## Diagnosis\n\n**Probable cause:** the nightly-export job exhausted the orders-db connection pool by holding 480 of its 500 connections open since 09:41 UTC, which in turn made checkout requests fail.\n\nThe orders-service v4.12 deploy was ruled out by the engineer: it was rolled back at 09:43 UTC and the pool stayed full.\n\n**Affected services:** checkout-api, orders-db\n\n**Severity:** SEV1 (all checkout requests failing in all regions, no customer able to pay)\n\n**Confidence:** high that nightly-export filled the pool, low on why it did so.\n\n**Assumptions**\n\n- checkout-api needs an orders-db connection to serve checkout requests, directly or through another service.\n- Other clients of orders-db, possibly including orders-service, could not get new connections either. No impact on orders-service is reported.\n\n**Open questions**\n\n- Why did nightly-export hold so many connections (for example a connection leak, too much parallelism or a stuck query)?\n\n## Mitigation\n\nThe engineer's notes record:\n\n- 09:58 UTC: killed the nightly-export job, which released its 480 connections.\n- 10:04 UTC: restarted the EU checkout-api instances.\n\nThe rollback of orders-service v4.12 at 09:43 UTC, described under Diagnosis, did not free the pool.\n\n**Open questions**\n\n- When did checkout requests start succeeding again, in each region? The notes do not say.\n- Why were only the EU checkout-api instances restarted, and did other regions recover without a restart?\n- What will stop nightly-export from exhausting the pool on its next run? The notes record no preventive change, and do not say whether the job has been disabled or rescheduled.\n"
+ },
+ "vars": {
+  "alert": "ALERT checkout-api: 100% of checkout requests fail with HTTP 503 in all regions for the last 6 minutes. No customer can pay. orders-db connection pool exhausted (500/500) since 09:41 UTC. Last deploy: orders-service v4.12 at 09:40 UTC.",
+  "maxRediagnoses": 2,
+  "acknowledgedBy": "on-call engineer",
+  "rediagnoses": 1,
+  "event": "written",
+  "severity": "SEV1",
+  "services": [
+   "checkout-api",
+   "orders-db"
+  ],
+  "correction": "It is not the v4.12 deploy: it was rolled back at 09:43 UTC and the pool stayed full. The nightly-export job has held 480 connections open since 09:41 UTC.",
+  "mitigation": "Killed the nightly-export job at 09:58 UTC; its 480 connections were released. Restarted the EU checkout-api instances at 10:04 UTC.",
+  "postmortem": "written"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "page",
+   "message": "You are paged as the on-call engineer. Approve to acknowledge within 15 minutes; otherwise the backup engineer is paged.\n\nALERT checkout-api: 100% of checkout requests fail with HTTP 503 in all regions for the last 6 minutes. No customer can pay. orders-db connection pool exhausted (500/500) since 09:41 UTC. Last deploy: orders-service v4.12 at 09:40 UTC."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "For the on-call engineer who acknowledged: what do you do about this incident? New diagnoses left: 2.\n\n# Diagnosis\n\n## Probable cause\n\nMost likely, the deploy of orders-service v4.12 at 09:40 UTC caused orders-service to exhaust the orders-db connection pool, which in turn made checkout requests fail with HTTP 503.\n\nWhat the alert says:\n- 100% of checkout requests fail with HTTP 503 in all regions for the last 6 minutes, and no customer can pay.\n- The orders-db connection pool has been exhausted (500/500) since 09:41 UTC.\n- The last deploy was orders-service v4.12 at 09:40 UTC, one minute before the exhaustion.\n\nAssumptions, not confirmed by the alert:\n- v4.12 is the trigger. This rests on the timing alone.\n- The mechanism is a connection leak, longer-held connections or a larger per-instance pool in v4.12.\n- checkout-api depends on orders-service or orders-db, so the exhausted pool causes its 503s.\n\nConfidence is moderately high on the pool exhaustion being linked to the outage, and lower on the exact defect in v4.12. To confirm, check which clients hold the orders-db connections and compare orders-service errors and connection counts before and after the deploy.\n\n## Affected services\n\ncheckout-api\norders-service\norders-db\n\n## Severity\n\nSEV1: all checkout requests are failing in all regions and no customer can pay.\n"
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "For the on-call engineer who acknowledged: what do you do about this incident? New diagnoses left: 1.\n\n# Diagnosis\n\n## Probable cause\n\nMost likely, the nightly-export job exhausted the orders-db connection pool by holding 480 of its 500 connections, which in turn made checkout requests fail with HTTP 503.\n\nWhat the alert and the engineer's correction say:\n- 100% of checkout requests fail with HTTP 503 in all regions, and no customer can pay.\n- The orders-db connection pool has been exhausted (500/500) since 09:41 UTC.\n- The nightly-export job has held 480 connections open since 09:41 UTC.\n- orders-service v4.12, deployed at 09:40 UTC, was rolled back at 09:43 UTC and the pool stayed full. The engineer rules it out as the cause.\n\nAssumptions, not confirmed by the alert or the correction:\n- checkout-api needs an orders-db connection to serve checkout requests, directly or through another service, so the full pool causes its 503s.\n- The reason the job holds so many connections (for example a connection leak, too much parallelism or a stuck query) is unknown.\n- Other clients of orders-db, possibly including orders-service, cannot get new connections either. No impact on orders-service is reported.\n\nConfidence is high that nightly-export is what fills the pool, and low on why it does so. To confirm, check that stopping the job frees its connections and that checkout requests then succeed.\n\n## Affected services\n\ncheckout-api\norders-db\n\n## Severity\n\nSEV1: all checkout requests are failing in all regions and no customer can pay.\n"
+  },
+  {
+   "instance": "root",
+   "id": "record",
+   "message": "For the on-call engineer who acknowledged: mitigate the incident, then record what you did.\n\n# Diagnosis\n\n## Probable cause\n\nMost likely, the nightly-export job exhausted the orders-db connection pool by holding 480 of its 500 connections, which in turn made checkout requests fail with HTTP 503.\n\nWhat the alert and the engineer's correction say:\n- 100% of checkout requests fail with HTTP 503 in all regions, and no customer can pay.\n- The orders-db connection pool has been exhausted (500/500) since 09:41 UTC.\n- The nightly-export job has held 480 connections open since 09:41 UTC.\n- orders-service v4.12, deployed at 09:40 UTC, was rolled back at 09:43 UTC and the pool stayed full. The engineer rules it out as the cause.\n\nAssumptions, not confirmed by the alert or the correction:\n- checkout-api needs an orders-db connection to serve checkout requests, directly or through another service, so the full pool causes its 503s.\n- The reason the job holds so many connections (for example a connection leak, too much parallelism or a stuck query) is unknown.\n- Other clients of orders-db, possibly including orders-service, cannot get new connections either. No impact on orders-service is reported.\n\nConfidence is high that nightly-export is what fills the pool, and low on why it does so. To confirm, check that stopping the job frees its connections and that checkout requests then succeed.\n\n## Affected services\n\ncheckout-api\norders-db\n\n## Severity\n\nSEV1: all checkout requests are failing in all regions and no customer can pay.\n",
+   "default": {
+    "notes": ""
+   }
+  },
+  {
+   "instance": "root",
+   "id": "back",
+   "message": "SEV1: is the service back (checkout-api, orders-db)? Approve to confirm; reject, saying what is still wrong, to send it back to the engineer.\n\nAlert: ALERT checkout-api: 100% of checkout requests fail with HTTP 503 in all regions for the last 6 minutes. No customer can pay. orders-db connection pool exhausted (500/500) since 09:41 UTC. Last deploy: orders-service v4.12 at 09:40 UTC.\n\nMitigation: Killed the nightly-export job at 09:58 UTC; its 480 connections were released."
+  },
+  {
+   "instance": "root",
+   "id": "record",
+   "message": "For the on-call engineer who acknowledged: mitigate the incident, then record what you did.\n\nThe incident commander says the service is not back: Checkout still fails in the EU region.\n\n# Diagnosis\n\n## Probable cause\n\nMost likely, the nightly-export job exhausted the orders-db connection pool by holding 480 of its 500 connections, which in turn made checkout requests fail with HTTP 503.\n\nWhat the alert and the engineer's correction say:\n- 100% of checkout requests fail with HTTP 503 in all regions, and no customer can pay.\n- The orders-db connection pool has been exhausted (500/500) since 09:41 UTC.\n- The nightly-export job has held 480 connections open since 09:41 UTC.\n- orders-service v4.12, deployed at 09:40 UTC, was rolled back at 09:43 UTC and the pool stayed full. The engineer rules it out as the cause.\n\nAssumptions, not confirmed by the alert or the correction:\n- checkout-api needs an orders-db connection to serve checkout requests, directly or through another service, so the full pool causes its 503s.\n- The reason the job holds so many connections (for example a connection leak, too much parallelism or a stuck query) is unknown.\n- Other clients of orders-db, possibly including orders-service, cannot get new connections either. No impact on orders-service is reported.\n\nConfidence is high that nightly-export is what fills the pool, and low on why it does so. To confirm, check that stopping the job frees its connections and that checkout requests then succeed.\n\n## Affected services\n\ncheckout-api\norders-db\n\n## Severity\n\nSEV1: all checkout requests are failing in all regions and no customer can pay.\n",
+   "default": {
+    "notes": "Killed the nightly-export job at 09:58 UTC; its 480 connections were released."
+   }
+  },
+  {
+   "instance": "root",
+   "id": "back",
+   "message": "SEV1: is the service back (checkout-api, orders-db)? Approve to confirm; reject, saying what is still wrong, to send it back to the engineer.\n\nAlert: ALERT checkout-api: 100% of checkout requests fail with HTTP 503 in all regions for the last 6 minutes. No customer can pay. orders-db connection pool exhausted (500/500) since 09:41 UTC. Last deploy: orders-service v4.12 at 09:40 UTC.\n\nMitigation: Killed the nightly-export job at 09:58 UTC; its 480 connections were released. Restarted the EU checkout-api instances at 10:04 UTC."
+  }
+ ],
+ "errors": []
+}

@@ -1,0 +1,493 @@
+{
+  "key": "IncidentRunbook",
+  "description": "Handle an alert raised by monitoring: page an engineer, diagnose, decide, mitigate, confirm the service is back and write the postmortem.",
+  "outcome": "The incident is closed one of three ways: resolved, when the service is confirmed back, with postmortem.md for SEV1 and SEV2 (postmortem says when it is missing); a false alarm, when the engineer judged it one; escalated, when escalation.md hands it to the engineering manager.",
+  "roles": ["monitoring", "on-call engineer", "backup engineer", "incident commander", "assistant", "engineering manager"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": {
+    "files": [
+      { "path": "diagnosis.md", "description": "The diagnosis: probable cause, affected services, severity." }
+    ],
+    "variables": [
+      { "name": "acknowledgedBy", "description": "The role of the engineer who acknowledged the page." },
+      { "name": "rediagnoses", "description": "How many new diagnoses the engineer has asked for." },
+      { "name": "correction", "description": "Why the engineer found the last diagnosis wrong." },
+      { "name": "severity", "description": "SEV1 (most severe), SEV2 or SEV3." },
+      { "name": "services", "description": "The affected services." },
+      { "name": "mitigation", "description": "What the engineer did to mitigate the incident." },
+      { "name": "declinedStep", "description": "The step a person declined after the acknowledgement, when one did." }
+    ]
+  },
+  "outputs": {
+    "files": [
+      { "path": "postmortem.md", "required": false, "description": "The postmortem, for SEV1 and SEV2." },
+      { "path": "escalation.md", "required": false, "description": "The hand-over to the engineering manager, when escalated." }
+    ],
+    "variables": [
+      { "name": "postmortem", "required": false, "description": "written, missing (due but not produced) or notNeeded, when resolved." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "PagePrimary"],
+    ["PagePrimary", "acknowledged", "Diagnose"],
+    ["PagePrimary", "passed", "PageBackup"],
+    ["PagePrimary", "expired", "PageBackup"],
+    ["PageBackup", "acknowledged", "Diagnose"],
+    ["PageBackup", "passed", "Escalate"],
+    ["PageBackup", "expired", "Escalate"],
+    ["Diagnose", "diagnosed", "Decide"],
+    ["Diagnose", "revise", "Diagnose"],
+    ["Diagnose", "checkFailed", "Escalate"],
+    ["Diagnose", "failed", "Escalate"],
+    ["Decide", "mitigate", "Mitigate"],
+    ["Decide", "falseAlarm", ""],
+    ["Decide", "rediagnose", "Diagnose"],
+    ["Decide", "declined", "Escalate"],
+    ["Mitigate", "recorded", "ChooseConfirmer"],
+    ["Mitigate", "declined", "Escalate"],
+    ["ChooseConfirmer", "commanderNeeded", "ConfirmByCommander"],
+    ["ChooseConfirmer", "engineerEnough", "ConfirmByEngineer"],
+    ["ConfirmByCommander", "confirmed", "PostmortemDue"],
+    ["ConfirmByCommander", "notBack", "Mitigate"],
+    ["ConfirmByCommander", "declined", "Escalate"],
+    ["ConfirmByEngineer", "confirmed", "PostmortemDue"],
+    ["ConfirmByEngineer", "notBack", "Mitigate"],
+    ["ConfirmByEngineer", "declined", "Escalate"],
+    ["PostmortemDue", "due", "Postmortem"],
+    ["PostmortemDue", "notNeeded", "Close"],
+    ["Postmortem", "written", "Close"],
+    ["Postmortem", "revise", "Postmortem"],
+    ["Postmortem", "checkFailed", "Close"],
+    ["Postmortem", "failed", "Close"],
+    ["Close", "resolved", ""],
+    ["Escalate", "escalated", ""]
+  ],
+  "states": [
+    {
+      "key": "PagePrimary",
+      "description": "Page the on-call engineer and wait 15 minutes for the acknowledgement.",
+      "outcome": "When the on-call engineer acknowledged within 15 minutes, acknowledgedBy names them.",
+      "roles": ["on-call engineer"],
+      "inputs": { "variables": [{ "name": "alert", "description": "The alert." }] },
+      "outputs": {
+        "variables": [
+          { "name": "acknowledgedBy", "required": false, "description": "The role of the engineer who acknowledged." },
+          { "name": "rediagnoses", "required": false, "description": "Set to 0: no new diagnosis asked for yet." }
+        ]
+      },
+      "after": { "15m": "expired" },
+      "asks": {
+        "page": {
+          "kind": "approval",
+          "message": "You are paged as the on-call engineer. Approve to acknowledge within 15 minutes; otherwise the backup engineer is paged.\n\n${params.alert}",
+          "addressee": { "kinds": ["person"], "roles": ["on-call engineer"] }
+        }
+      },
+      "events": [
+        {
+          "event": "acknowledged",
+          "description": "The on-call engineer acknowledged the page.",
+          "when": "forms.page.status == \"answered\" && forms.page.value.decision == \"approve\"",
+          "set": { "acknowledgedBy": "\"on-call engineer\"", "rediagnoses": "0" }
+        },
+        {
+          "event": "passed",
+          "description": "The on-call engineer did not take the page.",
+          "when": "forms.page.status == \"declined\" || (forms.page.status == \"answered\" && forms.page.value.decision == \"reject\")"
+        },
+        {
+          "event": "expired",
+          "description": "The 15 minutes ran out without an acknowledgement.",
+          "when": "false"
+        }
+      ]
+    },
+    {
+      "key": "PageBackup",
+      "description": "Page the backup engineer and wait 15 minutes for the acknowledgement.",
+      "outcome": "When the backup engineer acknowledged within 15 minutes, acknowledgedBy names them.",
+      "roles": ["backup engineer"],
+      "inputs": { "variables": [{ "name": "alert", "description": "The alert." }] },
+      "outputs": {
+        "variables": [
+          { "name": "acknowledgedBy", "required": false, "description": "The role of the engineer who acknowledged." },
+          { "name": "rediagnoses", "required": false, "description": "Set to 0: no new diagnosis asked for yet." }
+        ]
+      },
+      "after": { "15m": "expired" },
+      "asks": {
+        "page": {
+          "kind": "approval",
+          "message": "You are paged as the backup engineer: the on-call engineer did not acknowledge. Approve to acknowledge within 15 minutes; otherwise the incident is escalated to the engineering manager.\n\n${params.alert}",
+          "addressee": { "kinds": ["person"], "roles": ["backup engineer"] }
+        }
+      },
+      "events": [
+        {
+          "event": "acknowledged",
+          "description": "The backup engineer acknowledged the page.",
+          "when": "forms.page.status == \"answered\" && forms.page.value.decision == \"approve\"",
+          "set": { "acknowledgedBy": "\"backup engineer\"", "rediagnoses": "0" }
+        },
+        {
+          "event": "passed",
+          "description": "The backup engineer did not take the page.",
+          "when": "forms.page.status == \"declined\" || (forms.page.status == \"answered\" && forms.page.value.decision == \"reject\")"
+        },
+        {
+          "event": "expired",
+          "description": "The 15 minutes ran out without an acknowledgement.",
+          "when": "false"
+        }
+      ]
+    },
+    {
+      "key": "Diagnose",
+      "description": "Diagnose the incident from its alert, taking the engineer's correction into account when there is one.",
+      "outcome": "diagnosis.md holds the probable cause, the affected services and the severity; services and severity hold the same facts, severity being SEV1, SEV2 or SEV3.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "inputs": {
+        "files": [{ "path": "diagnosis.md", "required": false, "description": "The previous diagnosis, when one was made." }],
+        "variables": [
+          { "name": "alert", "description": "The alert monitoring raised." },
+          { "name": "correction", "required": false, "description": "Why the engineer found the previous diagnosis wrong." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "diagnosis.md", "creates": true, "description": "The diagnosis, with sections ## Probable cause, ## Affected services, ## Severity." }],
+        "variables": [
+          { "name": "event", "description": "diagnosed, once diagnosis.md is written." },
+          {
+            "name": "severity",
+            "creates": true,
+            "description": "The severity diagnosis.md gives.",
+            "schema": { "type": "string", "enum": ["SEV1", "SEV2", "SEV3"] }
+          },
+          {
+            "name": "services",
+            "creates": true,
+            "description": "The affected services, named as in diagnosis.md.",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "diagnosed",
+          "description": "The assistant's diagnosis passed the check.",
+          "when": "outputs.event == \"diagnosed\" && hasHeading(files[\"diagnosis.md\"], \"Probable cause\") && hasHeading(files[\"diagnosis.md\"], \"Affected services\") && hasHeading(files[\"diagnosis.md\"], \"Severity\") && containsLoose(files[\"diagnosis.md\"], outputs.severity) && size(outputs.services) > 0 && outputs.services.all(s, containsLoose(files[\"diagnosis.md\"], s))",
+          "message": "diagnosis.md needs the sections \"## Probable cause\", \"## Affected services\" and \"## Severity\"; the severity returned must stand in the file; services must name at least one service, each named in the file the same way."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Decide",
+      "description": "Read the diagnosis and choose: mitigate now, close as a false alarm, or have it diagnosed again.",
+      "outcome": "One choice made by the engineer who acknowledged; for a new diagnosis, correction says why the last one is wrong and rediagnoses, at most maxRediagnoses, counts it.",
+      "roles": ["on-call engineer", "backup engineer"],
+      "inputs": {
+        "files": [{ "path": "diagnosis.md", "description": "The diagnosis." }],
+        "variables": [
+          { "name": "acknowledgedBy", "description": "The engineer who acknowledged." },
+          { "name": "rediagnoses", "description": "New diagnoses asked for so far." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "rediagnoses", "required": false, "description": "One more when a new diagnosis is asked for." },
+          { "name": "correction", "required": false, "creates": true, "description": "Why the diagnosis is wrong." },
+          { "name": "declinedStep", "required": false, "description": "Set when the engineer declines." }
+        ]
+      },
+      "asks": {
+        "decision": {
+          "kind": "questions",
+          "message": "For the ${vars.acknowledgedBy} who acknowledged: what do you do about this incident? New diagnoses left: ${string(params.maxRediagnoses - int(vars.rediagnoses))}.\n\n${files[\"diagnosis.md\"]}",
+          "addressee": { "kinds": ["person"], "roles": ["on-call engineer", "backup engineer"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "choice": {
+                "type": "string",
+                "title": "Choice",
+                "enum": ["mitigate", "false-alarm", "rediagnose"],
+                "description": "mitigate: you fix it now; false-alarm: close the incident; rediagnose: the diagnosis is wrong."
+              },
+              "why": { "type": "string", "title": "Why the diagnosis is wrong", "description": "Needed for rediagnose only." }
+            },
+            "required": ["choice"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "mitigate",
+          "description": "The engineer chose to mitigate.",
+          "when": "forms.decision.status == \"answered\" && forms.decision.value.choice == \"mitigate\""
+        },
+        {
+          "event": "falseAlarm",
+          "description": "The engineer judged the alert a false alarm.",
+          "when": "forms.decision.status == \"answered\" && forms.decision.value.choice == \"false-alarm\""
+        },
+        {
+          "event": "rediagnose",
+          "description": "The engineer found the diagnosis wrong.",
+          "when": "forms.decision.status == \"answered\" && forms.decision.value.choice == \"rediagnose\" && int(vars.rediagnoses) < params.maxRediagnoses && has(forms.decision.value.why) && trim(forms.decision.value.why) != \"\"",
+          "message": "To have it diagnosed again, say why the diagnosis is wrong. When no new diagnosis is left, choose mitigate or false-alarm.",
+          "reason": "\"The engineer says the diagnosis is wrong: \" + forms.decision.value.why",
+          "set": {
+            "correction": "forms.decision.value.why",
+            "rediagnoses": "int(vars.rediagnoses) + 1"
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The engineer declined to decide.",
+          "when": "forms.decision.status == \"declined\"",
+          "set": { "declinedStep": "\"the decision on the diagnosis\"" }
+        }
+      ]
+    },
+    {
+      "key": "Mitigate",
+      "description": "Fix the incident and record what was done.",
+      "outcome": "mitigation holds what the engineer did.",
+      "roles": ["on-call engineer", "backup engineer"],
+      "inputs": {
+        "files": [{ "path": "diagnosis.md", "description": "The diagnosis." }],
+        "variables": [
+          { "name": "acknowledgedBy", "description": "The engineer who acknowledged." },
+          { "name": "mitigation", "required": false, "description": "The notes so far, when the service was not back." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "mitigation", "required": false, "creates": true, "description": "What the engineer did." },
+          { "name": "declinedStep", "required": false, "description": "Set when the engineer declines." }
+        ]
+      },
+      "asks": {
+        "record": {
+          "kind": "questions",
+          "message": "For the ${vars.acknowledgedBy} who acknowledged: mitigate the incident, then record what you did.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}\n\n${files[\"diagnosis.md\"]}",
+          "addressee": { "kinds": ["person"], "roles": ["on-call engineer", "backup engineer"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "notes": { "type": "string", "title": "What you did", "minLength": 1, "description": "Everything done so far to mitigate the incident." }
+            },
+            "required": ["notes"]
+          },
+          "defaults": { "notes": "has(vars.mitigation) ? vars.mitigation : \"\"" }
+        }
+      },
+      "events": [
+        {
+          "event": "recorded",
+          "description": "The engineer recorded the mitigation.",
+          "when": "forms.record.status == \"answered\" && trim(forms.record.value.notes) != \"\"",
+          "message": "Say what you did: the notes were blank.",
+          "set": { "mitigation": "trim(forms.record.value.notes)" }
+        },
+        {
+          "event": "declined",
+          "description": "The engineer declined to mitigate.",
+          "when": "forms.record.status == \"declined\"",
+          "set": { "declinedStep": "\"the mitigation\"" }
+        }
+      ]
+    },
+    {
+      "key": "ChooseConfirmer",
+      "description": "Choose who confirms that the service is back, by the severity.",
+      "outcome": "The incident commander confirms when severity is SEV1, the engineer when it is SEV2 or SEV3.",
+      "inputs": { "variables": [{ "name": "severity", "description": "The severity." }] },
+      "events": [
+        {
+          "event": "commanderNeeded",
+          "description": "The severity read SEV1.",
+          "when": "vars.severity == \"SEV1\""
+        },
+        {
+          "event": "engineerEnough",
+          "description": "The severity read below SEV1.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ConfirmByCommander",
+      "description": "Confirm, as incident commander, that the service is back.",
+      "outcome": "The service is confirmed back by the incident commander, or the mitigation goes on with what is still wrong.",
+      "roles": ["incident commander"],
+      "inputs": {
+        "variables": [
+          { "name": "alert", "description": "The alert." },
+          { "name": "services", "description": "The affected services." },
+          { "name": "mitigation", "description": "What the engineer did." }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "declinedStep", "required": false, "description": "Set when the commander declines." }] },
+      "asks": {
+        "back": {
+          "kind": "approval",
+          "message": "SEV1: is the service back (${join(vars.services, \", \")})? Approve to confirm; reject, saying what is still wrong, to send it back to the engineer.\n\nAlert: ${params.alert}\n\nMitigation: ${vars.mitigation}",
+          "addressee": { "kinds": ["person"], "roles": ["incident commander"] }
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The incident commander confirmed the service is back.",
+          "when": "forms.back.status == \"answered\" && forms.back.value.decision == \"approve\""
+        },
+        {
+          "event": "notBack",
+          "description": "The incident commander found the service still down.",
+          "when": "forms.back.status == \"answered\" && forms.back.value.decision == \"reject\"",
+          "reason": "\"The incident commander says the service is not back: \" + (has(forms.back.value.comment) && trim(forms.back.value.comment) != \"\" ? forms.back.value.comment : \"no detail given.\")"
+        },
+        {
+          "event": "declined",
+          "description": "The incident commander declined to confirm.",
+          "when": "forms.back.status == \"declined\"",
+          "set": { "declinedStep": "\"the incident commander's confirmation\"" }
+        }
+      ]
+    },
+    {
+      "key": "ConfirmByEngineer",
+      "description": "Confirm, as the engineer who mitigated, that the service is back.",
+      "outcome": "The service is confirmed back by the engineer, or the mitigation goes on with what is still wrong.",
+      "roles": ["on-call engineer", "backup engineer"],
+      "inputs": {
+        "variables": [
+          { "name": "acknowledgedBy", "description": "The engineer who acknowledged." },
+          { "name": "severity", "description": "The severity." },
+          { "name": "services", "description": "The affected services." },
+          { "name": "mitigation", "description": "What the engineer did." }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "declinedStep", "required": false, "description": "Set when the engineer declines." }] },
+      "asks": {
+        "back": {
+          "kind": "approval",
+          "message": "${vars.severity}, for the ${vars.acknowledgedBy} who acknowledged: is the service back (${join(vars.services, \", \")})? Approve to confirm; reject, saying what is still wrong, to go on mitigating.\n\nMitigation: ${vars.mitigation}",
+          "addressee": { "kinds": ["person"], "roles": ["on-call engineer", "backup engineer"] }
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The engineer confirmed the service is back.",
+          "when": "forms.back.status == \"answered\" && forms.back.value.decision == \"approve\""
+        },
+        {
+          "event": "notBack",
+          "description": "The engineer found the service still down.",
+          "when": "forms.back.status == \"answered\" && forms.back.value.decision == \"reject\"",
+          "reason": "\"The engineer says the service is not back: \" + (has(forms.back.value.comment) && trim(forms.back.value.comment) != \"\" ? forms.back.value.comment : \"no detail given.\")"
+        },
+        {
+          "event": "declined",
+          "description": "The engineer declined to confirm.",
+          "when": "forms.back.status == \"declined\"",
+          "set": { "declinedStep": "\"the engineer's confirmation\"" }
+        }
+      ]
+    },
+    {
+      "key": "PostmortemDue",
+      "description": "Decide from the severity whether a postmortem is due.",
+      "outcome": "A postmortem is due when severity is SEV1 or SEV2 (postmortem is missing until it is written); not needed when it is SEV3 (postmortem is notNeeded).",
+      "inputs": { "variables": [{ "name": "severity", "description": "The severity." }] },
+      "outputs": { "variables": [{ "name": "postmortem", "creates": true, "description": "missing while due, else notNeeded." }] },
+      "events": [
+        {
+          "event": "due",
+          "description": "The severity read above SEV3.",
+          "when": "vars.severity in [\"SEV1\", \"SEV2\"]",
+          "set": { "postmortem": "\"missing\"" }
+        },
+        {
+          "event": "notNeeded",
+          "description": "The severity read SEV3.",
+          "when": "true",
+          "set": { "postmortem": "\"notNeeded\"" }
+        }
+      ]
+    },
+    {
+      "key": "Postmortem",
+      "description": "Draft the postmortem from the alert, the diagnosis and the mitigation notes.",
+      "outcome": "postmortem.md covers the alert, the diagnosis and the mitigation, a section each.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "inputs": {
+        "files": [{ "path": "diagnosis.md", "description": "The diagnosis." }],
+        "variables": [
+          { "name": "alert", "description": "The alert monitoring raised." },
+          { "name": "mitigation", "description": "The engineer's notes on what they did." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "postmortem.md", "creates": true, "description": "The postmortem, with sections ## Alert, ## Diagnosis, ## Mitigation." }],
+        "variables": [{ "name": "event", "description": "written, once postmortem.md is written." }]
+      },
+      "events": [
+        {
+          "event": "written",
+          "description": "The assistant's postmortem passed the check.",
+          "when": "outputs.event == \"written\" && hasHeading(files[\"postmortem.md\"], \"Alert\") && hasHeading(files[\"postmortem.md\"], \"Diagnosis\") && hasHeading(files[\"postmortem.md\"], \"Mitigation\")",
+          "message": "postmortem.md needs the sections \"## Alert\", \"## Diagnosis\" and \"## Mitigation\".",
+          "set": { "postmortem": "\"written\"" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Close",
+      "description": "Close the incident as resolved.",
+      "outcome": "The incident is resolved: the service was confirmed back.",
+      "events": [
+        {
+          "event": "resolved",
+          "description": "The service was back with nothing left to do.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Escalate",
+      "description": "Hand the incident to the engineering manager, with the cause, the alert and any diagnosis made.",
+      "outcome": "escalation.md says why the incident is escalated and holds the alert, any diagnosis and any mitigation notes.",
+      "roles": ["engineering manager"],
+      "inputs": {
+        "files": [{ "path": "diagnosis.md", "required": false, "description": "The diagnosis, when one was made." }],
+        "variables": [
+          { "name": "alert", "description": "The alert." },
+          { "name": "acknowledgedBy", "required": false, "description": "The engineer who acknowledged, when one did." },
+          { "name": "declinedStep", "required": false, "description": "The step a person declined, when one did." },
+          { "name": "mitigation", "required": false, "description": "What was done, when something was." }
+        ]
+      },
+      "outputs": { "files": [{ "path": "escalation.md", "creates": true, "description": "The hand-over to the engineering manager." }] },
+      "write": [
+        {
+          "path": "\"escalation.md\"",
+          "content": "\"# Incident escalated to the engineering manager\\n\\n## Why\\n\\n\" + (!has(vars.acknowledgedBy) ? \"Neither the on-call engineer nor the backup engineer acknowledged the page.\" : has(vars.declinedStep) ? \"Acknowledged by the \" + string(vars.acknowledgedBy) + \"; this step was then declined: \" + string(vars.declinedStep) + \".\" : \"Acknowledged by the \" + string(vars.acknowledgedBy) + \"; the assistant could not produce a usable diagnosis.\") + \"\\n\\n## Alert\\n\\n\" + params.alert + \"\\n\\n## Mitigation so far\\n\\n\" + (has(vars.mitigation) ? string(vars.mitigation) : \"None recorded.\") + \"\\n\\n## Last diagnosis\\n\\n\" + (\"diagnosis.md\" in files ? files[\"diagnosis.md\"] : \"None.\") + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "escalated",
+          "description": "The handler wrote escalation.md.",
+          "when": "files[\"escalation.md\"] != \"\""
+        }
+      ]
+    }
+  ]
+}
