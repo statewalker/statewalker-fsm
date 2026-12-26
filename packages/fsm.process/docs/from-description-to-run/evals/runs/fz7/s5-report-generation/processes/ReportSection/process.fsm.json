@@ -1,0 +1,148 @@
+{
+  "key": "ReportSection",
+  "description": "Write one section of the report until its reviewer accepts it.",
+  "outcome": "The section's accepted text is in the run's shared data, with the reviewer's remaining notes beside it.",
+  "roles": ["writer", "reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "title", "description": "The report's title." },
+      { "name": "audience", "description": "The report's audience." },
+      { "name": "heading", "description": "The section's heading." },
+      { "name": "bullets", "description": "The section's bullet points." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "section.md", "description": "The section's text.", "required": false }]
+  },
+  "transitions": [
+    ["", "*", "DraftSection"],
+    ["DraftSection", "drafted", "ReviewSection"],
+    ["DraftSection", "revise", "DraftSection"],
+    ["DraftSection", "checkFailed", ""],
+    ["DraftSection", "failed", ""],
+    ["ReviewSection", "accepted", "PublishSection"],
+    ["ReviewSection", "fixesAsked", "DraftSection"],
+    ["ReviewSection", "acceptedAsIs", "PublishSection"],
+    ["ReviewSection", "revise", "ReviewSection"],
+    ["ReviewSection", "checkFailed", ""],
+    ["ReviewSection", "failed", ""],
+    ["PublishSection", "sectionAccepted", ""]
+  ],
+  "states": [
+    {
+      "key": "DraftSection",
+      "description": "Draft the section, revising it to the reviewer's list of what to fix when there is one.",
+      "outcome": "section.md holds the section's text.",
+      "roles": ["writer"],
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The text the reviewer sent back.", "required": false }],
+        "variables": [
+          { "name": "title", "description": "The report's title." },
+          { "name": "audience", "description": "The report's audience." },
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "The section's bullet points." },
+          { "name": "previous", "description": "The section's earlier accepted text." },
+          { "name": "request", "description": "What the requester asks to change." },
+          { "name": "fixes", "description": "What the reviewer asks to fix.", "required": false }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "20m",
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section's text, without its heading." }],
+        "variables": [{ "name": "event", "description": "drafted, once the text is written.", "schema": { "type": "string" } }]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The check found the section's text written.",
+          "when": "outputs.event == \"drafted\" && \"section.md\" in files && trim(files[\"section.md\"]) != \"\"",
+          "message": "section.md must hold the section's text."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ReviewSection",
+      "description": "Check the section against its bullet points and the audience, then accept it or list what to fix.",
+      "outcome": "The reviewer's verdict on section.md is given, with the list of what to fix when it is not accepted.",
+      "roles": ["reviewer"],
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The section's text." }],
+        "variables": [
+          { "name": "title", "description": "The report's title." },
+          { "name": "audience", "description": "The report's audience." },
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "The section's bullet points." },
+          { "name": "request", "description": "What the requester asks to change." },
+          { "name": "fixes", "description": "What the reviewer asked to fix last time.", "required": false }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read"] },
+      "timeout": "20m",
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "accepted, or fixesAsked when something must be fixed.", "schema": { "type": "string" } },
+          {
+            "name": "fixes",
+            "description": "What to fix, one sentence each.",
+            "required": false,
+            "schema": { "type": "array", "items": { "type": "string" } }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "accepted",
+          "description": "The reviewer accepted the section.",
+          "when": "outputs.event == \"accepted\"",
+          "message": "Return event accepted, or event fixesAsked with fixes listing at least one thing to fix.",
+          "set": { "remaining": "[]" }
+        },
+        {
+          "event": "fixesAsked",
+          "description": "The reviewer listed what to fix.",
+          "when": "outputs.event == \"fixesAsked\" && has(outputs.fixes) && size(outputs.fixes) > 0 && (has(vars.fixRounds) ? int(vars.fixRounds) : 0) < params.maxFixRounds",
+          "message": "fixesAsked needs fixes: at least one thing to fix, one sentence each.",
+          "set": { "fixRounds": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) + 1" }
+        },
+        {
+          "event": "acceptedAsIs",
+          "description": "The check found the allowed rounds of fixes used up.",
+          "when": "outputs.event == \"fixesAsked\" && has(outputs.fixes) && size(outputs.fixes) > 0 && (has(vars.fixRounds) ? int(vars.fixRounds) : 0) >= params.maxFixRounds",
+          "set": { "remaining": "outputs.fixes" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "PublishSection",
+      "description": "Publish the accepted section to the run's shared data, with the reviewer's remaining notes beside it.",
+      "outcome": "The run's shared data holds the section's text with its notes file.",
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The accepted text." }],
+        "variables": [{ "name": "remaining", "description": "The reviewer's remaining notes." }]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + params.id + \".md\"",
+          "content": "files[\"section.md\"]",
+          "shared": true
+        },
+        {
+          "path": "\"sections/\" + params.id + \".notes.md\"",
+          "content": "join(vars.remaining.map(f, \"- \" + f), \"\\n\") + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "sectionAccepted",
+          "description": "The check found the section published.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

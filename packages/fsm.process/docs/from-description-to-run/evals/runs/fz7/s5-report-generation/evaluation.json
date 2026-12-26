@@ -1,0 +1,73 @@
+{
+ "scenario": "s5-report-generation",
+ "iteration": "fz7",
+ "scores": {
+  "C1": 3,
+  "C2": 3,
+  "C3": 3,
+  "C4": 2,
+  "C5": 3,
+  "C6": 3,
+  "C7": 3,
+  "C8": 3
+ },
+ "total": 23,
+ "C9": "pass",
+ "metrics": {
+  "wallSec": 597,
+  "expertWaitSec": 12,
+  "machineSec": 585,
+  "agentCalls": 15,
+  "reworkCalls": 2,
+  "verifyRounds": 1,
+  "questionRounds": 1,
+  "questions": 1,
+  "costUsd": 2.74,
+  "paths": 8,
+  "pathsPassing": 6,
+  "realPathsRun": 1,
+  "codeLines": 0,
+  "style": "tables"
+ },
+ "compare": {
+  "fz6": {
+   "total": 23,
+   "machineMin": 8.9,
+   "costUsd": 2.21
+  },
+  "skill-i17": {
+   "total": 24,
+   "machineMin": 11.5
+  },
+  "skill-i16": {
+   "total": 23,
+   "machineMin": 9
+  }
+ },
+ "findings": [
+  {
+   "target": "skill",
+   "severity": "high",
+   "text": "The chart is still flat: 8 leaves under the TechnicalReport root, 3 under ReportSection, no composite. Source stage 2 (ProposeOutline + ApproveOutline, producing outline.json/title/sections) and stage 4 (JoinSections + WriteIntroAndConclusion + AssembleReport, producing report.md) are real phases of the source that Chart.md's own rule names ('a stage of the source'), but Chart.md:26 ends with 'never a group for its own sake' and hierarchyProblems (triggers/formalize.ts:490) only checks composites that exist, so the agent is never pushed to make them. Same finding as fz6; tiers and root outputs were fixed since, the hierarchy was not.",
+   "fix": "Formalize/prompts/Chart.md:26: replace 'never a group for its own sake' by 'a numbered stage of the source mapped to two or more states is a composite, with description, outcome and the outputs its leaves write'; in triggers/formalize.ts hierarchyProblems, refuse a process whose leaves from one source stage (model/states.json's stage or source line) sit directly under the root when there are two or more of them."
+  },
+  {
+   "target": "skill",
+   "severity": "medium",
+   "text": "A section writer never sees the question its section answers nor the report's subject. The spawn passes title, audience, id, heading, bullets, request, previous (process.fsm.json WriteSections.spawn.parameters); the C9 DraftSection prompt's 'Where this state sits' shows only descriptions: '- Part of the process TechnicalReport \u2014 Write a technical report on the requester's subject, for the requester's audience, answering the requester's questions. ... - Started by its state TechnicalReport \u203a WriteSections \u2014 Write all the sections at the same time, ...' with no values. Chart.md:47 tells the agent the spawn's parameters are 'the item alone', and the outline item (ProposeOutline's schema) has no question field, so the context is lost at the outline.",
+   "fix": "Chart.md:47 (fan-out): the item carries what its worker needs from the parent's inputs (here the section's `question`, set by ProposeOutline's outline schema), or, better, the engine shows the spawning state's inputs with their values in the child's 'Where this state sits'; give ProposeOutline's `sections` items a `question` field in the Chart rule for per-item outlines."
+  },
+  {
+   "target": "skill",
+   "severity": "medium",
+   "text": "Path hygiene: bound-propose-outline and sendback-propose-outline are generated with full.json's eight answers (bound-propose-outline plays only two of them: route ends at ProposeOutline:checkFailed); real-sendback.json has a spare third approveOutline answer; there is no scripted plain happy path (only real-approved), no path pins the expert's answer (a brief with zero questions re-asked: full's GiveBrief:reask is a blank subject), childFailed is untaken and no child agent's revise/checkFailed is exercised (RESULT.md Coverage).",
+   "fix": "Paths/prompts/WritePaths.md: one path per expectation with the minimum loops, a path per expert answer that changed a rule (here questions: '' \u2192 reask), and a stand-in row that makes a child fail its check for childFailed; in the generator of bound-/sendback- paths (triggers/formalize.ts) cut the answers to those the route reaches, and in CheckPaths flag answers never played."
+  },
+  {
+   "target": "skill",
+   "severity": "low",
+   "text": "Both rework calls are avoidable: ListStates (big/high, opus) was sent back once for a malformed question (history root.4 step 14: 'Check: a question lacks id, about or question: ...'), the dearest stage of the run (3 calls, 132 s, $0.84); Chart was sent back once by Paths ('Paths found a chart fault (failing: full, report-repeat)', history step 34), ~2 min of Chart visit 2.",
+   "fix": "States/prompts/ListStates.md: show the exact question object ({ id, about, question, options, ifUnanswered }) with one example. For the chart fault, the export's formalize-history.txt cuts the reason at ~200 characters, so its cause cannot be read: keep the Verify/Paths send-back reasons whole in the export (logs/), then fix Chart.md where they point."
+  }
+ ]
+}
