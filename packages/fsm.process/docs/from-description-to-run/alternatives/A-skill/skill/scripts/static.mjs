@@ -353,20 +353,26 @@ if (!argv.includes("--no-smoke")) {
       const cands = (pool.length ? pool : happy.length ? happy : rs).slice();
       // a loop through a person spliced onto a success route: a route's prefix up to its second entry of a form
       // leaf, then a success route's suffix from that leaf (no covering route takes a loop to a success end)
-      for (const L of rs)
-        for (let j = 1; j < L.route.length; j++) {
+      // v23: bounded (A4 s3: 133 routes, the unbounded splice never finished): the first 60 routes, the 30 base
+      // candidates, at most 300 spliced
+      const base = cands.slice(0, 30);
+      const seenSig = new Set(cands.map((c) => c.route.join()));
+      for (const L of rs.slice(0, 60))
+        for (let j = 1; j < L.route.length && cands.length < 330; j++) {
           const x = stepOf(L.route[j]).leaf;
           const i = L.route.slice(0, j).findIndex((p) => stepOf(p).leaf === x);
           if (i < 0 || !(by[x]?.s?.asks && Object.keys(by[x].s.asks).length)) continue;
-          for (const H of cands.slice()) {
+          for (const H of base) {
             const k = H.route.findIndex((p) => stepOf(p).leaf === x);
             if (k < 0) continue;
             const route = [...L.route.slice(0, j), ...H.route.slice(k)];
-            if (!cands.some((c) => c.route.join() === route.join())) cands.push({ kind: "spliced", end: H.end, route });
+            const sig = route.join();
+            if (!seenSig.has(sig)) { seenSig.add(sig); cands.push({ kind: "spliced", end: H.end, route }); }
           }
           break;
         }
-      cands.sort((a, b) => (Number(loopless(b)) - Number(loopless(a))) || (new Set(b.route.map((p) => stepOf(p).leaf)).size - new Set(a.route.map((p) => stepOf(p).leaf)).size) || a.route.length - b.route.length);
+      const key = new Map(cands.map((c) => [c, [Number(loopless(c)), new Set(c.route.map((p) => stepOf(p).leaf)).size, c.route.length]]));
+      cands.sort((a, b) => key.get(b)[0] - key.get(a)[0] || key.get(b)[1] - key.get(a)[1] || key.get(a)[2] - key.get(b)[2]);
       // the first of the 20 best that walks with the data
       for (const c of cands.slice(0, 20)) {
         c.sim = simulate(pname, c.route, paramsOf(pname));

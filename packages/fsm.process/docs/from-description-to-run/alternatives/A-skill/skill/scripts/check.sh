@@ -93,7 +93,8 @@ if [ "${CHECK_LAYERS:-1}" != 0 ]; then
   # the ends it leaves out. All are code-generated; none is written by the session.
   if [ "$agent" = scripted ] && [ $# -eq 0 ] && [ "${CHECK_GEN:-1}" != 0 ]; then
     for f in "$work"/paths/gen-*.json; do [ -f "$f" ] && grep -q '"generated"' "$f" && rm -f "$f"; done
-    FSM_CLI="$src_cli" bash "$here/shared/check.sh" --static --paths "$work" > "$logs/shared-static.txt" 2>&1
+    FSM_CLI="$src_cli" timeout "${CHECK_GEN_LIMIT:-240}" bash "$here/shared/check.sh" --static --paths "$work" > "$logs/shared-static.txt" 2>&1
+    [ $? = 124 ] && echo "  shared generator stopped after ${CHECK_GEN_LIMIT:-240} s (CHECK_GEN_LIMIT): the paths it wrote so far run; write own-* paths for the ends it did not reach"
     grep -E "^static:|^(ERROR|error|warn)|^  (PASS|FAIL|NOT|not generated)" "$logs/shared-static.txt" | sed 's/^/  shared /' | head -60   # its error lines too (A2 s7: the one real fault was only there)
   fi
   FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/static.mjs" "$work" --out "$logs" $([ "$agent" != scripted ] || [ $# -gt 0 ] && echo --no-smoke)   # regenerated only by a full scripted check (A2 s4)
