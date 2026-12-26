@@ -6,7 +6,7 @@ One agent session (the **skill**: one session following written instructions) fo
 
 | path | what |
 | --- | --- |
-| `skill/` | skill v20: `SKILL.md`, `reference/`, `scripts/` (`check.sh` and the layers), `example/` (a tables-only work folder passing `check.sh`) |
+| `skill/` | skill v22 (the last iteration; v20 and v21 are in git history): `SKILL.md`, `reference/`, `scripts/` (`check.sh` and the layers), `example/` (a tables-only work folder passing `check.sh`) |
 | `driver/run.sh` | one session on one scenario: `claude -p --output-format stream-json`, then `metrics.json` |
 | `driver/session-prompt.md` | the prompt each session gets (`{{TAG}}`, `{{SCENARIO}}`) |
 | `driver/expert.sh` | the owner: a fresh-context expert (`evals/harness/expert-prompt.md`, the source only), called by `skill/scripts/ask-owner.sh` |
