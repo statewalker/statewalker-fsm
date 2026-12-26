@@ -1,0 +1,244 @@
+{
+  "key": "ItSetup",
+  "roles": [
+    "it",
+    "hiringManager"
+  ],
+  "description": "Order the laptop and create the accounts, then confirm with the asset tag.",
+  "outcome": "shared confirmations/it.json holds the asset tag, the laptop model and the email, chat and code hosting accounts; or IT or the manager declined.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Order"
+    ],
+    [
+      "Order",
+      "ordered",
+      "RecordIt"
+    ],
+    [
+      "Order",
+      "incomplete",
+      "Order"
+    ],
+    [
+      "Order",
+      "outOfStock",
+      "AskManager"
+    ],
+    [
+      "Order",
+      "itDeclined",
+      ""
+    ],
+    [
+      "AskManager",
+      "otherModel",
+      "Order"
+    ],
+    [
+      "AskManager",
+      "wait",
+      "Retry"
+    ],
+    [
+      "AskManager",
+      "managerDeclined",
+      ""
+    ],
+    [
+      "Retry",
+      "nextDay",
+      "Order"
+    ],
+    [
+      "RecordIt",
+      "recorded",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Order",
+      "roles": [
+        "it"
+      ],
+      "description": "Ask IT to order the laptop and create the email, chat and code hosting accounts, confirming with the asset tag, or to report the model out of stock.",
+      "outcome": "itConfirmation holds the asset tag and the three accounts; or the laptop model is out of stock; or IT declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptop"
+          },
+          {
+            "name": "name"
+          },
+          {
+            "name": "note",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "ordered": "IT confirmed the order with an asset tag and the three accounts.",
+        "incomplete": "IT confirmed without an asset tag or an account.",
+        "outOfStock": "IT reported the chosen laptop out of stock.",
+        "itDeclined": "IT declined the order."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "itConfirmation",
+            "required": false
+          },
+          {
+            "name": "note",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "itOrder": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "it"
+            ]
+          },
+          "message": "Order the laptop and create the accounts.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "ordered",
+                  "outOfStock"
+                ]
+              },
+              "assetTag": {
+                "type": "string"
+              },
+              "emailAccount": {
+                "type": "string"
+              },
+              "chatAccount": {
+                "type": "string"
+              },
+              "codeAccount": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "AskManager",
+      "roles": [
+        "hiringManager"
+      ],
+      "description": "Ask the hiring manager to pick the other laptop model or to wait for the chosen one.",
+      "outcome": "laptop names the other model, or the manager chose to wait; or the manager declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptop"
+          }
+        ]
+      },
+      "events": {
+        "otherModel": "The hiring manager picked the other model.",
+        "wait": "The hiring manager chose to wait for the chosen model.",
+        "managerDeclined": "The hiring manager declined to choose."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "stock": {
+          "kind": "choice",
+          "addressee": {
+            "roles": [
+              "hiringManager"
+            ]
+          },
+          "message": "The chosen laptop is out of stock. Pick the other model, or wait?",
+          "options": [
+            {
+              "value": "otherModel",
+              "label": "Take the other model"
+            },
+            {
+              "value": "wait",
+              "label": "Wait; IT tries again the next working day"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "Retry",
+      "roles": [
+        "it"
+      ],
+      "description": "Wait one working day before IT tries the order again.",
+      "outcome": "One working day passed since the wait began.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "workingDayMs"
+          }
+        ]
+      },
+      "events": {
+        "nextDay": "The clock passed one working day."
+      }
+    },
+    {
+      "key": "RecordIt",
+      "roles": [
+        "it"
+      ],
+      "description": "Write IT's confirmation to the run's shared data.",
+      "outcome": "shared confirmations/it.json holds itConfirmation and the laptop model.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "itConfirmation"
+          },
+          {
+            "name": "laptop"
+          }
+        ]
+      },
+      "events": {
+        "recorded": "The handler wrote confirmations/it.json."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "recordedAs"
+          }
+        ]
+      }
+    }
+  ]
+}

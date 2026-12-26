@@ -1,0 +1,216 @@
+{
+  "key": "PayrollSetup",
+  "roles": [
+    "payroll",
+    "peopleOps"
+  ],
+  "description": "Register the contract, asking People Ops for the signed contract file when it is not attached.",
+  "outcome": "shared confirmations/payroll.json records the contract registered with its file; or People Ops or Payroll declined.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Contract"
+    ],
+    [
+      "Contract",
+      "attached",
+      "Register"
+    ],
+    [
+      "Contract",
+      "missing",
+      "AskContract"
+    ],
+    [
+      "AskContract",
+      "provided",
+      "Register"
+    ],
+    [
+      "AskContract",
+      "incomplete",
+      "AskContract"
+    ],
+    [
+      "AskContract",
+      "contractDeclined",
+      ""
+    ],
+    [
+      "Register",
+      "registered",
+      "RecordPayroll"
+    ],
+    [
+      "Register",
+      "payrollDeclined",
+      ""
+    ],
+    [
+      "RecordPayroll",
+      "recorded",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Contract",
+      "description": "Route by the contract file: register when it is attached, else ask People Ops for it.",
+      "outcome": "contractFile names a file, or it is empty or absent.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "attached": "The contract file is attached.",
+        "missing": "No contract file is attached."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskContract",
+      "roles": [
+        "peopleOps"
+      ],
+      "description": "Ask People Ops for the signed contract file.",
+      "outcome": "contractFile names the signed contract file; or People Ops declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "name"
+          },
+          {
+            "name": "note",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "provided": "People Ops gave the signed contract file.",
+        "incomplete": "People Ops gave a file name of spaces only.",
+        "contractDeclined": "People Ops declined to give the contract file."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "required": false
+          },
+          {
+            "name": "note",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "contract": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "peopleOps"
+            ]
+          },
+          "message": "Payroll needs the signed contract file. Where is it?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "contractFile": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "contractFile"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Register",
+      "roles": [
+        "payroll"
+      ],
+      "description": "Ask Payroll to register the contract from the signed contract file.",
+      "outcome": "payrollDecision is approve when the contract is registered; or Payroll declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contractFile"
+          },
+          {
+            "name": "name"
+          }
+        ]
+      },
+      "events": {
+        "registered": "Payroll confirmed the contract registered.",
+        "payrollDeclined": "Payroll did not register the contract."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "payrollDecision",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "register": {
+          "kind": "approval",
+          "addressee": {
+            "roles": [
+              "payroll"
+            ]
+          },
+          "message": "Register the contract, then approve to confirm."
+        }
+      }
+    },
+    {
+      "key": "RecordPayroll",
+      "roles": [
+        "payroll"
+      ],
+      "description": "Write Payroll's confirmation to the run's shared data.",
+      "outcome": "shared confirmations/payroll.json records the registration and the contract file.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contractFile"
+          }
+        ]
+      },
+      "events": {
+        "recorded": "The handler wrote confirmations/payroll.json."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "recordedAs"
+          }
+        ]
+      }
+    }
+  ]
+}
