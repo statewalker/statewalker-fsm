@@ -1,0 +1,61 @@
+{
+ "scenario": "s1-purchase-request",
+ "iteration": 1,
+ "tag": "A3b",
+ "scores": {
+  "C1": 3,
+  "C2": 2,
+  "C3": 3,
+  "C4": 3,
+  "C5": 3,
+  "C6": 3,
+  "C7": 3,
+  "C8": 3
+ },
+ "total": 23,
+ "C9": "n/a",
+ "findings": [
+  {
+   "target": "skill",
+   "severity": "medium",
+   "text": "No path checks the output that tells the rejected causes apart. Generated paths pin only route, visits and vars.amount. gen-rejected-1 (finance declines) and gen-rejected-5 (finance rejects) have the same route and the same checks, and so do gen-rejected-3 and gen-rejected-4 (manager). The AMBIGUOUS check skips pairs whose traces describe the same route (trace.mjs:330), so it prints nothing. Setting status to the wrong cause (for example withdrawn instead of managerRejected) would still pass every path.",
+   "fix": "In alternatives/A-skill/skill/scripts/static.mjs and scripts/shared (the gen-path generator), write each path's end values of the root's declared outputs (here status and orderNumber) into its vars check, and add a forms check (declined or answered) when two paths share a route. In trace.mjs ambiguous, report pairs with an identical route and identical checks as VACUOUS rather than skipping them."
+  },
+  {
+   "target": "skill",
+   "severity": "medium",
+   "text": "Loops are generated with one round only. No session path sends a request back twice or resubmits it unchanged a second time, which is the expectations' robustness path. The evaluator added it (two send-backs with the same question and an unchanged resubmit, ending ordered via finance, and a variant ending in a manager reject). Both passed, so the chart is right, but the session never ran this path.",
+   "fix": "reference/testing.md step 8 and the generator in scripts/shared: for each loop through a person, also emit gen-<end>-loop2.json, which takes the loop twice with the second answer identical to the first and the same send-back value. In testing.md, say that a repeat round with an unchanged answer must be run, not only proved."
+  },
+  {
+   "target": "skill",
+   "severity": "low",
+   "text": "The skill's own texts disagree, and check.sh reports false leftovers. (a) chart.md:23 says that on a send-back 'a generated path's forms check pins it', but no generated path has a forms check. Session: 'FRICTION: the send-back reason is described two ways. chart.md (Loops) says a form reopened by a send-back does not show the reason; docs/authoring.md ... says the engine appends it.' (b) 'FRICTION: ... it prints not generated loop FinanceReview:reask and unproved … FinanceReview:reask for a reask the form's schema makes impossible.'",
+   "fix": "chart.md:23: make the sentence match the generator (or make the generator add the forms check), and align it with docs/authoring.md on whether the reopened form shows the reason. In routes.mjs and static.mjs, when layer 2 finds that no schema-allowed answer takes reask, print it as 'impossible by schema' and drop it from the unproved and not-generated lines."
+  },
+  {
+   "target": "skill",
+   "severity": "low",
+   "text": "people.md:34 sends a requester's withdrawal and an orderer's decline to the non-success end 'even when that end names an act nobody did'. Session: 'FRICTION: the forced end for declines ... a caller reading only the end cannot tell a withdrawal from a refusal.' The session handled it with status, but no path checks status (see the first finding).",
+   "fix": "people.md:34: when declines are merged into an end whose name they do not fit, require an output variable naming the cause, with a vars check on it in each decline path."
+  },
+  {
+   "target": "skill",
+   "severity": "low",
+   "text": "The generated smoke path uses placeholder text and amount 0 (paths/smoke.json), so it never exercises the finance branch, and its form text is not a believable request. Session: 'FRICTION: the generated smoke path uses placeholder text and an amount of 0 euros'.",
+   "fix": "static.mjs smoke generation: prefer the route through the most states (here the above-threshold branch), taking the decision's case value (1000.5) back into amount, as testing.md step 7 already describes."
+  },
+  {
+   "target": "engine",
+   "severity": "low",
+   "text": "The engine's re-ask counters leak into the run's final vars: Request_rounds, ManagerReview_rounds and Order_rounds appear next to the declared outputs (logs/check/gen-ordered-3.txt, 4 and 5, vars: line).",
+   "fix": "Keep the engine's reask counters out of vars, or strip them from the vars that inspect and the run's outputs report."
+  },
+  {
+   "target": "skill",
+   "severity": "low",
+   "text": "Generated paths differ between runs of different script versions. The session's paths/gen-ordered-2.json has question 'x', and the frozen v22 copy regenerates 'Smoke test: Your question…'. Within one script version, the two reruns were identical.",
+   "fix": "Stamp the generator version in each generated path's note (smoke.json already does), so a reviewer can tell a stale file from a regenerated one."
+  }
+ ]
+}
