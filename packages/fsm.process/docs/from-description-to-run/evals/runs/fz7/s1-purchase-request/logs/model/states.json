@@ -1,0 +1,100 @@
+{
+  "states": [
+    {
+      "id": "FillIn",
+      "process": "purchase request handling",
+      "from": ["I3"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Fill in what to buy, why, and how much it costs in euros. Submitting moves the request to submitted.",
+      "holds": { "label": "new", "facts": ["the request is not filled in yet"] },
+      "outcome": "the request holds what to buy, why, and the amount in euros.",
+      "next": [
+        { "when": "submitted", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "ManagerReview",
+      "process": "purchase request handling",
+      "from": ["I6", "I7"],
+      "kind": "person",
+      "role": "manager",
+      "description": "Review the request: approve it, reject it, or send it back to the requester with a question. The verdict moves the request to managerApproved, rejected or sentBack.",
+      "holds": { "label": "submitted", "facts": ["the request holds what to buy, why, and the amount in euros"] },
+      "outcome": "the manager's verdict is approve, reject or sendBack; when it is sendBack, the manager's question is recorded.",
+      "next": [
+        { "when": "approved", "to": "CheckAmount" },
+        { "when": "sent back with a question", "to": "AnswerQuestion" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "AnswerQuestion",
+      "process": "purchase request handling",
+      "from": ["I9"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Answer the manager's question by editing the request. Submitting moves the request back to submitted.",
+      "holds": { "label": "sentBack", "facts": ["the manager's verdict is sendBack", "the manager's question is recorded"] },
+      "outcome": "the request, as the requester submitted it in answer to the question, holds what to buy, why, and the amount in euros.",
+      "next": [
+        { "when": "submitted", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "CheckAmount",
+      "process": "purchase request handling",
+      "from": ["I11"],
+      "kind": "decision",
+      "description": "Route the request to finance when its amount is above 1000 euros, else to ordering.",
+      "holds": { "label": "managerApproved", "facts": ["the manager's verdict is approve"] },
+      "outcome": "the request's amount is compared with the threshold of 1000 euros: above it, or not above it.",
+      "reads": ["amount", "1000 euros"],
+      "next": [
+        { "when": "the amount is above 1000 euros", "to": "FinanceReview" },
+        { "when": "the amount is 1000 euros or less", "to": "Order" }
+      ]
+    },
+    {
+      "id": "FinanceReview",
+      "process": "purchase request handling",
+      "from": ["I13", "I14", "I15"],
+      "kind": "person",
+      "role": "finance team",
+      "description": "Approve or reject the request the manager approved; it cannot be sent back. The verdict moves the request to approved or rejected.",
+      "holds": { "label": "awaitingFinance", "facts": ["the manager's verdict is approve", "the amount is above 1000 euros"] },
+      "outcome": "finance's verdict is approve or reject.",
+      "next": [
+        { "when": "approved", "to": "Order" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "Order",
+      "process": "purchase request handling",
+      "from": ["I16", "I18"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Order what the request asks for and record the order number. Recording it moves the request to ordered.",
+      "holds": { "label": "approved", "facts": ["the manager's verdict is approve", "when the amount is above 1000 euros, finance's verdict is approve"] },
+      "outcome": "the order number is recorded.",
+      "next": [
+        { "when": "ordered", "to": "ordered" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    }
+  ],
+  "ends": [
+    { "name": "ordered", "from": ["I20"], "requires": "the order number is recorded" },
+    { "name": "rejected", "from": ["I21"], "requires": "the manager or finance rejected the request, or the person asked at a step declined it; no order number is recorded" }
+  ],
+  "loops": [
+    { "from": "ManagerReview", "back": "AnswerQuestion", "bound": null, "item": "I10" }
+  ],
+  "conflicts": [],
+  "questions": []
+}
