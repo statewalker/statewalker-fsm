@@ -1,0 +1,1604 @@
+{
+  "events": [
+    {
+      "state": "CheckMapping",
+      "event": "mappingFound",
+      "fact": "The check found a label mapped to each canonical role.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "Interpret",
+      "when": "outputs.event == \"mappingFound\" && has(outputs.roleLabels)",
+      "phase": "Request"
+    },
+    {
+      "state": "CheckMapping",
+      "event": "setupMissing",
+      "fact": "The check found the role-to-label mapping missing.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "setupMissing",
+      "when": "outputs.event == \"setupMissing\" && has(outputs.message) && outputs.message.contains(\"/setup-matt-pocock-skills\")",
+      "phase": "Request"
+    },
+    {
+      "state": "CheckMapping",
+      "event": "revise",
+      "fact": "The check found the mapping report failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "CheckMapping",
+      "phase": "Request"
+    },
+    {
+      "state": "CheckMapping",
+      "event": "checkFailed",
+      "fact": "The check found the mapping report failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Request"
+    },
+    {
+      "state": "CheckMapping",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Request"
+    },
+    {
+      "state": "CheckMapping",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "attentionAsked",
+      "fact": "The check found the request asking what needs attention.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ListAttention",
+      "when": "outputs.event == \"attentionAsked\"",
+      "set": {
+        "request": "{\"text\": has(vars.rephrased) ? vars.rephrased : params.requestText, \"mode\": \"attention\", \"number\": \"\", \"targetRole\": \"\"}"
+      },
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "readyAsked",
+      "fact": "The check found the request asking what is ready for agents.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ListReady",
+      "when": "outputs.event == \"readyAsked\"",
+      "set": {
+        "request": "{\"text\": has(vars.rephrased) ? vars.rephrased : params.requestText, \"mode\": \"ready\", \"number\": \"\", \"targetRole\": \"\"}"
+      },
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "chosen",
+      "fact": "The check found an item named in the request.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ReadItem",
+      "when": "outputs.event == \"chosen\" && outputs.number != \"\" && !outputs.number.startsWith(\"#\")",
+      "set": {
+        "request": "{\"text\": has(vars.rephrased) ? vars.rephrased : params.requestText, \"mode\": outputs.targetRole != \"\" ? \"override\" : \"triage\", \"number\": outputs.number, \"targetRole\": outputs.targetRole}"
+      },
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "unclear",
+      "fact": "The check found the request impossible to understand.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "Rephrase",
+      "when": "outputs.event == \"unclear\"",
+      "set": {
+        "request": "{\"text\": has(vars.rephrased) ? vars.rephrased : params.requestText, \"mode\": \"unclear\", \"number\": \"\", \"targetRole\": \"\"}"
+      },
+      "answer": "states:request:Interpret",
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "revise",
+      "fact": "The check found the request's interpretation failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "Interpret",
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "checkFailed",
+      "fact": "The check found the request's interpretation failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Request"
+    },
+    {
+      "state": "Interpret",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Request"
+    },
+    {
+      "state": "Rephrase",
+      "event": "said",
+      "fact": "The maintainer said the request again.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "Interpret",
+      "when": "forms.rephrase.status == \"answered\" && trim(forms.rephrase.value.request) != \"\"",
+      "set": {
+        "rephrased": "forms.rephrase.value.request"
+      },
+      "answer": "states:request:Interpret",
+      "phase": "Request"
+    },
+    {
+      "state": "Rephrase",
+      "event": "stopped",
+      "fact": "The maintainer declined to say the request again.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "stopped",
+      "when": "forms.rephrase.status == \"declined\"",
+      "set": {
+        "status": "\"The maintainer declined to say the request again.\""
+      },
+      "phase": "Request"
+    },
+    {
+      "state": "ListAttention",
+      "event": "itemsListed",
+      "fact": "The check found an item on the attention list.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "PickItem",
+      "when": "outputs.event == \"itemsListed\" && [\"unlabeled\", \"needsTriage\", \"needsInfo\"].all(k, parse(files[\"attention.json\"])[k].all(i, i.number != \"\" && i.type in [\"issue\", \"pr\"] && i.summary != \"\" && !i.summary.contains(\"\\n\") && i.createdAt != \"\" && (i.type == \"issue\" || (parse(files[\"attention.json\"]).prsInScope == true && i.external == true))) && parse(files[\"attention.json\"])[k].map(i, i.createdAt) == parse(files[\"attention.json\"])[k].sortBy(\"createdAt\").map(i, i.createdAt)) && parse(files[\"attention.json\"]).needsInfo.all(i, i.reporterActivityAt != \"\" && (i.notesAt == \"\" || i.reporterActivityAt > i.notesAt)) && size(parse(files[\"attention.json\"]).unlabeled) + size(parse(files[\"attention.json\"]).needsTriage) + size(parse(files[\"attention.json\"]).needsInfo) > 0",
+      "set": {
+        "attentionList": "\"Unlabeled (\" + string(size(parse(files[\"attention.json\"]).unlabeled)) + \"):\\n\" + join(parse(files[\"attention.json\"]).unlabeled.map(i, \"- \" + (parse(files[\"attention.json\"]).prsInScope == true ? (i.type == \"pr\" ? \"[PR] \" : \"[issue] \") : \"\") + \"#\" + i.number + \" \" + i.summary), \"\\n\") + \"\\n\\nneeds-triage (\" + string(size(parse(files[\"attention.json\"]).needsTriage)) + \"):\\n\" + join(parse(files[\"attention.json\"]).needsTriage.map(i, \"- \" + (parse(files[\"attention.json\"]).prsInScope == true ? (i.type == \"pr\" ? \"[PR] \" : \"[issue] \") : \"\") + \"#\" + i.number + \" \" + i.summary), \"\\n\") + \"\\n\\nneeds-info with reporter activity (\" + string(size(parse(files[\"attention.json\"]).needsInfo)) + \"):\\n\" + join(parse(files[\"attention.json\"]).needsInfo.map(i, \"- \" + (parse(files[\"attention.json\"]).prsInScope == true ? (i.type == \"pr\" ? \"[PR] \" : \"[issue] \") : \"\") + \"#\" + i.number + \" \" + i.summary), \"\\n\")"
+      },
+      "phase": "Request"
+    },
+    {
+      "state": "ListAttention",
+      "event": "listed",
+      "fact": "The check found the three buckets empty.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "listed",
+      "when": "outputs.event == \"listed\" && [\"unlabeled\", \"needsTriage\", \"needsInfo\"].all(k, size(parse(files[\"attention.json\"])[k]) == 0)",
+      "phase": "Request"
+    },
+    {
+      "state": "ListAttention",
+      "event": "revise",
+      "fact": "The check found the attention list failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ListAttention",
+      "phase": "Request"
+    },
+    {
+      "state": "ListAttention",
+      "event": "checkFailed",
+      "fact": "The check found the attention list failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Request"
+    },
+    {
+      "state": "ListAttention",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Request"
+    },
+    {
+      "state": "ListAttention",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Request"
+    },
+    {
+      "state": "PickItem",
+      "event": "chosen",
+      "fact": "The maintainer picked an item of the list.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "ReadItem",
+      "when": "forms.pickItem.status == \"answered\" && (parse(files[\"attention.json\"]).unlabeled + parse(files[\"attention.json\"]).needsTriage + parse(files[\"attention.json\"]).needsInfo).exists(i, (trim(forms.pickItem.value.number) == i.number || trim(forms.pickItem.value.number) == \"#\" + i.number))",
+      "set": {
+        "request": "{\"text\": vars.request.text, \"mode\": \"triage\", \"number\": (parse(files[\"attention.json\"]).unlabeled + parse(files[\"attention.json\"]).needsTriage + parse(files[\"attention.json\"]).needsInfo).filter(i, (trim(forms.pickItem.value.number) == i.number || trim(forms.pickItem.value.number) == \"#\" + i.number))[0].number, \"targetRole\": \"\"}"
+      },
+      "phase": "Request"
+    },
+    {
+      "state": "PickItem",
+      "event": "listed",
+      "fact": "The maintainer declined to pick an item.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "listed",
+      "when": "forms.pickItem.status == \"declined\"",
+      "phase": "Request"
+    },
+    {
+      "state": "ListReady",
+      "event": "listed",
+      "fact": "The check found the ready list complete.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "listed",
+      "when": "outputs.event == \"listed\" && parse(files[\"ready.json\"]).items.all(i, i.number != \"\" && i.type in [\"issue\", \"pr\"] && i.summary != \"\" && !i.summary.contains(\"\\n\") && (i.type == \"issue\" || (parse(files[\"ready.json\"]).prsInScope == true && i.external == true)))",
+      "phase": "Request"
+    },
+    {
+      "state": "ListReady",
+      "event": "revise",
+      "fact": "The check found the ready list failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ListReady",
+      "phase": "Request"
+    },
+    {
+      "state": "ListReady",
+      "event": "checkFailed",
+      "fact": "The check found the ready list failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Request"
+    },
+    {
+      "state": "ListReady",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Request"
+    },
+    {
+      "state": "ListReady",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Request"
+    },
+    {
+      "state": "ReadItem",
+      "event": "itemRead",
+      "fact": "The triage agent's item record passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "CheckRoles",
+      "when": "outputs.event == \"itemRead\" && has(outputs.item.number) && outputs.item.number != \"\" && vars.request.number.contains(outputs.item.number) && has(outputs.item.type) && has(outputs.item.stateRoles) && has(outputs.item.categoryRoles) && has(outputs.item.hasNotes) && has(outputs.item.reporterReplied) && (!outputs.item.reporterReplied || outputs.item.hasNotes) && \"body\" in parse(files[\"item.json\"]) && \"comments\" in parse(files[\"item.json\"]) && \"labels\" in parse(files[\"item.json\"]) && \"author\" in parse(files[\"item.json\"]) && \"createdAt\" in parse(files[\"item.json\"]) && (outputs.item.type != \"pr\" || \"diff\" in parse(files[\"item.json\"])) && outputs.item.stateRoles.all(r, r in constants.itemStateRoles && outputs.item.stateRoles.exists_one(s, s == r)) && constants.itemStateRoles.all(r, (r in outputs.item.stateRoles) == parse(files[\"item.json\"]).labels.exists(l, normalize(l) == normalize(vars.roleLabels[r]))) && constants.itemCategoryRoles.all(r, (r in outputs.item.categoryRoles) == parse(files[\"item.json\"]).labels.exists(l, normalize(l) == normalize(vars.roleLabels[r])))",
+      "phase": "Item"
+    },
+    {
+      "state": "ReadItem",
+      "event": "revise",
+      "fact": "The check found the item record failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ReadItem",
+      "phase": "Item"
+    },
+    {
+      "state": "ReadItem",
+      "event": "checkFailed",
+      "fact": "The check found the item record failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Item"
+    },
+    {
+      "state": "ReadItem",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Item"
+    },
+    {
+      "state": "ReadItem",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Item"
+    },
+    {
+      "state": "CheckRoles",
+      "event": "conflicting",
+      "fact": "The decision read more than one state role on the item.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "ResolveConflict",
+      "when": "size(vars.item.stateRoles) > 1",
+      "phase": "Item"
+    },
+    {
+      "state": "CheckRoles",
+      "event": "unconflicted",
+      "fact": "The decision read at most one state role on the item.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "RouteItem",
+      "when": "true",
+      "set": {
+        "currentRole": "size(vars.item.stateRoles) == 1 ? vars.item.stateRoles[0] : \"unlabeled\""
+      },
+      "phase": "Item"
+    },
+    {
+      "state": "ResolveConflict",
+      "event": "roleNamed",
+      "fact": "The maintainer named the state role that holds.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "RouteItem",
+      "when": "forms.resolveConflict.status == \"answered\" && forms.resolveConflict.value.role in vars.item.stateRoles",
+      "set": {
+        "currentRole": "forms.resolveConflict.value.role"
+      },
+      "phase": "Item"
+    },
+    {
+      "state": "ResolveConflict",
+      "event": "stopped",
+      "fact": "The maintainer declined to say which conflicting state role holds.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "stopped",
+      "when": "forms.resolveConflict.status == \"declined\"",
+      "set": {
+        "status": "\"Declined: which state role holds on #\" + vars.item.number + \" (\" + join(vars.item.stateRoles, \", \") + \")?\""
+      },
+      "phase": "Item"
+    },
+    {
+      "state": "RouteItem",
+      "event": "override",
+      "fact": "The decision read the request as a quick override.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "PlanOverride",
+      "when": "vars.request.mode == \"override\"",
+      "phase": "Item"
+    },
+    {
+      "state": "RouteItem",
+      "event": "triage",
+      "fact": "The decision read the request as a triage request.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "StartTriage",
+      "when": "true",
+      "phase": "Item"
+    },
+    {
+      "state": "StartTriage",
+      "event": "started",
+      "fact": "The check found the item labelled needs-triage.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "EvaluateNotes",
+      "when": "outputs.event == \"started\" && (vars.currentRole == \"unlabeled\" || (vars.currentRole == \"needs-info\" && vars.item.reporterReplied)) && vars.roleLabels[\"needs-triage\"] in outputs.startLabels && !(vars.roleLabels[\"needs-info\"] in outputs.startLabels)",
+      "set": {
+        "currentRole": "\"needs-triage\""
+      },
+      "answer": "states:label:StartTriage",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "StartTriage",
+      "event": "kept",
+      "fact": "The check found the item's role rightly left unchanged.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "EvaluateNotes",
+      "when": "outputs.event == \"kept\" && !(vars.currentRole == \"unlabeled\" || (vars.currentRole == \"needs-info\" && vars.item.reporterReplied))",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "StartTriage",
+      "event": "revise",
+      "fact": "The check found the start of triage failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "StartTriage",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "StartTriage",
+      "event": "checkFailed",
+      "fact": "The check found the start of triage failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "StartTriage",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "StartTriage",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "clock",
+      "measure": {
+        "of": "time since the step started",
+        "threshold": "20 minutes"
+      },
+      "to": "timedOut",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "EvaluateNotes",
+      "event": "notesFound",
+      "fact": "The decision read prior triage notes on the item.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "Resume",
+      "when": "vars.item.hasNotes",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "EvaluateNotes",
+      "event": "noNotes",
+      "fact": "The decision read the item as having no prior triage notes.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "GatherContext",
+      "when": "true",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Resume",
+      "event": "updated",
+      "fact": "The check found the updated picture complete.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "GatherContext",
+      "when": "outputs.event == \"updated\" && hasHeading(files[\"picture.md\"], \"Established\") && hasHeading(files[\"picture.md\"], \"Outstanding questions\")",
+      "set": {
+        "picture": "files[\"picture.md\"]"
+      },
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Resume",
+      "event": "revise",
+      "fact": "The check found the updated picture failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "Resume",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Resume",
+      "event": "checkFailed",
+      "fact": "The check found the updated picture failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Resume",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Resume",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "clock",
+      "measure": {
+        "of": "time since the step started",
+        "threshold": "20 minutes"
+      },
+      "to": "timedOut",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "GatherContext",
+      "event": "gathered",
+      "fact": "The check found the gathered context complete.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "Recommend",
+      "when": "outputs.event == \"gathered\" && files[\"context.json\"].contains(\"\\\"summary\\\"\") && files[\"context.json\"].contains(\"\\\"searched\\\"\") && files[\"context.json\"].contains(\"\\\"implemented\\\"\") && files[\"context.json\"].contains(\"\\\"outOfScope\\\"\") && (!vars.item.hasNotes || files[\"context.json\"].contains(\"\\\"resolvedQuestions\\\"\")) && trim(outputs.searchedPlaces) != \"\" && (outputs.alreadyImplemented == (trim(outputs.implementationPlace) != \"\")) && (!vars.item.hasNotes || trim(files[\"picture.md\"]) != \"\")",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "GatherContext",
+      "event": "revise",
+      "fact": "The check found the gathered context failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "GatherContext",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "GatherContext",
+      "event": "checkFailed",
+      "fact": "The check found the gathered context failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "GatherContext",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "GatherContext",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "clock",
+      "measure": {
+        "of": "time since the step started",
+        "threshold": "30 minutes"
+      },
+      "to": "timedOut",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Recommend",
+      "event": "recommended",
+      "fact": "The check found the recommendation complete.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "Direct",
+      "when": "outputs.event == \"recommended\" && trim(files[\"recommendation.json\"]) != \"\" && trim(outputs.recommendation.reasoning) != \"\" && trim(outputs.recommendation.summary) != \"\" && ((outputs.recommendation.state == \"wontfix\") == (outputs.recommendation.reason != \"\")) && (vars.alreadyImplemented == (outputs.recommendation.reason == \"alreadyImplemented\")) && vars.similarRejections.all(s, s in outputs.recommendation.similar)",
+      "answer": "states:route:alreadyImplemented",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Recommend",
+      "event": "revise",
+      "fact": "The check found the recommendation failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "Recommend",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Recommend",
+      "event": "checkFailed",
+      "fact": "The check found the recommendation failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Recommend",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Recommend",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "clock",
+      "measure": {
+        "of": "time since the step started",
+        "threshold": "20 minutes"
+      },
+      "to": "timedOut",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Direct",
+      "event": "stopped",
+      "fact": "The maintainer declined to give a direction.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "stopped",
+      "when": "forms.direct.status == \"declined\"",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Direct",
+      "event": "verify",
+      "fact": "The maintainer gave a direction that calls for checking the claim.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "VerifyClaim",
+      "when": "forms.direct.status == \"answered\" && (forms.direct.value.state != \"wontfix\" || (has(forms.direct.value.reason) && forms.direct.value.reason != \"\")) && (forms.direct.value.state in [\"ready-for-agent\", \"ready-for-human\"] || (has(forms.direct.value.verify) && forms.direct.value.verify) || (has(forms.direct.value.grill) && forms.direct.value.grill == \"asked\"))",
+      "set": {
+        "outcome": "{\"category\": dyn(forms.direct.value.category), \"state\": dyn(forms.direct.value.state), \"reason\": dyn(forms.direct.value.state == \"wontfix\" ? forms.direct.value.reason : \"\"), \"explanation\": dyn(has(forms.direct.value.explanation) ? forms.direct.value.explanation : \"\"), \"verify\": dyn(has(forms.direct.value.verify) && forms.direct.value.verify), \"grill\": dyn(has(forms.direct.value.grill) ? forms.direct.value.grill : \"unsaid\")}"
+      },
+      "answer": "states:verify:direction",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "Direct",
+      "event": "directed",
+      "fact": "The maintainer gave a direction that needs no check of the claim.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "CheckTransition",
+      "when": "forms.direct.status == \"answered\" && (forms.direct.value.state != \"wontfix\" || (has(forms.direct.value.reason) && forms.direct.value.reason != \"\"))",
+      "set": {
+        "outcome": "{\"category\": dyn(forms.direct.value.category), \"state\": dyn(forms.direct.value.state), \"reason\": dyn(forms.direct.value.state == \"wontfix\" ? forms.direct.value.reason : \"\"), \"explanation\": dyn(has(forms.direct.value.explanation) ? forms.direct.value.explanation : \"\"), \"verify\": dyn(false), \"grill\": dyn(has(forms.direct.value.grill) ? forms.direct.value.grill : \"unsaid\")}"
+      },
+      "answer": "gap:conflict:I54+I56+I57",
+      "phase": "Evaluate"
+    },
+    {
+      "state": "VerifyClaim",
+      "event": "confirmed",
+      "fact": "The check found the claim confirmed.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "CheckFleshing",
+      "when": "outputs.event == \"confirmed\" && outputs.verification.result == \"confirmed\" && trim(outputs.verification.codePath) != \"\" && trim(outputs.verification.report) != \"\" && containsLoose(files[\"verification.json\"], outputs.verification.result)",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "VerifyClaim",
+      "event": "unconfirmed",
+      "fact": "The check found the claim unconfirmed.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "SettleOutcome",
+      "when": "outputs.event == \"unconfirmed\" && outputs.verification.result in [\"failed\", \"insufficientDetail\"] && trim(outputs.verification.report) != \"\" && containsLoose(files[\"verification.json\"], outputs.verification.result)",
+      "answer": "states:outcome:SettleOutcome",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "VerifyClaim",
+      "event": "revise",
+      "fact": "The check found the verification report failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "VerifyClaim",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "VerifyClaim",
+      "event": "checkFailed",
+      "fact": "The check found the verification report failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "VerifyClaim",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "VerifyClaim",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "SettleOutcome",
+      "event": "grillingAsked",
+      "fact": "The maintainer asked for the grilling.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "CheckFleshing",
+      "when": "forms.settleOutcome.status == \"answered\" && forms.settleOutcome.value.grill == \"asked\" && (forms.settleOutcome.value.state != \"wontfix\" || (has(forms.settleOutcome.value.reason) && forms.settleOutcome.value.reason != \"\"))",
+      "set": {
+        "outcome": "{\"category\": dyn(forms.settleOutcome.value.category), \"state\": dyn(forms.settleOutcome.value.state), \"reason\": dyn(forms.settleOutcome.value.state == \"wontfix\" ? forms.settleOutcome.value.reason : \"\"), \"explanation\": dyn(has(forms.settleOutcome.value.explanation) ? forms.settleOutcome.value.explanation : \"\"), \"verify\": dyn(has(vars.outcome.verify) && vars.outcome.verify), \"grill\": dyn(forms.settleOutcome.value.grill), \"writeBrief\": dyn(has(vars.outcome.writeBrief) && vars.outcome.writeBrief)}"
+      },
+      "answer": "states:outcome:SettleOutcome",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "SettleOutcome",
+      "event": "readyDirected",
+      "fact": "The maintainer directed a ready state.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "CheckFleshing",
+      "when": "forms.settleOutcome.status == \"answered\" && forms.settleOutcome.value.state in [\"ready-for-agent\", \"ready-for-human\"]",
+      "set": {
+        "outcome": "{\"category\": dyn(forms.settleOutcome.value.category), \"state\": dyn(forms.settleOutcome.value.state), \"reason\": dyn(\"\"), \"explanation\": dyn(has(forms.settleOutcome.value.explanation) ? forms.settleOutcome.value.explanation : \"\"), \"verify\": dyn(has(vars.outcome.verify) && vars.outcome.verify), \"grill\": dyn(forms.settleOutcome.value.grill), \"writeBrief\": dyn(has(vars.outcome.writeBrief) && vars.outcome.writeBrief)}"
+      },
+      "answer": "states:outcome:SettleOutcome",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "SettleOutcome",
+      "event": "settled",
+      "fact": "The maintainer directed a state outside the ready states.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "CheckTransition",
+      "when": "forms.settleOutcome.status == \"answered\" && (forms.settleOutcome.value.state != \"wontfix\" || (has(forms.settleOutcome.value.reason) && forms.settleOutcome.value.reason != \"\"))",
+      "set": {
+        "outcome": "{\"category\": dyn(forms.settleOutcome.value.category), \"state\": dyn(forms.settleOutcome.value.state), \"reason\": dyn(forms.settleOutcome.value.state == \"wontfix\" ? forms.settleOutcome.value.reason : \"\"), \"explanation\": dyn(has(forms.settleOutcome.value.explanation) ? forms.settleOutcome.value.explanation : \"\"), \"verify\": dyn(has(vars.outcome.verify) && vars.outcome.verify), \"grill\": dyn(forms.settleOutcome.value.grill), \"writeBrief\": dyn(has(vars.outcome.writeBrief) && vars.outcome.writeBrief)}"
+      },
+      "answer": "states:outcome:SettleOutcome",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "SettleOutcome",
+      "event": "stopped",
+      "fact": "The maintainer declined to settle the state.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "stopped",
+      "when": "forms.settleOutcome.status == \"declined\"",
+      "set": {
+        "status": "\"Declined: which state to apply to #\" + vars.item.number + \" after its claim was not confirmed (\" + vars.verification.result + \").\""
+      },
+      "phase": "Substantiate"
+    },
+    {
+      "state": "CheckFleshing",
+      "event": "grillNeeded",
+      "fact": "The decision read the request as due for grilling.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "AskRound",
+      "when": "(has(vars.outcome.grill) && vars.outcome.grill == \"asked\") || (!(has(vars.outcome.grill) && vars.outcome.grill == \"skip\") && vars.needsFleshingOut)",
+      "answer": "states:grill:CheckFleshing",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "CheckFleshing",
+      "event": "settled",
+      "fact": "The decision read that no grilling is due.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "CheckTransition",
+      "when": "true",
+      "answer": "states:grill:CheckFleshing",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AskRound",
+      "event": "asked",
+      "fact": "The check found a round of questions for the maintainer.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "AnswerRound",
+      "when": "outputs.event == \"asked\" && size(outputs.roundQuestions) > 0 && outputs.roundQuestions.all(q, trim(q) != \"\") && trim(files[\"grilling.json\"]) != \"\"",
+      "set": {
+        "changedRepoFiles": "has(vars.changedRepoFiles) ? vars.changedRepoFiles + outputs.roundChangedFiles.filter(f, !(f in vars.changedRepoFiles)) : outputs.roundChangedFiles"
+      },
+      "answer": "cast:who-is-grilled",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AskRound",
+      "event": "settled",
+      "fact": "The check found no question left for the maintainer.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "CheckTransition",
+      "when": "outputs.event == \"settled\" && size(outputs.roundQuestions) == 0 && trim(files[\"grilling.json\"]) != \"\"",
+      "set": {
+        "changedRepoFiles": "has(vars.changedRepoFiles) ? vars.changedRepoFiles + outputs.roundChangedFiles.filter(f, !(f in vars.changedRepoFiles)) : outputs.roundChangedFiles",
+        "outcome": "size(outputs.reporterQuestions) > 0 ? {\"category\": dyn(vars.outcome.category), \"state\": dyn(\"needs-info\"), \"reason\": dyn(\"\"), \"explanation\": dyn(\"\"), \"verify\": dyn(has(vars.outcome.verify) && vars.outcome.verify), \"grill\": dyn(has(vars.outcome.grill) ? vars.outcome.grill : \"unsaid\"), \"writeBrief\": dyn(has(vars.outcome.writeBrief) && vars.outcome.writeBrief)} : dyn(vars.outcome)"
+      },
+      "answer": "cast:who-is-grilled",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AskRound",
+      "event": "revise",
+      "fact": "The check found the grilling record failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "AskRound",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AskRound",
+      "event": "checkFailed",
+      "fact": "The check found the grilling record failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AskRound",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AskRound",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AnswerRound",
+      "event": "answered",
+      "fact": "The maintainer answered the round.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "AskRound",
+      "when": "forms.answerRound.status == \"answered\" && trim(forms.answerRound.value.answers) != \"\"",
+      "set": {
+        "answers": "forms.answerRound.value.answers"
+      },
+      "answer": "cast:who-is-grilled",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "AnswerRound",
+      "event": "grillingStopped",
+      "fact": "The maintainer declined the round of questions.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "ApplyNeedsTriage",
+      "when": "forms.answerRound.status == \"declined\"",
+      "set": {
+        "outcome": "{\"category\": dyn(vars.outcome.category), \"state\": dyn(\"needs-triage\"), \"reason\": dyn(\"\"), \"explanation\": dyn(\"\"), \"verify\": dyn(has(vars.outcome.verify) && vars.outcome.verify), \"grill\": dyn(has(vars.outcome.grill) ? vars.outcome.grill : \"unsaid\"), \"writeBrief\": dyn(has(vars.outcome.writeBrief) && vars.outcome.writeBrief)}"
+      },
+      "answer": "states:decline:AnswerRound",
+      "phase": "Substantiate"
+    },
+    {
+      "state": "PlanOverride",
+      "event": "planned",
+      "fact": "The triage agent's override plan passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ConfirmOverride",
+      "answer": "data:override-category",
+      "when": "outputs.event == \"planned\" && has(outputs.overrideReason) && has(outputs.overrideExplanation) && (!has(vars.item.categoryRoles) || size(vars.item.categoryRoles) != 1 || outputs.overrideCategory == vars.item.categoryRoles[0]) && (vars.request.targetRole == \"wontfix\" ? outputs.overrideReason != \"\" : outputs.overrideReason == \"\")",
+      "set": {
+        "overrideUnusual": "vars.currentRole != vars.request.targetRole && !(vars.request.targetRole in constants.overrideUsualMoves[vars.currentRole])",
+        "overrideComment": "constants.overrideComments[vars.request.targetRole == \"wontfix\" ? outputs.overrideReason : vars.request.targetRole]"
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "PlanOverride",
+      "event": "reasonMissing",
+      "fact": "The check found no wontfix reason in the request.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "AskReason",
+      "when": "outputs.event == \"reasonMissing\" && has(outputs.overrideReason) && has(outputs.overrideExplanation) && vars.request.targetRole == \"wontfix\" && outputs.overrideReason == \"\" && (!has(vars.item.categoryRoles) || size(vars.item.categoryRoles) != 1 || outputs.overrideCategory == vars.item.categoryRoles[0])",
+      "answer": "data:override-wontfix-reason",
+      "set": {
+        "overrideUnusual": "vars.currentRole != vars.request.targetRole && !(vars.request.targetRole in constants.overrideUsualMoves[vars.currentRole])"
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "PlanOverride",
+      "event": "revise",
+      "fact": "The check found the override plan failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "PlanOverride",
+      "phase": "Override"
+    },
+    {
+      "state": "PlanOverride",
+      "event": "checkFailed",
+      "fact": "The check found the override plan failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Override"
+    },
+    {
+      "state": "PlanOverride",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Override"
+    },
+    {
+      "state": "PlanOverride",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "clock",
+      "measure": {
+        "of": "time the agent has run",
+        "threshold": "20 minutes"
+      },
+      "to": "timedOut",
+      "phase": "Override"
+    },
+    {
+      "state": "AskReason",
+      "event": "reasonGiven",
+      "fact": "The maintainer gave the wontfix reason.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "ConfirmOverride",
+      "when": "forms.askReason.status == \"answered\"",
+      "answer": "data:override-wontfix-reason",
+      "set": {
+        "overrideReason": "forms.askReason.value.reason",
+        "overrideExplanation": "has(forms.askReason.value.explanation) ? forms.askReason.value.explanation : \"\"",
+        "overrideComment": "constants.overrideComments[forms.askReason.value.reason]"
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "AskReason",
+      "event": "stopped",
+      "fact": "The maintainer declined to give the wontfix reason.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "stopped",
+      "when": "forms.askReason.status == \"declined\"",
+      "set": {
+        "status": "\"The maintainer declined to say why #\" + vars.item.number + \" goes to wontfix.\""
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "ConfirmOverride",
+      "event": "confirmed",
+      "fact": "The maintainer confirmed the override.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "RouteOutcome",
+      "when": "forms.confirmOverride.status == \"answered\" && forms.confirmOverride.value.decision == \"confirm\" && (vars.request.targetRole != \"ready-for-agent\" || (has(forms.confirmOverride.value.writeBrief) && forms.confirmOverride.value.writeBrief))",
+      "answer": "states:condition:ConfirmOverride",
+      "set": {
+        "outcome": "{\"category\": dyn(forms.confirmOverride.value.category), \"state\": dyn(vars.request.targetRole), \"reason\": dyn(vars.overrideReason), \"explanation\": dyn(vars.overrideExplanation), \"verify\": dyn(false), \"grill\": dyn(\"skip\"), \"writeBrief\": dyn(vars.request.targetRole == \"ready-for-agent\")}"
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "ConfirmOverride",
+      "event": "confirmedWithoutBrief",
+      "fact": "The maintainer confirmed the override without an agent brief.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "ApplyRole",
+      "when": "forms.confirmOverride.status == \"answered\" && forms.confirmOverride.value.decision == \"confirm\" && vars.request.targetRole == \"ready-for-agent\" && has(forms.confirmOverride.value.writeBrief) && !forms.confirmOverride.value.writeBrief",
+      "set": {
+        "outcome": "{\"category\": dyn(forms.confirmOverride.value.category), \"state\": dyn(vars.request.targetRole), \"reason\": dyn(vars.overrideReason), \"explanation\": dyn(vars.overrideExplanation), \"verify\": dyn(false), \"grill\": dyn(\"skip\"), \"writeBrief\": dyn(false)}"
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "ConfirmOverride",
+      "event": "stopped",
+      "fact": "The maintainer refused the override.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "stopped",
+      "when": "forms.confirmOverride.status == \"declined\" || (forms.confirmOverride.status == \"answered\" && forms.confirmOverride.value.decision == \"cancel\")",
+      "set": {
+        "status": "\"The maintainer declined to confirm the override of #\" + vars.item.number + \".\""
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "ApplyRole",
+      "event": "readyForAgent",
+      "fact": "The check found ready-for-agent applied to the item.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "readyForAgent",
+      "when": "outputs.event == \"readyForAgent\" && vars.roleLabels[\"ready-for-agent\"] in outputs.appliedLabels && [\"needs-triage\", \"needs-info\", \"ready-for-human\", \"wontfix\"].all(r, !(vars.roleLabels[r] in outputs.appliedLabels)) && vars.roleLabels[vars.outcome.category] in outputs.appliedLabels && !(vars.roleLabels[vars.outcome.category == \"bug\" ? \"enhancement\" : \"bug\"] in outputs.appliedLabels)",
+      "set": {
+        "currentRole": "\"ready-for-agent\""
+      },
+      "phase": "Override"
+    },
+    {
+      "state": "ApplyRole",
+      "event": "revise",
+      "fact": "The check found the item's labels failing their check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ApplyRole",
+      "phase": "Override"
+    },
+    {
+      "state": "ApplyRole",
+      "event": "checkFailed",
+      "fact": "The check found the item's labels failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Override"
+    },
+    {
+      "state": "ApplyRole",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(handler)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Override"
+    },
+    {
+      "state": "ApplyRole",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "clock",
+      "measure": {
+        "of": "time the agent has run",
+        "threshold": "20 minutes"
+      },
+      "to": "timedOut",
+      "phase": "Override"
+    },
+    {
+      "state": "CheckTransition",
+      "event": "usual",
+      "fact": "The decision read a listed transition.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "RouteOutcome",
+      "when": "vars.currentRole == vars.outcome.state || vars.outcome.state in constants.applyUsualMoves[vars.currentRole]",
+      "answer": "states:condition:CheckTransition",
+      "phase": "Apply"
+    },
+    {
+      "state": "CheckTransition",
+      "event": "unusual",
+      "fact": "The decision read an unlisted transition.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "ApproveTransition",
+      "when": "true",
+      "answer": "states:condition:CheckTransition",
+      "phase": "Apply"
+    },
+    {
+      "state": "ApproveTransition",
+      "event": "proceed",
+      "fact": "The maintainer approved the unusual transition.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "RouteOutcome",
+      "when": "forms.approveTransition.status == \"answered\" && forms.approveTransition.value.decision == \"proceed\"",
+      "phase": "Apply"
+    },
+    {
+      "state": "ApproveTransition",
+      "event": "stopped",
+      "fact": "The maintainer declined to proceed with the unusual transition.",
+      "sender": "maintainer",
+      "observedOn": "actor",
+      "to": "stopped",
+      "when": "forms.approveTransition.status == \"declined\" || (forms.approveTransition.status == \"answered\" && forms.approveTransition.value.decision == \"doNotProceed\")",
+      "set": {
+        "status": "\"The maintainer declined to proceed with the unusual move of \" + vars.item.type + \" #\" + vars.item.number + \" from \" + vars.currentRole + \" to \" + vars.outcome.state + \".\""
+      },
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteOutcome",
+      "event": "agentChosen",
+      "fact": "The decision read ready-for-agent as the state role to apply.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "PostAgentBrief",
+      "when": "vars.outcome.state == \"ready-for-agent\"",
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteOutcome",
+      "event": "humanChosen",
+      "fact": "The decision read ready-for-human as the state role to apply.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "PostHumanBrief",
+      "when": "vars.outcome.state == \"ready-for-human\"",
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteOutcome",
+      "event": "infoChosen",
+      "fact": "The decision read needs-info as the state role to apply.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "PostTriageNotes",
+      "when": "vars.outcome.state == \"needs-info\"",
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteOutcome",
+      "event": "closureChosen",
+      "fact": "The decision read wontfix as the state role to apply.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "RouteWontfix",
+      "when": "vars.outcome.state == \"wontfix\"",
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteOutcome",
+      "event": "triageChosen",
+      "fact": "The decision read needs-triage as the state role to apply.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "ApplyNeedsTriage",
+      "when": "true",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostAgentBrief",
+      "event": "readyForAgent",
+      "fact": "The triage agent's posted agent brief passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "readyForAgent",
+      "when": "outputs.event == \"readyForAgent\" && files[\"agent-brief.md\"].startsWith(params.disclaimer) && size(trim(files[\"agent-brief.md\"])) > size(params.disclaimer) && has(outputs.commentRef) && outputs.commentRef != \"\" && has(outputs.appliedStateRoles) && outputs.appliedStateRoles == [\"ready-for-agent\"] && has(outputs.appliedCategoryRoles) && outputs.appliedCategoryRoles == [vars.outcome.category]",
+      "set": {
+        "currentRole": "\"ready-for-agent\""
+      },
+      "phase": "Apply"
+    },
+    {
+      "state": "PostAgentBrief",
+      "event": "revise",
+      "fact": "The check found the agent brief failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "PostAgentBrief",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostAgentBrief",
+      "event": "checkFailed",
+      "fact": "The check found the agent brief failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostAgentBrief",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(check)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostAgentBrief",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostHumanBrief",
+      "event": "readyForHuman",
+      "fact": "The triage agent's posted human brief passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "readyForHuman",
+      "when": "outputs.event == \"readyForHuman\" && files[\"human-brief.md\"].startsWith(params.disclaimer) && trim(outputs.whyNotDelegable) != \"\" && containsLoose(files[\"human-brief.md\"], outputs.whyNotDelegable) && has(outputs.commentRef) && outputs.commentRef != \"\" && has(outputs.appliedStateRoles) && outputs.appliedStateRoles == [\"ready-for-human\"] && has(outputs.appliedCategoryRoles) && outputs.appliedCategoryRoles == [vars.outcome.category]",
+      "set": {
+        "currentRole": "\"ready-for-human\""
+      },
+      "phase": "Apply"
+    },
+    {
+      "state": "PostHumanBrief",
+      "event": "revise",
+      "fact": "The check found the human brief failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "PostHumanBrief",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostHumanBrief",
+      "event": "checkFailed",
+      "fact": "The check found the human brief failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostHumanBrief",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(check)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostHumanBrief",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostTriageNotes",
+      "event": "needsInfo",
+      "fact": "The triage agent's posted triage notes passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "needsInfo",
+      "when": "outputs.event == \"needsInfo\" && files[\"triage-notes.md\"].startsWith(params.disclaimer) && hasHeading(files[\"triage-notes.md\"], \"Triage Notes\") && containsLoose(files[\"triage-notes.md\"], \"What we've established so far\") && containsLoose(files[\"triage-notes.md\"], \"What we still need from you\") && size(outputs.questions) > 0 && outputs.questions.all(q, trim(q) != \"\" && containsLoose(files[\"triage-notes.md\"], q)) && has(outputs.commentRef) && outputs.commentRef != \"\" && has(outputs.appliedStateRoles) && outputs.appliedStateRoles == [\"needs-info\"] && has(outputs.appliedCategoryRoles) && outputs.appliedCategoryRoles == [vars.outcome.category]",
+      "set": {
+        "currentRole": "\"needs-info\""
+      },
+      "phase": "Apply"
+    },
+    {
+      "state": "PostTriageNotes",
+      "event": "revise",
+      "fact": "The check found the triage notes failing their check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "PostTriageNotes",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostTriageNotes",
+      "event": "checkFailed",
+      "fact": "The check found the triage notes failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostTriageNotes",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(check)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Apply"
+    },
+    {
+      "state": "PostTriageNotes",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteWontfix",
+      "event": "builtFound",
+      "fact": "The decision read that the change already exists.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "PointToExisting",
+      "when": "has(vars.outcome.reason) && vars.outcome.reason == \"alreadyImplemented\"",
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteWontfix",
+      "event": "bugRejected",
+      "fact": "The decision read a rejected bug.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "RejectBug",
+      "when": "vars.outcome.category == \"bug\"",
+      "phase": "Apply"
+    },
+    {
+      "state": "RouteWontfix",
+      "event": "enhancementRejected",
+      "fact": "The decision read a rejected enhancement.",
+      "sender": "(decision)",
+      "observedOn": "entity",
+      "to": "RejectEnhancement",
+      "when": "true",
+      "phase": "Apply"
+    },
+    {
+      "state": "PointToExisting",
+      "event": "wontfix",
+      "fact": "The triage agent's closing comment on the built change passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "wontfix",
+      "when": "outputs.event == \"wontfix\" && \"wontfix-comment.md\" in files && files[\"wontfix-comment.md\"].startsWith(params.disclaimer) && trim(outputs.implementationLocation) != \"\" && files[\"wontfix-comment.md\"].contains(outputs.implementationLocation) && has(outputs.commentRef) && outputs.commentRef != \"\" && has(outputs.appliedStateRoles) && outputs.appliedStateRoles == [\"wontfix\"] && has(outputs.appliedCategoryRoles) && outputs.appliedCategoryRoles == [vars.outcome.category] && has(outputs.itemClosed) && outputs.itemClosed",
+      "set": {
+        "currentRole": "\"wontfix\""
+      },
+      "phase": "Apply"
+    },
+    {
+      "state": "PointToExisting",
+      "event": "revise",
+      "fact": "The check found the closing comment failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "PointToExisting",
+      "phase": "Apply"
+    },
+    {
+      "state": "PointToExisting",
+      "event": "checkFailed",
+      "fact": "The check found the closing comment failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Apply"
+    },
+    {
+      "state": "PointToExisting",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(check)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Apply"
+    },
+    {
+      "state": "PointToExisting",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectBug",
+      "event": "wontfix",
+      "fact": "The triage agent's closing comment on the rejected bug passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "wontfix",
+      "when": "outputs.event == \"wontfix\" && \"wontfix-comment.md\" in files && files[\"wontfix-comment.md\"].startsWith(params.disclaimer) && size(trim(files[\"wontfix-comment.md\"])) > size(params.disclaimer) && has(outputs.commentRef) && outputs.commentRef != \"\" && has(outputs.appliedStateRoles) && outputs.appliedStateRoles == [\"wontfix\"] && has(outputs.appliedCategoryRoles) && outputs.appliedCategoryRoles == [vars.outcome.category] && has(outputs.itemClosed) && outputs.itemClosed",
+      "set": {
+        "currentRole": "\"wontfix\""
+      },
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectBug",
+      "event": "revise",
+      "fact": "The check found the closing comment failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "RejectBug",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectBug",
+      "event": "checkFailed",
+      "fact": "The check found the closing comment failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectBug",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(check)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectBug",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectEnhancement",
+      "event": "wontfix",
+      "fact": "The triage agent's recorded rejection passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "wontfix",
+      "when": "outputs.event == \"wontfix\" && outputs.outOfScopeFile.startsWith(\".out-of-scope/\") && outputs.outOfScopeFile.endsWith(\".md\") && \"wontfix-comment.md\" in files && files[\"wontfix-comment.md\"].startsWith(params.disclaimer) && files[\"wontfix-comment.md\"].contains(outputs.outOfScopeFile) && has(outputs.commentRef) && outputs.commentRef != \"\" && has(outputs.appliedStateRoles) && outputs.appliedStateRoles == [\"wontfix\"] && has(outputs.appliedCategoryRoles) && outputs.appliedCategoryRoles == [vars.outcome.category] && has(outputs.itemClosed) && outputs.itemClosed",
+      "set": {
+        "currentRole": "\"wontfix\"",
+        "changedRepoFiles": "(has(vars.changedRepoFiles) ? vars.changedRepoFiles : []) + [outputs.outOfScopeFile]"
+      },
+      "answer": "outside:repo-writes",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectEnhancement",
+      "event": "revise",
+      "fact": "The check found the recorded rejection failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "RejectEnhancement",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectEnhancement",
+      "event": "checkFailed",
+      "fact": "The check found the recorded rejection failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectEnhancement",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(check)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Apply"
+    },
+    {
+      "state": "RejectEnhancement",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Apply"
+    },
+    {
+      "state": "ApplyNeedsTriage",
+      "event": "needsTriage",
+      "fact": "The triage agent's applied needs-triage role passed the check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "needsTriage",
+      "when": "outputs.event == \"needsTriage\" && has(outputs.appliedStateRoles) && outputs.appliedStateRoles == [\"needs-triage\"] && has(outputs.appliedCategoryRoles) && outputs.appliedCategoryRoles == [vars.outcome.category] && (outputs.commented ? (\"progress-comment.md\" in files && files[\"progress-comment.md\"].startsWith(params.disclaimer) && has(outputs.commentRef) && outputs.commentRef != \"\") : !(\"grilling.json\" in files))",
+      "set": {
+        "currentRole": "\"needs-triage\""
+      },
+      "answer": "states:decline:AnswerRound",
+      "phase": "Apply"
+    },
+    {
+      "state": "ApplyNeedsTriage",
+      "event": "revise",
+      "fact": "The check found the needs-triage step failing its check.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "ApplyNeedsTriage",
+      "phase": "Apply"
+    },
+    {
+      "state": "ApplyNeedsTriage",
+      "event": "checkFailed",
+      "fact": "The check found the needs-triage step failing a third time.",
+      "sender": "(check)",
+      "observedOn": "entity",
+      "to": "checkFailed",
+      "answer": "states:bound:checks",
+      "phase": "Apply"
+    },
+    {
+      "state": "ApplyNeedsTriage",
+      "event": "failed",
+      "fact": "The work failed.",
+      "sender": "(check)",
+      "observedOn": "system",
+      "to": "failed",
+      "phase": "Apply"
+    },
+    {
+      "state": "ApplyNeedsTriage",
+      "event": "timedOut",
+      "fact": "The work ran out of time.",
+      "sender": "(clock)",
+      "observedOn": "system",
+      "to": "timedOut",
+      "phase": "Apply"
+    }
+  ]
+}

@@ -36,7 +36,8 @@ if ls "$work"/processes/*/process.fsm.json >/dev/null 2>&1; then
 fi
 # 3. static layers, data flow, smoke paths (only on a library that validates)
 if ! grep -q . "$H"; then
-  FSM_CLI="$cli" SKILL_DIR="$skill" ENGINE_CACHE="$work/.home/_cli" node "$here/static.mjs" "$work" --out "$logs" > "$logs/static.txt" 2>&1
+  FSM_CLI="$cli" SKILL_DIR="$skill" ENGINE_CACHE="$work/.home/_cli" node "$here/static.mjs" "$work" --out "$logs" > "$logs/static.txt" 2>&1 \
+    || hard "the static check (static.mjs) crashed: $(grep -m1 -E 'Error' "$logs/static.txt") (logs/check/static.txt): a fault of the check, reported so no run passes without it"
   grep -E '^(ROUTE|RULE|FLOW|STATIC)' "$logs/static.txt" | head -40 | while IFS= read -r l; do adv "$(echo "$l" | awk '{print $1"/"$2}')" "$l"; done
   grep -vE '^(ROUTE|RULE|FLOW|STATIC)' "$logs/static.txt" | while IFS= read -r l; do say "$l"; done
   # 4. the generated smoke paths, scripted stand-ins (CHECK_LAYERS=0: the layers ran above)

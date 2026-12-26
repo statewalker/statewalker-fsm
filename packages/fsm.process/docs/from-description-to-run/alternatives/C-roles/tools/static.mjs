@@ -78,7 +78,7 @@ const routes = routesOf(work, loaded, { replay: false });
 for (const f of routes.findings) findings.push(f);
 lines.push(`routes: ${routes.findings.length ? `${routes.findings.length} finding(s)` : "ok"} (${Object.entries(routes.processes).map(([n, o]) => `${n} ${o.reachablePairs} pairs, ${o.cover.length} covering routes`).join("; ")})`);
 const cases = casesOf(work, loaded, routes);
-for (const [pname, { chart }] of Object.entries(lib)) {
+for (const [pname, { chart }] of Object.entries(loaded.lib)) {
   const w = (st) => { for (const c of st.states ?? []) w(c);
     for (const hc of [...(handCases[st.key] ?? []), ...(handCases[`${pname}/${st.key}`] ?? [])]) {
       if (!hc?.expect || !hc.forms) continue;

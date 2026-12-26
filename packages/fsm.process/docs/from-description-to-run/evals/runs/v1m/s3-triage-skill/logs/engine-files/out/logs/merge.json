@@ -1,0 +1,98 @@
+{
+  "seams": [
+    {
+      "kind": "stageFlat",
+      "phase": "Evaluate",
+      "detail": "the source's stage \"Gather context\" maps to Resume, GatherContext, which share picture.md and no composite of the phase groups alone: make the stage a composite declaring them in its cells, with a description, an outcome and the outputs its leaves write"
+    },
+    {
+      "kind": "stageFlat",
+      "phase": "Evaluate",
+      "detail": "the source's stage \"Recommend\" maps to Recommend, Direct, which share recommendation.json and no composite of the phase groups alone: make the stage a composite declaring them in its cells, with a description, an outcome and the outputs its leaves write"
+    },
+    {
+      "kind": "stageFlat",
+      "phase": "Substantiate",
+      "detail": "the source's stage \"Grill (if needed)\" maps to CheckFleshing, AskRound, AnswerRound, which share grilling.json, answers and no composite of the phase groups alone: make the stage a composite declaring them in its cells, with a description, an outcome and the outputs its leaves write"
+    }
+  ],
+  "stateToPhase": {
+    "Request": "Request",
+    "CheckMapping": "Request",
+    "Interpret": "Request",
+    "Rephrase": "Request",
+    "ShowAttention": "Request",
+    "ListAttention": "Request",
+    "PickItem": "Request",
+    "ListReady": "Request",
+    "Item": "Item",
+    "ReadItem": "Item",
+    "CheckRoles": "Item",
+    "ResolveConflict": "Item",
+    "RouteItem": "Item",
+    "Evaluate": "Evaluate",
+    "StartTriage": "Evaluate",
+    "EvaluateNotes": "Evaluate",
+    "Resume": "Evaluate",
+    "GatherContext": "Evaluate",
+    "Recommend": "Evaluate",
+    "Direct": "Evaluate",
+    "Substantiate": "Substantiate",
+    "VerifyClaim": "Substantiate",
+    "SettleOutcome": "Substantiate",
+    "CheckFleshing": "Substantiate",
+    "AskRound": "Substantiate",
+    "AnswerRound": "Substantiate",
+    "Override": "Override",
+    "PlanOverride": "Override",
+    "AskReason": "Override",
+    "ConfirmOverride": "Override",
+    "ApplyRole": "Override",
+    "Apply": "Apply",
+    "CheckTransition": "Apply",
+    "ApproveTransition": "Apply",
+    "RouteOutcome": "Apply",
+    "PostAgentBrief": "Apply",
+    "PostHumanBrief": "Apply",
+    "PostTriageNotes": "Apply",
+    "RouteWontfix": "Apply",
+    "PointToExisting": "Apply",
+    "RejectBug": "Apply",
+    "RejectEnhancement": "Apply",
+    "ApplyNeedsTriage": "Apply"
+  },
+  "notes": {
+    "Request": "- The plan's stage \"Show what needs attention\" is the composite `ShowAttention` (ListAttention, PickItem), holding `attention.json` and `attentionList` in its cells.\n- The parameters `requestText`, `repository`, `issueTracker` and `trackerConfigPath` are declared as inputs on the composites only (`Request`, `ShowAttention`), and their leaves inherit them. Other phases read the last three too, so redeclaring them on leaves counts them as cells crossing `Request` and `validate --strict` warns D5.\n- D5 margin on `Request`: `request`, `roleLabels` (the plan's outputs) and `status` (also written by other phases) still cross it, against `rephrased` inside. A stand-in with those three passes `validate --strict`; a fourth crossing cell would warn again.\n- The plan's Request outputs lack `message`, which the `setupMissing` end requires (it tells the user to run `/setup-matt-pocock-skills`): Request declares and writes it, not required.\n- The plan's Request outputs lack `status`, which the `stopped` end requires (it names the declined question): Request declares and writes it, not required.\n- `attention.json` and `ready.json` are declared as optional outputs of Request (`attention.json` of ShowAttention too): they are how the shown list reaches the caller on the `listed` exit, which the plan's outputs do not name.\n",
+    "Item": "- D5 on `Triage/Item` is NOT fixed by this fragment and cannot be fixed inside it: the plan makes Item one composite, but every cell its states share (`item`, `currentRole`, `request`) is also used by other phases, so it has no private shared data. In a scratch simulation, nesting its states added a second D5, declaring `cells` on Item changed nothing, and the warning cleared only with invented local variables (not done). Merge has to ungroup: put ReadItem, CheckRoles, ResolveConflict and RouteItem directly in the root in place of Item (Request `chosen` → ReadItem; ReadItem `itemRead` → CheckRoles, `revise` → ReadItem; CheckRoles `conflicting` → ResolveConflict, `unconflicted` → RouteItem; ResolveConflict `roleNamed` → RouteItem, `stopped` → the `stopped` end; RouteItem `override` → Override's first state, `triage` → Evaluate; ReadItem `checkFailed`, `failed`, `timedOut` as Item's exits went), and move the constants `itemStateRoles`, `itemCategoryRoles` to the root.\n- `status` is not among Item's planned outputs, but the plan says a `stopped` exit writes it: ResolveConflict's decline sets it and Item declares it as an optional output.\n- The plan gives no exit for a number that resolves to no issue or PR (or a tracker that cannot be read): ReadItem writes nothing and the run ends on `checkFailed` or `failed`.\n- After a settled conflict `item.stateRoles` still lists every state label read (`currentRole` holds the one that stands): Override and Apply must remove all the other state labels, not just one.\n",
+    "Evaluate": "- The plan's stages \"Gather context\" and \"Recommend\" (shares picture.md, recommendation.json) are not composites: as composites each was warned D5 by `validate --strict` (1 and 2 cells shared inside, far more crossing). Their states sit directly in Evaluate, whose cells hold picture.md, recommendation.json and recommendation; keys, routes and data are unchanged.\n- GatherContext's success rule also tests picture.md when the item has prior triage notes: an optional input alone does not count as a use of the cell (D2). Resume's rule already guarantees the file.\n- picture.md is a cell of Evaluate and also handed up (Evaluate's outputs): Substantiate reads it.\n- EvaluateNotes is the decision between Resume and GatherContext on `item.hasNotes`: StartTriage's `started` event cannot also choose.\n- `disclaimer` is a planned input of the phase, but no state here posts a comment, so none declares it.\n- The updated picture is shown to the maintainer in the Direct form, the phase's first question to them.\n- `outcome` carries no `writeBrief` on this route (the contract gives it to an override only): Apply must not require it.\n- The merged root must declare item, currentRole, roleLabels and item.json (written by Item): the D1 and D3 lines `validate --strict` gives in the phase's harness come from the harness's bare root.\n",
+    "Substantiate": "- The plan's stage \"Grill (if needed)\" lists shares (`grilling.json`, `answers`), but it is not a composite: a group around CheckFleshing, AskRound and AnswerRound reads most of the record from outside (D5). Its states sit directly in Substantiate, which declares `grilling.json`, `answers` and `roundQuestions` in its cells.\n- `needsFleshingOut` is its own variable (read only by CheckFleshing), apart from `verification` (result, report, codePath). Both are written beside `verification.json`.\n- The plan's outputs of Substantiate are only `outcome`, but its seams need `changedRepoFiles` and `status`, and the files `verification.json` and `grilling.json`: the composite declares them as optional outputs.\n- \"Report what happened\" has no state of its own for a confirmed claim that needs no grilling: that route asks the maintainer nothing, so the report reaches them only as `verification.json` and the variable `verification` (the forms of SettleOutcome and AnswerRound show it on the other routes).\n- `issueTracker` is not an input of Substantiate: VerifyClaim checks a PR out in a scratch copy of the checkout, or applies the diff held in `item.json`.\n- `validate --strict` on the harness still reports D1 and D3 on `SubstantiateAlone`: the harness's root declares no cells and nothing in it writes `item.json`, which the Item phase writes.\n",
+    "Override": "- Outputs: the contract lists only `outcome`; the phase also writes `currentRole` (the `drives` seam), `status` (the `stopped` end requires it) and `override.json` (the `confirmed` seam).\n- `override.json` is composed by a `write` when ConfirmOverride is entered (it is data only), not by the PlanOverride agent; one state uses it, so it is not in the composite's `cells` although the stage `shares` it (strict D2).\n- `override.json` holds `proposedCategory`; Apply must take the confirmed category from `outcome.category`. It names the comment in a few words: Apply's steps draft and check the text after the confirmation.\n- `disclaimer` is a contract input that no state here reads: the phase posts no comment.\n- `trackerConfigPath` is not a contract input; ApplyRole declares this plan parameter to find the tracker config.\n- Lifecycle `TriageRole` lists only needs-triage → ready-for-agent for Override, but an override moves to ready-for-agent from any role (an unlisted move is flagged in the confirmation).\n- On the override route `context.json` is absent: for `alreadyImplemented`, Apply's PointToExisting has only `outcome.explanation` (possibly empty) and must find the code itself.\n- Strict D1 in the harness alone: the merged root should declare `request`, `item`, `currentRole` and `roleLabels` as shared cells.\n",
+    "Apply": "- The plan gives Apply no outputs, but its seams have Apply write `currentRole`, `changedRepoFiles` and `status`: they are declared as optional outputs of Apply, with the comment files (the run's results).\n- `changedRepoFiles` (array of strings) is appended to by RejectEnhancement; Substantiate must declare it with the same schema, and the root hands it through.\n- ApplyNeedsTriage cannot see which event entered it, so it requires a progress comment whenever `grilling.json` exists (also a needs-triage outcome after a finished grilling); Substantiate must write that file only once grilling started.\n- The contract does not give `override.json` a shape: the comment it confirms must already pass Apply's checks (disclaimer first; needs-info in the template with a question; ready-for-human saying why it can't be delegated).\n- Alone, the strict validator reports D1 (`currentRole`, `item`, `outcome`, `roleLabels` belong in the merged root's cells) and D3 (`grilling.json`, written by Substantiate).\n- Neither stage shares a file of its own, so neither is a composite.\n"
+  },
+  "phases": [
+    {
+      "id": "Request",
+      "round": 3
+    },
+    {
+      "id": "Item",
+      "round": 3
+    },
+    {
+      "id": "Evaluate",
+      "round": 3
+    },
+    {
+      "id": "Substantiate",
+      "round": 3
+    },
+    {
+      "id": "Override",
+      "round": 3
+    },
+    {
+      "id": "Apply",
+      "round": 3
+    }
+  ]
+}
