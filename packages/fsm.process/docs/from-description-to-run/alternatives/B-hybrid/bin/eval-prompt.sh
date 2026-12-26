@@ -3,7 +3,7 @@
 # staged by run.sh, with a note on what the hybrid's work folder holds. Prints the prompt's path.
 tag=$1; sc=$2; X=$3; mkdir -p "$X"
 B=$(cd "$(dirname "$0")/.." && pwd); E=$(cd "$B/../../evals" && pwd); o=$X/eval-prompt-$tag-$sc.md
-REPO=$(cd "$B/../../../../../.." \&\& pwd)
+REPO=$(cd "$B/../../../../../.." && pwd)
 sed -e "s#/home/user/statewalker-fsm#$REPO#g; s#{{SCENARIO}}#$sc#g; s#{{ITERATION}}#$tag#g; s#{{SCRATCH}}#$X/$tag#g" $E/evaluator-prompt.md > $o
 cat >> $o <<'NOTE'
 
