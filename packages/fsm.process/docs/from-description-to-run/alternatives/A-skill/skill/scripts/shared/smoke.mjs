@@ -7,13 +7,15 @@
 // files its rules read; a spawn's children walked the same way to the end its join needs. Where schema-minimal values
 // fail (a cross-field rule: a list sized as an input, items matching it), the library's own samples follow, in file
 // order: its stand-in rows for the state, filled from the route's inputs as lib/standins.ts fills them (their files
-// too), and its hand paths' answers for a form; generated (gen-*) rows and paths are never samples. Only when none of
+// too), then processes/cases.json's rows for the leaf (their outputs and files), and its hand paths' answers for a form;
+// generated rows and paths (a gen-* file still marked and unchanged) are never samples. Only when none of
 // these takes the event, a best-effort attempt builds outputs (or a form's answer) from the rule (`constructed`). The answers go to a path file
 // and the outputs to stand-in rows (scripted/standins.json, played by lib/standins.ts), written into a copy of the work
 // folder (<work>/.home/_smoke), where check.sh runs that one path once. A leaf whose events come from trigger code has no
 // table to solve: the smoke run is then not generated, and says where.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { processGraph } from "./witness.mjs";
@@ -25,7 +27,42 @@ const SEND_BACK = new Set(["revise", "reask"]);
 const LIT = String.raw`("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)`;
 const CAP = 600;
 const GEN = "gen-"; // generated path files (--paths): paths/gen-<end>[-<n>].json
-const isGeneratedRow = (r) => typeof r?.when?.path?.matches === "string" && r.when.path.matches.startsWith(`^(${GEN}`);
+// A generated path file carries `"generated": true` and `"hash"`, the sha256 of what was written without those two
+// keys. Only a gen-* file still marked and unchanged since is generated (replaced on the next run, never a sample); a
+// gen-* file without the mark, or edited since, is a hand path a session took over: kept, its name never reused.
+const pathHash = (file) => createHash("sha256").update(JSON.stringify(file)).digest("hex");
+/** Whether a parsed path file is a generated one as written (marked, its content matching its hash). */
+export function isGeneratedPathFile(p) {
+  if (!p || typeof p !== "object" || p.generated !== true || typeof p.hash !== "string") return false;
+  const { generated, hash, ...rest } = p;
+  return pathHash(rest) === hash;
+}
+/** The path files of `pdir` by kind: `generated` (gen-* names still generated), `hand` (every other name). */
+export function pathKinds(pdir) {
+  const generated = new Set();
+  const hand = new Set();
+  if (pdir && existsSync(pdir))
+    for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json"))) {
+      const name = f.slice(0, -5);
+      let gen = false;
+      if (f.startsWith(GEN))
+        try {
+          gen = isGeneratedPathFile(JSON.parse(readFileSync(join(pdir, f), "utf8")));
+        } catch {}
+      (gen ? generated : hand).add(name);
+    }
+  return { generated, hand };
+}
+/** The path names a stand-in row's gate names (`^(a|b)$`), undefined when it is no gen-* gate. */
+const gateNames = (r) => {
+  const m = typeof r?.when?.path?.matches === "string" ? /^\^\((gen-[^()]*)\)\$$/.exec(r.when.path.matches) : undefined;
+  return m ? m[1].split("|") : undefined;
+};
+/** A generated stand-in row: gated to gen-* paths only, none of them a hand path (`hand`: the names a session took over). */
+const isGeneratedRow = (r, hand = new Set()) => {
+  const names = gateNames(r);
+  return !!names && !names.some((n) => hand.has(n));
+};
 const BRANCH = 10; // inputs tried a step before the search backtracks past it
 const BUDGET = 4000; // steps of one search
 
@@ -298,16 +335,43 @@ function fileContent(text, path) {
 function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBudget = BUDGET, force = {} } = {}) {
   // the library's own samples come first: its stand-in rows' outputs and its paths' answers (schema-valid, authored)
   const standins = {};
+  const caseOutputs = {};
   const pathAnswers = {};
   if (work) {
+    const pdir = join(work, "paths");
+    const kinds = pathKinds(pdir);
     for (const proc of Object.keys(loaded.lib)) {
       const f = join(work, "processes", proc, "scripted", "standins.json");
-      // generated rows (--paths: gated to a gen-* path) are no samples: the generated paths stay reproducible
-      if (existsSync(f)) try { standins[proc] = Object.fromEntries(Object.entries(JSON.parse(readFileSync(f, "utf8"))).map(([k, rs]) => [k, (Array.isArray(rs) ? rs : []).filter((r) => !isGeneratedRow(r))])); } catch {}
+      // generated rows (--paths: gated to generated gen-* paths) are no samples: the generated paths stay reproducible
+      if (existsSync(f)) try { standins[proc] = Object.fromEntries(Object.entries(JSON.parse(readFileSync(f, "utf8"))).map(([k, rs]) => [k, (Array.isArray(rs) ? rs : []).filter((r) => !isGeneratedRow(r, kinds.hand))])); } catch {}
     }
-    const pdir = join(work, "paths");
+    // processes/cases.json's rows: an agent leaf's outputs (a row's `outputs`, else its `vars` the leaf declares as
+    // outputs) and files are samples after the stand-in rows, keyed "<Leaf>" or "<Process>/<Leaf>"
+    const cf = join(work, "processes", "cases.json");
+    let cases = {};
+    if (existsSync(cf)) try { cases = JSON.parse(readFileSync(cf, "utf8")) ?? {}; } catch {}
+    for (const [k, rows] of Object.entries(cases)) {
+      if (k === "_params" || !Array.isArray(rows)) continue;
+      const [proc, leaf] = k.includes("/") ? k.split("/") : [undefined, k];
+      for (const pn of proc ? [proc] : Object.keys(loaded.lib)) {
+        const p = loaded.lib[pn];
+        if (!p?.prompts.includes(leaf)) continue;
+        let st;
+        const find = (s) => {
+          if (s.key === leaf) st ??= s;
+          for (const c of s.states ?? []) find(c);
+        };
+        find(p.chart);
+        const names = new Set((st?.outputs?.variables ?? []).map((v) => v.name));
+        for (const r of rows) {
+          const o = r?.outputs && typeof r.outputs === "object" ? r.outputs : Object.fromEntries(Object.entries(r?.vars ?? {}).filter(([n]) => names.has(n)));
+          if (!Object.keys(o).length && !r?.files) continue;
+          ((caseOutputs[pn] ??= {})[leaf] ??= []).push({ outputs: o, ...(r.files ? { files: r.files } : {}) });
+        }
+      }
+    }
     if (existsSync(pdir))
-      for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !x.startsWith(GEN)).sort())
+      for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !kinds.generated.has(x.slice(0, -5))).sort())
         try {
           for (const a of JSON.parse(readFileSync(join(pdir, f), "utf8")).answers ?? []) if (a.value !== undefined) (pathAnswers[a.request] ??= []).push(a.value);
         } catch {}
@@ -613,7 +677,8 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
         // the route leaves (a row's {{inputs.questions.0}} is this run's first question), its files with them
         const scope = { inputs: { ...data.vars }, reason: state.reason, visit: visits[key], ask: [] };
         const samples = [];
-        for (const r of standins[proc]?.[key] ?? []) {
+        // then processes/cases.json's rows for the leaf (their outputs, after the stand-in rows)
+        for (const r of [...(standins[proc]?.[key] ?? []), ...(caseOutputs[proc]?.[key] ?? [])]) {
           if (!r?.outputs || r.fail) continue;
           const o = fillTemplate(r.outputs, scope);
           if (r.files) Object.defineProperty(o, FILES, { value: Object.fromEntries(Object.entries(r.files).map(([p, t]) => [p.replace(/^\/+/, ""), String(fillTemplate(t, scope))])) });
@@ -866,9 +931,12 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
 }
 
 /** The start parameters the library itself gives a process, in file order: fixtures/smoke-params.json's `params`
- * (a root's), processes/cases.json's `_params.<process>`, then each hand path's `params` (gen-* paths are no samples).
- * Each: { params, from, expect?, route? } (`route`: the hand path's `Leaf:event` steps, when it gives them). */
-export function libraryParams(work, proc, { root = true, hand = true } = {}) {
+ * (a root's), processes/cases.json's `_params.<process>`, then (`hand`) each hand path's `params` (generated paths are
+ * no samples) and, given `lib` (the loaded library), the parameters cases.json's rows set in their `vars`.
+ * Each: { params, from, sample?, expect?, route? } (`route`: the hand path's `Leaf:event` steps, when it gives them;
+ * `sample`: a hand path's or a case row's, tried after the bases). */
+const hasLeaf = (chart, key) => !!chart && (chart.key === key || (chart.states ?? []).some((c) => hasLeaf(c, key)));
+export function libraryParams(work, proc, { root = true, hand = true, lib } = {}) {
   const out = [];
   const seen = new Set();
   const add = (params, from, extra = {}) => {
@@ -892,12 +960,29 @@ export function libraryParams(work, proc, { root = true, hand = true } = {}) {
     if (j && (!j.process || j.process === proc)) add(j.params ?? (j.expect || j.process ? undefined : j), "fixtures/smoke-params.json", { expect: j.expect });
   }
   const cf = join(work, "processes", "cases.json");
-  if (existsSync(cf)) add(read(cf)?._params?.[proc], "processes/cases.json _params");
+  const cases = existsSync(cf) ? read(cf) : undefined;
+  add(cases?._params?.[proc], "processes/cases.json _params");
+  if (!hand) return out;
   const pdir = join(work, "paths");
-  if (hand && existsSync(pdir))
-    for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !x.startsWith(GEN) && !x.endsWith(".params.json")).sort()) {
+  const { generated } = pathKinds(pdir);
+  if (existsSync(pdir))
+    for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !generated.has(x.slice(0, -5)) && !x.endsWith(".params.json")).sort()) {
       const p = read(join(pdir, f));
-      if (p?.process === proc) add(p.params, `paths/${f}`, { expect: p.expect, route: Array.isArray(p.route) ? p.route : undefined });
+      if (p?.process === proc) add(p.params, `paths/${f}`, { sample: true, expect: p.expect, route: Array.isArray(p.route) ? p.route : undefined });
+    }
+  // then processes/cases.json's rows: the vars a row sets that name the process's start parameters, a sample whose
+  // route is the row's leaf and event (keyed "<Leaf>", or "<Process>/<Leaf>" for this process only)
+  const names = new Set(Object.keys(lib?.[proc]?.manifest.parameters?.properties ?? {}));
+  if (cases && typeof cases === "object" && names.size)
+    for (const [k, rows] of Object.entries(cases)) {
+      if (k === "_params" || !Array.isArray(rows)) continue;
+      if (k.includes("/") && k.split("/")[0] !== proc) continue;
+      const leaf = k.split("/").at(-1);
+      if (lib && !hasLeaf(lib[proc]?.chart, leaf)) continue;
+      for (const r of rows) {
+        const params = Object.fromEntries(Object.entries(r?.vars ?? {}).filter(([n]) => names.has(n)));
+        add(params, `processes/cases.json ${k} "${r?.name ?? ""}"`, { sample: true, route: typeof r?.expect === "string" ? [`${leaf}:${r.expect}`] : [leaf] });
+      }
     }
   return out;
 }
@@ -923,7 +1008,7 @@ export function smoke(work, loaded, engine, routes, { run = true } = {}) {
   let given = {};
   const pdir = join(work, "paths");
   if (existsSync(pdir))
-    for (const f of readdirSync(pdir).filter((f) => f.endsWith(".json") && !f.startsWith(GEN)).sort()) {
+    for (const f of readdirSync(pdir).filter((f) => f.endsWith(".json") && !pathKinds(pdir).generated.has(f.slice(0, -5))).sort()) {
       try {
         const p = JSON.parse(readFileSync(join(pdir, f)));
         if (p.process === root && p.params && Object.keys(p.params).length) {
@@ -981,8 +1066,12 @@ export function smoke(work, loaded, engine, routes, { run = true } = {}) {
 // Each is solved as the smoke path is (forms from their schemas, stand-in rows from the output schemas and the claim,
 // children walked to an accepted end, with backtracking) and written to paths/gen-<end>[-<n>].json; the rows go into
 // scripted/standins.gen.json gated to the paths that need them (`"when": { "path": { "matches": "^(gen-…)$" } }`),
-// played ahead of the hand rows (scripted/standins.json), which are never changed. The same library gives the same files: the clock is a fixed instant,
-// and earlier generated paths and rows are no samples.
+// played ahead of the hand rows (scripted/standins.json), into which nothing generated is ever written. Each file is
+// marked (`"generated": true`, `"hash"`: its content's sha256); a later run replaces only a gen-* file still marked and
+// unchanged. One without the mark, or edited since, is a hand path a session took over: kept, its name left alone (new
+// paths take the next free gen-<end>-<n>), its earlier generated rows kept gated to it. Start parameters also take the
+// `vars` of cases.json's rows that name parameters, as samples beside the hand paths'. The same library gives the same
+// files: the clock is a fixed instant, and earlier generated paths and rows are no samples.
 const PATH_BUDGET = 1500; // steps of one candidate's search (the smoke run's 4000, over up to 24 candidates, took tens of seconds)
 const FIXED_NOW = 4102444800000; // 2100-01-01: no timer counted from it fires during a run
 const ENGINE_ENDS = new Set([...ENGINE, "checkFailed"]);
@@ -1002,7 +1091,7 @@ function rootAndParams(work, loaded) {
   let given = {};
   const pdir = join(work, "paths");
   if (existsSync(pdir))
-    for (const f of readdirSync(pdir).filter((f) => f.endsWith(".json") && !f.startsWith(GEN)).sort()) {
+    for (const f of readdirSync(pdir).filter((f) => f.endsWith(".json") && !pathKinds(pdir).generated.has(f.slice(0, -5))).sort()) {
       try {
         const p = JSON.parse(readFileSync(join(pdir, f), "utf8"));
         if (p.process === root && p.params && Object.keys(p.params).length) {
@@ -1225,7 +1314,7 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   // the others vary from (a hand path's `fixedPoint: "no-such-ref"` made every path a bad-ref path)
   const SAMPLES = 2;
   const bases = libraryParams(work, root, { hand: false });
-  const handSamples = libraryParams(work, root).filter((x) => x.from.startsWith("paths/"));
+  const handSamples = libraryParams(work, root, { lib: loaded.lib }).filter((x) => x.sample);
   const sharesWith = (sample, c, end) => {
     const pairs = new Set(c.map(leafPairOf));
     const leaves = new Set(c.map((p) => leafPairOf(p).split(":")[0]));
@@ -1309,13 +1398,27 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   }
   // a branch a later path took after it failed alone is covered after all
   const left = notMade.filter((n) => !(n.branch && covered.has(n.branch)));
-  // names: gen-<end> when one path ends there, else gen-<end>-<n> in generation order
-  const byEnd = {};
-  for (const m of made) (byEnd[m.end] ??= []).push(m);
-  for (const [end, ms] of Object.entries(byEnd)) ms.forEach((m, i) => (m.name = `${GEN}${safeName(end)}${ms.length > 1 ? `-${i + 1}` : ""}`));
+  // names: gen-<end> when one path ends there, else gen-<end>-<n> in generation order, past every name a hand path
+  // holds (a gen-* file a session took over keeps its name: the next free gen-<end>-<n> is taken instead)
   const pdir = join(work, "paths");
   mkdirSync(pdir, { recursive: true });
-  for (const f of readdirSync(pdir)) if (f.startsWith(GEN) && f.endsWith(".json")) rmSync(join(pdir, f));
+  const kinds = pathKinds(pdir);
+  const byEnd = {};
+  for (const m of made) (byEnd[m.end] ??= []).push(m);
+  for (const [end, ms] of Object.entries(byEnd)) {
+    const base = `${GEN}${safeName(end)}`;
+    let n = 0;
+    for (const m of ms) {
+      if (ms.length === 1 && !kinds.hand.has(base)) m.name = base;
+      else {
+        do n++;
+        while (kinds.hand.has(`${base}-${n}`));
+        m.name = `${base}-${n}`;
+      }
+    }
+  }
+  // only generated files as written are replaced: a hand path (no mark, or edited since) is never removed
+  for (const name of kinds.generated) rmSync(join(pdir, `${name}.json`));
   // what pins a generated path to its own route (a route alone matches in order with other steps allowed between, so
   // a hand path's longer run of the same end passed it: AMBIGUOUS): the visits its walk made, and at the end the
   // variables the route's decisions read (the `vars.…` accessors of its leaves' rules), as the walk left them
@@ -1343,7 +1446,8 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   for (const m of made) {
     const visits = Object.fromEntries(Object.entries(m.visits ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
     const vars = endVars(m.route, m.vars ?? {});
-    m.file = { process: root, expect: m.end, ...(Object.keys(m.params).length ? { params: m.params } : {}), route: m.route.map(leafPairOf), visits, ...(Object.keys(vars).length ? { vars } : {}), answers: m.answers };
+    const file = { process: root, expect: m.end, ...(Object.keys(m.params).length ? { params: m.params } : {}), route: m.route.map(leafPairOf), visits, ...(Object.keys(vars).length ? { vars } : {}), answers: m.answers };
+    m.file = { generated: true, hash: pathHash(JSON.parse(JSON.stringify(file))), ...file };
     writeFileSync(join(pdir, `${m.name}.json`), `${JSON.stringify(m.file, null, 1)}\n`);
   }
   // stand-in rows: per process and state, each distinct row once, gated to the generated paths that play it
@@ -1361,7 +1465,7 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       }
   // the generated rows go to scripted/standins.gen.json (lib/standins.ts plays them first, gated to their paths), never
   // into standins.json, which sessions rewrite (v1.3, B2/s7: the rows were lost); generated rows an earlier version
-  // left in standins.json are moved out of it
+  // left in standins.json are moved out of it (a row gated to a path a session took over is the session's: it stays)
   const standinFiles = [];
   for (const proc of Object.keys(loaded.lib)) {
     const f = join(work, "processes", proc, "scripted", "standins.json");
@@ -1369,10 +1473,21 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     let hand = {};
     if (existsSync(f)) try { hand = JSON.parse(readFileSync(f, "utf8")); } catch { continue; }
     const out = {};
-    for (const [st, byKey] of Object.entries(merged[proc] ?? {})) {
-      const gen = [...byKey.values()].map(({ row, paths }) => ({ when: { path: { matches: `^(${paths.join("|")})$` } }, ...row }));
+    // the rows an earlier run generated for a gen-* path a session has since taken over keep playing for it, gated to
+    // those paths alone (no new path takes their names)
+    let old = {};
+    if (existsSync(gf)) try { old = JSON.parse(readFileSync(gf, "utf8")) ?? {}; } catch {}
+    const keptOld = {};
+    for (const [st, rs] of Object.entries(old))
+      for (const r of Array.isArray(rs) ? rs : []) {
+        const names = (gateNames(r) ?? []).filter((n) => kinds.hand.has(n));
+        if (names.length) (keptOld[st] ??= []).push({ ...r, when: { ...r.when, path: { ...r.when.path, matches: `^(${names.join("|")})$` } } });
+      }
+    for (const st of new Set([...Object.keys(merged[proc] ?? {}), ...Object.keys(keptOld)])) {
+      const gen = [...(merged[proc]?.[st]?.values() ?? [])].map(({ row, paths }) => ({ when: { path: { matches: `^(${paths.join("|")})$` } }, ...row }));
+      const all = [...gen, ...(keptOld[st] ?? [])];
       // a path's rows for a visit first, then the rows playing on any visit: one path's fallback never hides another's visit
-      out[st] = [...gen.filter((r) => r.attempt !== undefined), ...gen.filter((r) => r.attempt === undefined)];
+      out[st] = [...all.filter((r) => r.attempt !== undefined), ...all.filter((r) => r.attempt === undefined)];
     }
     const text = `${JSON.stringify(Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), null, 1)}\n`;
     if (existsSync(gf) ? readFileSync(gf, "utf8") !== text : Object.keys(out).length || existsSync(f)) {
@@ -1380,7 +1495,8 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       writeFileSync(gf, text);
       standinFiles.push(gf);
     }
-    const kept = Object.fromEntries(Object.entries(hand).map(([st, rs]) => [st, Array.isArray(rs) ? rs.filter((r) => !isGeneratedRow(r)) : rs]));
+    // only ever a removal: nothing generated is written into standins.json
+    const kept = Object.fromEntries(Object.entries(hand).map(([st, rs]) => [st, Array.isArray(rs) ? rs.filter((r) => !isGeneratedRow(r, kinds.hand)) : rs]));
     if (JSON.stringify(kept) !== JSON.stringify(hand)) {
       writeFileSync(f, `${JSON.stringify(kept, null, 1)}\n`);
       standinFiles.push(f);
