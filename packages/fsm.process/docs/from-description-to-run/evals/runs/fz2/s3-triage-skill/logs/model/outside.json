@@ -1,0 +1,149 @@
+{
+  "systems": [
+    {
+      "name": "issue tracker",
+      "from": ["I2"],
+      "actions": [
+        { "name": "resolve a bare number to an issue or PR", "writes": false, "how": "agent with the command-line tool the tracker config names (gh on GitHub if it names none), on the tracker named by a parameter, following the tracker config" },
+        { "name": "list open unlabeled, needs-triage and needs-info items with dates, authors and last activity", "writes": false, "how": "agent with the tracker's CLI; the raw list is saved as a file and code sorts it into buckets, oldest first; showing the list changes no label" },
+        { "name": "list items ready for agents", "writes": false, "how": "agent with the tracker's CLI, by the label mapped to ready-for-agent" },
+        { "name": "read a full issue or PR (body, comments, labels, author, dates) and its prior triage notes", "writes": false, "how": "agent with the tracker's CLI, saved as a file for the later steps" },
+        { "name": "read a PR's diff", "writes": false, "how": "agent with the tracker's CLI, saved as a file" },
+        { "name": "label an unlabeled item needs-triage", "writes": true, "step": "I39", "how": "agent sets the mapped label with the tracker's CLI, after reading the current labels" },
+        { "name": "post the agent brief and set the category and ready-for-agent labels", "writes": true, "step": "I99", "how": "agent posts the brief file, written by the triage agent, with the tracker's CLI after the file passed its check (disclaimer first), then sets the labels; it looks for the comment first so a retry does not post twice. In a quick override it is posted only if the maintainer said yes to a brief" },
+        { "name": "post the human brief and set the category and ready-for-human labels", "writes": true, "step": "I101", "how": "agent posts the brief file with the tracker's CLI after the file passed its check (disclaimer first, reason it can't be delegated present), then sets the labels; it looks for the comment first" },
+        { "name": "post the triage notes and set the category and needs-info labels", "writes": true, "step": "I105", "how": "agent posts the notes file with the tracker's CLI after the file passed its check (disclaimer first, both sections present), then sets the labels; it looks for the comment first" },
+        { "name": "post the comment pointing to the existing implementation", "writes": true, "step": "I109", "how": "agent posts the checked comment file with the tracker's CLI, only after the maintainer agreed to the already-implemented wontfix and before the close; it looks for the comment first" },
+        { "name": "post the polite explanation of a rejected bug", "writes": true, "step": "I112", "how": "agent posts the checked comment file with the tracker's CLI, before the close; it looks for the comment first" },
+        { "name": "post the comment linking the out-of-scope record", "writes": true, "step": "I116", "how": "agent posts the checked comment file with the tracker's CLI, after the record is pushed to the default branch, so the link works, and before the close; it looks for the comment first" },
+        { "name": "set the category and wontfix labels and close the item", "writes": true, "step": "I107", "how": "agent with the tracker's CLI, after the wontfix comment is posted; an item already closed is left as it is" },
+        { "name": "set the needs-triage label, replacing the other state label", "writes": true, "step": "I118", "how": "agent with the tracker's CLI; also used when the maintainer picks up a needs-info item the reporter has replied to" },
+        { "name": "post the optional comment on partial progress", "writes": true, "step": "I120", "how": "agent posts the checked comment file with the tracker's CLI, only when there is partial progress; it looks for the comment first" },
+        { "name": "set the state label the maintainer ordered", "writes": true, "step": "I123", "how": "agent with the tracker's CLI, only after the maintainer said yes to the one confirmation of what will be done (I124), which also raises an unusual move" },
+        { "name": "post the comment and close as the override requires", "writes": true, "step": "I125", "how": "agent with the tracker's CLI, only what the maintainer said yes to in I124; any comment file is checked first and the comment looked for before posting" }
+      ],
+      "capabilities": [
+        "may be any tracker: the tracker config names the tool and the commands; GitHub with gh is the default",
+        "carries labels, whose strings may differ from the canonical role names and are read through the role-to-label mapping",
+        "does not itself enforce one category and one state label: conflicting state labels can occur",
+        "may or may not hold pull requests as a request surface, as the tracker config says",
+        "issues and PRs may be told apart only by looking the number up, as the tracker config says",
+        "an item can be commented on and closed; the run never creates one"
+      ],
+      "fake": "a script standing in for gh, the default tool, named by the fixture's tracker config, printing issues, PRs, comments, labels and diffs in gh's format; its state is JSON under a hidden folder, changed by comment, label and close calls, and every call is appended to a log there"
+    },
+    {
+      "name": "issue-tracker config",
+      "from": ["I4"],
+      "actions": [
+        { "name": "read how to reach the tracker, whether PRs are in scope, who counts as external and how a bare number resolves", "writes": false, "how": "agent reads the Markdown file in the project's repository at the path given as a parameter, before the first write to the tracker" },
+        { "name": "read the role-to-label mapping", "writes": false, "how": "agent reads the second Markdown file in the project's repository at the path given as a parameter, before the first write to the tracker; if it is missing, the run tells the user to run the setup skill" }
+      ],
+      "capabilities": [
+        "two short Markdown files in the project's repository: the tracker, and the role names mapped to label strings",
+        "names the tracker's tool and commands, or names none: then gh is used",
+        "says whether external PRs are a request surface",
+        "defines who counts as external",
+        "says how to resolve a bare number",
+        "may be missing: the setup skill has not been run"
+      ],
+      "fake": "the two Markdown files in the fixture repository: one variant with PRs in scope, one without, and one with the label mapping missing"
+    },
+    {
+      "name": "AGENT-BRIEF.md reference",
+      "from": ["I10"],
+      "actions": [
+        { "name": "read how to write a durable agent brief", "writes": false, "how": "agent reads the file in the skill's folder, whose path is a parameter, while drafting the agent or human brief" }
+      ],
+      "capabilities": ["fixed text, only read, in the skill's own folder; its content was not supplied, so no rule of it can be assumed"],
+      "fake": "a folder standing for the skill's folder, holding a short AGENT-BRIEF.md"
+    },
+    {
+      "name": "OUT-OF-SCOPE.md reference",
+      "from": ["I12"],
+      "actions": [
+        { "name": "read how the out-of-scope knowledge base works", "writes": false, "how": "agent reads the file in the skill's folder, whose path is a parameter, before checking prior rejections and before writing a record" }
+      ],
+      "capabilities": ["fixed text, only read, in the skill's own folder; its content was not supplied, so no rule of it can be assumed"],
+      "fake": "a folder standing for the skill's folder, holding a short OUT-OF-SCOPE.md"
+    },
+    {
+      "name": ".out-of-scope/ knowledge base",
+      "from": ["I13"],
+      "actions": [
+        { "name": "read all prior rejections", "writes": false, "how": "agent reads .out-of-scope/*.md in the repository named by a parameter" },
+        { "name": "write the rejection record, commit it and push it to the default branch", "writes": true, "step": "I114", "how": "agent with git: the record is drafted as a run file and, only after its check, written to .out-of-scope/, committed alone and pushed, before the comment that links to it; a record already pushed is not written again; only for a rejected enhancement" }
+      ],
+      "capabilities": [
+        "Markdown files in the project's repository",
+        "holds rejected enhancements only, never built requests or rejected bugs",
+        "may be empty or absent before the first rejection",
+        "a record can be linked for the reporter only once it is pushed"
+      ],
+      "fake": "a .out-of-scope/ folder with one or two records in the fixture git repository, which has a bare repository as origin; the test reads the commits pushed there"
+    },
+    {
+      "name": "setup-matt-pocock-skills skill",
+      "from": ["I38"],
+      "actions": [
+        { "name": "name the skill to the user when the label mapping is missing", "writes": false, "how": "the run only tells the user to run it; it never calls it" }
+      ],
+      "capabilities": ["run by the user, outside the run", "provides the role-to-label mapping"],
+      "fake": "none is called: a fixture without the label mapping leads to the message, one with the mapping stands for the skill having been run"
+    },
+    {
+      "name": "codebase",
+      "from": ["I68"],
+      "actions": [
+        { "name": "explore the code and search for an existing implementation", "writes": false, "how": "agent with git and search tools on the repository named by a parameter" },
+        { "name": "reproduce a bug from the reporter's steps", "writes": false, "how": "agent runs the steps in a throwaway clone, leaving the maintainer's working tree unchanged" },
+        { "name": "check out a PR and run the relevant tests or commands", "writes": false, "how": "agent fetches the PR's branch into a throwaway clone and runs the commands there; nothing is pushed. An external PR's code is untrusted, so it runs without the tracker's credentials" }
+      ],
+      "capabilities": [
+        "a git repository with a history, branches and an origin whose default branch the run can push to",
+        "may already hold the requested behavior",
+        "has tests or commands that can confirm a claim, or not enough to do so"
+      ],
+      "fake": "a small git repository with a bare repository as origin, holding a reproducible bug, an already implemented feature, a quick test command and a PR branch matching the fake tracker's PR"
+    },
+    {
+      "name": "domain glossary (GLOSSARY.md)",
+      "from": ["I69"],
+      "actions": [
+        { "name": "read the domain terms", "writes": false, "how": "agent reads GLOSSARY.md in the repository named by a parameter" },
+        { "name": "update terms as decisions land, commit and push them to the default branch", "writes": true, "step": "I97", "how": "agent with git, after a grilling round and only with terms the maintainer settled: the edit is checked, then committed with only the files triage changed and pushed" }
+      ],
+      "capabilities": ["a Markdown file in the project's repository", "may be absent"],
+      "fake": "a GLOSSARY.md in the fixture git repository with a bare repository as origin; the test reads the pushed diff"
+    },
+    {
+      "name": "ADRs",
+      "from": ["I70"],
+      "actions": [
+        { "name": "read the ADRs in the area", "writes": false, "how": "agent reads docs/adr/ in the repository named by a parameter, or the folder the project's own docs point to; with no ADRs it carries on without them" },
+        { "name": "add or update an ADR as decisions land, commit and push it to the default branch", "writes": true, "step": "I97", "how": "agent with git, after a grilling round and only with decisions the maintainer settled: the edit is checked, then committed with only the files triage changed and pushed" }
+      ],
+      "capabilities": ["Markdown files in docs/adr/ of the project's repository, unless its docs point to another folder", "may be absent"],
+      "fake": "a docs/adr/ folder with one decision in the fixture git repository with a bare repository as origin; the test reads the pushed diff"
+    },
+    {
+      "name": "grilling skill",
+      "from": ["I93"],
+      "actions": [
+        { "name": "load how to grill a request in rounds of questions", "writes": false, "how": "agent calls the installed skill with the Skill tool (I92) and follows it; the questions go to the maintainer through the run" }
+      ],
+      "capabilities": ["installed where the agent runs; its content is not in the source"],
+      "fake": "a stub skill file with short grilling instructions"
+    },
+    {
+      "name": "domain-modeling skill",
+      "from": ["I94"],
+      "actions": [
+        { "name": "load how to sharpen domain terms and record decisions", "writes": false, "how": "agent calls the installed skill with the Skill tool (I92) and follows it; its edits to the glossary and ADRs are the ones of I97" }
+      ],
+      "capabilities": ["installed where the agent runs; its content is not in the source"],
+      "fake": "a stub skill file with short domain-modeling instructions"
+    }
+  ],
+  "questions": []
+}
