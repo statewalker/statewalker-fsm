@@ -1,0 +1,306 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "DraftOutline"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "proposed",
+   "from": [
+    "Report",
+    "DraftOutline"
+   ]
+  },
+  {
+   "entered": [
+    "DraftOutline"
+   ],
+   "event": "sendBack",
+   "from": [
+    "Report",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "proposed",
+   "from": [
+    "Report",
+    "DraftOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "outlineApproved",
+   "from": [
+    "Report",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Join"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "joined",
+   "from": [
+    "Report",
+    "Join"
+   ]
+  },
+  {
+   "entered": [
+    "Compose"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "Final"
+   ],
+   "event": "composed",
+   "from": [
+    "Report",
+    "Compose"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "Final"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "DraftOutline": 2,
+  "ApproveOutline": 2,
+  "Sections": 1,
+  "Join": 1,
+  "Frame": 1,
+  "Compose": 1,
+  "Final": 1
+ },
+ "children": {
+  "Section": 2
+ },
+ "files": {
+  "body.md": "## Problems Solved by a Message Queue\n\nA message queue sits between a service that has work to hand off (the *producer*) and a service that does the work (the *consumer*). The producer writes a message to the queue and moves on; the consumer reads it when it is ready. This solves three problems that direct calls between services leave to you.\n\n### Decoupling: the consumer need not be available\n\nThis section assumes you mainly know direct synchronous calls, such as one service calling another over HTTP. In that model, both sides must be up at the same moment. If an order service calls an email service to send a confirmation and the email service is being redeployed, the call fails, and the order service must decide whether to retry, give up or return an error to its own caller.\n\nWith a queue, the order service only needs the queue to accept the message \"send confirmation for order 123\". The email service can be down, restarting or busy at that moment; it picks up the message when it returns.\n\nThe trade-off is that the producer learns only that the work was *accepted*, not that it was *done*. A queue therefore suits work whose result the caller does not need immediately. If the caller needs the answer to continue, as when checking a password, a direct call is usually simpler.\n\n### Load smoothing: bursts wait instead of overwhelming\n\nWith direct calls, a burst of traffic reaches the downstream service at full force, so that service must be sized for the peak or it will slow down and reject requests. A queue absorbs the burst: messages pile up for a while, and consumers keep working at their own pace.\n\nFor example, suppose consumers process 100 messages per second and producers send 300 per second for one minute. The queue grows by 200 messages per second, to a backlog of 12,000. If the arrival rate then falls to 50 per second, the backlog shrinks by 50 per second and clears in four minutes. Nothing was rejected, but some messages waited.\n\nThis works only if consumers keep up with the *average* load, which is assumed here. If messages arrive faster than they are processed over the long run, the backlog keeps growing, and the queue merely delays the problem until you add consumers or reduce the work. Backlog size and the age of the oldest message are therefore useful things to monitor.\n\n### Failure isolation, and what it costs\n\nA consumer that crashes partway through a task need not lose the work. Assuming the queue stores each message until it is acknowledged, the sequence is:\n\n1. The consumer receives a message and does the work.\n2. It acknowledges the message, and the queue removes it.\n3. If the consumer fails before acknowledging, the queue delivers the message again, to the same consumer or another one.\n\nThe failure stays on the consumer's side: the producer does not see it and has no retry to manage.\n\nThis benefit has a price:\n\n- **Added latency.** Each message takes an extra step through the queue, and waits longer when there is a backlog.\n- **One more system to operate.** The queue must be deployed or paid for, monitored, secured and upgraded. If it goes down, producers can no longer hand off work, so its own reliability matters. For a small team, this can be the largest cost.\n- **Possible duplicates.** If a consumer finishes the work but crashes before acknowledging it, the message is delivered again. Consumers should be safe to run twice on the same message, for instance by recording which order confirmations have already been sent.\n\nA queue is worth this price when work can happen later, arrives in bursts or must survive a consumer's failure. When none of these applies, a direct call has fewer moving parts.\n\n## Delivery Guarantees for a Small Team\n\nA small team should expect at-least-once delivery: messages are not normally lost, but some arrive more than once, and your code has to cope with that. The rest of this section explains the terms, why this default is sensible, and where its limits lie.\n\n### The three guarantees\n\nA consumer usually confirms that it has handled a message by sending the queue an *acknowledgement*. If a consumer or the network fails around that moment, the queue cannot tell whether the work was done. It can either give up on the message or send it again, and the guarantees describe that choice.\n\n| Guarantee | Lost messages | Duplicated messages | Typical fit |\n| --- | --- | --- | --- |\n| At-most-once | Possible | No | Data you can afford to miss, such as frequent metrics samples |\n| At-least-once | Not in normal operation | Possible | Most business work: emails, orders, background jobs |\n| Exactly-once | No, within a defined scope | No, within a defined scope | Processing that stays inside one system that supports it |\n\nWe assume these are the terms you will meet in product documentation. Check what each product means by them, because the wording and the conditions vary.\n\n\"Not lost\" also depends on configuration. At-least-once delivery generally requires that:\n\n- the producer waits for the queue to confirm each message, and retries if it does not;\n- the queue stores messages durably;\n- the consumer acknowledges a message only after finishing the work, not on receipt.\n\n### The default: at-least-once with idempotent consumers\n\nWe assume your team can tolerate duplicates more easily than losses. A lost order may leave no trace, whereas a duplicate can be detected and ignored. That makes at-least-once the sensible starting point, provided that consumers are *idempotent*: processing the same message twice has the same effect as processing it once.\n\nConsider a consumer that charges a customer, then crashes before acknowledging. The queue redelivers the message, and a naive consumer charges the customer again. Common ways to prevent this are:\n\n- **Make the operation naturally repeatable.** \"Set the order status to paid\" is safe to repeat; \"add 10 to the balance\" is not.\n- **Record processed messages.** Give each message a stable, unique ID, and save that ID in the same database transaction as the change it causes. If the ID is already there, skip the work and acknowledge.\n- **Pass an idempotency key to external services.** Where an API supports one, such as many payment APIs, it can recognise a repeated request.\n\nUse an ID set by the producer or taken from the business data, such as an order number plus the action. An ID assigned by the queue may change if the producer sends the same message twice.\n\n### Limits to plan for\n\n**Exactly-once usually stops at the system's boundary.** A product may avoid duplicate effects among its own queues, topics and stored state. That promise does not normally extend to an email you send, a third-party API you call or a separate database you update. Keep consumers idempotent wherever they have such outside effects, even if the product advertises exactly-once.\n\n**Ordering is often restricted.** Many products preserve order only within a subset of messages, such as a partition or a group sharing a key, and some do not promise it at all. Parallel consumers and retries can also change the order in which work finishes. If order matters, limit the requirement to what needs it, for example events for one customer, and consider a version number so that consumers can ignore outdated updates.\n\nThe details depend on the product you choose. Before committing, find the answers to these questions in its documentation:\n\n1. Which guarantee applies by default, and which settings change it?\n2. What is the exact scope of any exactly-once claim?\n3. Within what scope is order preserved, and does that hold during retries?\n4. When is an unacknowledged message redelivered, and what happens after repeated failures?\n",
+  "conclusion.md": "A message queue lets a producer hand off work while the consumer is unavailable, absorbs bursts that would overwhelm a direct call, and keeps a consumer's failure from losing the work or reaching the producer. In return, it adds latency, possible duplicates and one more system to operate, which can be the largest cost for a small team. It is worth that price when work can happen later, arrives in bursts or must survive a consumer's failure; otherwise, a direct call has fewer moving parts.\n\nIf you do adopt a queue, expect at-least-once delivery and make your consumers idempotent. The same redelivery that protects work from a crash is what produces duplicates, so the two belong together. Keep that protection even where a product advertises exactly-once, since the promise does not normally cover outside effects such as emails or third-party API calls, and rely on ordering only within the scope the product states. Because these details vary, check the default guarantee, the scope of any exactly-once claim, the ordering rules and the redelivery behaviour in the documentation before you commit.\n",
+  "introduction.md": "This report is for backend engineers who are new to messaging and mainly know direct synchronous calls between services. It answers two questions: what problems does a message queue solve, and which delivery guarantees should a small team expect?\n\nThe first section, \"Problems Solved by a Message Queue\", covers decoupling, load smoothing and failure isolation, along with what a queue costs in latency, operation and possible duplicates. The second, \"Delivery Guarantees for a Small Team\", explains at-most-once, at-least-once and exactly-once delivery, recommends a default and shows how to write consumers that cope with it. It ends with the limits to plan for and the questions to ask of a product's documentation before committing to it.\n",
+  "report.md": "# Message queues for small teams\n\n## Introduction\n\nThis report is for backend engineers who are new to messaging and mainly know direct synchronous calls between services. It answers two questions: what problems does a message queue solve, and which delivery guarantees should a small team expect?\n\nThe first section, \"Problems Solved by a Message Queue\", covers decoupling, load smoothing and failure isolation, along with what a queue costs in latency, operation and possible duplicates. The second, \"Delivery Guarantees for a Small Team\", explains at-most-once, at-least-once and exactly-once delivery, recommends a default and shows how to write consumers that cope with it. It ends with the limits to plan for and the questions to ask of a product's documentation before committing to it.\n\n## Problems Solved by a Message Queue\n\nA message queue sits between a service that has work to hand off (the *producer*) and a service that does the work (the *consumer*). The producer writes a message to the queue and moves on; the consumer reads it when it is ready. This solves three problems that direct calls between services leave to you.\n\n### Decoupling: the consumer need not be available\n\nThis section assumes you mainly know direct synchronous calls, such as one service calling another over HTTP. In that model, both sides must be up at the same moment. If an order service calls an email service to send a confirmation and the email service is being redeployed, the call fails, and the order service must decide whether to retry, give up or return an error to its own caller.\n\nWith a queue, the order service only needs the queue to accept the message \"send confirmation for order 123\". The email service can be down, restarting or busy at that moment; it picks up the message when it returns.\n\nThe trade-off is that the producer learns only that the work was *accepted*, not that it was *done*. A queue therefore suits work whose result the caller does not need immediately. If the caller needs the answer to continue, as when checking a password, a direct call is usually simpler.\n\n### Load smoothing: bursts wait instead of overwhelming\n\nWith direct calls, a burst of traffic reaches the downstream service at full force, so that service must be sized for the peak or it will slow down and reject requests. A queue absorbs the burst: messages pile up for a while, and consumers keep working at their own pace.\n\nFor example, suppose consumers process 100 messages per second and producers send 300 per second for one minute. The queue grows by 200 messages per second, to a backlog of 12,000. If the arrival rate then falls to 50 per second, the backlog shrinks by 50 per second and clears in four minutes. Nothing was rejected, but some messages waited.\n\nThis works only if consumers keep up with the *average* load, which is assumed here. If messages arrive faster than they are processed over the long run, the backlog keeps growing, and the queue merely delays the problem until you add consumers or reduce the work. Backlog size and the age of the oldest message are therefore useful things to monitor.\n\n### Failure isolation, and what it costs\n\nA consumer that crashes partway through a task need not lose the work. Assuming the queue stores each message until it is acknowledged, the sequence is:\n\n1. The consumer receives a message and does the work.\n2. It acknowledges the message, and the queue removes it.\n3. If the consumer fails before acknowledging, the queue delivers the message again, to the same consumer or another one.\n\nThe failure stays on the consumer's side: the producer does not see it and has no retry to manage.\n\nThis benefit has a price:\n\n- **Added latency.** Each message takes an extra step through the queue, and waits longer when there is a backlog.\n- **One more system to operate.** The queue must be deployed or paid for, monitored, secured and upgraded. If it goes down, producers can no longer hand off work, so its own reliability matters. For a small team, this can be the largest cost.\n- **Possible duplicates.** If a consumer finishes the work but crashes before acknowledging it, the message is delivered again. Consumers should be safe to run twice on the same message, for instance by recording which order confirmations have already been sent.\n\nA queue is worth this price when work can happen later, arrives in bursts or must survive a consumer's failure. When none of these applies, a direct call has fewer moving parts.\n\n## Delivery Guarantees for a Small Team\n\nA small team should expect at-least-once delivery: messages are not normally lost, but some arrive more than once, and your code has to cope with that. The rest of this section explains the terms, why this default is sensible, and where its limits lie.\n\n### The three guarantees\n\nA consumer usually confirms that it has handled a message by sending the queue an *acknowledgement*. If a consumer or the network fails around that moment, the queue cannot tell whether the work was done. It can either give up on the message or send it again, and the guarantees describe that choice.\n\n| Guarantee | Lost messages | Duplicated messages | Typical fit |\n| --- | --- | --- | --- |\n| At-most-once | Possible | No | Data you can afford to miss, such as frequent metrics samples |\n| At-least-once | Not in normal operation | Possible | Most business work: emails, orders, background jobs |\n| Exactly-once | No, within a defined scope | No, within a defined scope | Processing that stays inside one system that supports it |\n\nWe assume these are the terms you will meet in product documentation. Check what each product means by them, because the wording and the conditions vary.\n\n\"Not lost\" also depends on configuration. At-least-once delivery generally requires that:\n\n- the producer waits for the queue to confirm each message, and retries if it does not;\n- the queue stores messages durably;\n- the consumer acknowledges a message only after finishing the work, not on receipt.\n\n### The default: at-least-once with idempotent consumers\n\nWe assume your team can tolerate duplicates more easily than losses. A lost order may leave no trace, whereas a duplicate can be detected and ignored. That makes at-least-once the sensible starting point, provided that consumers are *idempotent*: processing the same message twice has the same effect as processing it once.\n\nConsider a consumer that charges a customer, then crashes before acknowledging. The queue redelivers the message, and a naive consumer charges the customer again. Common ways to prevent this are:\n\n- **Make the operation naturally repeatable.** \"Set the order status to paid\" is safe to repeat; \"add 10 to the balance\" is not.\n- **Record processed messages.** Give each message a stable, unique ID, and save that ID in the same database transaction as the change it causes. If the ID is already there, skip the work and acknowledge.\n- **Pass an idempotency key to external services.** Where an API supports one, such as many payment APIs, it can recognise a repeated request.\n\nUse an ID set by the producer or taken from the business data, such as an order number plus the action. An ID assigned by the queue may change if the producer sends the same message twice.\n\n### Limits to plan for\n\n**Exactly-once usually stops at the system's boundary.** A product may avoid duplicate effects among its own queues, topics and stored state. That promise does not normally extend to an email you send, a third-party API you call or a separate database you update. Keep consumers idempotent wherever they have such outside effects, even if the product advertises exactly-once.\n\n**Ordering is often restricted.** Many products preserve order only within a subset of messages, such as a partition or a group sharing a key, and some do not promise it at all. Parallel consumers and retries can also change the order in which work finishes. If order matters, limit the requirement to what needs it, for example events for one customer, and consider a version number so that consumers can ignore outdated updates.\n\nThe details depend on the product you choose. Before committing, find the answers to these questions in its documentation:\n\n1. Which guarantee applies by default, and which settings change it?\n2. What is the exact scope of any exactly-once claim?\n3. Within what scope is order preserved, and does that hold during retries?\n4. When is an unacknowledged message redelivered, and what happens after repeated failures?\n\n## Conclusion\n\nA message queue lets a producer hand off work while the consumer is unavailable, absorbs bursts that would overwhelm a direct call, and keeps a consumer's failure from losing the work or reaching the producer. In return, it adds latency, possible duplicates and one more system to operate, which can be the largest cost for a small team. It is worth that price when work can happen later, arrives in bursts or must survive a consumer's failure; otherwise, a direct call has fewer moving parts.\n\nIf you do adopt a queue, expect at-least-once delivery and make your consumers idempotent. The same redelivery that protects work from a crash is what produces duplicates, so the two belong together. Keep that protection even where a product advertises exactly-once, since the promise does not normally cover outside effects such as emails or third-party API calls, and rely on ordering only within the scope the product states. Because these details vary, check the default guarantee, the scope of any exactly-once claim, the ordering rules and the redelivery behaviour in the documentation before you commit.\n",
+  "root.1/section.md": "A message queue sits between a service that has work to hand off (the *producer*) and a service that does the work (the *consumer*). The producer writes a message to the queue and moves on; the consumer reads it when it is ready. This solves three problems that direct calls between services leave to you.\n\n### Decoupling: the consumer need not be available\n\nThis section assumes you mainly know direct synchronous calls, such as one service calling another over HTTP. In that model, both sides must be up at the same moment. If an order service calls an email service to send a confirmation and the email service is being redeployed, the call fails, and the order service must decide whether to retry, give up or return an error to its own caller.\n\nWith a queue, the order service only needs the queue to accept the message \"send confirmation for order 123\". The email service can be down, restarting or busy at that moment; it picks up the message when it returns.\n\nThe trade-off is that the producer learns only that the work was *accepted*, not that it was *done*. A queue therefore suits work whose result the caller does not need immediately. If the caller needs the answer to continue, as when checking a password, a direct call is usually simpler.\n\n### Load smoothing: bursts wait instead of overwhelming\n\nWith direct calls, a burst of traffic reaches the downstream service at full force, so that service must be sized for the peak or it will slow down and reject requests. A queue absorbs the burst: messages pile up for a while, and consumers keep working at their own pace.\n\nFor example, suppose consumers process 100 messages per second and producers send 300 per second for one minute. The queue grows by 200 messages per second, to a backlog of 12,000. If the arrival rate then falls to 50 per second, the backlog shrinks by 50 per second and clears in four minutes. Nothing was rejected, but some messages waited.\n\nThis works only if consumers keep up with the *average* load, which is assumed here. If messages arrive faster than they are processed over the long run, the backlog keeps growing, and the queue merely delays the problem until you add consumers or reduce the work. Backlog size and the age of the oldest message are therefore useful things to monitor.\n\n### Failure isolation, and what it costs\n\nA consumer that crashes partway through a task need not lose the work. Assuming the queue stores each message until it is acknowledged, the sequence is:\n\n1. The consumer receives a message and does the work.\n2. It acknowledges the message, and the queue removes it.\n3. If the consumer fails before acknowledging, the queue delivers the message again, to the same consumer or another one.\n\nThe failure stays on the consumer's side: the producer does not see it and has no retry to manage.\n\nThis benefit has a price:\n\n- **Added latency.** Each message takes an extra step through the queue, and waits longer when there is a backlog.\n- **One more system to operate.** The queue must be deployed or paid for, monitored, secured and upgraded. If it goes down, producers can no longer hand off work, so its own reliability matters. For a small team, this can be the largest cost.\n- **Possible duplicates.** If a consumer finishes the work but crashes before acknowledging it, the message is delivered again. Consumers should be safe to run twice on the same message, for instance by recording which order confirmations have already been sent.\n\nA queue is worth this price when work can happen later, arrives in bursts or must survive a consumer's failure. When none of these applies, a direct call has fewer moving parts.\n",
+  "root.2/section.md": "A small team should expect at-least-once delivery: messages are not normally lost, but some arrive more than once, and your code has to cope with that. The rest of this section explains the terms, why this default is sensible, and where its limits lie.\n\n### The three guarantees\n\nA consumer usually confirms that it has handled a message by sending the queue an *acknowledgement*. If a consumer or the network fails around that moment, the queue cannot tell whether the work was done. It can either give up on the message or send it again, and the guarantees describe that choice.\n\n| Guarantee | Lost messages | Duplicated messages | Typical fit |\n| --- | --- | --- | --- |\n| At-most-once | Possible | No | Data you can afford to miss, such as frequent metrics samples |\n| At-least-once | Not in normal operation | Possible | Most business work: emails, orders, background jobs |\n| Exactly-once | No, within a defined scope | No, within a defined scope | Processing that stays inside one system that supports it |\n\nWe assume these are the terms you will meet in product documentation. Check what each product means by them, because the wording and the conditions vary.\n\n\"Not lost\" also depends on configuration. At-least-once delivery generally requires that:\n\n- the producer waits for the queue to confirm each message, and retries if it does not;\n- the queue stores messages durably;\n- the consumer acknowledges a message only after finishing the work, not on receipt.\n\n### The default: at-least-once with idempotent consumers\n\nWe assume your team can tolerate duplicates more easily than losses. A lost order may leave no trace, whereas a duplicate can be detected and ignored. That makes at-least-once the sensible starting point, provided that consumers are *idempotent*: processing the same message twice has the same effect as processing it once.\n\nConsider a consumer that charges a customer, then crashes before acknowledging. The queue redelivers the message, and a naive consumer charges the customer again. Common ways to prevent this are:\n\n- **Make the operation naturally repeatable.** \"Set the order status to paid\" is safe to repeat; \"add 10 to the balance\" is not.\n- **Record processed messages.** Give each message a stable, unique ID, and save that ID in the same database transaction as the change it causes. If the ID is already there, skip the work and acknowledge.\n- **Pass an idempotency key to external services.** Where an API supports one, such as many payment APIs, it can recognise a repeated request.\n\nUse an ID set by the producer or taken from the business data, such as an order number plus the action. An ID assigned by the queue may change if the producer sends the same message twice.\n\n### Limits to plan for\n\n**Exactly-once usually stops at the system's boundary.** A product may avoid duplicate effects among its own queues, topics and stored state. That promise does not normally extend to an email you send, a third-party API you call or a separate database you update. Keep consumers idempotent wherever they have such outside effects, even if the product advertises exactly-once.\n\n**Ordering is often restricted.** Many products preserve order only within a subset of messages, such as a partition or a group sharing a key, and some do not promise it at all. Parallel consumers and retries can also change the order in which work finishes. If order matters, limit the requirement to what needs it, for example events for one customer, and consider a version number so that consumers can ignore outdated updates.\n\nThe details depend on the product you choose. Before committing, find the answers to these questions in its documentation:\n\n1. Which guarantee applies by default, and which settings change it?\n2. What is the exact scope of any exactly-once claim?\n3. Within what scope is order preserved, and does that hold during retries?\n4. When is an unacknowledged message redelivered, and what happens after repeated failures?\n",
+  "shared/sections/1.md": "A message queue sits between a service that has work to hand off (the *producer*) and a service that does the work (the *consumer*). The producer writes a message to the queue and moves on; the consumer reads it when it is ready. This solves three problems that direct calls between services leave to you.\n\n### Decoupling: the consumer need not be available\n\nThis section assumes you mainly know direct synchronous calls, such as one service calling another over HTTP. In that model, both sides must be up at the same moment. If an order service calls an email service to send a confirmation and the email service is being redeployed, the call fails, and the order service must decide whether to retry, give up or return an error to its own caller.\n\nWith a queue, the order service only needs the queue to accept the message \"send confirmation for order 123\". The email service can be down, restarting or busy at that moment; it picks up the message when it returns.\n\nThe trade-off is that the producer learns only that the work was *accepted*, not that it was *done*. A queue therefore suits work whose result the caller does not need immediately. If the caller needs the answer to continue, as when checking a password, a direct call is usually simpler.\n\n### Load smoothing: bursts wait instead of overwhelming\n\nWith direct calls, a burst of traffic reaches the downstream service at full force, so that service must be sized for the peak or it will slow down and reject requests. A queue absorbs the burst: messages pile up for a while, and consumers keep working at their own pace.\n\nFor example, suppose consumers process 100 messages per second and producers send 300 per second for one minute. The queue grows by 200 messages per second, to a backlog of 12,000. If the arrival rate then falls to 50 per second, the backlog shrinks by 50 per second and clears in four minutes. Nothing was rejected, but some messages waited.\n\nThis works only if consumers keep up with the *average* load, which is assumed here. If messages arrive faster than they are processed over the long run, the backlog keeps growing, and the queue merely delays the problem until you add consumers or reduce the work. Backlog size and the age of the oldest message are therefore useful things to monitor.\n\n### Failure isolation, and what it costs\n\nA consumer that crashes partway through a task need not lose the work. Assuming the queue stores each message until it is acknowledged, the sequence is:\n\n1. The consumer receives a message and does the work.\n2. It acknowledges the message, and the queue removes it.\n3. If the consumer fails before acknowledging, the queue delivers the message again, to the same consumer or another one.\n\nThe failure stays on the consumer's side: the producer does not see it and has no retry to manage.\n\nThis benefit has a price:\n\n- **Added latency.** Each message takes an extra step through the queue, and waits longer when there is a backlog.\n- **One more system to operate.** The queue must be deployed or paid for, monitored, secured and upgraded. If it goes down, producers can no longer hand off work, so its own reliability matters. For a small team, this can be the largest cost.\n- **Possible duplicates.** If a consumer finishes the work but crashes before acknowledging it, the message is delivered again. Consumers should be safe to run twice on the same message, for instance by recording which order confirmations have already been sent.\n\nA queue is worth this price when work can happen later, arrives in bursts or must survive a consumer's failure. When none of these applies, a direct call has fewer moving parts.\n",
+  "shared/sections/1.notes.md": "",
+  "shared/sections/2.md": "A small team should expect at-least-once delivery: messages are not normally lost, but some arrive more than once, and your code has to cope with that. The rest of this section explains the terms, why this default is sensible, and where its limits lie.\n\n### The three guarantees\n\nA consumer usually confirms that it has handled a message by sending the queue an *acknowledgement*. If a consumer or the network fails around that moment, the queue cannot tell whether the work was done. It can either give up on the message or send it again, and the guarantees describe that choice.\n\n| Guarantee | Lost messages | Duplicated messages | Typical fit |\n| --- | --- | --- | --- |\n| At-most-once | Possible | No | Data you can afford to miss, such as frequent metrics samples |\n| At-least-once | Not in normal operation | Possible | Most business work: emails, orders, background jobs |\n| Exactly-once | No, within a defined scope | No, within a defined scope | Processing that stays inside one system that supports it |\n\nWe assume these are the terms you will meet in product documentation. Check what each product means by them, because the wording and the conditions vary.\n\n\"Not lost\" also depends on configuration. At-least-once delivery generally requires that:\n\n- the producer waits for the queue to confirm each message, and retries if it does not;\n- the queue stores messages durably;\n- the consumer acknowledges a message only after finishing the work, not on receipt.\n\n### The default: at-least-once with idempotent consumers\n\nWe assume your team can tolerate duplicates more easily than losses. A lost order may leave no trace, whereas a duplicate can be detected and ignored. That makes at-least-once the sensible starting point, provided that consumers are *idempotent*: processing the same message twice has the same effect as processing it once.\n\nConsider a consumer that charges a customer, then crashes before acknowledging. The queue redelivers the message, and a naive consumer charges the customer again. Common ways to prevent this are:\n\n- **Make the operation naturally repeatable.** \"Set the order status to paid\" is safe to repeat; \"add 10 to the balance\" is not.\n- **Record processed messages.** Give each message a stable, unique ID, and save that ID in the same database transaction as the change it causes. If the ID is already there, skip the work and acknowledge.\n- **Pass an idempotency key to external services.** Where an API supports one, such as many payment APIs, it can recognise a repeated request.\n\nUse an ID set by the producer or taken from the business data, such as an order number plus the action. An ID assigned by the queue may change if the producer sends the same message twice.\n\n### Limits to plan for\n\n**Exactly-once usually stops at the system's boundary.** A product may avoid duplicate effects among its own queues, topics and stored state. That promise does not normally extend to an email you send, a third-party API you call or a separate database you update. Keep consumers idempotent wherever they have such outside effects, even if the product advertises exactly-once.\n\n**Ordering is often restricted.** Many products preserve order only within a subset of messages, such as a partition or a group sharing a key, and some do not promise it at all. Parallel consumers and retries can also change the order in which work finishes. If order matters, limit the requirement to what needs it, for example events for one customer, and consider a version number so that consumers can ignore outdated updates.\n\nThe details depend on the product you choose. Before committing, find the answers to these questions in its documentation:\n\n1. Which guarantee applies by default, and which settings change it?\n2. What is the exact scope of any exactly-once claim?\n3. Within what scope is order preserved, and does that hold during retries?\n4. When is an unacknowledged message redelivered, and what happens after repeated failures?\n",
+  "shared/sections/2.notes.md": ""
+ },
+ "vars": {
+  "brief": {
+   "subject": "Message queues",
+   "audience": "backend engineers new to messaging",
+   "questions": [
+    "What problems does a message queue solve?",
+    "Which delivery guarantees should a small team expect?"
+   ]
+  },
+  "note": "",
+  "outline": {
+   "title": "Message queues for small teams",
+   "sections": [
+    {
+     "question": 1,
+     "heading": "Problems Solved by a Message Queue",
+     "bullets": [
+      "Decoupling: a queue lets a producer hand off work without the consumer being available at that moment (assumed: the reader mainly knows direct synchronous calls between services).",
+      "Load smoothing: a queue absorbs bursts so that consumers work at their own pace (assumed: consumers keep up with the average load).",
+      "Failure isolation and its cost: work can be retried after a consumer fails, in exchange for added latency and one more system to operate (assumed: messages are stored until acknowledged)."
+     ]
+    },
+    {
+     "question": 2,
+     "heading": "Delivery Guarantees for a Small Team",
+     "bullets": [
+      "The three usual guarantees, at-most-once, at-least-once and exactly-once, explained by what each means for lost and duplicated messages (assumed: these are the terms the reader will meet in product documentation).",
+      "At-least-once delivery with idempotent consumers as the sensible default to expect (assumed: the team can tolerate duplicates more easily than losses).",
+      "Limits to plan for: exactly-once claims usually hold only within a given system's boundaries, and ordering is often restricted (assumed: the details depend on the product chosen)."
+     ]
+    }
+   ]
+  },
+  "outlinePlan": {
+   "title": "Message queues for small teams",
+   "sections": [
+    {
+     "question": 1,
+     "heading": "Problems Solved by a Message Queue",
+     "bullets": [
+      "Decoupling: a queue lets a producer hand off work without the consumer being available at that moment (assumed: the reader mainly knows direct synchronous calls between services).",
+      "Load smoothing: a queue absorbs bursts so that consumers work at their own pace (assumed: consumers keep up with the average load).",
+      "Failure isolation and its cost: work can be retried after a consumer fails, in exchange for added latency and one more system to operate (assumed: messages are stored until acknowledged)."
+     ]
+    },
+    {
+     "question": 2,
+     "heading": "Delivery Guarantees for a Small Team",
+     "bullets": [
+      "The three usual guarantees, at-most-once, at-least-once and exactly-once, explained by what each means for lost and duplicated messages (assumed: these are the terms the reader will meet in product documentation).",
+      "At-least-once delivery with idempotent consumers as the sensible default to expect (assumed: the team can tolerate duplicates more easily than losses).",
+      "Limits to plan for: exactly-once claims usually hold only within a given system's boundaries, and ordering is often restricted (assumed: the details depend on the product chosen)."
+     ]
+    }
+   ]
+  },
+  "outlineTries": 0,
+  "outlineDecision": "approve",
+  "outlineComments": "",
+  "pending": [
+   "section-1-r1",
+   "section-2-r1"
+  ],
+  "noteList": [],
+  "frameTries": 0,
+  "finalDecision": "approve",
+  "finalNote": ""
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the report be about? Give the subject, the audience, and up to eight questions it must answer, one per line."
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve the outline, or send it back with comments.\n\nTitle: Message Queues: A Primer for Backend Engineers New to Messaging\n1. Problems Solved by a Message Queue\n   - Decoupling: a queue lets a producer hand off work without the consumer being available at that moment (assumed: the reader mainly knows direct synchronous calls between services).\n   - Load smoothing: a queue absorbs bursts so that consumers work at their own pace (assumed: consumers keep up with the average load).\n   - Failure isolation and its cost: work can be retried after a consumer fails, in exchange for added latency and one more system to operate (assumed: messages are stored until acknowledged).\n2. Delivery Guarantees for a Small Team\n   - The three usual guarantees, at-most-once, at-least-once and exactly-once, explained by what each means for lost and duplicated messages (assumed: these are the terms the reader will meet in product documentation).\n   - At-least-once delivery with idempotent consumers as the sensible default to expect (assumed: the team can tolerate duplicates more easily than losses).\n   - Limits to plan for: exactly-once claims usually hold only within a given system's boundaries, and ordering is often restricted (assumed: the details depend on the product chosen)."
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve the outline, or send it back with comments.\n\nTitle: Message queues for small teams\n1. Problems Solved by a Message Queue\n   - Decoupling: a queue lets a producer hand off work without the consumer being available at that moment (assumed: the reader mainly knows direct synchronous calls between services).\n   - Load smoothing: a queue absorbs bursts so that consumers work at their own pace (assumed: consumers keep up with the average load).\n   - Failure isolation and its cost: work can be retried after a consumer fails, in exchange for added latency and one more system to operate (assumed: messages are stored until acknowledged).\n2. Delivery Guarantees for a Small Team\n   - The three usual guarantees, at-most-once, at-least-once and exactly-once, explained by what each means for lost and duplicated messages (assumed: these are the terms the reader will meet in product documentation).\n   - At-least-once delivery with idempotent consumers as the sensible default to expect (assumed: the team can tolerate duplicates more easily than losses).\n   - Limits to plan for: exactly-once claims usually hold only within a given system's boundaries, and ordering is often restricted (assumed: the details depend on the product chosen)."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections."
+  }
+ ],
+ "errors": []
+}

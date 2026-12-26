@@ -1,0 +1,92 @@
+{
+  "key": "Section",
+  "roles": ["writer", "reviewer"],
+  "description": "Write one section of the report, have it reviewed against its bullet points and the audience, and share it with the parent.",
+  "outcome": "shared sections/<index>.md holds the section as the reviewer accepted it (or as it stood after two rounds of fixes), and sections/<index>.notes.md the reviewer's remaining notes (empty when accepted); or the section failed.",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Draft", "revise", "Draft"],
+    ["Draft", "checkFailed", "Abort"],
+    ["Draft", "failed", ""],
+    ["Review", "accepted", "Publish"],
+    ["Review", "fix", "Draft"],
+    ["Review", "acceptedAsIs", "Publish"],
+    ["Review", "revise", "Review"],
+    ["Review", "checkFailed", "Abort"],
+    ["Review", "failed", ""],
+    ["Abort", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "roles": ["writer"],
+      "description": "Write the section's text (or revise it by the reviewer's notes or the requester's change request) from its heading, bullet points and the audience.",
+      "outcome": "section.md holds the section's text, no heading of level one or two, and differs from the previous draft after a fix.",
+      "agent": {"tools": ["read_data", "Read", "Write"]},
+      "inputs": {
+        "variables": [
+          {"name": "heading"},
+          {"name": "bullets"},
+          {"name": "question"},
+          {"name": "audience"},
+          {"name": "subject"},
+          {"name": "title"},
+          {"name": "changeRequest", "required": false, "description": "The requester's change request when this section is redone after the final approval."},
+          {"name": "previous", "required": false, "description": "The section's text from the last report, when redone."},
+          {"name": "notes", "required": false, "description": "The reviewer's fixes, one per line, when the review sent the draft back."}
+        ]
+      },
+      "events": {
+        "drafted": "The writer's draft passed the check.",
+        "revise": "The check found the draft unusable and sent it back.",
+        "checkFailed": "The check found the draft failing a third time."
+      },
+      "outputs": {"files": [{"path": "section.md", "description": "The section's text, no # or ## heading."}]}
+    },
+    {
+      "key": "Review",
+      "roles": ["reviewer"],
+      "description": "Review section.md against its bullet points and the audience: accept it or list what to fix.",
+      "outcome": "verdict is accept or fix; a fix lists in notes what to fix, one per line.",
+      "agent": {"tools": ["read_data", "Read"]},
+      "inputs": {
+        "variables": [{"name": "heading"}, {"name": "bullets"}, {"name": "question"}, {"name": "audience"}],
+        "files": [{"path": "section.md"}]
+      },
+      "events": {
+        "accepted": "The reviewer accepted the section.",
+        "fix": "The reviewer listed what to fix.",
+        "acceptedAsIs": "The check found two rounds of fixes done and kept the reviewer's notes.",
+        "revise": "The check found the verdict invalid and sent it back.",
+        "checkFailed": "The check found the verdict invalid a third time."
+      },
+      "outputs": {
+        "variables": [
+          {"name": "verdict", "description": "accept or fix."},
+          {"name": "notes", "required": false, "description": "What to fix, one per line."}
+        ]
+      }
+    },
+    {
+      "key": "Abort",
+      "roles": ["writer"],
+      "description": "Fail the section, so the parent does not read a section whose check failed as written.",
+      "outcome": "The child ended failed.",
+      "events": {"failed": "The work failed."}
+    },
+    {
+      "key": "Publish",
+      "roles": ["writer"],
+      "description": "Copy the accepted section and its remaining notes to the run's shared data for the parent.",
+      "outcome": "shared sections/<index>.md holds section.md and sections/<index>.notes.md the kept notes.",
+      "inputs": {
+        "variables": [{"name": "index"}, {"name": "keptNotes", "required": false}],
+        "files": [{"path": "section.md"}]
+      },
+      "events": {"published": "The handler copied the section to the shared data."},
+      "outputs": {"variables": [{"name": "published"}]}
+    }
+  ]
+}
