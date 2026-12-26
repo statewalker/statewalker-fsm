@@ -118,6 +118,95 @@ export function tableFires(state: TableLeaf): string[] {
   return out;
 }
 
+/** Why a trigger form leaf's form is asked again: its re-opened form names it. */
+export const TRIGGER_REASK_REASON = "The answer was not accepted.";
+
+/**
+ * A trigger form leaf's re-ask (opt-in): a leaf with `asks`, no events table and no `agent`
+ * block, whose parent routes its re-ask event (`reask`, or its `rounds.event`) back to itself.
+ * Once its forms are answered or declined, none still open, and its trigger proposed nothing,
+ * the engine proposes the event, counted in `<State>_rounds` as a table's re-ask is.
+ */
+export type TriggerReask = {
+  event: string;
+  forms: string[];
+  counter: string;
+  reason: string;
+  rounds?: { max: number; onExhausted: string };
+};
+
+/** The re-ask a trigger form leaf opts into by its self-transition, or undefined. */
+export function triggerReaskOf(
+  state: TableLeaf & Pick<ProcessState, "key">,
+  transitions: ReadonlyArray<readonly unknown[]> | undefined,
+  agent = false,
+): TriggerReask | undefined {
+  if (state.table || agent || state.agent !== undefined) return undefined;
+  const forms = Object.keys(state.asks ?? {});
+  if (!forms.length) return undefined;
+  const event = state.rounds?.event ?? DEFAULT_REASK_EVENT;
+  const routed = (transitions ?? []).some(
+    (t) => t[0] === state.key && t[1] === event && t[2] === state.key,
+  );
+  if (!routed) return undefined;
+  const rounds = state.rounds;
+  return {
+    event,
+    forms,
+    counter: roundsCounterOf(state.key, rounds),
+    reason: TRIGGER_REASK_REASON,
+    ...(rounds && typeof rounds.max === "number" && typeof rounds.onExhausted === "string"
+      ? { rounds: { max: rounds.max, onExhausted: rounds.onExhausted } }
+      : {}),
+  };
+}
+
+/**
+ * What a trigger form leaf's re-ask adds to its trigger's result: a proposal of another event
+ * resets the counter; no proposal, every form closed and one answered or declined, proposes the
+ * re-ask (or, its rounds spent, `onExhausted`). `statuses` are the forms' statuses ("none" when
+ * not opened); `counter` the re-asks so far.
+ */
+export function triggerReaskOutcome(
+  reask: TriggerReask,
+  proposal: Proposal | undefined,
+  statuses: Record<string, string | undefined>,
+  counter: number,
+): Proposal | undefined {
+  if (proposal) {
+    if (
+      counter === 0 ||
+      proposal.event === reask.event ||
+      (proposal.assign && reask.counter in proposal.assign)
+    ) {
+      return proposal;
+    }
+    return { ...proposal, assign: { ...(proposal.assign ?? {}), [reask.counter]: 0 } };
+  }
+  const status = (id: string) => statuses[id] ?? "none";
+  if (reask.forms.some((id) => PENDING.has(status(id)))) return undefined;
+  const form = reask.forms.find((id) => REASKED.has(status(id)));
+  if (!form) return undefined;
+  const sent = counter + 1;
+  if (reask.rounds && sent >= reask.rounds.max) {
+    return {
+      event: reask.rounds.onExhausted,
+      facts: { reason: reask.reason, form, rounds: reask.rounds.max },
+      assign: { [reask.counter]: 0 },
+    };
+  }
+  return {
+    event: reask.event,
+    facts: {
+      reason: reask.reason,
+      form,
+      round: sent + 1,
+      ...(reask.rounds ? { rounds: reask.rounds.max } : {}),
+    },
+    assign: { [reask.counter]: sent },
+  };
+}
+
 /**
  * A state's `events` given as a list: its rules, well formed, and the events they declare (an
  * event's description is its first rule's `description`, else its condition). Malformed rules are

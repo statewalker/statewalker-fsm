@@ -112,9 +112,9 @@ export type ProcessState = {
   table?: EventRule[];
   /** An agent state's bounded send-back, beside its table. */
   rounds?: RoundsSpec;
-  /** A table leaf's fan-out, done by the engine on entry (no handler). */
+  /** A leaf's fan-out, done by the engine on entry (no handler; a table or a trigger leaf). */
   spawn?: TableSpawn;
-  /** The files a table leaf writes on entry (no handler). */
+  /** The files a leaf writes on entry (no handler; a table or a trigger leaf). */
   write?: TableWrite[];
   /** The root's constants, which a table's expressions read as `constants`. */
   constants?: Record<string, unknown>;

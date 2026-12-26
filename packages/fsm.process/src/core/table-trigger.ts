@@ -15,6 +15,8 @@ import {
   parseKey,
   type TableData,
   type TriggerInput,
+  type TriggerReask,
+  triggerReaskOutcome,
 } from "../definitions/index.ts";
 import { AGENT_JOB } from "./agent-jobs.ts";
 import type { LoadedTrigger } from "./triggers.ts";
@@ -41,6 +43,32 @@ export function bundleTable(
   state: ProcessState,
 ): CompiledTable | string | undefined {
   if (!state.table) return undefined;
+  return compiledOf(bundle, state);
+}
+
+/**
+ * What a leaf without a handler does on entry, compiled: its forms' texts and defaults, its
+ * writes, its spawn (event-tables.ts `entry`). A table leaf's table gives it; any other leaf
+ * that declares forms, writes or a spawn (a trigger leaf) gets an entry-only compilation, its
+ * table empty. Undefined for a leaf that declares none of them.
+ */
+export function bundleEntry(
+  bundle: ProcessBundle,
+  state: ProcessState,
+): CompiledTable | string | undefined {
+  if (state.table) return compiledOf(bundle, state);
+  if (!hasEntry(state)) return undefined;
+  return compiledOf(bundle, state);
+}
+
+/** Whether a leaf declares entry work the engine does without a handler. */
+export function hasEntry(state: ProcessState): boolean {
+  return (
+    Object.keys(state.asks ?? {}).length > 0 || state.spawn !== undefined || !!state.write?.length
+  );
+}
+
+function compiledOf(bundle: ProcessBundle, state: ProcessState): CompiledTable | string {
   let tables = compiled.get(bundle);
   if (!tables) {
     tables = new Map();
@@ -58,7 +86,7 @@ export function bundleTable(
   const out =
     table && !problems.length
       ? table
-      : `the events table of ${state.key} does not compile: ${problems
+      : `the ${state.table ? "events table" : "entry"} of ${state.key} does not compile: ${problems
           .map((p) => `${p.where}: ${p.message}`)
           .join("; ")}`;
   tables.set(state.key, out);
@@ -192,4 +220,33 @@ export function entryWatch(table: CompiledTable): string[] {
     ...table.asks.map((id) => dataKey("form", id)),
     ...table.files.map((path) => dataKey("file", path)),
   ];
+}
+
+/**
+ * A trigger form leaf's trigger with its re-ask (event-tables.ts `triggerReaskOf`): it also
+ * watches the leaf's forms and the counter, and adds what {@link triggerReaskOutcome} gives to
+ * the trigger's own result. A trigger that failed to load stays as it is.
+ */
+export function withTriggerReask(trigger: LoadedTrigger, reask: TriggerReask): LoadedTrigger {
+  if (trigger.problem) return trigger;
+  const extra = [...reask.forms.map((id) => dataKey("form", id)), dataKey("var", reask.counter)];
+  const watch = [...trigger.watch];
+  for (const key of extra) if (!watch.includes(key)) watch.push(key);
+  return {
+    watch,
+    kind: trigger.kind,
+    evaluate: async (input) => {
+      const result = await trigger.evaluate(input);
+      if (input.init) return result;
+      const statuses: Record<string, string | undefined> = {};
+      for (const id of reask.forms) {
+        const record = input.values[dataKey("form", id)] as { status?: unknown } | undefined;
+        statuses[id] = typeof record?.status === "string" ? record.status : undefined;
+      }
+      const counter = Number(input.values[dataKey("var", reask.counter)] ?? 0) || 0;
+      const proposal = triggerReaskOutcome(reask, result.proposal, statuses, counter);
+      const { proposal: _, ...rest } = result;
+      return { ...rest, ...(proposal ? { proposal } : {}) };
+    },
+  };
 }
