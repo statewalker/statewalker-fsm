@@ -1,0 +1,24 @@
+{
+  "key": "FindStandards",
+  "roles": ["coordinator"],
+  "description": "Find every file of the repository that documents how code should be written.",
+  "outcome": "standards lists those files, CODING_STANDARDS.md and CONTRIBUTING.md among them when they exist; it is empty when the repository documents nothing.",
+  "agent": { "tools": ["read_data", "Read", "Bash"] },
+  "inputs": { "variables": [{ "name": "repo", "description": "The absolute path of the repository under review." }] },
+  "outputs": { "variables": [
+    { "name": "event", "description": "listed once the repository was searched." },
+    { "name": "standards", "description": "The files documenting how code should be written: { path, about }.", "schema": { "type": "array", "items": { "type": "object", "required": ["path", "about"], "properties": {
+      "path": { "type": "string", "minLength": 1, "description": "The path relative to the repository." },
+      "about": { "type": "string", "minLength": 1, "description": "What it documents, in a few words." }
+    } } } },
+    { "name": "namedFiles", "description": "The path of every CODING_STANDARDS.md and CONTRIBUTING.md that exists, relative to the repository; empty when none does.", "schema": { "type": "array", "items": { "type": "string", "minLength": 1 } } }
+  ] },
+  "events": [
+    {
+      "event": "listed", "description": "The check found every existing CODING_STANDARDS.md and CONTRIBUTING.md on the list.",
+      "when": "outputs.event == \"listed\" && outputs.namedFiles.all(n, outputs.standards.exists(s, s.path == n))",
+      "message": "Check: every path of namedFiles must also be in standards, written the same way."
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

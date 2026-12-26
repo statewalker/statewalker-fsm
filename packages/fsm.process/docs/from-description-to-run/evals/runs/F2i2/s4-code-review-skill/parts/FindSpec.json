@@ -1,0 +1,120 @@
+{
+  "key": "FindSpec",
+  "description": "Find the originating spec of the changes, asking the user when the search finds none.",
+  "outcome": "spec.md holds the spec's text and specSource names where it was found; or specSource is empty and specNote says there is no spec, naming a place the user gave that could not be read.",
+  "outputs": {
+    "files": [{ "path": "spec.md", "required": false, "description": "The text of the originating spec." }],
+    "variables": [
+      { "name": "specSource", "required": false, "description": "Where the spec was found (an issue, a path, a URL); empty when there is no spec." },
+      { "name": "specNote", "required": false, "description": "What the report says under Spec when there is no spec." }
+    ]
+  },
+  "cells": { "variables": [
+    { "name": "specAnswer", "description": "Where the user said the spec is; unset until they are asked." },
+    { "name": "timesAsked", "description": "How many times the user was asked where the spec is." },
+    { "name": "searchNote", "description": "The places looked at without finding a spec, one per line." }
+  ] },
+  "transitions": [
+    ["", "*", "SearchSpec"],
+    ["SearchSpec", "found", ""],
+    ["SearchSpec", "notFound", "DecideAsk"],
+    ["SearchSpec", "revise", "SearchSpec"],
+    ["SearchSpec", "failed", ""],
+    ["SearchSpec", "checkFailed", ""],
+    ["DecideAsk", "askUser", "AskSpec"],
+    ["DecideAsk", "noSpec", ""],
+    ["AskSpec", "pointed", "SearchSpec"],
+    ["AskSpec", "noSpec", ""]
+  ],
+  "states": [
+    {
+      "key": "SearchSpec",
+      "roles": ["coordinator"],
+      "description": "Look for the originating spec in the source's order, or at the place the user answered.",
+      "outcome": "tried lists each place looked at, in order, only the last one found; when one was found, spec.md holds its text.",
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash", "WebFetch"] },
+      "inputs": { "variables": [
+        { "name": "repo", "description": "The absolute path of the repository under review." },
+        { "name": "commits", "description": "The commits under review, one line each: short id and subject." },
+        { "name": "tracker", "required": false, "description": "The path of the document describing the issue tracker; absent when it was not set up." },
+        { "name": "specPath", "description": "The path of the spec the user passed as an argument; empty when they passed none." },
+        { "name": "specAnswer", "required": false, "description": "Where the user said the spec is; unset until they are asked." }
+      ] },
+      "outputs": {
+        "files": [{ "path": "spec.md", "required": false, "description": "The text of the originating spec." }],
+        "variables": [
+          { "name": "event", "description": "found or notFound." },
+          { "name": "tried", "description": "Each place looked at, in order: { place, ref, found }.", "schema": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["place", "ref", "found"], "properties": {
+            "place": { "type": "string", "enum": ["commits", "argument", "files", "answer"], "description": "The kind of place." },
+            "ref": { "type": "string", "minLength": 1, "description": "The issue, path or URL found there, or what was looked at." },
+            "found": { "type": "boolean", "description": "Whether the spec was read there." }
+          } } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "found", "description": "The check found the spec's text read from the first place holding one.",
+          "when": "outputs.event == \"found\" && \"spec.md\" in files && trim(files[\"spec.md\"]) != \"\" && outputs.tried[size(outputs.tried) - 1].found && outputs.tried.filter(t, t.found).size() == 1 && outputs.tried[0].place == (has(vars.specAnswer) ? \"answer\" : \"commits\")",
+          "message": "Check: for found, write the spec's text to spec.md and return tried in order, starting with commits (with answer when specAnswer is set), its last entry the only one found.",
+          "set": { "specSource": "outputs.tried[size(outputs.tried) - 1].ref", "specNote": "\"\"" }
+        },
+        {
+          "event": "notFound", "description": "The check found every place looked at without a spec.",
+          "when": "outputs.event == \"notFound\" && !outputs.tried.exists(t, t.found) && outputs.tried[0].place == (has(vars.specAnswer) ? \"answer\" : \"commits\")",
+          "message": "Check: for notFound, return tried in order, starting with commits (with answer when specAnswer is set), no entry found.",
+          "set": { "searchNote": "join(outputs.tried.map(t, \"- \" + t.place + \": \" + t.ref), \"\\n\")" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "DecideAsk",
+      "description": "Decide whether to ask the user where the spec is: at most twice.",
+      "outcome": "The user is asked while timesAsked is below 2; after that specSource is empty and specNote names the place that could not be read.",
+      "inputs": { "variables": [
+        { "name": "timesAsked", "required": false, "description": "How many times the user was asked where the spec is." },
+        { "name": "specAnswer", "required": false, "description": "Where the user said the spec is; unset until they are asked." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "specSource", "required": false, "description": "Where the spec was found; empty when there is no spec." },
+        { "name": "specNote", "required": false, "description": "What the report says under Spec when there is no spec." }
+      ] },
+      "events": [
+        { "event": "noSpec", "description": "The decision found the user asked twice without a readable spec.", "when": "has(vars.timesAsked) && int(vars.timesAsked) >= 2", "set": { "specSource": "\"\"", "specNote": "\"no spec available (\" + string(vars.specAnswer) + \" could not be read)\"" } },
+        { "event": "askUser", "description": "The decision found the user asked less than twice.", "when": "true" }
+      ]
+    },
+    {
+      "key": "AskSpec",
+      "roles": ["user"],
+      "description": "Ask the user where the spec is, showing where it was looked for.",
+      "outcome": "specAnswer names the place the user gave; or specSource is empty because the user has no spec.",
+      "inputs": { "variables": [
+        { "name": "searchNote", "description": "The places looked at without finding a spec, one per line." },
+        { "name": "notice", "description": "What the user is told to set up when no issue tracker was given; empty otherwise." },
+        { "name": "specAnswer", "required": false, "description": "Where the user said the spec is; unset until they are asked." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "specAnswer", "required": false, "description": "Where the user said the spec is; unset until they are asked." },
+        { "name": "timesAsked", "required": false, "description": "How many times the user was asked where the spec is." },
+        { "name": "specSource", "required": false, "description": "Where the spec was found; empty when there is no spec." },
+        { "name": "specNote", "required": false, "description": "What the report says under Spec when there is no spec." }
+      ] },
+      "asks": {
+        "spec": {
+          "kind": "questions",
+          "addressee": { "roles": ["user"] },
+          "message": "No spec was found for these changes. Looked at:\n${vars.searchNote}${vars.notice != \"\" ? \"\\n\\n\" + vars.notice : \"\"}\n\nWhere is the spec?",
+          "schema": {
+            "type": "object",
+            "properties": { "spec": { "type": "string", "title": "Spec", "description": "A path, a URL or an issue. Leave it empty if there is no spec." } }
+          }
+        }
+      },
+      "events": [
+        { "event": "pointed", "description": "The user named the place of the spec.", "when": "forms.spec.status == \"answered\" && has(forms.spec.value.spec) && trim(forms.spec.value.spec) != \"\"", "set": { "specAnswer": "trim(forms.spec.value.spec)", "timesAsked": "state.visit" } },
+        { "event": "noSpec", "description": "The user gave no spec.", "when": "forms.spec.status in [\"answered\", \"declined\", \"expired\"]", "set": { "specSource": "\"\"", "specNote": "has(vars.specAnswer) ? \"no spec available (\" + string(vars.specAnswer) + \" could not be read)\" : \"no spec available\"" } }
+      ]
+    }
+  ]
+}

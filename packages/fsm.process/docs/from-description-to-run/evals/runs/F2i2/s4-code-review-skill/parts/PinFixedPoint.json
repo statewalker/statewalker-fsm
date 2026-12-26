@@ -1,0 +1,104 @@
+{
+  "key": "PinFixedPoint",
+  "description": "Pin the fixed point the review starts from, capture the diff command and the commits once, and confirm there is something to review.",
+  "outcome": "diffCommand and commits are set for a fixed point that resolves with a non-empty diff; or message says why the review stops.",
+  "outputs": {
+    "variables": [
+      { "name": "diffCommand", "required": false, "description": "The command printing the diff under review." },
+      { "name": "commits", "required": false, "description": "The commits under review, one line each: short id and subject." },
+      { "name": "message", "required": false, "description": "What the user is told when the review stops early." }
+    ]
+  },
+  "cells": { "variables": [{ "name": "baseRef", "description": "The fixed point as the user said it: a commit, branch, tag or expression." }] },
+  "transitions": [
+    ["", "*", "ChooseFixedPoint"],
+    ["ChooseFixedPoint", "given", "ConfirmDiff"],
+    ["ChooseFixedPoint", "missing", "AskFixedPoint"],
+    ["AskFixedPoint", "named", "ConfirmDiff"],
+    ["AskFixedPoint", "cancelled", ""],
+    ["ConfirmDiff", "captured", ""],
+    ["ConfirmDiff", "badRef", ""],
+    ["ConfirmDiff", "emptyDiff", ""],
+    ["ConfirmDiff", "revise", "ConfirmDiff"],
+    ["ConfirmDiff", "failed", ""],
+    ["ConfirmDiff", "checkFailed", ""]
+  ],
+  "states": [
+    {
+      "key": "ChooseFixedPoint",
+      "description": "Take the fixed point the user named, if they named one.",
+      "outcome": "baseRef is the fixed point the user named; it is unset when they named none.",
+      "inputs": { "variables": [{ "name": "fixedPoint", "description": "What the user asked to review since; empty when they named nothing." }] },
+      "outputs": { "variables": [{ "name": "baseRef", "required": false, "description": "The fixed point as the user said it: a commit, branch, tag or expression." }] },
+      "events": [
+        { "event": "given", "description": "The decision found a fixed point named by the user.", "when": "trim(params.fixedPoint) != \"\"", "set": { "baseRef": "trim(params.fixedPoint)" } },
+        { "event": "missing", "description": "The decision found no fixed point named.", "when": "true" }
+      ]
+    },
+    {
+      "key": "AskFixedPoint",
+      "roles": ["user"],
+      "description": "Ask the user for the fixed point to review since.",
+      "outcome": "baseRef is the user's answer; or message says the review stops for want of a fixed point.",
+      "outputs": { "variables": [
+        { "name": "baseRef", "required": false, "description": "The fixed point as the user said it: a commit, branch, tag or expression." },
+        { "name": "message", "required": false, "description": "What the user is told when the review stops early." }
+      ] },
+      "asks": {
+        "fixedPoint": {
+          "kind": "questions",
+          "addressee": { "roles": ["user"] },
+          "message": "Review the changes since which fixed point?",
+          "schema": {
+            "type": "object",
+            "required": ["fixedPoint"],
+            "properties": { "fixedPoint": { "type": "string", "title": "Fixed point", "minLength": 1, "description": "A commit SHA, a branch, a tag, main, HEAD~5…" } }
+          }
+        }
+      },
+      "events": [
+        { "event": "named", "description": "The user named a fixed point.", "when": "forms.fixedPoint.status == \"answered\" && trim(forms.fixedPoint.value.fixedPoint) != \"\"", "message": "Name a fixed point that is not blank.", "set": { "baseRef": "trim(forms.fixedPoint.value.fixedPoint)" } },
+        { "event": "cancelled", "description": "The user declined to name a fixed point.", "when": "forms.fixedPoint.status in [\"declined\", \"expired\"]", "set": { "message": "\"The review stopped: it needs a fixed point (a commit, branch or tag) to review the changes since.\"" } }
+      ]
+    },
+    {
+      "key": "ConfirmDiff",
+      "roles": ["coordinator"],
+      "description": "Confirm that the fixed point resolves and that the diff from it to HEAD is not empty, and list the commits.",
+      "outcome": "resolvedCommit, filesChanged and commits describe a non-empty diff and diffCommand prints it; or gitError holds git's message for a fixed point that does not resolve, or filesChanged is 0, message telling the user so.",
+      "agent": { "tools": ["read_data", "Bash"], "tier": "small", "effort": "low" },
+      "inputs": { "variables": [
+        { "name": "repo", "description": "The absolute path of the repository under review." },
+        { "name": "baseRef", "description": "The fixed point as the user said it: a commit, branch, tag or expression." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "description": "captured, badRef or emptyDiff." },
+        { "name": "resolvedCommit", "required": false, "description": "The full 40-character id the fixed point resolves to.", "schema": { "type": "string", "minLength": 40, "maxLength": 40 } },
+        { "name": "filesChanged", "required": false, "description": "How many files the diff changes.", "schema": { "type": "integer", "minimum": 0 } },
+        { "name": "commits", "required": false, "description": "The commits under review, one line each: short id and subject.", "schema": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } },
+        { "name": "gitError", "required": false, "description": "Git's message when the fixed point does not resolve.", "schema": { "type": "string", "minLength": 1 } }
+      ] },
+      "events": [
+        {
+          "event": "captured", "description": "The check found the fixed point resolved with a non-empty diff.",
+          "when": "outputs.event == \"captured\" && size(outputs.resolvedCommit) == 40 && outputs.filesChanged > 0 && size(outputs.commits) > 0",
+          "message": "Check: for captured, return resolvedCommit (40 characters), filesChanged above 0 and commits, one line per commit.",
+          "set": { "diffCommand": "\"git -C '\" + params.repo + \"' diff '\" + vars.baseRef + \"...HEAD'\"" }
+        },
+        {
+          "event": "badRef", "description": "The check found the fixed point does not resolve.",
+          "when": "outputs.event == \"badRef\" && size(outputs.gitError) > 0",
+          "message": "Check: for badRef, return gitError, the message of git rev-parse.",
+          "set": { "message": "\"The review stopped: the fixed point \" + vars.baseRef + \" does not resolve (\" + outputs.gitError + \").\"" }
+        },
+        {
+          "event": "emptyDiff", "description": "The check found the diff empty.",
+          "when": "outputs.event == \"emptyDiff\" && size(outputs.resolvedCommit) == 40 && outputs.filesChanged == 0",
+          "message": "Check: for emptyDiff, return resolvedCommit (40 characters) and filesChanged 0.",
+          "set": { "message": "\"The review stopped: there is no change between \" + vars.baseRef + \" and HEAD.\"" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    }
+  ]
+}

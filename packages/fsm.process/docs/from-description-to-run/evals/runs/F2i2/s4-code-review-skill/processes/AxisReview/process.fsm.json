@@ -1,0 +1,205 @@
+{
+  "key": "AxisReview",
+  "roles": ["standards reviewer", "spec reviewer"],
+  "description": "Review the diff along the one axis given and publish the report.",
+  "outcome": "reviews/<axis>.md and summaries/<axis>.md are in the run's shared data: the axis's report and summary, or that the review failed.",
+  "agent": { "tier": "normal", "effort": "medium" },
+  "transitions": [
+    ["", "*", "Review"],
+    ["Review", "published", ""],
+    ["Review", "notDone", ""]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "description": "Review the diff along the axis given and publish the report with its summary.",
+      "outcome": "reviews/<axis>.md holds the axis's findings and summaries/<axis>.md their number and the worst one; when the reviewer failed, both say so.",
+      "cells": {
+        "files": [
+          { "path": "report.md", "description": "The axis's report in Markdown, with no heading of level 1 or 2." }
+        ],
+        "variables": [
+          { "name": "summaryLine", "description": "The axis's number of findings and its worst one, on one line without a final period." }
+        ]
+      },
+      "transitions": [
+        ["", "*", "ChooseAxis"],
+        ["ChooseAxis", "standardsAxis", "ReviewStandards"],
+        ["ChooseAxis", "specAxis", "ReviewSpec"],
+        ["ReviewStandards", "reviewed", "PublishReport"],
+        ["ReviewStandards", "revise", "ReviewStandards"],
+        ["ReviewStandards", "checkFailed", "RecordFailure"],
+        ["ReviewStandards", "failed", "RecordFailure"],
+        ["ReviewSpec", "reviewed", "PublishReport"],
+        ["ReviewSpec", "revise", "ReviewSpec"],
+        ["ReviewSpec", "checkFailed", "RecordFailure"],
+        ["ReviewSpec", "failed", "RecordFailure"],
+        ["PublishReport", "published", ""],
+        ["RecordFailure", "notDone", ""]
+      ],
+      "states": [
+        {
+          "key": "ChooseAxis",
+          "description": "Choose the reviewer of the axis given.",
+          "outcome": "The review goes to the reviewer of its axis.",
+          "inputs": {
+            "variables": [{ "name": "axis", "description": "The axis of this review: standards or spec." }]
+          },
+          "events": [
+            {
+              "event": "standardsAxis",
+              "description": "The axis read standards.",
+              "when": "params.axis == \"standards\""
+            },
+            {
+              "event": "specAxis",
+              "description": "The axis read spec.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "ReviewStandards",
+          "roles": ["standards reviewer"],
+          "description": "Review the diff against the repository's documented standards and the smell baseline.",
+          "outcome": "report.md holds the standards report with no heading of level 1 or 2; standardsFindings lists its findings, every smell a judgement call; standardsWorst names the worst one.",
+          "inputs": {
+            "variables": [
+              { "name": "repo", "description": "The absolute path of the repository under review." },
+              { "name": "diffCommand", "description": "The command printing the diff under review." },
+              { "name": "commits", "description": "The commits under review, one line each." },
+              { "name": "standards", "description": "The files documenting how code should be written: { path, about }, paths relative to the repository; empty when it documents nothing." }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Read", "Write", "Bash"] },
+          "outputs": {
+            "files": [
+              { "path": "report.md", "required": false, "description": "The standards report in Markdown, with no heading of level 1 or 2." }
+            ],
+            "variables": [
+              { "name": "event", "description": "reviewed once report.md is written.", "schema": { "type": "string", "enum": ["reviewed"] } },
+              {
+                "name": "standardsFindings",
+                "description": "The report's findings, one entry each; empty when there are none.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["kind", "level", "rule", "where", "quote"],
+                    "properties": {
+                      "kind": { "type": "string", "enum": ["documented", "smell"], "description": "A breach of a documented standard, or a baseline smell." },
+                      "level": { "type": "string", "enum": ["hard", "judgement"], "description": "A hard violation or a judgement call; a smell is always judgement." },
+                      "rule": { "type": "string", "minLength": 1, "description": "The standard's file and its rule, or the smell's name." },
+                      "where": { "type": "string", "description": "The file and hunk." },
+                      "quote": { "type": "string", "minLength": 1, "description": "The lines of the diff concerned." }
+                    }
+                  }
+                }
+              },
+              { "name": "standardsWorst", "description": "The worst finding of this review in one sentence; empty when there are none.", "schema": { "type": "string" } }
+            ]
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The check found the report meeting its form.",
+              "when": "outputs.event == \"reviewed\" && \"report.md\" in files && trim(files[\"report.md\"]) != \"\" && !lines(files[\"report.md\"]).exists(l, l.matches(\"^#{1,2}([ \\t]|$)\")) && outputs.standardsFindings.all(f, f.kind != \"smell\" || f.level == \"judgement\") && (size(outputs.standardsFindings) == 0 || trim(outputs.standardsWorst) != \"\")",
+              "message": "Write report.md, not blank, with no line starting with \"# \" or \"## \" (use ### or lower; keep the diff's leading +, - or space on quoted lines); give every finding of kind smell the level judgement, never hard, in report.md too; and return standardsWorst, one sentence, when there are findings.",
+              "set": {
+                "summaryLine": "size(outputs.standardsFindings) == 0 ? \"no findings\" : string(size(outputs.standardsFindings)) + (size(outputs.standardsFindings) == 1 ? \" finding\" : \" findings\") + \", worst: \" + (trim(outputs.standardsWorst).endsWith(\".\") ? trim(outputs.standardsWorst).substring(0, size(trim(outputs.standardsWorst)) - 1) : trim(outputs.standardsWorst))"
+              }
+            }
+          ],
+          "rounds": { "max": 3, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "ReviewSpec",
+          "roles": ["spec reviewer"],
+          "description": "Review the diff against the spec it was meant to implement.",
+          "outcome": "report.md holds the spec report with no heading of level 1 or 2; specFindings lists its findings, each with the spec line it quotes; specWorst names the worst one.",
+          "inputs": {
+            "variables": [
+              { "name": "repo", "description": "The absolute path of the repository under review." },
+              { "name": "diffCommand", "description": "The command printing the diff under review." },
+              { "name": "commits", "description": "The commits under review, one line each." },
+              { "name": "specSource", "description": "Where the spec was found." },
+              { "name": "specText", "description": "The text of the spec." }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Read", "Write", "Bash"] },
+          "outputs": {
+            "files": [
+              { "path": "report.md", "required": false, "description": "The spec report in Markdown, with no heading of level 1 or 2." }
+            ],
+            "variables": [
+              { "name": "event", "description": "reviewed once report.md is written.", "schema": { "type": "string", "enum": ["reviewed"] } },
+              {
+                "name": "specFindings",
+                "description": "The report's findings, one entry each; empty when there are none.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["kind", "specLine", "finding"],
+                    "properties": {
+                      "kind": { "type": "string", "enum": ["missing", "scopeCreep", "wrong"], "description": "A requirement missing or partial, behaviour not asked for, or a requirement implemented wrongly." },
+                      "specLine": { "type": "string", "minLength": 1, "description": "The spec line, quoted." },
+                      "finding": { "type": "string", "minLength": 1, "description": "What the diff does or lacks." }
+                    }
+                  }
+                }
+              },
+              { "name": "specWorst", "description": "The worst finding of this review in one sentence; empty when there are none.", "schema": { "type": "string" } }
+            ]
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The check found the report meeting its form.",
+              "when": "outputs.event == \"reviewed\" && \"report.md\" in files && trim(files[\"report.md\"]) != \"\" && !lines(files[\"report.md\"]).exists(l, l.matches(\"^#{1,2}([ \\t]|$)\")) && outputs.specFindings.all(f, containsLoose(params.specText, f.specLine)) && (size(outputs.specFindings) == 0 || trim(outputs.specWorst) != \"\")",
+              "message": "Quote each specLine word for word from specText, one passage without an ellipsis; write report.md, not blank, with no line starting with \"# \" or \"## \" (use ### or lower; keep the diff's leading +, - or space on quoted lines); and return specWorst, one sentence, when there are findings.",
+              "set": {
+                "summaryLine": "size(outputs.specFindings) == 0 ? \"no findings\" : string(size(outputs.specFindings)) + (size(outputs.specFindings) == 1 ? \" finding\" : \" findings\") + \", worst: \" + (trim(outputs.specWorst).endsWith(\".\") ? trim(outputs.specWorst).substring(0, size(trim(outputs.specWorst)) - 1) : trim(outputs.specWorst))"
+              }
+            }
+          ],
+          "rounds": { "max": 3, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "PublishReport",
+          "description": "Publish the reviewer's report with its summary.",
+          "outcome": "reviews/<axis>.md is report.md word for word; summaries/<axis>.md is summaryLine.",
+          "inputs": {
+            "files": [{ "path": "report.md", "description": "The axis's report." }],
+            "variables": [
+              { "name": "axis", "description": "The axis of this review: standards or spec." },
+              { "name": "summaryLine", "description": "The axis's number of findings and its worst one." }
+            ]
+          },
+          "write": [
+            { "path": "\"reviews/\" + params.axis + \".md\"", "shared": true, "content": "files[\"report.md\"]" },
+            { "path": "\"summaries/\" + params.axis + \".md\"", "shared": true, "content": "vars.summaryLine" }
+          ],
+          "events": [
+            { "event": "published", "description": "The table published the reviewer's report.", "when": "true" }
+          ]
+        },
+        {
+          "key": "RecordFailure",
+          "description": "Record that this review failed.",
+          "outcome": "reviews/<axis>.md and summaries/<axis>.md both say that the review failed and gave no result.",
+          "inputs": {
+            "variables": [{ "name": "axis", "description": "The axis of this review: standards or spec." }]
+          },
+          "write": [
+            { "path": "\"reviews/\" + params.axis + \".md\"", "shared": true, "content": "\"The \" + params.axis + \" review failed and gave no result: this axis was not reviewed.\"" },
+            { "path": "\"summaries/\" + params.axis + \".md\"", "shared": true, "content": "\"review failed, no result\"" }
+          ],
+          "events": [
+            { "event": "notDone", "description": "The table recorded that the review gave no result.", "when": "true" }
+          ]
+        }
+      ]
+    }
+  ]
+}
