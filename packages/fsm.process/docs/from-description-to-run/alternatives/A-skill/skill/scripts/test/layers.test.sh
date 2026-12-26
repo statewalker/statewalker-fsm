@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# The layer checks against seeded faults: each fault is one edit to a copy of a library, and the layer must name it.
+#   bash scripts/test/layers.test.sh            FSM_CLI: the CLI (default: the repository's packages/fsm.process/scripts/cli.mjs)
+# Rule faults (layer 2, cases.mjs) on test/purchase (a tables-only library: Formalize's fz7 export of a purchase
+# request); route faults (layer 1, routes.mjs) on the skill's example; a replay fault on test/purchase's trace; the
+# data-flow picker (paths-needed.mjs); and check.sh stopping before any path on a layer finding.
+# Prints one line per case (ok or FAIL) and exits 1 when any fails.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"; scripts="$here/.."
+export FSM_CLI=${FSM_CLI:-"$(cd "$here/../../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/layers-test.XXXXXX"); trap 'rm -rf "${tmp:?}"' EXIT
+export ENGINE_CACHE="$tmp/_cli"
+fails=0; n=0
+# fresh <name> <library>: a copy of the library at $tmp/<name>
+fresh() { rm -rf "${tmp:?}/$1"; cp -r "$2" "$tmp/$1"; }
+# edit <file> <js>: runs the js with `c` the parsed JSON file (and `leaf(key)`, `parent(key)`), then writes `c` back
+edit() { node -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));
+  const all=[];const walk=(s,p)=>{all.push([s,p]);(s.states??[]).forEach(x=>walk(x,s))};walk(c);
+  const leaf=(k)=>all.find(([s])=>s.key===k)[0];const parent=(k)=>all.find(([s])=>s.key===k)[1];
+  eval(process.argv[2]);fs.writeFileSync(f,JSON.stringify(c,null,1))' "$1" "$2"; }
+# expect <label> <work> <flags> <pattern>: the layers exit 1 and print a line matching the pattern
+expect() { local out; n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$2" $3 2>&1); local st=$?
+  if [ $st -ne 0 ] && grep -qE "$4" <<<"$out"; then echo "ok    $1"; else echo "FAIL  $1 (exit $st; wanted /$4/)"; sed 's/^/        /' <<<"$out" | head -8; fails=$((fails + 1)); fi; }
+clean() { local out; n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$2" $3 2>&1)
+  if [ $? -eq 0 ]; then echo "ok    $1"; else echo "FAIL  $1 (findings on a clean library)"; sed 's/^/        /' <<<"$out" | head -8; fails=$((fails + 1)); fi; }
+
+P="$here/purchase"; E="$here/../../example"
+PR=processes/PurchaseRequest/process.fsm.json
+fresh p "$P"; clean "purchase: routes and cases clean" "$tmp/p" "--routes --cases"
+fresh e "$E"; clean "example: routes clean (code-style: no table leaf)" "$tmp/e" "--routes --cases"
+
+# Layer 2, rule faults (cases.mjs), as VERIFICATION.md seeded them on this library.
+fresh p "$P"; edit "$tmp/p/$PR" 'for(const r of leaf("ManagerReview").events) r.when=r.when.replace(`== "approve"`,`== "aprove"`)'
+expect "a literal outside its enum (a typo)" "$tmp/p" --cases 'RULE +ENUM +PurchaseRequest/ManagerReview: .*"aprove"'
+expect "  and the event it guards, produced by no case" "$tmp/p" --cases 'RULE +NO CASE +PurchaseRequest/ManagerReview: approved'
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").events.reverse()'
+expect "rules in the wrong order (a catch-all first)" "$tmp/p" --cases 'NO CASE +PurchaseRequest/CheckAmount: aboveThreshold'
+fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("FinanceReview").events.find(r=>r.event==="rejected");r.when=r.when.replace(/forms\.financeReview\.status == "declined" \|\| /,"")'
+expect "a decline no rule takes (re-asked forever)" "$tmp/p" --cases 'RULE +DECLINE +PurchaseRequest/FinanceReview'
+fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("Order").events[0];r.when+=` && state.enteredAt > 0`'
+expect "a rule reading the clock" "$tmp/p" --cases 'RULE +IMPURE +PurchaseRequest/Order'
+fresh p "$P"; edit "$tmp/p/$PR" 'const o=leaf("Order");o.events=o.events.filter(r=>r.event!=="ordered")'
+expect "an event the chart routes and no rule sends" "$tmp/p" --cases 'NO CASE +PurchaseRequest/Order: ordered: no rule'
+fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("CheckAmount").events.find(r=>r.event==="withinThreshold");r.when="vars.request.amount <= params.financeThresholdEur - 1"'
+expect "a gap between two bounds (the threshold itself)" "$tmp/p" --cases 'RULE +GAP +PurchaseRequest/CheckAmount'
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("FillIn").events[0].set={request:"forms.fillIn.value.nothing.amount"}'
+expect "a set that fails where its rule holds" "$tmp/p" --cases 'RULE +SET FAILS +PurchaseRequest/FillIn: submitted'
+fresh p "$P"; cat > "$tmp/p/processes/cases.json" <<'EOF'
+{ "CheckAmount": [ { "name": "exactly at the threshold", "vars": { "request": { "what": "a", "why": "b", "amount": 5000 } }, "expect": "aboveThreshold" } ] }
+EOF
+edit "$tmp/p/processes/PurchaseRequest/process.json" 'c.parameters.properties.financeThresholdEur.default=5000'
+expect "a hand case of cases.json the rules do not meet" "$tmp/p" --cases 'RULE +CASE FAILS +PurchaseRequest/CheckAmount: case "exactly at the threshold": expected aboveThreshold, got withinThreshold'
+sed -i 's/"aboveThreshold"/"withinThreshold"/' "$tmp/p/processes/cases.json"
+clean "  and passing once it says what the rules do" "$tmp/p" --cases
+
+# warns <label> <work> <flags> <pattern>: the layers pass (exit 0) and print a warning line matching the pattern
+warns() { local out; n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$2" $3 2>&1); local st=$?
+  if [ $st -eq 0 ] && grep -qE "$4" <<<"$out"; then echo "ok    $1"; else echo "FAIL  $1 (exit $st; wanted /$4/)"; sed 's/^/        /' <<<"$out" | head -8; fails=$((fails + 1)); fi; }
+fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("ManagerReview").events[0];r.when+=` && forms.managerReview.value.decision != ""`'
+warns "a non-empty test on a required enum field (redundant)" "$tmp/p" --cases '^  redundant +PurchaseRequest/ManagerReview: forms.managerReview.value.decision != ""'
+fresh p "$P"; edit "$tmp/p/$PR" 'const l=leaf("ManagerReview");l.asks.managerReview.schema.properties.question.minLength=1;const r=l.events[1];r.when=r.when.replace(` && has(forms.managerReview.value.question) && trim(forms.managerReview.value.question) != ""`,` && has(forms.managerReview.value.question)`)'
+clean "a value the schema refuses (an empty question under minLength) is no gap" "$tmp/p" --cases
+
+# Layer 1, route faults (routes.mjs) on the example (Talk: Propose, Chair, Length, Committee, Blurb, Confirm, Schedule).
+TK=processes/Talk/process.fsm.json
+fresh e "$E"; edit "$tmp/e/$TK" 'c.transitions=c.transitions.filter(t=>!(t[0]==="Length"&&t[1]==="long"))'
+expect "a state nothing enters" "$tmp/e" --routes 'ROUTE +UNREACHABLE +Talk/Committee'
+fresh e "$E"; edit "$tmp/e/$TK" 'for(const t of c.transitions)if(t[0]==="Schedule")t[2]="Schedule"'
+expect "a loop with no way out" "$tmp/e" --routes 'ROUTE +DEAD END +Talk/Schedule'
+# a composite G around Length that routes short out of it, but not long: long leaves G unrouted (the root takes it)
+fresh e "$E"; edit "$tmp/e/$TK" 'const i=c.states.findIndex(s=>s.key==="Length");c.states[i]={key:"G",description:"Read the length.",outcome:"The length was read.",transitions:[["","*","Length"],["Length","short",""]],states:[c.states[i]]};c.transitions=c.transitions.map(t=>t[2]==="Length"?[t[0],t[1],"G"]:t[0]==="Length"?["G",t[1],t[2]]:t)'
+expect "an event no level routes" "$tmp/e" --routes 'ROUTE +NO EXIT +Talk/G/Length: long'
+fresh e "$E"; edit "$tmp/e/$TK" 'c.transitions=c.transitions.filter(t=>t[0]!=="Schedule")'
+expect "a state left with no transition (its events end the process unrouted)" "$tmp/e" --routes 'ROUTE +(NO EXIT|DEAD END) +Talk'
+
+# Replay: the walker against the engine's trace, on a chart changed since the trace was recorded.
+fresh p "$P"; mkdir -p "$tmp/p/logs/check"; cp "$P/traces/blank-answers.trace.json" "$tmp/p/logs/check/"
+clean "a trace the walker replays as the engine ran it" "$tmp/p" --routes
+edit "$tmp/p/$PR" 'for(const t of c.transitions){if(t[0]==="CheckAmount")t[2]=t[2]==="Order"?"FinanceReview":"Order"}'
+expect "a trace the chart no longer gives" "$tmp/p" --routes 'ROUTE +REPLAY +PurchaseRequest: trace blank-answers'
+
+# The data-flow picker.
+fresh p "$P"; n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$tmp/p" --paths-needed)
+if grep -q "paths-needed: 2 crossings, 2 covered, 0 no path checks; keep 1 of 6 paths: blank-answers" <<<"$out"; then echo "ok    paths-needed keeps one path of six"; else echo "FAIL  paths-needed: $out"; fails=$((fails + 1)); fi
+for f in "$tmp"/p/paths/*.json; do edit "$f" 'delete c.forms;delete c.vars;delete c.files'; done
+n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$tmp/p" --paths-needed)
+if grep -q "NEEDED .*PurchaseRequest: var managerQuestion (ManagerReview → AnswerQuestion)" <<<"$out"; then echo "ok    paths-needed names a crossing no path checks"; else echo "FAIL  paths-needed with no checks: $out"; fails=$((fails + 1)); fi
+
+# check.sh: a layer finding stops it before any path.
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").events.reverse()'
+n=$((n + 1)); out=$(bash "$scripts/check.sh" "$tmp/p" 2>&1); st=$?
+if [ $st -ne 0 ] && grep -q "^LAYERS FAILED" <<<"$out" && ! grep -qE "^(PASS|FAIL) " <<<"$out"; then echo "ok    check.sh stops on a layer finding"; else echo "FAIL  check.sh: exit $st"; sed 's/^/        /' <<<"$out" | tail -8; fails=$((fails + 1)); fi
+n=$((n + 1)); out=$(bash "$scripts/check.sh" --routes --cases "$tmp/p" 2>&1); st=$?
+if [ $st -ne 0 ] && grep -q "^RULE  NO CASE" <<<"$out" && grep -q "^routes: ok" <<<"$out"; then echo "ok    check.sh --routes --cases"; else echo "FAIL  check.sh --routes --cases: exit $st"; sed 's/^/        /' <<<"$out" | tail -8; fails=$((fails + 1)); fi
+
+echo "$((n - fails)) of $n passed"
+[ $fails -eq 0 ]
