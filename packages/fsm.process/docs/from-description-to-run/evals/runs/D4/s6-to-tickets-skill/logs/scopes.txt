@@ -1,0 +1,41 @@
+process TicketFile
+cell             scope                     readers    writers
+var blockers     local WriteFile (import)  WriteFile  -
+var criteria     local WriteFile (import)  WriteFile  -
+var delivers     local WriteFile (import)  WriteFile  -
+var featureSlug  local WriteFile (import)  WriteFile  -
+var number       local WriteFile (import)  WriteFile  -
+var title        local WriteFile (import)  WriteFile  -
+imports: parameters number, title, delivers, criteria, blockers, featureSlug
+exports: shared .scratch/*/issues/*-*.md (by featureSlug, number, title); ends written
+
+process ToTickets
+cell                  scope                         readers                                writers
+file setup-notice.md  local TellSetup               -                                      TellSetup
+var codeNotes         ToTickets                     Draft                                  Explore
+var codebaseExplored  local Explored (import)       Explored                               -
+var conversation      ToTickets (import)            Draft,Explore                          -
+var featureSlug       ToTickets                     WriteTickets                           Draft
+var feedback          ToTickets                     Draft                                  Quiz
+var fetchNote         local Fetch                   -                                      Fetch
+var issues            local PublishIssues           -                                      PublishIssues
+var readyLabel        local PublishIssues (import)  PublishIssues                          -
+var reference         ToTickets (import)            Fetch,Reference                        -
+var repository        ToTickets (import)            Draft,Explore,Fetch,PublishIssues      -
+var sourceIssue       ToTickets                     PublishIssues                          Fetch
+var sourceText        ToTickets                     Draft,Explore                          Fetch
+var tickets           ToTickets                     Draft,PublishIssues,Quiz,WriteTickets  Draft
+var tracker           ToTickets (import)            Setup,Tracker                          -
+var triageLabels      ToTickets (import)            PublishIssues,Setup                    -
+imports: parameters conversation, reference, repository, codebaseExplored, tracker, triageLabels, readyLabel
+exports: ends notConfigured, referenceNotFound, checkFailed, failed, cancelled, published, childFailed
+ToTickets: shares codeNotes, conversation, featureSlug, feedback, reference, repository, sourceIssue, sourceText, tickets, tracker, triageLabels; reads from outside -; writes up -
+flow Explore -> Draft: variable codeNotes
+flow Draft -> WriteTickets: variable featureSlug
+flow Quiz -> Draft: variable feedback
+flow Fetch -> PublishIssues: variable sourceIssue
+flow Fetch -> Draft: variable sourceText
+flow Fetch -> Explore: variable sourceText
+flow Draft -> PublishIssues: variable tickets
+flow Draft -> Quiz: variable tickets
+flow Draft -> WriteTickets: variable tickets

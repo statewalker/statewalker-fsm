@@ -1,0 +1,40 @@
+%% CodeReview
+sequenceDiagram
+  participant CodeReview as CodeReview
+  participant CodeReview_agent as CodeReview agent
+  actor Person
+  participant AxisReview as AxisReview
+  participant AxisReview_agent as AxisReview agent
+  participant Shared as Run's shared data
+  CodeReview->>CodeReview_agent: PinDiff (diffCommand, fixedPointRef, logCommand, repo)
+  CodeReview_agent-->>CodeReview: PinDiff_rounds, branch, commits, notice
+  CodeReview->>Person: AskFixedPoint: asks askFixedPoint
+  Person-->>CodeReview: answers askFixedPoint
+  CodeReview->>CodeReview_agent: FindSpec (branch, commits, repo, specPath, specPointer, trackerDoc)
+  CodeReview_agent-->>CodeReview: FindSpec_rounds, axes, spec, specNote
+  CodeReview->>CodeReview_agent: FindStandards (repo)
+  CodeReview_agent-->>CodeReview: FindStandards_rounds, foundFiles, standardsFiles
+  CodeReview->>Person: AskSpec: asks askSpec
+  Person-->>CodeReview: answers askSpec
+  loop each item of vars.axes
+    CodeReview->>+AxisReview: Reviews spawns AxisReview (axis, repo, diffCommand, commits, standardsFiles, smellBaseline, spec)
+      AxisReview->>AxisReview_agent: ReviewStandards (findings.md, commits, diffCommand, repo, smellBaseline, standardsFiles)
+      AxisReview_agent-->>AxisReview: findings.md, ReviewStandards_rounds, findingCount, worstFinding
+      AxisReview->>AxisReview_agent: ReviewSpec (findings.md, commits, diffCommand, repo, spec)
+      AxisReview_agent-->>AxisReview: findings.md, ReviewSpec_rounds, findingCount, worstFinding
+      AxisReview->>Shared: Publish writes results/*.md
+      AxisReview->>Shared: Publish writes results/*-summary.md
+      Note over AxisReview: again: ReviewStandards —cleanReported→ Publish
+      Note over AxisReview: again: ReviewSpec —findingsReported→ Publish
+      Note over AxisReview: again: ReviewSpec —cleanReported→ Publish
+    AxisReview-->>-CodeReview: checkFailed | failed | published (Reviews joins)
+  end
+  Shared-->>CodeReview: Aggregate reads results/spec-summary.md
+  Shared-->>CodeReview: Aggregate reads results/spec.md
+  Shared-->>CodeReview: Aggregate reads results/standards-summary.md
+  Shared-->>CodeReview: Aggregate reads results/standards.md
+  Note over CodeReview: again: AskFixedPoint —pointGiven→ PinDiff
+  Note over CodeReview: again: FindStandards —noStandards→ Reviews
+  Note over CodeReview: again: AskSpec —specPointed→ FindSpec
+  Note over CodeReview: again: AskSpec —noSpec→ FindStandards
+  Note over CodeReview: again: Reviews —axisUnreported→ Aggregate

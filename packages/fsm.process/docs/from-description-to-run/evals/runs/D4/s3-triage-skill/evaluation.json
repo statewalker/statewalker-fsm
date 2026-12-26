@@ -1,0 +1,87 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "D4",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler: the route generator drops 35 routes as 'not realizable by the generated data' that the chart does take (RESULT.md, Notes). Pick:picked, ResolveConflict:resolved, DraftProgress:noProgress and every wontfix reached through the evaluation have no path. ready-for-human and needs-triage are only proved from an item already in wontfix, through ConfirmTransition; no path takes either by the usual transition. 46 of 122 pairs stay unproved. Six paths written by the evaluator through such routes all pass on the unchanged chart. Two causes in routes.ts: literalSets returns {} when an event has two answers (Direct sends directed twice), so verificationResult = \"not verified\" is lost and the search goes on to Transition:usual; stepNext lets a last branch pass with no check against the pins, so triageAsked (mode triage) is paired with overrideToOther.",
+      "fix": "alternatives/D-compiler/compiler/routes.ts: in literalSets keep the literals all the answers of the event agree on; in stepNext refuse the last branch when an earlier branch's `when` holds on the pinned values. Tried by the evaluator on a scratch copy with this model: dropped routes 35 to 13, paths 36 to 45, 44 of 45 pass. The one refused, resolve-conflict-resolved, gets a value outside its form's enum: also check a pinned value against the field's enum in artifacts.ts, witness."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Writer: Apply accepts wrong labels. Its rule is size(outputs.appliedLabels) == 2, so any two labels pass. The delivered wontfix path itself passes with targetState wontfix, category enhancement and appliedLabels [\"bug\",\"ready-for-agent\"]; the needs-info, ready-for-human and needs-triage paths carry the same wrong pair. The root outcome 'exactly one category role and one state role' is not proved, and Finish then ends on targetState, not on what the tracker shows.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md, the rule on facts only an outside system shows: the check must compare the returned record with the cells that ordered the effect, not only its size. Here Apply returns the canonical roles read back, and the check is appliedCategory == vars.category && appliedState == vars.targetState. alternatives/D-compiler/compiler/simulate.ts could warn when an outcome's check reads no cell the step reads."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler: the chart is flat, 29 leaves under the root. The writer's Evaluate phase (8 steps, a real stage of the source with its own outcome) was dissolved: 'it shares 2 cell(s) inside while 15 cross it'. An agent's 'Where this state sits' shows only the root, so Explore, Verify and Grill get no word on the stage they serve.",
+      "fix": "alternatives/D-compiler/compiler/chart.ts, prunePhases: keep a phase that shares at least one cell and whose outcome names cells its steps write; report a wide contract instead of dissolving it. If the validator's D5 rule then warns, relax it the same way. In writer/GUIDE.md ask for a phase for drafting the outcome's comment too."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler: the main deliverable is not pinned by any path. No path file checks comment.md, list.md or out-of-scope.md, though 19 paths write one of them; check.sh says 'NEEDED Triage: file out-of-scope.md (DraftRejection -> ConfirmOverride): no path checks it where it is used'. File checks are only the headings that the state's own rule already demands, and direct#1 checks only \"#42\", not the recommendation shown.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts and simulate.ts: for a file with no declared headings, check the first line and one distinct line of the outcome's example; for a form that displays a file, add one line of that file to the form's check."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler: generated answers break forms with pre-filled enum fields. formAnswers appends ' (edited)' to the first pre-filled string even when it is a choice. The writer spent a check run on it and worked around it: 'its path generator edits pre-filled choice fields into invalid values. I wrote those defaults as string(vars.category)... The bug is still in the compiler.' The workaround also stops the generator reading the default, so the person answers needs-triage to a form pre-filled with another state, in the real-agent path too.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts, formAnswers: skip the edit when the field has an enum, and read string(vars.x) defaults like vars.x."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Writer: the root outcome ends with 'else nothing was changed', which is false when the run ends checkFailed or failed after Apply (labels and comment are in the tracker) or in Close. A retry of Apply is told only to fix what the check names, so a second comment is prevented by wording alone.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: an outcome may not claim 'nothing changed' for ends reachable after an effect; an effect step that can be retried first looks for its own earlier effect (the comment already posted) and returns it."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Writer: decision outcomes describe routing, not a checkable fact: 'An override is confirmed first; a directed triage is applied.' (ByMode), 'Each outcome goes to the draft of its own comment.' (ByOutcome), and the same for ByRequest, Transition and Finish.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md, decision: the outcome names the cell and the values that decide ('mode is triage or override')."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Compiler: the report misinforms. 'no writer of mode before it is read' and the same for verificationResult, though Interpret, Pick and Direct set them. 'No fake: the agents' outputs record what would be sent.' for the repository and the triage docs, though fixtures/repo and fixtures/triage-docs exist.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts, witness: say that the example could not be carried to a literal set by that step. alternatives/D-compiler/compiler/compile.ts, report: name the fake's folder (at) when there is no tool."
+    }
+  ],
+  "notExpressed": [
+    "Waiting for the reporter's reply inside a run: the run ends needsInfo and a later run resumes from the prior notes (departure, declared).",
+    "An override by the maintainer at any moment: only at a form or by a new request (departure, declared)."
+  ],
+  "topChanges": [
+    {
+      "file": "alternatives/D-compiler/compiler/routes.ts",
+      "change": "Keep the literals shared by several answers of one event, and refuse a last branch when an earlier branch holds on the pinned values.",
+      "score": "none on this run's C2; it gives paths to the routes left unproved"
+    },
+    {
+      "file": "alternatives/D-compiler/compiler/chart.ts",
+      "change": "prunePhases: keep a phase that shares a cell and whose outcome its steps produce.",
+      "score": "C4 2 to 3"
+    },
+    {
+      "file": "alternatives/D-compiler/writer/GUIDE.md",
+      "change": "An effect's check compares the returned record with the cells that ordered it; a decision's outcome names the deciding cell and values.",
+      "score": "C5 2 to 3"
+    }
+  ]
+}

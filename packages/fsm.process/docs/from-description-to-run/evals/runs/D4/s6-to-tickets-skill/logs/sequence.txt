@@ -1,0 +1,26 @@
+%% ToTickets
+sequenceDiagram
+  participant ToTickets as ToTickets
+  participant ToTickets_agent as ToTickets agent
+  actor Person
+  participant TicketFile as TicketFile
+  participant Shared as Run's shared data
+  ToTickets->>ToTickets_agent: Fetch (reference, repository)
+  ToTickets_agent-->>ToTickets: Fetch_rounds, fetchNote, sourceIssue, sourceText
+  ToTickets->>ToTickets_agent: Explore (conversation, repository, sourceText)
+  ToTickets_agent-->>ToTickets: Explore_rounds, codeNotes
+  ToTickets->>ToTickets_agent: Draft (codeNotes, conversation, feedback, repository, sourceText, tickets)
+  ToTickets_agent-->>ToTickets: Draft_rounds, featureSlug, tickets
+  ToTickets->>Person: Quiz: asks quiz
+  Person-->>ToTickets: answers quiz
+  ToTickets->>ToTickets_agent: PublishIssues (readyLabel, repository, sourceIssue, tickets, triageLabels)
+  ToTickets_agent-->>ToTickets: PublishIssues_rounds, issues
+  loop each item of vars.tickets
+    ToTickets->>+TicketFile: WriteTickets spawns TicketFile (number, title, delivers, criteria, blockers, featureSlug)
+      TicketFile->>Shared: WriteFile writes .scratch/*/issues/*-*.md
+    TicketFile-->>-ToTickets: written (WriteTickets joins)
+  end
+  Note over ToTickets: again: Fetch —issueFetched→ Explored
+  Note over ToTickets: again: Fetch —documentFetched→ Explored
+  Note over ToTickets: again: Explore —explored→ Draft
+  Note over ToTickets: again: Quiz —changesAsked→ Draft

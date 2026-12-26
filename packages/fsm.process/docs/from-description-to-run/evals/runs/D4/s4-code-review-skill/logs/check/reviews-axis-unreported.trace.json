@@ -1,0 +1,217 @@
+{
+ "end": "reviewed",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "Tracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "FixedPoint"
+   ],
+   "event": "trackerProvided",
+   "from": [
+    "CodeReview",
+    "Tracker"
+   ]
+  },
+  {
+   "entered": [
+    "PinDiff"
+   ],
+   "event": "pointNamed",
+   "from": [
+    "CodeReview",
+    "FixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinDiff"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "specFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Reviews"
+   ],
+   "event": "standardsFound",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "axesReviewed",
+   "from": [
+    "CodeReview",
+    "Reviews"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "Tracker": 1,
+  "FixedPoint": 1,
+  "PinDiff": 1,
+  "FindSpec": 1,
+  "FindStandards": 1,
+  "Reviews": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 2
+ },
+ "files": {
+  "report.md": "## Standards\n\n- src/cart.ts, `discounted(items: any`: hard violation of CODING_STANDARDS.md, \"Never use `any`\".\n\n\n## Spec\n\n- Missing: \"A discount above 50 percent is refused with an error.\" discounted accepts any percentage.\n\n\nSummary: Standards: 1 findings, worst: `any` in discounted (src/cart.ts). Spec: 1 findings, worst: discounts above 50 percent are not refused.\n",
+  "root.1/findings.md": "- src/cart.ts, `discounted(items: any`: hard violation of CODING_STANDARDS.md, \"Never use `any`\".\n",
+  "root.2/findings.md": "- Missing: \"A discount above 50 percent is refused with an error.\" discounted accepts any percentage.\n",
+  "shared/results/spec-summary.md": "1 findings, worst: discounts above 50 percent are not refused",
+  "shared/results/spec.md": "- Missing: \"A discount above 50 percent is refused with an error.\" discounted accepts any percentage.\n",
+  "shared/results/standards-summary.md": "1 findings, worst: `any` in discounted (src/cart.ts)",
+  "shared/results/standards.md": "- src/cart.ts, `discounted(items: any`: hard violation of CODING_STANDARDS.md, \"Never use `any`\".\n",
+  "fixtures/.server/gh.json": "{\n  \"tool\": \"gh\",\n  \"responses\": [\n    {\n      \"match\": \"issue view.*42\",\n      \"stdout\": \"title:\\tCart discount\\nstate:\\tOPEN\\nnumber:\\t42\\n--\\nThe cart accepts a percentage discount.\\n- A discount above 50 percent is refused with an error.\\n- The discounted total is rounded down to a whole cent.\\n\",\n      \"exit\": 0\n    },\n    {\n      \"match\": \".*\",\n      \"stdout\": \"not found\\n\",\n      \"exit\": 1\n    }\n  ]\n}\n",
+  "fixtures/.server/gh.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repo/CODING_STANDARDS.md": "# Coding standards\n\n- Every exported function has a JSDoc comment.\n- Never use `any`.\n",
+  "fixtures/repo/CONTRIBUTING.md": "# Contributing\n\n- Money amounts are integer cents, never floats.\n",
+  "fixtures/repo/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub. Read one with `gh issue view <number>`.\n",
+  "fixtures/repo/src/cart.ts": "/** The cart's total, in cents. */\nexport function total(items: { cents: number }[]): number {\n  return items.reduce((sum, i) => sum + i.cents, 0);\n}\n\nexport function discounted(items: any, d: number): number {\n  return total(items) * (1 - d / 100);\n}\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes each fake repository a git repository: its files as the first commit on main, then each further commit\n# on its branch, at fixed dates (so ids are fixed).\nset -e\nG=\"git -c user.name=fixture -c user.email=fixture@example.org\"\nOLDPWD_ROOT=\"$(pwd)\"\ncd \"repo\"\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z $G commit -q --allow-empty -m \"Initial state\"\ngit checkout -q -B \"cart-discount\"\nmkdir -p \"$(dirname \"src/cart.ts\")\"\nprintf '%s' '/** The cart'\\''s total, in cents. */\nexport function total(items: { cents: number }[]): number {\n  return items.reduce((sum, i) => sum + i.cents, 0);\n}\n\nexport function discounted(items: any, d: number): number {\n  return total(items) * (1 - d / 100);\n}\n' > \"src/cart.ts\"\ngit add -A\nGIT_AUTHOR_DATE=2026-01-01T00:01:00Z GIT_COMMITTER_DATE=2026-01-01T00:01:00Z $G commit -q --allow-empty -m 'Add a discount to the cart (closes #42)'\ncd \"$OLDPWD_ROOT\"\n"
+ },
+ "vars": {
+  "repo": "/tmp/claude-0/s/803252319537/scratchpad/druns/D4/s4-code-review-skill/.home/reviews-axis-unreported/world/repo",
+  "fixedPoint": "main",
+  "trackerDoc": "docs/agents/issue-tracker.md",
+  "specPath": "",
+  "smellBaseline": "On top of whatever the repo documents, the Standards axis always carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:\n\n- **The repo overrides.** A documented repo standard always wins; where it endorses something the baseline would flag, suppress the smell.\n- **Always a judgement call.** Each smell is a labelled heuristic (\"possible Feature Envy\"), never a hard violation. Like any standard here, skip anything tooling already enforces.\n\nEach smell reads *what it is* → *how to fix*; match it against the diff:\n\n- **Mysterious Name**: a function, variable, or type whose name doesn't reveal what it does or holds. → rename it; if no honest name comes, the design's murky.\n- **Duplicated Code**: the same logic shape appears in more than one hunk or file in the change. → extract the shared shape, call it from both.\n- **Feature Envy**: a method that reaches into another object's data more than its own. → move the method onto the data it envies.\n- **Data Clumps**: the same few fields or params keep travelling together (a type wanting to be born). → bundle them into one type, pass that.\n- **Primitive Obsession**: a primitive or string standing in for a domain concept that deserves its own type. → give the concept its own small type.\n- **Repeated Switches**: the same `switch`/`if`-cascade on the same type recurs across the change. → replace with polymorphism, or one map both sites share.\n- **Shotgun Surgery**: one logical change forces scattered edits across many files in the diff. → gather what changes together into one module.\n- **Divergent Change**: one file or module is edited for several unrelated reasons. → split so each module changes for one reason.\n- **Speculative Generality**: abstraction, parameters, or hooks added for needs the spec doesn't have. → delete it; inline back until a real need shows.\n- **Message Chains**: long `a.b().c().d()` navigation the caller shouldn't depend on. → hide the walk behind one method on the first object.\n- **Middle Man**: a class or function that mostly just delegates onward. → cut it, call the real target direct.\n- **Refused Bequest**: a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.",
+  "fixedPointRef": "main",
+  "diffCommand": "git diff main...HEAD",
+  "logCommand": "git log main..HEAD --oneline",
+  "event": "standardsFound",
+  "commits": "a1b2c3d Add a discount to the cart (closes #42)",
+  "branch": "cart-discount",
+  "spec": "Source: #42\n\nThe cart accepts a percentage discount.\n- A discount above 50 percent is refused with an error.\n",
+  "axes": [
+   "standards",
+   "spec"
+  ],
+  "foundFiles": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "standardsFiles": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "Axis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standardsAxis",
+    "from": [
+     "AxisReview",
+     "Axis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "findingsReported",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "AxisReview",
+     "Axis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewSpec"
+    ],
+    "event": "specAxis",
+    "from": [
+     "AxisReview",
+     "Axis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "findingsReported",
+    "from": [
+     "AxisReview",
+     "ReviewSpec"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [],
+ "errors": []
+}

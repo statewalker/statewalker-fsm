@@ -1,0 +1,95 @@
+{
+  "scenario": "s7-followup-skill",
+  "iteration": "D4",
+  "scores": {
+    "C1": 3,
+    "C2": 0,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 2
+  },
+  "total": 17,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler: no generated path shows the Lane process doing anything but its straight route. RESULT.md: 'lane-review-passes: no item's parameters take Lane that way', and the same for 10 more Lane routes; 81 of 99 Lane pairs are unproved. None of the five expected tests has a path: two lanes at once, two issues in sequence, a critical finding re-verified, the three-pass limit, a brand-new package. The chart does run all five: the evaluator's own stand-in paths pass on it unchanged. Cause: decider() evaluates a child's decisions on the spawn parameters only, so a cell the child writes later counts as absent, and guards like has(vars.waiting) answer 'resolved' or 'versionReady' for good. Every route through ParkIssue, PostReleaseWait or firstPublish is then refused.",
+      "fix": "alternatives/D-compiler/compiler/simulate.ts, decider: return undefined when the decision reads a cell the child writes itself; use that only in `agrees` (compiler/artifacts.ts), not in `natural`. Then replay the child's `set`s along its own route, so LaneEnd and the parent's laneWaits follow from them. Tried in part on a scratch copy (the first change, applied everywhere): paths go from 13 to 24 and the lanes take the intended routes, but all 11 new paths fail because they still expect LaneEnd:resolved, and three existing paths break on RouteRelease. Both parts are needed."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Writer: a side step's failure throws the report away. In the real-agent run CommitNote could not push the note, its only outcome is noteLinked, and the run ended `failed` with no report.md, although waiting.md already held exact steps for the human. In the same way one lane whose agent fails sends childFailed and ends the run with no handoff; in the evaluator's probe the other lane was cut off in Fix. The source wants every issue to end merged or waiting on human, and the model's own assumption says such a lane 'does not stop the others'; that holds only for checkFailed.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: an effect step after the main result needs an outcome for 'could not', which goes on to the report with the reason; and give a spawn's childFailed a route to the handoff when the source keeps the other items going. compiler/model.ts could warn when a step's failure skips the step that writes the root's declared output."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler: the fake repository cannot be pushed, so the real-agent path cannot reach its expected end. fixtures/setup.sh runs git init with no remote. Fix reported \"fatal: 'origin' does not appear to be a git repository\" and rightly returned stuck. real-resolved expects resolved. The gh fake also lacks repo view, auth status and label list, does not show a comment after it is posted, and the npm fake shadows npm test.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts (the setup.sh writer, near line 471): create a bare repository beside each `git` fake and add it as origin with main pushed. alternatives/D-compiler/writer/GUIDE.md, Outside systems: list the calls a repository fake must answer, and let the npm fake pass `test` and `run` through to the real npm."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler and writer: the path waiting-on-human checks a contradiction. It ends waitingOnHuman while its report.md says 'Waiting on human: Nothing.', because the stand-in returns humanNeeded true with waits false on every issue set aside. The path passes because it checks only headings. Collect's rule never compares humanNeeded with setAside.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: a flag that summarises a list is computed with `set`, not returned by the agent (humanNeeded = setAside.exists(a, a.waits)). alternatives/D-compiler/compiler/simulate.ts: check one line of data in each written file, not only its headings."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Writer: tiers follow the role, not the work. 16 of 24 agent states run on big/high and none on normal. Prepare (list bugs, copy release notes), BriefLanes (fill a template), OpenVersion (find a pull request, read CI) and ConfirmPublish (poll a job, run npm view) are mechanical steps on big/high. Collect, NameRisk, Review, Judge and WriteNote judge or write against rules, which is normal/medium work.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md, agent: set tier and effort on each step by its work, with the rubric's three lines; the role only gives a default. alternatives/D-compiler/compiler/model.ts: warn when more than half the agent steps inherit big/high."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler: both charts are flat (13 leaves in Followup, 24 in Lane), with no composite. The writer had modelled the gate as a phase; the compiler removed it: 'Lane/Gate: dissolved into its parent: it shares 2 cell(s) inside while 13 cross it'. The writer then copied the gate's steps for the version pull request (ReviewVersion, JudgeVersion, FixVersion, ApplyVersionVerdict). A Judge call sees only Followup, RunLanes and Lane above it, and nothing about the gate.",
+      "fix": "alternatives/D-compiler/compiler/chart.ts, prunePhases: keep a phase that shares at least one cell and whose outcome its steps write; report a wide contract instead of dissolving it. alternatives/D-compiler/writer/GUIDE.md: a stage the source runs in two places is a child process of its own (here Gate, started per pull request)."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Writer: the source has the parent session run the gate. Here Lane runs it inline, in session-role states. MAPPING.md explains why the steps appear twice but not why the gate sits in the lane. The `waits` field and humanNeeded in Collect are also additions the writer admits it did not list: 'The source doesn't ask for this, and I haven't listed it in the model's assumptions.'",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md, departures: work the source gives to one actor and the model puts in another process is a departure with its reason; every added field is an assumption."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Writer: decision outcomes describe routing instead of a fact: 'A list with items gets the root ticket marked for the human.' (WaitingListed), and the same in RootKnown, RestOfLane, RouteRelease. The root outcome, that report.md says how every issue ended, does not hold for the ends failed, checkFailed and childFailed.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md, decision: the outcome names the cell and the values that decide."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Skill script: check.sh stops healthy real-agent runs. Two C9 runs ended 'NOT ENDED … waits on nothing: root.1 Lane/Fix' while the agent was working. trace.mjs, waits, treats only pending, blocked and running jobs as live, but the engine's status for an agent call in progress is `started` (src/core/job-records.ts:49). An agent quiet for 6 seconds is therefore killed.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/trace.mjs, waits: add \"started\" to the live statuses. With that one change on a scratch copy the run went on to an end."
+    }
+  ],
+  "notExpressed": [
+    "An order between handbacks of parallel lanes: the lower layer is not put first when two are ready together (departure, declared).",
+    "A wait on CI or a publish job as a state of its own: the agent polls inside its step (departure, declared).",
+    "Batches as separate agents: a batch is only a number on each issue (departure, declared; each issue is its own agent call, so the reason for batches is gone).",
+    "A gate shared by the issue pull requests and the version pull request: its steps are written twice (departure, declared). A child process could have expressed it."
+  ],
+  "topChanges": [
+    {
+      "file": "alternatives/D-compiler/compiler/simulate.ts and alternatives/D-compiler/compiler/artifacts.ts",
+      "change": "Leave a child's decision open when it reads a cell the child writes, and replay the child's sets along its route, so routes inside a spawned process get paths.",
+      "score": "C2 0 to 2 or 3 (several lanes and issues also need an example with two of each: add that to writer/GUIDE.md)"
+    },
+    {
+      "file": "alternatives/D-compiler/writer/GUIDE.md",
+      "change": "Tier and effort by each step's work; a repeated stage is a child process. With chart.ts, prunePhases, keeping a phase whose outcome its steps write.",
+      "score": "C4 2 to 3"
+    },
+    {
+      "file": "alternatives/D-compiler/compiler/artifacts.ts and alternatives/D-compiler/writer/GUIDE.md",
+      "change": "Give each git fake a bare origin, and give effect steps after the main result a 'could not' outcome that still reaches the report.",
+      "score": "C9 fail to pass, once trace.mjs is fixed"
+    }
+  ]
+}

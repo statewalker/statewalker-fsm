@@ -1,0 +1,815 @@
+{
+  "title": "Incident runbook (on-call)",
+  "roles": [
+    {
+      "id": "monitoring",
+      "kind": "system",
+      "starts": true,
+      "description": "The monitoring that raises the alert.",
+      "src": "When monitoring raises an alert"
+    },
+    {
+      "id": "on-call engineer",
+      "kind": "person",
+      "description": "The engineer on call, paged first.",
+      "src": "Page the on-call engineer"
+    },
+    {
+      "id": "backup engineer",
+      "kind": "person",
+      "description": "The engineer paged when the on-call engineer does not acknowledge.",
+      "src": "page the backup engineer instead"
+    },
+    {
+      "id": "responding engineer",
+      "kind": "person",
+      "description": "The engineer who acknowledged the page, on-call or backup: decides on the diagnosis and mitigates.",
+      "src": "The engineer who acknowledged"
+    },
+    {
+      "id": "incident commander",
+      "kind": "person",
+      "description": "Confirms the service is back for SEV1.",
+      "src": "the incident commander must confirm the service is back"
+    },
+    {
+      "id": "assistant",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "Diagnoses the incident and drafts the postmortem.",
+      "src": "The assistant (an AI agent)"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Incident",
+      "description": "Take a monitoring alert from the page through diagnosis and mitigation to a postmortem.",
+      "outcome": "The incident is resolved, with postmortem.md for SEV1 and SEV2; or closed as a false alarm; or escalated to the engineering manager.",
+      "src": "When monitoring raises an alert",
+      "parameters": [
+        {
+          "name": "alert",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The alert monitoring raised.",
+          "src": "When monitoring raises an alert",
+          "example": "14:07 UTC checkout-api: HTTP 500 rate 62% (threshold 2%) for 5 minutes. Every checkout is failing. Logs: \"database connection pool exhausted\" since the 14:02 deploy."
+        }
+      ],
+      "cells": [
+        {
+          "name": "acknowledgedBy",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "on-call engineer",
+              "backup engineer"
+            ]
+          },
+          "description": "Who acknowledged the page: \"on-call engineer\" or \"backup engineer\".",
+          "src": "The engineer who acknowledged"
+        },
+        {
+          "name": "diagnosis.md",
+          "kind": "file",
+          "description": "The diagnosis: the probable cause, the affected services and the severity.",
+          "headings": [
+            "Probable cause",
+            "Affected services",
+            "Severity"
+          ],
+          "example": "## Probable cause\n\nThe 14:02 deploy of checkout-api exhausted the database connection pool.\n\n## Affected services\n\n- checkout-api\n\n## Severity\n\nSEV1\n",
+          "result": true,
+          "src": "writes `diagnosis.md`"
+        },
+        {
+          "name": "severity",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "SEV1",
+              "SEV2",
+              "SEV3"
+            ]
+          },
+          "description": "The severity diagnosis.md gives.",
+          "src": "a severity from SEV1 to SEV3",
+          "result": true
+        },
+        {
+          "name": "rediagnoseReason",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the engineer finds the diagnosis wrong.",
+          "src": "they say why"
+        },
+        {
+          "name": "rediagnoses",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The rediagnoses asked so far.",
+          "src": "at most twice"
+        },
+        {
+          "name": "mitigationNotes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the engineer did to mitigate the incident.",
+          "src": "The engineer records what they did",
+          "result": true
+        },
+        {
+          "name": "notBackReason",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What is still wrong when the service is not confirmed back.",
+          "src": "must confirm the service is back"
+        },
+        {
+          "name": "confirmedBy",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "incident commander",
+              "engineer"
+            ]
+          },
+          "description": "Who confirmed the service is back.",
+          "src": "must confirm the service is back",
+          "result": true
+        },
+        {
+          "name": "postmortem.md",
+          "kind": "file",
+          "description": "The postmortem: the alert, the diagnosis and the mitigation.",
+          "headings": [
+            "Alert",
+            "Diagnosis",
+            "Mitigation"
+          ],
+          "result": true,
+          "src": "drafts `postmortem.md`",
+          "example": "## Alert\n\ncheckout-api returned HTTP 500 on 62% of requests from 14:02 UTC.\n\n## Diagnosis\n\nSEV1: the 14:02 deploy exhausted the database connection pool.\n\n## Mitigation\n\nThe engineer rolled the deploy back.\n"
+        }
+      ],
+      "steps": [
+        {
+          "id": "PageOnCall",
+          "kind": "form",
+          "role": "on-call engineer",
+          "src": "Page the on-call engineer.",
+          "description": "Acknowledge the incident as the on-call engineer.",
+          "outcome": "acknowledgedBy is \"on-call engineer\" when they acknowledged within 15 minutes.",
+          "reads": [
+            "alert"
+          ],
+          "writes": [
+            "acknowledgedBy"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "You are paged as the on-call engineer. Acknowledge within 15 minutes.\n\nAlert:\n${params.alert}",
+            "options": [
+              {
+                "value": "acknowledge",
+                "label": "Acknowledge the incident"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "acknowledged",
+              "description": "The on-call engineer acknowledged the page.",
+              "when": {
+                "choice": "acknowledge"
+              },
+              "set": {
+                "acknowledgedBy": "\"on-call engineer\""
+              }
+            },
+            {
+              "event": "pageDeclined",
+              "declined": true,
+              "description": "The on-call engineer declined the page."
+            }
+          ],
+          "deadline": {
+            "after": "15m",
+            "event": "unacknowledged",
+            "description": "15 minutes passed without the on-call engineer acknowledging."
+          },
+          "next": {
+            "acknowledged": "Diagnose",
+            "pageDeclined": "PageBackup",
+            "unacknowledged": "PageBackup"
+          }
+        },
+        {
+          "id": "PageBackup",
+          "kind": "form",
+          "role": "backup engineer",
+          "src": "If nobody acknowledges in time, page the backup engineer instead",
+          "description": "Acknowledge the incident as the backup engineer.",
+          "outcome": "acknowledgedBy is \"backup engineer\" when they acknowledged within 15 minutes.",
+          "reads": [
+            "alert"
+          ],
+          "writes": [
+            "acknowledgedBy"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "You are paged as the backup engineer. Acknowledge within 15 minutes.\n\nAlert:\n${params.alert}",
+            "options": [
+              {
+                "value": "acknowledge",
+                "label": "Acknowledge the incident"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "acknowledged",
+              "description": "The backup engineer acknowledged the page.",
+              "when": {
+                "choice": "acknowledge"
+              },
+              "set": {
+                "acknowledgedBy": "\"backup engineer\""
+              }
+            },
+            {
+              "event": "pageDeclined",
+              "declined": true,
+              "description": "The backup engineer declined the page."
+            }
+          ],
+          "deadline": {
+            "after": "15m",
+            "event": "unacknowledged",
+            "description": "15 minutes passed without the backup engineer acknowledging."
+          },
+          "next": {
+            "acknowledged": "Diagnose",
+            "pageDeclined": "escalated",
+            "unacknowledged": "escalated"
+          }
+        },
+        {
+          "id": "Diagnose",
+          "kind": "agent",
+          "role": "assistant",
+          "src": "reads the alert and writes `diagnosis.md`: the probable cause, the affected services, and a severity from SEV1 to SEV3",
+          "description": "Diagnose the alert, or diagnose it again from why the engineer finds the diagnosis wrong.",
+          "outcome": "diagnosis.md holds the probable cause, the affected services and the severity; severity repeats the severity.",
+          "reads": [
+            "alert",
+            "rediagnoseReason?",
+            "diagnosis.md?"
+          ],
+          "writes": [
+            "diagnosis.md",
+            "severity"
+          ],
+          "brief": "Read the alert and write diagnosis.md with the sections `## Probable cause`, `## Affected services` and `## Severity` (SEV1, the most severe, to SEV3). When rediagnoseReason is set, read the present diagnosis.md and diagnose again, taking the reason into account. Return in severity the one severity the file gives.",
+          "outcomes": [
+            {
+              "event": "diagnosed",
+              "description": "The assistant's diagnosis passed the check.",
+              "requires": [
+                "diagnosis.md",
+                "severity"
+              ],
+              "check": "files[\"diagnosis.md\"].contains(outputs.severity)",
+              "message": "The Severity section of diagnosis.md must give the severity you return in severity.",
+              "example": {
+                "diagnosis.md": "## Probable cause\n\nThe 14:02 deploy of checkout-api exhausted the database connection pool.\n\n## Affected services\n\n- checkout-api\n\n## Severity\n\nSEV1\n",
+                "severity": "SEV1"
+              }
+            }
+          ],
+          "next": {
+            "diagnosed": "Decide"
+          }
+        },
+        {
+          "id": "Decide",
+          "kind": "form",
+          "role": "responding engineer",
+          "src": "The engineer who acknowledged reads the diagnosis and chooses one of",
+          "description": "Read the diagnosis and choose: mitigate, false alarm or rediagnose.",
+          "outcome": "The choice is mitigate, false alarm or rediagnose; rediagnoseReason says why the diagnosis is wrong.",
+          "reads": [
+            "alert",
+            "acknowledgedBy",
+            "diagnosis.md",
+            "severity"
+          ],
+          "writes": [
+            "rediagnoseReason"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "For the ${vars.acknowledgedBy}, who acknowledged this incident. Read the ${vars.severity} diagnosis and decide.\n\nAlert:\n${params.alert}\n\nDiagnosis:\n${files[\"diagnosis.md\"]}",
+            "display": "diagnosis.md",
+            "fields": [
+              {
+                "name": "decision",
+                "type": "string",
+                "enum": [
+                  "mitigate",
+                  "false alarm",
+                  "rediagnose"
+                ],
+                "description": "mitigate: you will fix it now; false alarm: close the incident; rediagnose: the diagnosis is wrong."
+              },
+              {
+                "name": "why",
+                "type": "string",
+                "required": false,
+                "description": "Why the diagnosis is wrong, when you choose rediagnose."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "mitigate",
+              "description": "The engineer chose to fix the incident now.",
+              "when": {
+                "decision": "mitigate"
+              }
+            },
+            {
+              "event": "falseAlarm",
+              "description": "The engineer judged the alert a false alarm.",
+              "when": {
+                "decision": "false alarm"
+              }
+            },
+            {
+              "event": "rediagnose",
+              "description": "The engineer found the diagnosis wrong.",
+              "when": {
+                "decision": "rediagnose"
+              },
+              "require": [
+                "why"
+              ],
+              "message": "Say why the diagnosis is wrong.",
+              "set": {
+                "rediagnoseReason": "answer.why"
+              },
+              "reason": "answer.why"
+            },
+            {
+              "event": "handedOver",
+              "declined": true,
+              "description": "The engineer gave the decision up."
+            }
+          ],
+          "next": {
+            "mitigate": "Mitigate",
+            "falseAlarm": "falseAlarm",
+            "rediagnose": "Diagnose",
+            "rediagnosesSpent": "DecideFinal",
+            "handedOver": "escalated"
+          }
+        },
+        {
+          "id": "DecideFinal",
+          "kind": "form",
+          "role": "responding engineer",
+          "src": "the assistant tries again, at most twice",
+          "description": "With both rediagnoses spent, choose: mitigate on your own reading, or false alarm.",
+          "outcome": "The choice is mitigate or false alarm.",
+          "reads": [
+            "alert",
+            "acknowledgedBy",
+            "diagnosis.md",
+            "severity"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "For the ${vars.acknowledgedBy}, who acknowledged this incident. The assistant has diagnosed again as often as it may. Choose: fix the incident on your own reading, or close it as a false alarm.\n\nAlert:\n${params.alert}\n\nLast diagnosis (${vars.severity}):\n${files[\"diagnosis.md\"]}",
+            "display": "diagnosis.md",
+            "options": [
+              {
+                "value": "mitigate",
+                "label": "Mitigate: I will fix it now"
+              },
+              {
+                "value": "false alarm",
+                "label": "False alarm: close the incident"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "mitigate",
+              "description": "The engineer chose to fix the incident now.",
+              "when": {
+                "choice": "mitigate"
+              }
+            },
+            {
+              "event": "falseAlarm",
+              "description": "The engineer judged the alert a false alarm.",
+              "when": {
+                "choice": "false alarm"
+              }
+            },
+            {
+              "event": "handedOver",
+              "declined": true,
+              "description": "The engineer gave the decision up."
+            }
+          ],
+          "next": {
+            "mitigate": "Mitigate",
+            "falseAlarm": "falseAlarm",
+            "handedOver": "escalated"
+          }
+        },
+        {
+          "id": "Mitigate",
+          "kind": "form",
+          "role": "responding engineer",
+          "src": "The engineer records what they did",
+          "description": "Fix the incident and record what you did.",
+          "outcome": "mitigationNotes says what the engineer did.",
+          "reads": [
+            "acknowledgedBy",
+            "diagnosis.md",
+            "severity",
+            "mitigationNotes?",
+            "notBackReason?"
+          ],
+          "writes": [
+            "mitigationNotes"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "For the ${vars.acknowledgedBy}, who acknowledged this incident. Fix the ${vars.severity} incident, then record what you did.${has(vars.notBackReason) ? \"\\n\\nThe service is not back: \" + vars.notBackReason : \"\"}\n\nDiagnosis:\n${files[\"diagnosis.md\"]}",
+            "display": "diagnosis.md",
+            "fields": [
+              {
+                "name": "notes",
+                "type": "string",
+                "description": "What you did to mitigate the incident.",
+                "example": "Rolled checkout-api back to the release before the 14:02 deploy and restarted it."
+              }
+            ],
+            "defaults": {
+              "notes": "has(vars.mitigationNotes) ? vars.mitigationNotes : \"\""
+            }
+          },
+          "answers": [
+            {
+              "event": "mitigated",
+              "description": "The engineer recorded what they did.",
+              "require": [
+                "notes"
+              ],
+              "message": "Record what you did.",
+              "set": {
+                "mitigationNotes": "trim(answer.notes)"
+              }
+            },
+            {
+              "event": "mitigationGivenUp",
+              "declined": true,
+              "description": "The engineer gave the mitigation up."
+            }
+          ],
+          "next": {
+            "mitigated": "Confirmer",
+            "mitigationGivenUp": "escalated"
+          }
+        },
+        {
+          "id": "Confirmer",
+          "kind": "decision",
+          "src": "For SEV1 the incident commander must confirm the service is back; for SEV2 and SEV3 the engineer's own confirmation is enough",
+          "description": "Route the confirmation by severity.",
+          "outcome": "A SEV1 goes to the incident commander; a SEV2 or SEV3 to the engineer.",
+          "reads": [
+            "severity"
+          ],
+          "branches": [
+            {
+              "event": "commanderNeeded",
+              "description": "The decision read the severity as SEV1.",
+              "when": "vars.severity == \"SEV1\"",
+              "example": {
+                "severity": "SEV1"
+              }
+            },
+            {
+              "event": "engineerEnough",
+              "description": "The decision read the severity as below SEV1.",
+              "when": "true",
+              "example": {
+                "severity": "SEV2"
+              }
+            }
+          ],
+          "next": {
+            "commanderNeeded": "CommanderConfirm",
+            "engineerEnough": "EngineerConfirm"
+          }
+        },
+        {
+          "id": "CommanderConfirm",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "For SEV1 the incident commander must confirm the service is back",
+          "description": "Confirm the service is back after the SEV1 mitigation.",
+          "outcome": "confirmedBy is \"incident commander\" when the service is back; else notBackReason says what is still wrong.",
+          "reads": [
+            "alert",
+            "severity",
+            "mitigationNotes"
+          ],
+          "writes": [
+            "confirmedBy",
+            "notBackReason"
+          ],
+          "form": {
+            "kind": "approval",
+            "message": "Is the service back? Approve to confirm it; reject, with a comment, when it is not.\n\n${vars.severity} alert:\n${params.alert}\n\nWhat was done:\n${vars.mitigationNotes}"
+          },
+          "answers": [
+            {
+              "event": "serviceBack",
+              "description": "The incident commander confirmed the service is back.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "confirmedBy": "\"incident commander\""
+              }
+            },
+            {
+              "event": "notBack",
+              "description": "The incident commander did not confirm the service is back.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Say what is still wrong.",
+              "set": {
+                "notBackReason": "answer.comment"
+              },
+              "reason": "answer.comment"
+            },
+            {
+              "event": "notBack",
+              "declined": true,
+              "description": "The incident commander did not confirm the service is back.",
+              "set": {
+                "notBackReason": "\"The incident commander did not confirm the service is back.\""
+              }
+            }
+          ],
+          "next": {
+            "serviceBack": "PostmortemNeeded",
+            "notBack": "Mitigate"
+          }
+        },
+        {
+          "id": "EngineerConfirm",
+          "kind": "form",
+          "role": "responding engineer",
+          "src": "for SEV2 and SEV3 the engineer's own confirmation is enough",
+          "description": "Confirm the service is back after your mitigation.",
+          "outcome": "confirmedBy is \"engineer\" when the service is back; else notBackReason says what is still wrong.",
+          "reads": [
+            "alert",
+            "severity",
+            "mitigationNotes"
+          ],
+          "writes": [
+            "confirmedBy",
+            "notBackReason"
+          ],
+          "form": {
+            "kind": "approval",
+            "message": "Is the service back? Approve to confirm it; reject, with a comment, when it is not.\n\n${vars.severity} alert:\n${params.alert}\n\nWhat was done:\n${vars.mitigationNotes}"
+          },
+          "answers": [
+            {
+              "event": "serviceBack",
+              "description": "The engineer confirmed the service is back.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "confirmedBy": "\"engineer\""
+              }
+            },
+            {
+              "event": "notBack",
+              "description": "The engineer did not confirm the service is back.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Say what is still wrong.",
+              "set": {
+                "notBackReason": "answer.comment"
+              },
+              "reason": "answer.comment"
+            },
+            {
+              "event": "notBack",
+              "declined": true,
+              "description": "The engineer did not confirm the service is back.",
+              "set": {
+                "notBackReason": "\"The engineer did not confirm the service is back.\""
+              }
+            }
+          ],
+          "next": {
+            "serviceBack": "PostmortemNeeded",
+            "notBack": "Mitigate"
+          }
+        },
+        {
+          "id": "PostmortemNeeded",
+          "kind": "decision",
+          "src": "SEV3 needs no postmortem",
+          "description": "Route the mitigated incident by severity.",
+          "outcome": "A SEV1 or SEV2 goes to the postmortem; a SEV3 is resolved.",
+          "reads": [
+            "severity"
+          ],
+          "branches": [
+            {
+              "event": "postmortemNeeded",
+              "description": "The decision read the severity as above SEV3.",
+              "when": "vars.severity != \"SEV3\"",
+              "example": {
+                "severity": "SEV2"
+              }
+            },
+            {
+              "event": "resolved",
+              "description": "The decision read the severity as SEV3.",
+              "when": "true",
+              "example": {
+                "severity": "SEV3"
+              }
+            }
+          ],
+          "next": {
+            "postmortemNeeded": "Postmortem",
+            "resolved": "resolved"
+          }
+        },
+        {
+          "id": "Postmortem",
+          "kind": "agent",
+          "role": "assistant",
+          "src": "the assistant drafts `postmortem.md` from the alert, the diagnosis and the mitigation notes",
+          "description": "Draft the postmortem from the alert, the diagnosis and the mitigation notes.",
+          "outcome": "postmortem.md holds the alert, the diagnosis and the mitigation.",
+          "reads": [
+            "alert",
+            "diagnosis.md",
+            "severity",
+            "mitigationNotes"
+          ],
+          "writes": [
+            "postmortem.md"
+          ],
+          "brief": "Read the alert, diagnosis.md and mitigationNotes, then write postmortem.md with the sections `## Alert`, `## Diagnosis` and `## Mitigation`. State only what these three support.",
+          "outcomes": [
+            {
+              "event": "resolved",
+              "description": "The assistant's postmortem passed the check.",
+              "requires": [
+                "postmortem.md"
+              ]
+            }
+          ],
+          "next": {
+            "resolved": "resolved"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "rediagnoses",
+          "step": "Decide",
+          "event": "rediagnose",
+          "bound": 2,
+          "exhausted": {
+            "event": "rediagnosesSpent",
+            "description": "The check found two rediagnoses spent."
+          },
+          "src": "the assistant tries again, at most twice"
+        }
+      ],
+      "ends": [
+        {
+          "event": "resolved",
+          "description": "The service is back, with its postmortem for SEV1 and SEV2.",
+          "success": true,
+          "src": "The incident ends as resolved, false alarm, or escalated"
+        },
+        {
+          "event": "falseAlarm",
+          "description": "The engineer closed the incident as a false alarm.",
+          "success": true,
+          "src": "*false alarm* (close the incident)"
+        },
+        {
+          "event": "escalated",
+          "description": "The incident is handed to the engineering manager.",
+          "success": false,
+          "src": "the incident is escalated to the engineering manager and the runbook stops there"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "rediagnoseSpent",
+      "question": "What happens when the engineer still finds the diagnosis wrong after two rediagnoses?",
+      "options": [
+        "The incident is escalated to the engineering manager",
+        "The engineer must choose between mitigate and false alarm"
+      ],
+      "default": "The incident is escalated to the engineering manager",
+      "src": "the assistant tries again, at most twice"
+    },
+    {
+      "id": "serviceNotBack",
+      "question": "What happens when the incident commander (SEV1) or the engineer (SEV2, SEV3) finds the service is not back?",
+      "options": [
+        "The engineer mitigates again, told what is still wrong",
+        "The assistant diagnoses again",
+        "The incident is escalated to the engineering manager"
+      ],
+      "default": "The engineer mitigates again, told what is still wrong",
+      "src": "the incident commander must confirm the service is back"
+    }
+  ],
+  "departures": [
+    {
+      "what": "Decide, DecideFinal, Mitigate and EngineerConfirm are for the engineer who acknowledged; they address the role \"responding engineer\", and all but EngineerConfirm name in their message who acknowledged",
+      "why": "A form can address a role only, not the particular person who answered an earlier one.",
+      "src": "The engineer who acknowledged"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "An engineer declining the page counts as not acknowledging: the backup is paged at once, or the incident is escalated",
+      "why": "Waiting out the 15 minutes would change nothing.",
+      "src": "If nobody acknowledges in time"
+    },
+    {
+      "what": "An engineer who gives up the decision or the mitigation escalates the incident",
+      "why": "Escalated is the only end the source names that hands the work on.",
+      "src": "The incident ends as resolved, false alarm, or escalated"
+    },
+    {
+      "what": "The engineering manager is no role of the run",
+      "why": "The runbook stops at the escalation: they do no step of it.",
+      "src": "escalated to the engineering manager and the runbook stops there"
+    }
+  ],
+  "answers": [
+    {
+      "id": "rediagnoseSpent",
+      "question": "What happens when the engineer still finds the diagnosis wrong after two rediagnoses?",
+      "answer": "The engineer must choose between mitigate and false alarm. The runbook exists to get the incident handled, and the engineer can fix it on their own reading even if the written diagnosis is wrong, whereas escalating would stop the runbook before any mitigation or postmortem (the text escalates only when nobody acknowledges).",
+      "kind": "fact",
+      "applied": "Loop rediagnoses: Decide sends rediagnosesSpent to DecideFinal, which offers mitigate and false alarm only"
+    },
+    {
+      "id": "serviceNotBack",
+      "question": "What happens when the incident commander (SEV1) or the engineer (SEV2, SEV3) finds the service is not back?",
+      "answer": "The engineer mitigates again, told what is still wrong. This is practice, not text: an incident stays open and in mitigation until recovery is confirmed, and it is not resolved before then.",
+      "kind": "fact",
+      "applied": "CommanderConfirm and EngineerConfirm send notBack to Mitigate, which shows notBackReason"
+    }
+  ]
+}

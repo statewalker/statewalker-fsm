@@ -1,0 +1,1113 @@
+{
+  "title": "To tickets",
+  "roles": [
+    {
+      "id": "user",
+      "kind": "person",
+      "starts": true,
+      "description": "The person whose plan, spec or conversation is broken into tickets, and who approves the breakdown.",
+      "src": "Iterate until the user approves the breakdown."
+    },
+    {
+      "id": "planner",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "The skill's agent: gathers context, explores the codebase, drafts the tickets and publishes them.",
+      "src": "Break a plan, spec, or the current conversation into a set of tracer-bullet tickets"
+    },
+    {
+      "id": "tracker",
+      "kind": "system",
+      "description": "The configured issue tracker (GitHub, through its gh command).",
+      "src": "A real issue tracker (GitHub, Linear, …)",
+      "fake": {
+        "tool": "gh",
+        "responses": [
+          {
+            "match": "^issue view 42.*--json",
+            "stdout": "{\"number\":42,\"title\":\"Let customers save orders as templates\",\"state\":\"OPEN\",\"url\":\"https://github.com/acme/orders/issues/42\",\"labels\":[],\"body\":\"Customers who reorder the same basket want to save an order as a template and start a new order from it. A template has a name, unique per customer.\",\"comments\":[{\"author\":{\"login\":\"dana\"},\"body\":\"Templates keep quantities but not prices: prices are read when the order is placed.\"}]}\n"
+          },
+          {
+            "match": "^issue view 42",
+            "stdout": "title:\tLet customers save orders as templates\nstate:\tOPEN\nnumber:\t42\n--\nCustomers who reorder the same basket want to save an order as a template and start a new order from it. A template has a name, unique per customer.\n\ndana commented:\nTemplates keep quantities but not prices: prices are read when the order is placed.\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/43\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/44\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/45\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/46\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/47\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/48\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/49\n"
+          },
+          {
+            "match": "^issue create",
+            "once": true,
+            "stdout": "https://github.com/acme/orders/issues/50\n"
+          },
+          {
+            "match": "^api .*issues/42",
+            "stdout": "{\"id\":9042,\"number\":42}\n"
+          },
+          {
+            "match": "^api .*issues/43",
+            "stdout": "{\"id\":9043,\"number\":43}\n"
+          },
+          {
+            "match": "^api .*issues/44",
+            "stdout": "{\"id\":9044,\"number\":44}\n"
+          },
+          {
+            "match": "^api .*issues/45",
+            "stdout": "{\"id\":9045,\"number\":45}\n"
+          },
+          {
+            "match": "^api .*issues/46",
+            "stdout": "{\"id\":9046,\"number\":46}\n"
+          },
+          {
+            "match": "^api .*issues/47",
+            "stdout": "{\"id\":9047,\"number\":47}\n"
+          },
+          {
+            "match": "^api .*issues/48",
+            "stdout": "{\"id\":9048,\"number\":48}\n"
+          },
+          {
+            "match": "^api .*issues/49",
+            "stdout": "{\"id\":9049,\"number\":49}\n"
+          },
+          {
+            "match": "^api .*issues/50",
+            "stdout": "{\"id\":9050,\"number\":50}\n"
+          },
+          {
+            "match": "^label list",
+            "stdout": "ready-for-agent\tFully specified, an agent can take it\t#0e8a16\nneeds-triage\tA maintainer must look at it\t#fbca04\n"
+          },
+          {
+            "match": "^repo view",
+            "stdout": "{\"nameWithOwner\":\"acme/orders\"}\n"
+          },
+          {
+            "match": "^issue list",
+            "stdout": "42\tOPEN\tLet customers save orders as templates\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "codebase",
+      "kind": "system",
+      "description": "The project's repository, with its glossary, ADRs and tracker doc.",
+      "src": "explore the codebase",
+      "fake": {
+        "git": "repo",
+        "param": "repository",
+        "at": "repo",
+        "files": {
+          "repo/CONTEXT.md": "# Glossary\n\n- **Order**: a customer's request for products, made of order lines.\n- **Order line**: a product and its quantity.\n- **Template**: a named set of order lines a customer reuses. Not a \"preset\".\n",
+          "repo/docs/adr/0001-prices-at-placement.md": "# Prices are read at placement\n\nAn order line takes its price when the order is placed, never before.\n",
+          "repo/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub, repository acme/orders. Use the `gh` command.\n\n- Create: `gh issue create --repo acme/orders --title ... --body ... --label ...`\n- Sub-issue: `gh api repos/acme/orders/issues/<parent>/sub_issues -F sub_issue_id=<id>`\n- Blocked by: `gh api repos/acme/orders/issues/<number>/dependencies/blocked_by -F issue_id=<id of the blocker>`\n- An issue's id: `gh api repos/acme/orders/issues/<number>`\n",
+          "repo/src/orders.ts": "export type OrderLine = { product: string; quantity: number };\nexport type Order = { id: string; customer: string; lines: OrderLine[] };\n\nconst orders: Order[] = [];\n\nexport function createOrder(customer: string, lines: OrderLine[]): Order {\n  if (lines.length === 0) throw new Error(\"no lines\");\n  const order = { id: String(orders.length + 1), customer, lines };\n  orders.push(order);\n  return order;\n}\n",
+          "repo/src/api.ts": "import { createOrder } from \"./orders.ts\";\n\nexport function postOrder(body: { customer: string; lines: { product: string; quantity: number }[] }) {\n  return { status: 201, order: createOrder(body.customer, body.lines) };\n}\n"
+        }
+      }
+    }
+  ],
+  "processes": [
+    {
+      "name": "ToTickets",
+      "description": "Break a plan, spec or conversation into tracer-bullet tickets with their blocking edges, and publish them to the configured tracker.",
+      "outcome": "The tickets the user approved are published, one file or one issue each, with their blocking edges; else nothing is published.",
+      "src": "Break a plan, spec, or conversation into a set of **tickets**",
+      "parameters": [
+        {
+          "name": "conversation",
+          "schema": {
+            "type": "string"
+          },
+          "example": "We want customers to save an order as a template and start a new order from it. Break issue 42 into tickets.",
+          "description": "The conversation so far: the plan, the decisions and what is asked.",
+          "src": "Work from whatever is already in the conversation context."
+        },
+        {
+          "name": "reference",
+          "schema": {
+            "type": "string"
+          },
+          "example": "42",
+          "description": "The spec path, issue number or URL the user passed; empty when none.",
+          "src": "If the user passes a reference (a spec path, an issue number or URL) as an argument"
+        },
+        {
+          "name": "repository",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/orders",
+          "description": "The folder of the project's repository.",
+          "src": "explore the codebase"
+        },
+        {
+          "name": "codebaseExplored",
+          "schema": {
+            "type": "boolean"
+          },
+          "default": false,
+          "description": "Whether the conversation already holds an exploration of the codebase.",
+          "src": "If you have not already explored the codebase"
+        },
+        {
+          "name": "tracker",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "issues",
+              "local",
+              "none"
+            ]
+          },
+          "example": "issues",
+          "description": "The configured tracker: issues (a real issue tracker), local (files), or none when it was not provided.",
+          "src": "The issue tracker and triage label vocabulary should have been provided to you."
+        },
+        {
+          "name": "triageLabels",
+          "schema": {
+            "type": "string"
+          },
+          "example": "ready-for-agent, needs-triage",
+          "description": "The triage label vocabulary, separated by commas; empty when it was not provided.",
+          "src": "triage label vocabulary"
+        },
+        {
+          "name": "readyLabel",
+          "schema": {
+            "type": "string"
+          },
+          "default": "ready-for-agent",
+          "description": "The triage label published issues get.",
+          "src": "Apply the `ready-for-agent` triage label unless instructed otherwise"
+        }
+      ],
+      "cells": [
+        {
+          "name": "setup-notice.md",
+          "kind": "file",
+          "result": true,
+          "description": "What tells the user to run the setup skill.",
+          "src": "tell the user to run `/setup-matt-pocock-skills`"
+        },
+        {
+          "name": "sourceText",
+          "kind": "var",
+          "description": "The referenced spec or issue: its full body and comments.",
+          "example": "# Let customers save orders as templates\n\nCustomers want to save an order as a template and start a new order from it.\n\nComment (dana): templates keep quantities but not prices.\n",
+          "src": "fetch it and read its full body and comments",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sourceIssue",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "#42",
+          "description": "The identifier of the existing issue the work comes from, on the tracker.",
+          "src": "If the source was an existing issue"
+        },
+        {
+          "name": "fetchNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "result": true,
+          "description": "Where the reference was looked for and what was found instead.",
+          "src": "fetch it"
+        },
+        {
+          "name": "codeNotes",
+          "kind": "var",
+          "description": "What the exploration found: the code's current state, the glossary's terms, the ADRs of the area, and the prefactoring opportunities. Markdown, under the headings ## Current state, ## Glossary, ## ADRs and ## Prefactoring.",
+          "src": "understand the current state of the code",
+          "schema": {
+            "type": "string"
+          },
+          "example": "## Current state\n\nOrders are created from lines in one call; there are no templates.\n\n## Glossary\n\nOrder, order line, template.\n\n## ADRs\n\nPrices are read at placement.\n\n## Prefactoring\n\nNone found.\n"
+        },
+        {
+          "name": "featureSlug",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "order-templates",
+          "description": "A short kebab-case name of the feature.",
+          "src": "<feature-slug>"
+        },
+        {
+          "name": "tickets",
+          "kind": "var",
+          "result": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "title",
+                "kind",
+                "blockedBy",
+                "delivers",
+                "criteria"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "slice",
+                    "prefactor",
+                    "expand",
+                    "migrate",
+                    "contract",
+                    "verify"
+                  ]
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "delivers": {
+                  "type": "string"
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "example": [
+            {
+              "number": 1,
+              "title": "Save an order as a template",
+              "kind": "slice",
+              "blockedBy": [],
+              "delivers": "A customer saves an order as a named template and sees it in their templates.",
+              "criteria": [
+                "A template keeps the order's lines without prices",
+                "A name already used by the customer is refused"
+              ]
+            },
+            {
+              "number": 2,
+              "title": "Start an order from a template",
+              "kind": "slice",
+              "blockedBy": [
+                1
+              ],
+              "delivers": "A customer starts a new order from one of their templates.",
+              "criteria": [
+                "The new order holds the template's lines",
+                "Prices are read at placement"
+              ]
+            }
+          ],
+          "description": "The tickets in dependency order: number (from 1), title, kind, blockedBy (numbers of the blocking tickets), delivers (the end-to-end behaviour it makes work) and acceptance criteria.",
+          "src": "each declaring the tickets that **block** it"
+        },
+        {
+          "name": "feedback",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Granularity: too coarse. Split ticket 2.",
+          "description": "The user's answers on granularity, blocking edges, merges and splits.",
+          "src": "Should any tickets be merged or split further?"
+        },
+        {
+          "name": "issues",
+          "kind": "var",
+          "result": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "issue",
+                "blockedBy",
+                "edges",
+                "parent",
+                "label"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "issue": {
+                  "type": "string"
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "edges": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "text",
+                    "none"
+                  ]
+                },
+                "parent": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "One record per published issue, in the order created: the ticket's number, the issue's identifier, the blocking issues' identifiers, how the edges were set, its parent issue (empty when none) and its triage label.",
+          "src": "publish one issue per ticket in dependency order"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Breakdown",
+          "description": "Draft the tickets and iterate with the user until they approve the breakdown.",
+          "outcome": "tickets holds the breakdown the user approved.",
+          "steps": [
+            "Draft",
+            "Quiz"
+          ],
+          "src": "Iterate until the user approves the breakdown."
+        }
+      ],
+      "steps": [
+        {
+          "id": "Setup",
+          "kind": "decision",
+          "src": "The issue tracker and triage label vocabulary should have been provided to you.",
+          "description": "Check that the tracker and the triage labels were provided.",
+          "outcome": "A run with no tracker or no triageLabels goes to the setup notice; any other goes on.",
+          "reads": [
+            "tracker",
+            "triageLabels"
+          ],
+          "branches": [
+            {
+              "event": "setupMissing",
+              "description": "The decision read no tracker or no triage labels.",
+              "when": "params.tracker == \"none\" || trim(params.triageLabels) == \"\"",
+              "example": {
+                "tracker": "none"
+              }
+            },
+            {
+              "event": "configured",
+              "description": "The decision read a tracker and its triage labels.",
+              "when": "true",
+              "example": {
+                "tracker": "issues",
+                "triageLabels": "ready-for-agent, needs-triage"
+              }
+            }
+          ],
+          "next": {
+            "setupMissing": "TellSetup",
+            "configured": "Reference"
+          }
+        },
+        {
+          "id": "TellSetup",
+          "kind": "write",
+          "src": "If not, tell the user to run `/setup-matt-pocock-skills`.",
+          "description": "Tell the user to run the setup skill.",
+          "outcome": "setup-notice.md tells the user to run /setup-matt-pocock-skills.",
+          "writes": [
+            "setup-notice.md"
+          ],
+          "files": [
+            {
+              "path": "setup-notice.md",
+              "content": "The issue tracker or the triage label vocabulary is not configured. Run `/setup-matt-pocock-skills`, then ask for the tickets again.\n"
+            }
+          ],
+          "event": "notConfigured",
+          "eventDescription": "The handler wrote setup-notice.md.",
+          "next": {
+            "notConfigured": "notConfigured"
+          }
+        },
+        {
+          "id": "Reference",
+          "kind": "decision",
+          "src": "If the user passes a reference (a spec path, an issue number or URL) as an argument",
+          "description": "Route on whether the user passed a reference.",
+          "outcome": "A run with a reference fetches it; one without works from the conversation.",
+          "reads": [
+            "reference"
+          ],
+          "branches": [
+            {
+              "event": "referenced",
+              "description": "The decision read a reference.",
+              "when": "trim(params.reference) != \"\"",
+              "example": {
+                "reference": "42"
+              }
+            },
+            {
+              "event": "conversationOnly",
+              "description": "The decision read no reference.",
+              "when": "true",
+              "example": {
+                "reference": ""
+              }
+            }
+          ],
+          "next": {
+            "referenced": "Fetch",
+            "conversationOnly": "Explored"
+          }
+        },
+        {
+          "id": "Fetch",
+          "kind": "agent",
+          "role": "planner",
+          "tier": "small",
+          "effort": "low",
+          "uses": [
+            "tracker",
+            "codebase"
+          ],
+          "tools": [
+            "Read",
+            "Bash",
+            "WebFetch"
+          ],
+          "src": "fetch it and read its full body and comments",
+          "description": "Fetch the reference the user passed, with its full body and comments.",
+          "outcome": "sourceText holds the reference's full body and comments, and sourceIssue its identifier when it is an issue; or fetchNote says where it was looked for.",
+          "reads": [
+            "reference",
+            "repository"
+          ],
+          "writes": [
+            "sourceText",
+            "sourceIssue",
+            "fetchNote"
+          ],
+          "brief": "Fetch the reference: an issue number or issue URL from the tracker (docs/agents/issue-tracker.md in the repository says how), a path from the repository, any other URL from the web. Return its full body and every comment in sourceText, unabridged. For an issue, return its identifier on the tracker in sourceIssue. When nothing is there, say in fetchNote where you looked. Change nothing on the tracker.",
+          "outcomes": [
+            {
+              "event": "issueFetched",
+              "description": "The planner's copy of the issue passed the check.",
+              "requires": [
+                "sourceText",
+                "sourceIssue"
+              ]
+            },
+            {
+              "event": "documentFetched",
+              "description": "The planner's copy of the document passed the check.",
+              "requires": [
+                "sourceText"
+              ]
+            },
+            {
+              "event": "referenceNotFound",
+              "description": "The planner found nothing at the reference.",
+              "requires": [
+                "fetchNote"
+              ]
+            }
+          ],
+          "next": {
+            "issueFetched": "Explored",
+            "documentFetched": "Explored",
+            "referenceNotFound": "referenceNotFound"
+          }
+        },
+        {
+          "id": "Explored",
+          "kind": "decision",
+          "src": "If you have not already explored the codebase, do so",
+          "description": "Route on whether the codebase was already explored.",
+          "outcome": "A codebase already explored goes straight to the draft; any other is explored first.",
+          "reads": [
+            "codebaseExplored"
+          ],
+          "branches": [
+            {
+              "event": "unexplored",
+              "description": "The decision read that the codebase was not explored yet.",
+              "when": "!params.codebaseExplored",
+              "example": {
+                "codebaseExplored": false
+              }
+            },
+            {
+              "event": "alreadyExplored",
+              "description": "The decision read that the codebase was already explored.",
+              "when": "true",
+              "example": {
+                "codebaseExplored": true
+              }
+            }
+          ],
+          "next": {
+            "unexplored": "Explore",
+            "alreadyExplored": "Breakdown"
+          }
+        },
+        {
+          "id": "Explore",
+          "kind": "agent",
+          "role": "planner",
+          "uses": [
+            "codebase"
+          ],
+          "tools": [
+            "Read",
+            "Bash",
+            "Grep",
+            "Glob"
+          ],
+          "src": "understand the current state of the code",
+          "description": "Explore the codebase for the area the work touches.",
+          "outcome": "codeNotes holds the current state of the code, the glossary's terms, the ADRs of the area and the prefactoring opportunities.",
+          "reads": [
+            "conversation",
+            "sourceText?",
+            "repository"
+          ],
+          "writes": [
+            "codeNotes"
+          ],
+          "brief": "From the conversation and sourceText (when present), find the area of the repository the work touches. Note its current state, the project's domain glossary vocabulary, and the ADRs in that area. Look for opportunities to prefactor the code to make the implementation easier: \"Make the change easy, then make the easy change.\" Under a heading with nothing to report, say so. Do not change the repository.",
+          "outcomes": [
+            {
+              "event": "explored",
+              "description": "The planner's code notes passed the check.",
+              "requires": [
+                "codeNotes"
+              ],
+              "check": "hasHeading(outputs.codeNotes, \"Current state\") && hasHeading(outputs.codeNotes, \"Glossary\") && hasHeading(outputs.codeNotes, \"ADRs\") && hasHeading(outputs.codeNotes, \"Prefactoring\")",
+              "message": "codeNotes needs the headings ## Current state, ## Glossary, ## ADRs and ## Prefactoring.",
+              "example": {
+                "codeNotes": "## Current state\n\nOrders are created from lines in one call; there are no templates.\n\n## Glossary\n\nOrder, order line, template.\n\n## ADRs\n\nPrices are read at placement.\n\n## Prefactoring\n\nNone found.\n"
+              }
+            }
+          ],
+          "next": {
+            "explored": "Breakdown"
+          }
+        },
+        {
+          "id": "Draft",
+          "kind": "agent",
+          "role": "planner",
+          "tier": "big",
+          "effort": "high",
+          "tools": [
+            "Read",
+            "Grep",
+            "Glob"
+          ],
+          "uses": [
+            "codebase"
+          ],
+          "src": "Break the work into **tracer bullet** tickets.",
+          "description": "Draft the tickets with their blocking edges, or revise them from the user's feedback.",
+          "outcome": "tickets holds the breakdown in dependency order, each ticket with its title, blocking edges, delivered behaviour and acceptance criteria; featureSlug names the feature.",
+          "reads": [
+            "conversation",
+            "repository",
+            "sourceText?",
+            "codeNotes?",
+            "tickets?",
+            "feedback?"
+          ],
+          "writes": [
+            "tickets",
+            "featureSlug"
+          ],
+          "brief": "Break the work in the conversation and sourceText (when present) into tracer-bullet tickets. When feedback is set, revise tickets to answer it, keeping what it does not question.\n\nVertical slices (kind slice): each cuts a narrow but COMPLETE path through every layer (schema, API, UI, tests), not one layer; is demoable or verifiable on its own; fits in a single fresh context window. Put any prefactoring (kind prefactor) first.\n\nA wide refactor (one mechanical change whose blast radius fans across the codebase, so no vertical slice can land green) is the exception: sequence it as expand-contract. One expand ticket adds the new form beside the old; migrate tickets move the call sites in batches sized by blast radius (per package, per directory), each blocked by the expand and keeping CI green; one contract ticket deletes the old form, blocked by every migrate ticket. When the batches cannot stay green alone, keep the sequence but let them share an integration branch, said in the tickets, and have them all block a final verify ticket that integrates and verifies: green is promised only there.\n\nNumber the tickets from 1 in dependency order, blockers first. blockedBy lists only the tickets that must complete before this one can start; empty when it can start immediately. delivers is the end-to-end behaviour the ticket makes work, from the user's perspective, not a layer-by-layer list. Use the glossary's vocabulary and respect the ADRs. Avoid file paths and code snippets; the exception is a prototype's snippet that encodes a decision more precisely than prose: inline its decision-rich part in delivers and note it came from a prototype.",
+          "outcomes": [
+            {
+              "event": "drafted",
+              "description": "The planner's tickets passed the check.",
+              "requires": [
+                "tickets",
+                "featureSlug"
+              ],
+              "check": "size(outputs.tickets) > 0 && outputs.tickets.all(t, trim(t.title) != \"\" && trim(t.delivers) != \"\" && size(t.criteria) > 0 && size(outputs.tickets.filter(u, u.number <= t.number)) == int(t.number) && t.blockedBy.all(b, b >= 1 && b < t.number)) && outputs.tickets.filter(t, t.kind == \"prefactor\").all(p, outputs.tickets.filter(t, t.kind != \"prefactor\").all(t, p.number < t.number)) && outputs.tickets.filter(t, t.kind == \"migrate\").all(m, outputs.tickets.exists(e, e.kind == \"expand\" && e.number in m.blockedBy)) && outputs.tickets.filter(t, t.kind == \"contract\").all(c, outputs.tickets.exists(m, m.kind == \"migrate\" && m.number in c.blockedBy))",
+              "message": "Number the tickets 1, 2, 3… with every blocker before the ticket it blocks and prefactoring first; give each a title, delivers and at least one criterion; block each migrate ticket by its expand and each contract ticket by its migrate tickets.",
+              "example": {
+                "featureSlug": "order-templates",
+                "tickets": [
+                  {
+                    "number": 1,
+                    "title": "Save an order as a template",
+                    "kind": "slice",
+                    "blockedBy": [],
+                    "delivers": "A customer saves an order as a named template and sees it in their templates.",
+                    "criteria": [
+                      "A template keeps the order's lines without prices",
+                      "A name already used by the customer is refused"
+                    ]
+                  },
+                  {
+                    "number": 2,
+                    "title": "Start an order from a template",
+                    "kind": "slice",
+                    "blockedBy": [
+                      1
+                    ],
+                    "delivers": "A customer starts a new order from one of their templates.",
+                    "criteria": [
+                      "The new order holds the template's lines",
+                      "Prices are read at placement"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "drafted": "Quiz"
+          }
+        },
+        {
+          "id": "Quiz",
+          "kind": "form",
+          "role": "user",
+          "src": "Present the proposed breakdown as a numbered list.",
+          "description": "Judge the proposed breakdown: its granularity, its blocking edges, and what to merge or split.",
+          "outcome": "The user approved tickets, or feedback holds what to change.",
+          "reads": [
+            "tickets"
+          ],
+          "writes": [
+            "feedback"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Proposed breakdown:\n\n${join(vars.tickets.map(t, string(t.number) + \". **\" + t.title + \"**\\n   - Blocked by: \" + (size(t.blockedBy) == 0 ? \"None (can start immediately)\" : join(vars.tickets.filter(b, b.number in t.blockedBy).map(b, string(b.number) + \" (\" + b.title + \")\"), \", \")) + \"\\n   - What it delivers: \" + t.delivers), \"\\n\")}\n\nDoes the granularity feel right? Are the blocking edges correct? Should any tickets be merged or split further?",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "change"
+                ],
+                "description": "Approve the breakdown, or ask for changes."
+              },
+              {
+                "name": "granularity",
+                "type": "string",
+                "enum": [
+                  "right",
+                  "too coarse",
+                  "too fine"
+                ],
+                "description": "Does the granularity feel right?"
+              },
+              {
+                "name": "edgesCorrect",
+                "type": "boolean",
+                "description": "Does each ticket only depend on tickets that genuinely gate it?"
+              },
+              {
+                "name": "changes",
+                "type": "string",
+                "required": false,
+                "description": "What to change: blocking edges to correct, tickets to merge or split.",
+                "example": "Split ticket 2."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "The user approved the breakdown.",
+              "when": {
+                "verdict": "approve"
+              }
+            },
+            {
+              "event": "changesAsked",
+              "description": "The user asked for changes to the breakdown.",
+              "when": {
+                "verdict": "change"
+              },
+              "require": [
+                "changes"
+              ],
+              "message": "Say what to change in the breakdown.",
+              "set": {
+                "feedback": "\"Granularity: \" + answer.granularity + \". Blocking edges: \" + (answer.edgesCorrect ? \"correct\" : \"not correct\") + \". \" + answer.changes"
+              },
+              "reason": "answer.changes"
+            },
+            {
+              "event": "cancelled",
+              "declined": true,
+              "description": "The user gave up the breakdown."
+            }
+          ],
+          "next": {
+            "approved": "Tracker",
+            "changesAsked": "Draft",
+            "cancelled": "cancelled"
+          }
+        },
+        {
+          "id": "Tracker",
+          "kind": "decision",
+          "src": "**How** depends on the tracker `/setup-matt-pocock-skills` configured",
+          "description": "Route the approved tickets by the configured tracker.",
+          "outcome": "A local tracker gets files; a real issue tracker gets issues.",
+          "reads": [
+            "tracker"
+          ],
+          "branches": [
+            {
+              "event": "issueTracker",
+              "description": "The decision read a real issue tracker.",
+              "when": "params.tracker == \"issues\"",
+              "example": {
+                "tracker": "issues"
+              }
+            },
+            {
+              "event": "localFiles",
+              "description": "The decision read local files as the tracker.",
+              "when": "true",
+              "example": {
+                "tracker": "local"
+              }
+            }
+          ],
+          "next": {
+            "localFiles": "WriteTickets",
+            "issueTracker": "PublishIssues"
+          }
+        },
+        {
+          "id": "WriteTickets",
+          "kind": "spawn",
+          "src": "write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`",
+          "description": "Write one file per approved ticket.",
+          "outcome": "Every ticket has its file .scratch/<feature-slug>/issues/<NN>-<slug>.md in the shared data.",
+          "reads": [
+            "tickets",
+            "featureSlug"
+          ],
+          "spawn": {
+            "process": "TicketFile",
+            "forEach": "vars.tickets",
+            "itemKey": "string(item.number)",
+            "parameters": {
+              "number": "item.number",
+              "title": "item.title",
+              "delivers": "item.delivers",
+              "criteria": "item.criteria",
+              "blockers": "vars.tickets.filter(t, t.number in item.blockedBy).map(t, (t.number < 10 ? \"0\" : \"\") + string(t.number) + \" \" + t.title)",
+              "featureSlug": "vars.featureSlug"
+            },
+            "join": {
+              "event": "published",
+              "description": "Every ticket's file came back written.",
+              "ends": [
+                "written"
+              ]
+            }
+          },
+          "next": {
+            "published": "published"
+          }
+        },
+        {
+          "id": "PublishIssues",
+          "kind": "agent",
+          "role": "planner",
+          "uses": [
+            "tracker",
+            "codebase"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "src": "publish one issue per ticket in dependency order (blockers first)",
+          "description": "Publish one issue per approved ticket, blockers first.",
+          "outcome": "issues holds one record per ticket: the issue created, its blocking issues, its parent and its label.",
+          "reads": [
+            "tickets",
+            "sourceIssue?",
+            "repository",
+            "triageLabels",
+            "readyLabel"
+          ],
+          "writes": [
+            "issues"
+          ],
+          "brief": "Read docs/agents/issue-tracker.md in the repository for the tracker's operations. Create one issue per ticket, in the tickets' order, so each blocking edge references a real identifier; each issue gets the label in readyLabel, spelled as in triageLabels. Title: the ticket's title. Body, in this template:\n\n## Parent\n\n<reference to sourceIssue; omit this section when sourceIssue is not set>\n\n## What to build\n\n<delivers>\n\n## Acceptance criteria\n\n- [ ] <each criterion>\n\n## Blocked by\n\n- <each blocking issue, or \"None (can start immediately)\"; omit this section when the blockers are set as native edges>\n\nUse the tracker's native blocking relationship where it has one (edges: native), otherwise the Blocked by section (edges: text); edges is none for a ticket without blockers. When sourceIssue is set, make each issue its sub-issue. Do NOT close or modify any parent issue otherwise. Return in issues, in creation order, what the tracker's output shows; parent is sourceIssue exactly, or empty when it is not set. When sent back, complete the issues already created: never create one twice.",
+          "outcomes": [
+            {
+              "event": "published",
+              "description": "The planner's records of the published issues passed the check.",
+              "requires": [
+                "issues"
+              ],
+              "check": "size(outputs.issues) == size(vars.tickets) && vars.tickets.all(t, outputs.issues.exists(i, i.number == t.number && trim(i.issue) != \"\" && size(i.blockedBy) == size(t.blockedBy) && i.label == params.readyLabel))",
+              "message": "Return one record per ticket, with the created issue's identifier, one blocking issue per blocker of the ticket, and the label readyLabel.",
+              "example": {
+                "issues": [
+                  {
+                    "number": 1,
+                    "issue": "#43",
+                    "blockedBy": [],
+                    "edges": "none",
+                    "parent": "#42",
+                    "label": "ready-for-agent"
+                  },
+                  {
+                    "number": 2,
+                    "issue": "#44",
+                    "blockedBy": [
+                      "#43"
+                    ],
+                    "edges": "native",
+                    "parent": "#42",
+                    "label": "ready-for-agent"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "published": "published"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "published",
+          "description": "Every approved ticket is published with its blocking edges.",
+          "success": true,
+          "src": "Publish the approved tickets."
+        },
+        {
+          "event": "notConfigured",
+          "description": "The tracker or the triage labels were not provided; the user is told to run the setup.",
+          "success": false,
+          "src": "If not, tell the user to run `/setup-matt-pocock-skills`."
+        },
+        {
+          "event": "referenceNotFound",
+          "description": "Nothing was found at the reference; fetchNote says where it was looked for.",
+          "success": false,
+          "src": "(assumed) a reference may lead nowhere"
+        },
+        {
+          "event": "cancelled",
+          "description": "The user gave up the breakdown; nothing is published.",
+          "success": false,
+          "src": "(engine) a form can be declined"
+        }
+      ]
+    },
+    {
+      "name": "TicketFile",
+      "description": "Write one approved ticket's file for the local tracker.",
+      "outcome": "The ticket's file is in the shared data, in the local ticket template.",
+      "src": "one ticket per file, never a single combined file",
+      "parameters": [
+        {
+          "name": "number",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The ticket's number, in dependency order."
+        },
+        {
+          "name": "title",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The ticket's title."
+        },
+        {
+          "name": "delivers",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The end-to-end behaviour the ticket makes work."
+        },
+        {
+          "name": "criteria",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The acceptance criteria."
+        },
+        {
+          "name": "blockers",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The numbers and titles of the blocking tickets, possibly none."
+        },
+        {
+          "name": "featureSlug",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The feature's slug, the folder of its tickets."
+        }
+      ],
+      "steps": [
+        {
+          "id": "WriteFile",
+          "kind": "write",
+          "src": "Use the per-ticket file template below",
+          "description": "Write the ticket's file from the local ticket template.",
+          "outcome": ".scratch/<feature-slug>/issues/<NN>-<slug>.md holds the ticket: what to build, blocked by, status and acceptance criteria.",
+          "reads": [
+            "number",
+            "title",
+            "delivers",
+            "criteria",
+            "blockers",
+            "featureSlug"
+          ],
+          "files": [
+            {
+              "path": ".scratch/${slug(params.featureSlug)}/issues/${(params.number < 10 ? \"0\" : \"\") + string(params.number)}-${slug(params.title)}.md",
+              "shared": true,
+              "content": "# ${(params.number < 10 ? \"0\" : \"\") + string(params.number)}: ${params.title}\n\n**What to build:** ${params.delivers}\n\n**Blocked by:** ${size(params.blockers) == 0 ? \"None (can start immediately)\" : join(params.blockers, \", \")}\n\n**Status:** ready-for-agent\n\n${join(params.criteria.map(c, \"- [ ] \" + c), \"\\n\")}\n"
+            }
+          ],
+          "event": "written",
+          "eventDescription": "The handler wrote the ticket's file.",
+          "next": {
+            "written": "written"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "written",
+          "description": "The ticket's file is in the shared data.",
+          "success": true,
+          "src": "write one file per ticket"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "reference-not-found",
+      "question": "When nothing is found at the reference the user passed, what happens?",
+      "options": [
+        "Stop and say where it was looked for",
+        "Go on from the conversation alone",
+        "Ask the user for another reference"
+      ],
+      "default": "Stop and say where it was looked for",
+      "src": "If the user passes a reference (a spec path, an issue number or URL) as an argument, fetch it"
+    }
+  ],
+  "departures": [
+    {
+      "what": "Local ticket files are written under .scratch/ in the run's shared data, not in the repository",
+      "why": "A write step reaches only the run's own files.",
+      "src": ".scratch/<feature-slug>/issues/<NN>-<slug>.md"
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "Working the tickets by their frontier",
+      "why": "It tells whoever implements the tickets the order to take them in, after this process has published them.",
+      "src": "Work the **frontier**: any ticket whose blockers are all done."
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "A user who declines the quiz cancels the run and nothing is published",
+      "why": "The source only says to iterate until approval; neither other stop fits.",
+      "src": "Iterate until the user approves the breakdown."
+    },
+    {
+      "what": "A run without a tracker or triage labels stops after telling the user to run the setup",
+      "why": "Publishing needs both.",
+      "src": "If not, tell the user to run `/setup-matt-pocock-skills`."
+    }
+  ],
+  "answers": [
+    {
+      "id": "reference-not-found",
+      "question": "When nothing is found at the reference the user passed, what happens?",
+      "answer": "Stop and say where it was looked for. The text only says to \"fetch it and read its full body and comments\" and does not cover a failed fetch, so this is practice, not text: the user named a specific source, and breaking down the conversation alone could produce and publish tickets for the wrong or incomplete work. The user can then correct the reference and run it again.",
+      "kind": "fact",
+      "applied": "ToTickets/Fetch: the outcome referenceNotFound requires fetchNote (a result of the run) and leads to the end referenceNotFound"
+    }
+  ]
+}

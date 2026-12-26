@@ -1,0 +1,93 @@
+%% Followup
+sequenceDiagram
+  participant Followup as Followup
+  participant Followup_agent as Followup agent
+  participant Shared as Run's shared data
+  participant Lane as Lane
+  participant Lane_agent as Lane agent
+  actor Person
+  Followup->>Followup_agent: Collect (request, workspace)
+  Followup_agent-->>Followup: Collect_rounds, humanNeeded, laneRuns, lanes, rootTicket, setAside
+  Followup->>Followup_agent: Prepare (lanes, workspace)
+  Followup_agent-->>Followup: Prepare_rounds, repositories
+  Shared-->>Followup: Collate reads lanes/*.md
+  Shared-->>Followup: Collate reads waiting/*.md
+  Followup->>Followup_agent: BriefLanes (lane-brief.md, batchSize, lanes, repositories, sessionBranch, workspace)
+  Followup_agent-->>Followup: lane-brief.md, BriefLanes_rounds, laneRuns
+  loop each item of vars.laneRuns
+    Followup->>+Lane: RunLanes spawns Lane (repo, checkout, branch, release, issues, laneBrief, workspace)
+      Lane->>Lane_agent: ParkIssue (heldBack, humanSteps, pullRequest, repo, results, ticket, waiting)
+      Lane_agent-->>Lane: ParkIssue_rounds, heldBack, results, waiting, waitingComment
+      Lane->>Lane_agent: Fix (branch, checkout, filedIssues, laneBrief, newBranch, note, repo, ticket, workspace)
+      Lane_agent-->>Lane: Fix_rounds, ciChecks, claim, filedIssues, headSha, humanSteps, newIssues, pullRequest
+      Lane->>Lane_agent: NameRisk (note, pullRequest, repo, ticket, workspace)
+      Lane_agent-->>Lane: NameRisk_rounds, risk
+      Lane->>Lane_agent: OpenVersion (checkout, laneBrief, release, repo, workspace)
+      Lane_agent-->>Lane: OpenVersion_rounds, ciChecks, headSha, humanSteps, newPackages, pullRequest, record, reproduction, reviewedSha, risk, ticket
+      Lane->>Person: AskBranch: asks askBranch
+      Person-->>Lane: answers askBranch
+      Lane->>Lane_agent: Review (review.md, headSha, pullRequest, record, repo, reproduction, reviewedSha, risk, ticket, workspace)
+      Lane_agent-->>Lane: review.md, Review_rounds, reviewedSha
+      Lane->>Lane_agent: ReviewVersion (review.md, headSha, pullRequest, record, repo, reproduction, reviewedSha, risk, workspace)
+      Lane_agent-->>Lane: review.md, ReviewVersion_rounds, reviewedSha
+      Lane->>Shared: HandBack writes lanes/*.md
+      Lane->>Shared: HandBack writes waiting/*.md
+      Lane->>Lane_agent: ParkRest (issues, repo, results, taken, waiting)
+      Lane_agent-->>Lane: ParkRest_rounds, restComments, results, waiting
+      Lane->>Lane_agent: Judge (review.md, filedIssues, pullRequest, record, repo, reproductionAsks, reviewPasses, risk, ticket, workspace)
+      Lane_agent-->>Lane: Judge_rounds, filedIssues, gateLine, humanSteps, newIssues, record, reproduction, reproductionAsks, reviewPasses, verdict
+      Lane->>Lane_agent: JudgeVersion (review.md, filedIssues, pullRequest, record, repo, risk, versionAsks, versionPasses, workspace)
+      Lane_agent-->>Lane: JudgeVersion_rounds, filedIssues, gateLine, humanSteps, newIssues, record, reproduction, verdict, versionAsks, versionPasses
+      Lane->>Lane_agent: ApplyVerdict (checkout, headSha, laneBrief, pullRequest, record, repo, ticket, verdict, workspace)
+      Lane_agent-->>Lane: ApplyVerdict_rounds, ciChecks, headSha, recordUrl
+      Lane->>Lane_agent: FixCritical (checkout, laneBrief, pullRequest, repo, ticket, verdict, workspace)
+      Lane_agent-->>Lane: FixCritical_rounds, ciChecks, headSha
+      Lane->>Lane_agent: ApplyVersionVerdict (checkout, headSha, laneBrief, pullRequest, record, repo, verdict, workspace)
+      Lane_agent-->>Lane: ApplyVersionVerdict_rounds, ciChecks, headSha, recordUrl
+      Lane->>Lane_agent: PostReleaseWait (humanSteps, pullRequest, release, repo, waiting)
+      Lane_agent-->>Lane: PostReleaseWait_rounds, waiting, waitingComment
+      Lane->>Lane_agent: FixVersion (checkout, laneBrief, pullRequest, repo, verdict, workspace)
+      Lane_agent-->>Lane: FixVersion_rounds, ciChecks, headSha
+      Lane->>Lane_agent: MergeFix (gateFindings, headSha, note, pullRequest, repo, results, ticket, verdict)
+      Lane_agent-->>Lane: MergeFix_rounds, closedIssue, gateFindings, humanSteps, mergeCommit, results
+      Lane->>Lane_agent: MergeVersion (headSha, pullRequest, release, repo)
+      Lane_agent-->>Lane: MergeVersion_rounds, humanSteps, mergeCommit
+      Lane->>Lane_agent: ConfirmPublish (mergeCommit, pullRequest, release, repo)
+      Lane_agent-->>Lane: ConfirmPublish_rounds, humanSteps, publishJob, releasedVersions
+      Note over Lane: again: Fix —stuck→ ParkIssue
+      Note over Lane: again: RestOfLane —branchFree→ TakeIssue
+      Note over Lane: again: AskBranch —branchGiven→ TakeIssue
+      Note over Lane: again: ParkRest —restParked→ OpenVersion
+      Note over Lane: again: Judge —passesSpent→ ParkIssue
+      Note over Lane: again: Judge —evidenceMissing→ ParkIssue
+      Note over Lane: again: Judge —reproductionAsked→ Review
+      Note over Lane: again: Judge —humanNeeded→ ParkIssue
+      Note over Lane: again: JudgeVersion —evidenceMissing→ PostReleaseWait
+      Note over Lane: again: JudgeVersion —reproductionAsked→ ReviewVersion
+      Note over Lane: again: JudgeVersion —humanNeeded→ PostReleaseWait
+      Note over Lane: again: FixCritical —criticalFixed→ Review
+      Note over Lane: again: PostReleaseWait —releaseWaitPosted→ HandBack
+      Note over Lane: again: FixVersion —criticalFixed→ ReviewVersion
+      Note over Lane: again: MergeFix —lowerReleaseMissing→ ParkIssue
+      Note over Lane: again: RouteRelease —firstPublish→ PostReleaseWait
+      Note over Lane: again: MoreIssues —issuesLeft→ TakeIssue
+      Note over Lane: again: MoreIssues —issuesDone→ OpenVersion
+      Note over Lane: again: MergeVersion —lowerVersionMissing→ PostReleaseWait
+      Note over Lane: again: ConfirmPublish —versionsServed→ HandBack
+      Note over Lane: again: ConfirmPublish —publisherMissing→ PostReleaseWait
+      Note over Lane: again: ConfirmPublish —notServed→ PostReleaseWait
+    Lane-->>-Followup: checkFailed | failed | waitingOnHuman | resolved (RunLanes joins)
+  end
+  Followup->>Followup_agent: Checkpoint (progress.md, waiting.md, rootTicket, workspace)
+  Followup_agent-->>Followup: Checkpoint_rounds, checkpointUrl
+  Followup->>Followup_agent: WriteNote (handoff.md, progress.md, waiting.md, rootTicket, workspace)
+  Followup_agent-->>Followup: handoff.md, WriteNote_rounds
+  Followup->>Followup_agent: CommitNote (handoff.md, rootTicket, sessionBranch, workspace)
+  Followup_agent-->>Followup: CommitNote_rounds, noteCommentUrl, noteUrl
+  Followup->>Followup_agent: MarkTicket (waiting.md, rootTicket)
+  Followup_agent-->>Followup: MarkTicket_rounds, labelRecord
+  Note over Followup: again: RunLanes —lanesResolved→ Collate
+  Note over Followup: again: RunLanes —laneWaits→ Collate
+  Note over Followup: again: Checkpoint —checkpointed→ WriteNote
+  Note over Followup: again: CommitNote —noteLinked→ WaitingListed
+  Note over Followup: again: MarkTicket —ticketMarked→ Report

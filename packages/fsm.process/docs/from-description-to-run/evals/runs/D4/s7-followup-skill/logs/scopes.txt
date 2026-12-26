@@ -1,0 +1,332 @@
+process Followup
+cell                scope                      readers                                                              writers
+file handoff.md     Followup                   CommitNote,WriteNote                                                 WriteNote
+file lane-brief.md  Followup                   BriefLanes,RunLanes                                                  BriefLanes
+file progress.md    Followup                   Checkpoint,Report,WriteNote                                          Collate
+file report.md      local Report               -                                                                    Report
+file waiting.md     Followup                   Checkpoint,MarkTicket,Report,WriteNote                               Collate
+var batchSize       local BriefLanes (import)  BriefLanes                                                           -
+var checkpointUrl   local Checkpoint           -                                                                    Checkpoint
+var humanNeeded     Followup                   Finish,WaitingListed                                                 Collect,RunLanes
+var labelRecord     local MarkTicket           -                                                                    MarkTicket
+var laneRuns        Followup                   Collate,RunLanes                                                     BriefLanes,Collect
+var lanes           Followup                   BriefLanes,Prepare                                                   Collect
+var noteCommentUrl  local CommitNote           -                                                                    CommitNote
+var noteUrl         Followup                   Report                                                               CommitNote
+var repositories    Followup                   BriefLanes                                                           Prepare
+var request         local Collect (import)     Collect                                                              -
+var rootTicket      Followup                   Checkpoint,CommitNote,MarkTicket,RootKnown,WaitingListed,WriteNote   Collect
+var sessionBranch   Followup (import)          BriefLanes,CommitNote                                                -
+var setAside        Followup                   Collate                                                              Collect
+var workspace       Followup (import)          BriefLanes,Checkpoint,Collect,CommitNote,Prepare,RunLanes,WriteNote  -
+imports: parameters request, workspace, sessionBranch, batchSize; shared lanes/*.md, waiting/*.md
+exports: ends checkFailed, failed, childFailed, waitingOnHuman, resolved
+Followup: shares handoff.md, lane-brief.md, progress.md, waiting.md, humanNeeded, laneRuns, lanes, noteUrl, repositories, rootTicket, sessionBranch, setAside, workspace; reads from outside -; writes up -
+flow WriteNote -> CommitNote: file handoff.md
+flow BriefLanes -> RunLanes: file lane-brief.md
+flow Collate -> Checkpoint: file progress.md
+flow Collate -> Report: file progress.md
+flow Collate -> WriteNote: file progress.md
+flow Collate -> Checkpoint: file waiting.md
+flow Collate -> MarkTicket: file waiting.md
+flow Collate -> Report: file waiting.md
+flow Collate -> WriteNote: file waiting.md
+flow Collect -> Finish: variable humanNeeded
+flow Collect -> WaitingListed: variable humanNeeded
+flow RunLanes -> Finish: variable humanNeeded
+flow RunLanes -> WaitingListed: variable humanNeeded
+flow BriefLanes -> Collate: variable laneRuns
+flow BriefLanes -> RunLanes: variable laneRuns
+flow Collect -> Collate: variable laneRuns
+flow Collect -> RunLanes: variable laneRuns
+flow Collect -> BriefLanes: variable lanes
+flow Collect -> Prepare: variable lanes
+flow CommitNote -> Report: variable noteUrl
+flow Prepare -> BriefLanes: variable repositories
+flow Collect -> Checkpoint: variable rootTicket
+flow Collect -> CommitNote: variable rootTicket
+flow Collect -> MarkTicket: variable rootTicket
+flow Collect -> RootKnown: variable rootTicket
+flow Collect -> WaitingListed: variable rootTicket
+flow Collect -> WriteNote: variable rootTicket
+flow Collect -> Collate: variable setAside
+
+process Lane
+cell                  scope                 readers                                                                                                                                                                                                     writers
+file review.md        Lane                  Judge,JudgeVersion,Review,ReviewVersion                                                                                                                                                                     Review,ReviewVersion
+var branch            Lane (import)         AskBranch,Fix                                                                                                                                                                                               -
+var checkout          Lane (import)         ApplyVerdict,ApplyVersionVerdict,Fix,FixCritical,FixVersion,OpenVersion                                                                                                                                     -
+var ciChecks          Lane                  -                                                                                                                                                                                                           ApplyVerdict,ApplyVersionVerdict,Fix,FixCritical,FixVersion,OpenVersion
+var claim             local Fix             -                                                                                                                                                                                                           Fix
+var closedIssue       local MergeFix        -                                                                                                                                                                                                           MergeFix
+var filedIssues       Lane                  Fix,HandBack,Judge,JudgeVersion                                                                                                                                                                             Fix,Judge,JudgeVersion
+var gateFindings      Lane                  HandBack,MergeFix                                                                                                                                                                                           MergeFix
+var gateLine          Lane                  -                                                                                                                                                                                                           Judge,JudgeVersion
+var headSha           Lane                  ApplyVerdict,ApplyVersionVerdict,MergeFix,MergeVersion,Review,ReviewVersion                                                                                                                                 ApplyVerdict,ApplyVersionVerdict,Fix,FixCritical,FixVersion,OpenVersion
+var heldBack          Lane                  ParkIssue,TakeIssue                                                                                                                                                                                         ParkIssue
+var humanSteps        Lane                  AskBranch,ParkIssue,PostReleaseWait                                                                                                                                                                         ConfirmPublish,Fix,Judge,JudgeVersion,MergeFix,MergeVersion,OpenVersion,RouteRelease,TakeIssue
+var issues            Lane (import)         MoreIssues,ParkRest,RestOfLane,TakeIssue                                                                                                                                                                    -
+var laneBrief         Lane (import)         ApplyVerdict,ApplyVersionVerdict,Fix,FixCritical,FixVersion,OpenVersion                                                                                                                                     -
+var mergeCommit       Lane                  ConfirmPublish                                                                                                                                                                                              MergeFix,MergeVersion
+var newBranch         Lane                  AskBranch,Fix                                                                                                                                                                                               AskBranch
+var newIssues         Lane                  -                                                                                                                                                                                                           Fix,Judge,JudgeVersion
+var newPackages       Lane                  RouteRelease                                                                                                                                                                                                OpenVersion
+var note              Lane                  Fix,MergeFix,NameRisk                                                                                                                                                                                       TakeIssue
+var position          Lane                  MoreIssues,RestOfLane,TakeIssue                                                                                                                                                                             TakeIssue
+var publishJob        local ConfirmPublish  -                                                                                                                                                                                                           ConfirmPublish
+var pullRequest       Lane                  ApplyVerdict,ApplyVersionVerdict,AskBranch,ConfirmPublish,FixCritical,FixVersion,Judge,JudgeVersion,MergeFix,MergeVersion,NameRisk,ParkIssue,PostReleaseWait,RestOfLane,Review,ReviewVersion                Fix,OpenVersion,TakeIssue
+var record            Lane                  ApplyVerdict,ApplyVersionVerdict,Judge,JudgeVersion,Review,ReviewVersion                                                                                                                                    Judge,JudgeVersion,OpenVersion,TakeIssue
+var recordUrl         Lane                  -                                                                                                                                                                                                           ApplyVerdict,ApplyVersionVerdict
+var release           Lane (import)         ConfirmPublish,MergeVersion,OpenVersion,PostReleaseWait                                                                                                                                                     -
+var releasedVersions  Lane                  HandBack                                                                                                                                                                                                    ConfirmPublish
+var repo              Lane (import)         ApplyVerdict,ApplyVersionVerdict,AskBranch,ConfirmPublish,Fix,FixCritical,FixVersion,Judge,JudgeVersion,MergeFix,MergeVersion,NameRisk,OpenVersion,ParkIssue,ParkRest,PostReleaseWait,Review,ReviewVersion  -
+var reproduction      Lane                  Review,ReviewVersion                                                                                                                                                                                        Judge,JudgeVersion,OpenVersion,TakeIssue
+var reproductionAsks  Lane                  Judge                                                                                                                                                                                                       Judge,TakeIssue
+var restComments      local ParkRest        -                                                                                                                                                                                                           ParkRest
+var results           Lane                  HandBack,MergeFix,ParkIssue,ParkRest                                                                                                                                                                        MergeFix,ParkIssue,ParkRest
+var reviewPasses      Lane                  Judge                                                                                                                                                                                                       Judge,TakeIssue
+var reviewedSha       Lane                  Review,ReviewVersion                                                                                                                                                                                        OpenVersion,Review,ReviewVersion,TakeIssue
+var risk              Lane                  Judge,JudgeVersion,Review,ReviewVersion                                                                                                                                                                     NameRisk,OpenVersion
+var taken             Lane                  ParkRest,TakeIssue                                                                                                                                                                                          TakeIssue
+var ticket            Lane                  ApplyVerdict,AskBranch,Fix,FixCritical,Judge,MergeFix,NameRisk,ParkIssue,Review                                                                                                                             OpenVersion,TakeIssue
+var verdict           Lane                  ApplyVerdict,ApplyVersionVerdict,FixCritical,FixVersion,MergeFix                                                                                                                                            Judge,JudgeVersion
+var versionAsks       local JudgeVersion    JudgeVersion                                                                                                                                                                                                JudgeVersion
+var versionPasses     local JudgeVersion    JudgeVersion                                                                                                                                                                                                JudgeVersion
+var waiting           Lane                  HandBack,LaneEnd,ParkIssue,ParkRest,PostReleaseWait                                                                                                                                                         ParkIssue,ParkRest,PostReleaseWait
+var waitingComment    Lane                  -                                                                                                                                                                                                           ParkIssue,PostReleaseWait
+var workspace         Lane (import)         ApplyVerdict,ApplyVersionVerdict,Fix,FixCritical,FixVersion,Judge,JudgeVersion,NameRisk,OpenVersion,Review,ReviewVersion                                                                                    -
+imports: parameters repo, checkout, branch, release, issues, laneBrief, workspace
+exports: shared lanes/*.md (by repo), waiting/*.md (by repo); ends checkFailed, failed, waitingOnHuman, resolved
+Lane: shares review.md, branch, checkout, ciChecks, filedIssues, gateFindings, gateLine, headSha, heldBack, humanSteps, issues, laneBrief, mergeCommit, newBranch, newIssues, newPackages, note, position, pullRequest, record, recordUrl, release, releasedVersions, repo, reproduction, reproductionAsks, results, reviewPasses, reviewedSha, risk, taken, ticket, verdict, waiting, waitingComment, workspace; reads from outside -; writes up -
+flow Review -> Judge: file review.md
+flow Review -> JudgeVersion: file review.md
+flow Review -> ReviewVersion: file review.md
+flow ReviewVersion -> Judge: file review.md
+flow ReviewVersion -> JudgeVersion: file review.md
+flow ReviewVersion -> Review: file review.md
+flow Fix -> HandBack: variable filedIssues
+flow Fix -> Judge: variable filedIssues
+flow Fix -> JudgeVersion: variable filedIssues
+flow Judge -> Fix: variable filedIssues
+flow Judge -> HandBack: variable filedIssues
+flow Judge -> JudgeVersion: variable filedIssues
+flow JudgeVersion -> Fix: variable filedIssues
+flow JudgeVersion -> HandBack: variable filedIssues
+flow JudgeVersion -> Judge: variable filedIssues
+flow MergeFix -> HandBack: variable gateFindings
+flow ApplyVerdict -> ApplyVersionVerdict: variable headSha
+flow ApplyVerdict -> MergeFix: variable headSha
+flow ApplyVerdict -> MergeVersion: variable headSha
+flow ApplyVerdict -> Review: variable headSha
+flow ApplyVerdict -> ReviewVersion: variable headSha
+flow ApplyVersionVerdict -> ApplyVerdict: variable headSha
+flow ApplyVersionVerdict -> MergeFix: variable headSha
+flow ApplyVersionVerdict -> MergeVersion: variable headSha
+flow ApplyVersionVerdict -> Review: variable headSha
+flow ApplyVersionVerdict -> ReviewVersion: variable headSha
+flow Fix -> ApplyVerdict: variable headSha
+flow Fix -> ApplyVersionVerdict: variable headSha
+flow Fix -> MergeFix: variable headSha
+flow Fix -> MergeVersion: variable headSha
+flow Fix -> Review: variable headSha
+flow Fix -> ReviewVersion: variable headSha
+flow FixCritical -> ApplyVerdict: variable headSha
+flow FixCritical -> ApplyVersionVerdict: variable headSha
+flow FixCritical -> MergeFix: variable headSha
+flow FixCritical -> MergeVersion: variable headSha
+flow FixCritical -> Review: variable headSha
+flow FixCritical -> ReviewVersion: variable headSha
+flow FixVersion -> ApplyVerdict: variable headSha
+flow FixVersion -> ApplyVersionVerdict: variable headSha
+flow FixVersion -> MergeFix: variable headSha
+flow FixVersion -> MergeVersion: variable headSha
+flow FixVersion -> Review: variable headSha
+flow FixVersion -> ReviewVersion: variable headSha
+flow OpenVersion -> ApplyVerdict: variable headSha
+flow OpenVersion -> ApplyVersionVerdict: variable headSha
+flow OpenVersion -> MergeFix: variable headSha
+flow OpenVersion -> MergeVersion: variable headSha
+flow OpenVersion -> Review: variable headSha
+flow OpenVersion -> ReviewVersion: variable headSha
+flow ParkIssue -> TakeIssue: variable heldBack
+flow ConfirmPublish -> AskBranch: variable humanSteps
+flow ConfirmPublish -> ParkIssue: variable humanSteps
+flow ConfirmPublish -> PostReleaseWait: variable humanSteps
+flow Fix -> AskBranch: variable humanSteps
+flow Fix -> ParkIssue: variable humanSteps
+flow Fix -> PostReleaseWait: variable humanSteps
+flow Judge -> AskBranch: variable humanSteps
+flow Judge -> ParkIssue: variable humanSteps
+flow Judge -> PostReleaseWait: variable humanSteps
+flow JudgeVersion -> AskBranch: variable humanSteps
+flow JudgeVersion -> ParkIssue: variable humanSteps
+flow JudgeVersion -> PostReleaseWait: variable humanSteps
+flow MergeFix -> AskBranch: variable humanSteps
+flow MergeFix -> ParkIssue: variable humanSteps
+flow MergeFix -> PostReleaseWait: variable humanSteps
+flow MergeVersion -> AskBranch: variable humanSteps
+flow MergeVersion -> ParkIssue: variable humanSteps
+flow MergeVersion -> PostReleaseWait: variable humanSteps
+flow OpenVersion -> AskBranch: variable humanSteps
+flow OpenVersion -> ParkIssue: variable humanSteps
+flow OpenVersion -> PostReleaseWait: variable humanSteps
+flow RouteRelease -> AskBranch: variable humanSteps
+flow RouteRelease -> ParkIssue: variable humanSteps
+flow RouteRelease -> PostReleaseWait: variable humanSteps
+flow TakeIssue -> AskBranch: variable humanSteps
+flow TakeIssue -> ParkIssue: variable humanSteps
+flow TakeIssue -> PostReleaseWait: variable humanSteps
+flow MergeFix -> ConfirmPublish: variable mergeCommit
+flow MergeVersion -> ConfirmPublish: variable mergeCommit
+flow AskBranch -> Fix: variable newBranch
+flow OpenVersion -> RouteRelease: variable newPackages
+flow TakeIssue -> Fix: variable note
+flow TakeIssue -> MergeFix: variable note
+flow TakeIssue -> NameRisk: variable note
+flow TakeIssue -> MoreIssues: variable position
+flow TakeIssue -> RestOfLane: variable position
+flow Fix -> ApplyVerdict: variable pullRequest
+flow Fix -> ApplyVersionVerdict: variable pullRequest
+flow Fix -> AskBranch: variable pullRequest
+flow Fix -> ConfirmPublish: variable pullRequest
+flow Fix -> FixCritical: variable pullRequest
+flow Fix -> FixVersion: variable pullRequest
+flow Fix -> Judge: variable pullRequest
+flow Fix -> JudgeVersion: variable pullRequest
+flow Fix -> MergeFix: variable pullRequest
+flow Fix -> MergeVersion: variable pullRequest
+flow Fix -> NameRisk: variable pullRequest
+flow Fix -> ParkIssue: variable pullRequest
+flow Fix -> PostReleaseWait: variable pullRequest
+flow Fix -> RestOfLane: variable pullRequest
+flow Fix -> Review: variable pullRequest
+flow Fix -> ReviewVersion: variable pullRequest
+flow OpenVersion -> ApplyVerdict: variable pullRequest
+flow OpenVersion -> ApplyVersionVerdict: variable pullRequest
+flow OpenVersion -> AskBranch: variable pullRequest
+flow OpenVersion -> ConfirmPublish: variable pullRequest
+flow OpenVersion -> FixCritical: variable pullRequest
+flow OpenVersion -> FixVersion: variable pullRequest
+flow OpenVersion -> Judge: variable pullRequest
+flow OpenVersion -> JudgeVersion: variable pullRequest
+flow OpenVersion -> MergeFix: variable pullRequest
+flow OpenVersion -> MergeVersion: variable pullRequest
+flow OpenVersion -> NameRisk: variable pullRequest
+flow OpenVersion -> ParkIssue: variable pullRequest
+flow OpenVersion -> PostReleaseWait: variable pullRequest
+flow OpenVersion -> RestOfLane: variable pullRequest
+flow OpenVersion -> Review: variable pullRequest
+flow OpenVersion -> ReviewVersion: variable pullRequest
+flow TakeIssue -> ApplyVerdict: variable pullRequest
+flow TakeIssue -> ApplyVersionVerdict: variable pullRequest
+flow TakeIssue -> AskBranch: variable pullRequest
+flow TakeIssue -> ConfirmPublish: variable pullRequest
+flow TakeIssue -> FixCritical: variable pullRequest
+flow TakeIssue -> FixVersion: variable pullRequest
+flow TakeIssue -> Judge: variable pullRequest
+flow TakeIssue -> JudgeVersion: variable pullRequest
+flow TakeIssue -> MergeFix: variable pullRequest
+flow TakeIssue -> MergeVersion: variable pullRequest
+flow TakeIssue -> NameRisk: variable pullRequest
+flow TakeIssue -> ParkIssue: variable pullRequest
+flow TakeIssue -> PostReleaseWait: variable pullRequest
+flow TakeIssue -> RestOfLane: variable pullRequest
+flow TakeIssue -> Review: variable pullRequest
+flow TakeIssue -> ReviewVersion: variable pullRequest
+flow Judge -> ApplyVerdict: variable record
+flow Judge -> ApplyVersionVerdict: variable record
+flow Judge -> JudgeVersion: variable record
+flow Judge -> Review: variable record
+flow Judge -> ReviewVersion: variable record
+flow JudgeVersion -> ApplyVerdict: variable record
+flow JudgeVersion -> ApplyVersionVerdict: variable record
+flow JudgeVersion -> Judge: variable record
+flow JudgeVersion -> Review: variable record
+flow JudgeVersion -> ReviewVersion: variable record
+flow OpenVersion -> ApplyVerdict: variable record
+flow OpenVersion -> ApplyVersionVerdict: variable record
+flow OpenVersion -> Judge: variable record
+flow OpenVersion -> JudgeVersion: variable record
+flow OpenVersion -> Review: variable record
+flow OpenVersion -> ReviewVersion: variable record
+flow TakeIssue -> ApplyVerdict: variable record
+flow TakeIssue -> ApplyVersionVerdict: variable record
+flow TakeIssue -> Judge: variable record
+flow TakeIssue -> JudgeVersion: variable record
+flow TakeIssue -> Review: variable record
+flow TakeIssue -> ReviewVersion: variable record
+flow ConfirmPublish -> HandBack: variable releasedVersions
+flow Judge -> Review: variable reproduction
+flow Judge -> ReviewVersion: variable reproduction
+flow JudgeVersion -> Review: variable reproduction
+flow JudgeVersion -> ReviewVersion: variable reproduction
+flow OpenVersion -> Review: variable reproduction
+flow OpenVersion -> ReviewVersion: variable reproduction
+flow TakeIssue -> Review: variable reproduction
+flow TakeIssue -> ReviewVersion: variable reproduction
+flow TakeIssue -> Judge: variable reproductionAsks
+flow MergeFix -> HandBack: variable results
+flow MergeFix -> ParkIssue: variable results
+flow MergeFix -> ParkRest: variable results
+flow ParkIssue -> HandBack: variable results
+flow ParkIssue -> MergeFix: variable results
+flow ParkIssue -> ParkRest: variable results
+flow ParkRest -> HandBack: variable results
+flow ParkRest -> MergeFix: variable results
+flow ParkRest -> ParkIssue: variable results
+flow TakeIssue -> Judge: variable reviewPasses
+flow OpenVersion -> Review: variable reviewedSha
+flow OpenVersion -> ReviewVersion: variable reviewedSha
+flow Review -> ReviewVersion: variable reviewedSha
+flow ReviewVersion -> Review: variable reviewedSha
+flow TakeIssue -> Review: variable reviewedSha
+flow TakeIssue -> ReviewVersion: variable reviewedSha
+flow NameRisk -> Judge: variable risk
+flow NameRisk -> JudgeVersion: variable risk
+flow NameRisk -> Review: variable risk
+flow NameRisk -> ReviewVersion: variable risk
+flow OpenVersion -> Judge: variable risk
+flow OpenVersion -> JudgeVersion: variable risk
+flow OpenVersion -> Review: variable risk
+flow OpenVersion -> ReviewVersion: variable risk
+flow TakeIssue -> ParkRest: variable taken
+flow OpenVersion -> ApplyVerdict: variable ticket
+flow OpenVersion -> AskBranch: variable ticket
+flow OpenVersion -> Fix: variable ticket
+flow OpenVersion -> FixCritical: variable ticket
+flow OpenVersion -> Judge: variable ticket
+flow OpenVersion -> MergeFix: variable ticket
+flow OpenVersion -> NameRisk: variable ticket
+flow OpenVersion -> ParkIssue: variable ticket
+flow OpenVersion -> Review: variable ticket
+flow TakeIssue -> ApplyVerdict: variable ticket
+flow TakeIssue -> AskBranch: variable ticket
+flow TakeIssue -> Fix: variable ticket
+flow TakeIssue -> FixCritical: variable ticket
+flow TakeIssue -> Judge: variable ticket
+flow TakeIssue -> MergeFix: variable ticket
+flow TakeIssue -> NameRisk: variable ticket
+flow TakeIssue -> ParkIssue: variable ticket
+flow TakeIssue -> Review: variable ticket
+flow Judge -> ApplyVerdict: variable verdict
+flow Judge -> ApplyVersionVerdict: variable verdict
+flow Judge -> FixCritical: variable verdict
+flow Judge -> FixVersion: variable verdict
+flow Judge -> MergeFix: variable verdict
+flow JudgeVersion -> ApplyVerdict: variable verdict
+flow JudgeVersion -> ApplyVersionVerdict: variable verdict
+flow JudgeVersion -> FixCritical: variable verdict
+flow JudgeVersion -> FixVersion: variable verdict
+flow JudgeVersion -> MergeFix: variable verdict
+flow ParkIssue -> HandBack: variable waiting
+flow ParkIssue -> LaneEnd: variable waiting
+flow ParkIssue -> ParkRest: variable waiting
+flow ParkIssue -> PostReleaseWait: variable waiting
+flow ParkRest -> HandBack: variable waiting
+flow ParkRest -> LaneEnd: variable waiting
+flow ParkRest -> ParkIssue: variable waiting
+flow ParkRest -> PostReleaseWait: variable waiting
+flow PostReleaseWait -> HandBack: variable waiting
+flow PostReleaseWait -> LaneEnd: variable waiting
+flow PostReleaseWait -> ParkIssue: variable waiting
+flow PostReleaseWait -> ParkRest: variable waiting

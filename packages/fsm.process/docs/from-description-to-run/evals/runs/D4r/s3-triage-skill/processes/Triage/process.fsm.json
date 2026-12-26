@@ -1,0 +1,3851 @@
+{
+  "key": "Triage",
+  "description": "Move issues and external pull requests on the project tracker through the triage roles, as the maintainer directs.",
+  "outcome": "The item carries one category and one state role with that state's comment posted, or the listing asked for is written; else nothing on the tracker changed.",
+  "roles": [
+    "maintainer",
+    "triager"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "item.md",
+        "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+      },
+      {
+        "path": "context.md",
+        "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request."
+      },
+      {
+        "path": "recommendation.md",
+        "description": "The category and state recommended, the reasoning and the codebase summary."
+      },
+      {
+        "path": "verification.md",
+        "description": "What happened when the claim was checked, with the code path when confirmed."
+      },
+      {
+        "path": "established.md",
+        "description": "Everything resolved during grilling."
+      }
+    ],
+    "variables": [
+      {
+        "name": "mode",
+        "description": "Whether the item is triaged or its state overridden.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "triage",
+            "override"
+          ]
+        }
+      },
+      {
+        "name": "labelMap",
+        "description": "The tracker's label for each canonical role, one `role: label` per line.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "itemNumber",
+        "description": "The issue's or pull request's number.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      {
+        "name": "itemKind",
+        "description": "Whether the item is an issue or a pull request.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "issue",
+            "pr"
+          ]
+        }
+      },
+      {
+        "name": "currentState",
+        "description": "The state role the item carries now.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "unlabeled",
+            "needs-triage",
+            "needs-info",
+            "ready-for-agent",
+            "ready-for-human",
+            "wontfix"
+          ]
+        }
+      },
+      {
+        "name": "reporterReplied",
+        "description": "Whether the reporter was active since the last triage notes.",
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "conflict",
+        "description": "The conflicting state roles the item carries.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "category",
+        "description": "The item's category role.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "bug",
+            "enhancement"
+          ]
+        }
+      },
+      {
+        "name": "outcome",
+        "description": "The state role to apply; wontfix says why.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "ready-for-agent",
+            "ready-for-human",
+            "needs-info",
+            "needs-triage",
+            "wontfix-implemented",
+            "wontfix-rejected"
+          ]
+        }
+      },
+      {
+        "name": "direction",
+        "description": "What the maintainer adds to the direction.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "verified",
+        "description": "The verification's verdict.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "failed",
+            "insufficient detail"
+          ]
+        }
+      },
+      {
+        "name": "grillQuestions",
+        "description": "The current round's questions.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "grillLog",
+        "description": "Each round's questions and answers so far.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "kbPath",
+        "description": "The .out-of-scope/ file recording the rejection.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "attention.md",
+        "description": "The three buckets, oldest first, with counts and a one-line summary per item.",
+        "required": false
+      },
+      {
+        "path": "listing.md",
+        "description": "The items the maintainer's question asks for, one line each.",
+        "required": false
+      },
+      {
+        "path": "comment.md",
+        "description": "The comment to post on the item, disclaimer first.",
+        "required": false
+      }
+    ],
+    "variables": [
+      {
+        "name": "notice",
+        "description": "What the maintainer is told when the request cannot be acted on.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      },
+      {
+        "name": "commentUrl",
+        "description": "The posted comment's URL.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      },
+      {
+        "name": "appliedRoles",
+        "description": "The labels the item carries after the change.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      }
+    ]
+  },
+  "constants": {
+    "disclaimer": "> *This was generated by AI during triage.*"
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Interpret"
+    ],
+    [
+      "Interpret",
+      "itemNamed",
+      "ReadItem"
+    ],
+    [
+      "Interpret",
+      "overrideAsked",
+      "ReadItem"
+    ],
+    [
+      "Interpret",
+      "attentionAsked",
+      "ShowAttention"
+    ],
+    [
+      "Interpret",
+      "listAsked",
+      "ListItems"
+    ],
+    [
+      "Interpret",
+      "setupNeeded",
+      ""
+    ],
+    [
+      "Interpret",
+      "notMatched",
+      ""
+    ],
+    [
+      "Interpret",
+      "revise",
+      "Interpret"
+    ],
+    [
+      "Interpret",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Interpret",
+      "failed",
+      ""
+    ],
+    [
+      "ShowAttention",
+      "itemsFound",
+      "Pick"
+    ],
+    [
+      "ShowAttention",
+      "listed",
+      ""
+    ],
+    [
+      "ShowAttention",
+      "revise",
+      "ShowAttention"
+    ],
+    [
+      "ShowAttention",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ShowAttention",
+      "failed",
+      ""
+    ],
+    [
+      "Pick",
+      "picked",
+      "ReadItem"
+    ],
+    [
+      "Pick",
+      "listed",
+      ""
+    ],
+    [
+      "ListItems",
+      "listed",
+      ""
+    ],
+    [
+      "ListItems",
+      "revise",
+      "ListItems"
+    ],
+    [
+      "ListItems",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ListItems",
+      "failed",
+      ""
+    ],
+    [
+      "ReadItem",
+      "itemRead",
+      "ByMode"
+    ],
+    [
+      "ReadItem",
+      "conflicting",
+      "ResolveConflict"
+    ],
+    [
+      "ReadItem",
+      "revise",
+      "ReadItem"
+    ],
+    [
+      "ReadItem",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReadItem",
+      "failed",
+      ""
+    ],
+    [
+      "ResolveConflict",
+      "resolved",
+      "ByMode"
+    ],
+    [
+      "ResolveConflict",
+      "cancelled",
+      ""
+    ],
+    [
+      "ByMode",
+      "override",
+      "ConfirmOverride"
+    ],
+    [
+      "ByMode",
+      "triage",
+      "IsUnlabeled"
+    ],
+    [
+      "ConfirmOverride",
+      "confirmed",
+      "OverrideTarget"
+    ],
+    [
+      "ConfirmOverride",
+      "cancelled",
+      ""
+    ],
+    [
+      "OverrideTarget",
+      "agentTarget",
+      "AskBrief"
+    ],
+    [
+      "OverrideTarget",
+      "otherTarget",
+      "ByOutcome"
+    ],
+    [
+      "AskBrief",
+      "briefWanted",
+      "ByOutcome"
+    ],
+    [
+      "AskBrief",
+      "briefSkipped",
+      "SetRoles"
+    ],
+    [
+      "AskBrief",
+      "cancelled",
+      ""
+    ],
+    [
+      "IsUnlabeled",
+      "unlabeled",
+      "StartTriage"
+    ],
+    [
+      "IsUnlabeled",
+      "labeled",
+      "Gather"
+    ],
+    [
+      "StartTriage",
+      "triageStarted",
+      "Gather"
+    ],
+    [
+      "StartTriage",
+      "revise",
+      "StartTriage"
+    ],
+    [
+      "StartTriage",
+      "checkFailed",
+      ""
+    ],
+    [
+      "StartTriage",
+      "failed",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "Recommend"
+    ],
+    [
+      "Gather",
+      "revise",
+      "Gather"
+    ],
+    [
+      "Gather",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "failed",
+      ""
+    ],
+    [
+      "Recommend",
+      "recommended",
+      "Direct"
+    ],
+    [
+      "Recommend",
+      "revise",
+      "Recommend"
+    ],
+    [
+      "Recommend",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Recommend",
+      "failed",
+      ""
+    ],
+    [
+      "Direct",
+      "checkAsked",
+      "Verify"
+    ],
+    [
+      "Direct",
+      "closeDirected",
+      "Transition"
+    ],
+    [
+      "Direct",
+      "directed",
+      "Verify"
+    ],
+    [
+      "Direct",
+      "cancelled",
+      ""
+    ],
+    [
+      "Verify",
+      "confirmed",
+      "Settle"
+    ],
+    [
+      "Verify",
+      "notConfirmed",
+      "Settle"
+    ],
+    [
+      "Verify",
+      "insufficientDetail",
+      "Settle"
+    ],
+    [
+      "Verify",
+      "revise",
+      "Verify"
+    ],
+    [
+      "Verify",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Verify",
+      "failed",
+      ""
+    ],
+    [
+      "Settle",
+      "grillAsked",
+      "Grill"
+    ],
+    [
+      "Settle",
+      "settled",
+      "Transition"
+    ],
+    [
+      "Settle",
+      "cancelled",
+      ""
+    ],
+    [
+      "Grill",
+      "roundAsked",
+      "AnswerRound"
+    ],
+    [
+      "Grill",
+      "grilled",
+      "Settle"
+    ],
+    [
+      "Grill",
+      "revise",
+      "Grill"
+    ],
+    [
+      "Grill",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Grill",
+      "failed",
+      ""
+    ],
+    [
+      "AnswerRound",
+      "answered",
+      "Grill"
+    ],
+    [
+      "AnswerRound",
+      "cancelled",
+      ""
+    ],
+    [
+      "Transition",
+      "unusual",
+      "ConfirmUnusual"
+    ],
+    [
+      "Transition",
+      "usual",
+      "ByOutcome"
+    ],
+    [
+      "ConfirmUnusual",
+      "proceed",
+      "ByOutcome"
+    ],
+    [
+      "ConfirmUnusual",
+      "reconsidered",
+      "Settle"
+    ],
+    [
+      "ConfirmUnusual",
+      "cancelled",
+      ""
+    ],
+    [
+      "ByOutcome",
+      "toAgent",
+      "DraftBrief"
+    ],
+    [
+      "ByOutcome",
+      "toHuman",
+      "DraftHumanBrief"
+    ],
+    [
+      "ByOutcome",
+      "toReporter",
+      "DraftNotes"
+    ],
+    [
+      "ByOutcome",
+      "stillTriage",
+      "DraftProgress"
+    ],
+    [
+      "ByOutcome",
+      "rejectedEnhancement",
+      "RecordRejection"
+    ],
+    [
+      "ByOutcome",
+      "closing",
+      "DraftClosing"
+    ],
+    [
+      "DraftBrief",
+      "briefDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftBrief",
+      "revise",
+      "DraftBrief"
+    ],
+    [
+      "DraftBrief",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftBrief",
+      "failed",
+      ""
+    ],
+    [
+      "DraftHumanBrief",
+      "humanBriefDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftHumanBrief",
+      "revise",
+      "DraftHumanBrief"
+    ],
+    [
+      "DraftHumanBrief",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftHumanBrief",
+      "failed",
+      ""
+    ],
+    [
+      "DraftNotes",
+      "notesDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftNotes",
+      "revise",
+      "DraftNotes"
+    ],
+    [
+      "DraftNotes",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftNotes",
+      "failed",
+      ""
+    ],
+    [
+      "DraftClosing",
+      "closingDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftClosing",
+      "revise",
+      "DraftClosing"
+    ],
+    [
+      "DraftClosing",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftClosing",
+      "failed",
+      ""
+    ],
+    [
+      "RecordRejection",
+      "recorded",
+      "DraftClosing"
+    ],
+    [
+      "RecordRejection",
+      "revise",
+      "RecordRejection"
+    ],
+    [
+      "RecordRejection",
+      "checkFailed",
+      ""
+    ],
+    [
+      "RecordRejection",
+      "failed",
+      ""
+    ],
+    [
+      "DraftProgress",
+      "progressDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftProgress",
+      "nothingToNote",
+      "SetRoles"
+    ],
+    [
+      "DraftProgress",
+      "revise",
+      "DraftProgress"
+    ],
+    [
+      "DraftProgress",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftProgress",
+      "failed",
+      ""
+    ],
+    [
+      "PostComment",
+      "posted",
+      "SetRoles"
+    ],
+    [
+      "PostComment",
+      "revise",
+      "PostComment"
+    ],
+    [
+      "PostComment",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PostComment",
+      "failed",
+      ""
+    ],
+    [
+      "SetRoles",
+      "rolesSet",
+      "ByState"
+    ],
+    [
+      "SetRoles",
+      "revise",
+      "SetRoles"
+    ],
+    [
+      "SetRoles",
+      "checkFailed",
+      ""
+    ],
+    [
+      "SetRoles",
+      "failed",
+      ""
+    ],
+    [
+      "ByState",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "ByState",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "ByState",
+      "needsInfo",
+      ""
+    ],
+    [
+      "ByState",
+      "needsTriage",
+      ""
+    ],
+    [
+      "ByState",
+      "wontfixState",
+      "Close"
+    ],
+    [
+      "Close",
+      "wontfix",
+      ""
+    ],
+    [
+      "Close",
+      "revise",
+      "Close"
+    ],
+    [
+      "Close",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Close",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Interpret",
+      "description": "Interpret the maintainer's request and find the tracker's label mapping.",
+      "outcome": "mode, itemNumber and outcome hold what is asked and labelMap the labels, or notice says why it cannot be acted on.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What the maintainer wants, in natural language."
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "itemNamed: The triager read a request to look at one item. overrideAsked: The triager read a request to move one item to a state. attentionAsked: The triager read a request for what needs attention. listAsked: The triager read a question listing items by role. setupNeeded: The triager found no label mapping. notMatched: The triager found no triage act in the request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "itemNamed",
+                "overrideAsked",
+                "attentionAsked",
+                "listAsked",
+                "setupNeeded",
+                "notMatched"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "labelMap",
+            "description": "The tracker's label for each canonical role, one `role: label` per line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "target",
+            "description": "The state the maintainer asks to move the item to.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "notice",
+            "description": "What the maintainer is told when the request cannot be acted on.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "itemNamed",
+          "description": "The triager read a request to look at one item.",
+          "when": "outputs.event == \"itemNamed\" && has(outputs.labelMap) && trim(outputs.labelMap) != \"\" && has(outputs.itemNumber)",
+          "message": "Return event itemNamed with labelMap (string), itemNumber (integer).",
+          "set": {
+            "mode": "\"triage\"",
+            "outcome": "\"needs-triage\""
+          }
+        },
+        {
+          "event": "overrideAsked",
+          "description": "The triager read a request to move one item to a state.",
+          "when": "outputs.event == \"overrideAsked\" && has(outputs.labelMap) && trim(outputs.labelMap) != \"\" && has(outputs.itemNumber) && has(outputs.target) && trim(outputs.target) != \"\"",
+          "message": "Return event overrideAsked with labelMap (string), itemNumber (integer), target (one of ready-for-agent, ready-for-human, needs-info, needs-triage, wontfix-implemented, wontfix-rejected).",
+          "set": {
+            "mode": "\"override\"",
+            "outcome": "outputs.target"
+          }
+        },
+        {
+          "event": "attentionAsked",
+          "description": "The triager read a request for what needs attention.",
+          "when": "outputs.event == \"attentionAsked\" && has(outputs.labelMap) && trim(outputs.labelMap) != \"\"",
+          "message": "Return event attentionAsked with labelMap (string)."
+        },
+        {
+          "event": "listAsked",
+          "description": "The triager read a question listing items by role.",
+          "when": "outputs.event == \"listAsked\" && has(outputs.labelMap) && trim(outputs.labelMap) != \"\"",
+          "message": "Return event listAsked with labelMap (string)."
+        },
+        {
+          "event": "setupNeeded",
+          "description": "The triager found no label mapping.",
+          "when": "outputs.event == \"setupNeeded\" && has(outputs.notice) && trim(outputs.notice) != \"\"",
+          "message": "Return event setupNeeded with notice (string)."
+        },
+        {
+          "event": "notMatched",
+          "description": "The triager found no triage act in the request.",
+          "when": "outputs.event == \"notMatched\" && has(outputs.notice) && trim(outputs.notice) != \"\"",
+          "message": "Return event notMatched with notice (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ShowAttention",
+      "description": "List what needs the maintainer's attention, in three buckets.",
+      "outcome": "attention.md holds the three buckets with counts and a one-line summary per item, oldest first.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "labelMap",
+            "description": "The tracker's label for each canonical role, one `role: label` per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "attention.md",
+            "description": "The three buckets, oldest first, with counts and a one-line summary per item.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "itemsFound: The triager listed items needing attention. listed: The triager found no item needing attention.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "itemsFound",
+                "listed"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "itemsFound",
+          "description": "The triager listed items needing attention.",
+          "when": "outputs.event == \"itemsFound\" && \"attention.md\" in files && files[\"attention.md\"] != \"\" && hasHeading(files[\"attention.md\"], \"Unlabeled\") && hasHeading(files[\"attention.md\"], \"Needs triage\") && hasHeading(files[\"attention.md\"], \"Needs info with reporter activity\")",
+          "message": "Return event itemsFound with attention.md with ## Unlabeled, ## Needs triage, ## Needs info with reporter activity."
+        },
+        {
+          "event": "listed",
+          "description": "The triager found no item needing attention.",
+          "when": "outputs.event == \"listed\" && \"attention.md\" in files && files[\"attention.md\"] != \"\" && hasHeading(files[\"attention.md\"], \"Unlabeled\") && hasHeading(files[\"attention.md\"], \"Needs triage\") && hasHeading(files[\"attention.md\"], \"Needs info with reporter activity\")",
+          "message": "Return event listed with attention.md with ## Unlabeled, ## Needs triage, ## Needs info with reporter activity."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Pick",
+      "description": "Pick the item to triage.",
+      "outcome": "itemNumber holds the item picked.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "attention.md",
+            "description": "The three buckets, oldest first, with counts and a one-line summary per item."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": false
+          },
+          {
+            "name": "mode",
+            "description": "Whether the item is triaged or its state overridden.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "triage",
+                "override"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "pick": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "What needs your attention:\n\n${((\"attention.md\" in files) ? files[\"attention.md\"] : \"\")}\n\nWhich one do we triage?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "itemNumber": {
+                "type": "integer",
+                "description": "The issue's or PR's number.",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "itemNumber"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "picked",
+          "description": "The maintainer picked an item.",
+          "when": "forms.pick.status == \"answered\" && has(forms.pick.value.itemNumber)",
+          "set": {
+            "itemNumber": "forms.pick.value.itemNumber",
+            "mode": "\"triage\"",
+            "outcome": "\"needs-triage\""
+          }
+        },
+        {
+          "event": "listed",
+          "description": "The maintainer picked no item.",
+          "when": "forms.pick.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ListItems",
+      "description": "Answer the maintainer's question from the tracker.",
+      "outcome": "listing.md holds the items asked for, one line each, or says there are none.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "labelMap",
+            "description": "The tracker's label for each canonical role, one `role: label` per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "description": "What the maintainer wants, in natural language."
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "listing.md",
+            "description": "The items the maintainer's question asks for, one line each.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "listed: The triager wrote the listing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "listed"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "listed",
+          "description": "The triager wrote the listing.",
+          "when": "outputs.event == \"listed\" && \"listing.md\" in files && files[\"listing.md\"] != \"\"",
+          "message": "Return event listed with listing.md."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReadItem",
+      "description": "Read the item in full and the roles it carries.",
+      "outcome": "item.md holds the full item; itemKind, currentState, category and reporterReplied its facts, or conflict its conflicting state roles.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "labelMap",
+            "description": "The tracker's label for each canonical role, one `role: label` per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "itemRead: The triager read the item and its roles. conflicting: The triager found conflicting state roles on the item.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "itemRead",
+                "conflicting"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "currentState",
+            "description": "The state role the item carries now.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unlabeled",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "reporterReplied",
+            "description": "Whether the reporter was active since the last triage notes.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "conflict",
+            "description": "The conflicting state roles the item carries.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "itemRead",
+          "description": "The triager read the item and its roles.",
+          "when": "outputs.event == \"itemRead\" && \"item.md\" in files && files[\"item.md\"] != \"\" && has(outputs.itemKind) && trim(outputs.itemKind) != \"\" && has(outputs.currentState) && trim(outputs.currentState) != \"\" && has(outputs.category) && trim(outputs.category) != \"\" && has(outputs.reporterReplied)",
+          "message": "Return event itemRead with item.md, itemKind (one of issue, pr), currentState (one of unlabeled, needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix), category (one of bug, enhancement), reporterReplied (boolean)."
+        },
+        {
+          "event": "conflicting",
+          "description": "The triager found conflicting state roles on the item.",
+          "when": "outputs.event == \"conflicting\" && \"item.md\" in files && files[\"item.md\"] != \"\" && has(outputs.itemKind) && trim(outputs.itemKind) != \"\" && has(outputs.category) && trim(outputs.category) != \"\" && has(outputs.reporterReplied) && has(outputs.conflict) && trim(outputs.conflict) != \"\"",
+          "message": "Return event conflicting with item.md, itemKind (one of issue, pr), category (one of bug, enhancement), reporterReplied (boolean), conflict (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ResolveConflict",
+      "description": "Say which of the conflicting state roles holds.",
+      "outcome": "currentState holds the state role that counts.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "conflict",
+            "description": "The conflicting state roles the item carries.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "currentState",
+            "description": "The state role the item carries now.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unlabeled",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "resolveConflict": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "#${string(vars.itemNumber)} carries conflicting state roles: ${vars.conflict}. Which one holds?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "description": "The state role that holds.",
+                "enum": [
+                  "needs-triage",
+                  "needs-info",
+                  "ready-for-agent",
+                  "ready-for-human",
+                  "wontfix"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "resolved",
+          "description": "The maintainer named the state role that holds.",
+          "when": "forms.resolveConflict.status == \"answered\" && has(forms.resolveConflict.value.state)",
+          "set": {
+            "currentState": "forms.resolveConflict.value.state"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.resolveConflict.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ByMode",
+      "description": "Route the item by what was asked of it.",
+      "outcome": "An override goes to its confirmation, any other item to its evaluation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "mode",
+            "description": "Whether the item is triaged or its state overridden.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "triage",
+                "override"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "override",
+          "description": "The decision read an override in mode.",
+          "when": "vars.mode == \"override\""
+        },
+        {
+          "event": "triage",
+          "description": "The decision read a triage in mode.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ConfirmOverride",
+      "description": "Confirm the override: its role changes, comment and close.",
+      "outcome": "The maintainer's decision is approve or reject.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "currentState",
+            "description": "The state role the item carries now.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unlabeled",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          },
+          {
+            "name": "reporterReplied",
+            "description": "Whether the reporter was active since the last triage notes.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "confirmOverride": {
+          "kind": "approval",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "About to move #${string(vars.itemNumber)} from ${vars.currentState} to ${vars.outcome}, category ${vars.category}.${!(vars.currentState in [\"unlabeled\", \"needs-triage\"] || vars.outcome.startsWith(vars.currentState) || (vars.currentState == \"needs-info\" && (vars.reporterReplied || vars.outcome == \"needs-triage\"))) ? \" This transition looks unusual.\" : \"\"} ${vars.outcome.startsWith(\"wontfix\") ? \"I will post a closing comment and close it.\" : vars.outcome == \"needs-triage\" ? \"I will comment only if there is partial progress.\" : vars.outcome == \"ready-for-agent\" ? \"I will ask next whether to post an agent brief.\" : \"I will post the comment this state calls for.\"} Go ahead?"
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The maintainer confirmed the override.",
+          "when": "forms.confirmOverride.status == \"answered\" && forms.confirmOverride.value.decision == \"approve\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.confirmOverride.status == \"answered\" && forms.confirmOverride.value.decision == \"reject\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.confirmOverride.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "OverrideTarget",
+      "description": "Route the confirmed override by its target state.",
+      "outcome": "A move to ready-for-agent goes to the brief question, any other to its comment.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "agentTarget",
+          "description": "The decision read ready-for-agent as the target.",
+          "when": "vars.outcome == \"ready-for-agent\""
+        },
+        {
+          "event": "otherTarget",
+          "description": "The decision read another state as the target.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "AskBrief",
+      "description": "Say whether an agent brief is written.",
+      "outcome": "The choice is yes or no.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "asks": {
+        "askBrief": {
+          "kind": "choice",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "#${string(vars.itemNumber)} goes to ready-for-agent without a grilling session. Write an agent brief?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "Write an agent brief"
+            },
+            {
+              "value": "no",
+              "label": "Only apply the role"
+            }
+          ]
+        }
+      },
+      "events": [
+        {
+          "event": "briefWanted",
+          "description": "The maintainer asked for an agent brief.",
+          "when": "forms.askBrief.status == \"answered\" && forms.askBrief.value.choice == \"yes\""
+        },
+        {
+          "event": "briefSkipped",
+          "description": "The maintainer wanted no agent brief.",
+          "when": "forms.askBrief.status == \"answered\" && forms.askBrief.value.choice == \"no\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.askBrief.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "IsUnlabeled",
+      "description": "Check whether the item carries a state role.",
+      "outcome": "An unlabeled item gets needs-triage first, any other goes to its evaluation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentState",
+            "description": "The state role the item carries now.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unlabeled",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "unlabeled",
+          "description": "The decision read no state role on the item.",
+          "when": "vars.currentState == \"unlabeled\""
+        },
+        {
+          "event": "labeled",
+          "description": "The decision read a state role on the item.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "StartTriage",
+      "description": "Apply needs-triage to the unlabeled item.",
+      "outcome": "startRecord holds the item's labels, needs-triage among them; currentState is needs-triage.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            }
+          },
+          {
+            "name": "labelMap",
+            "description": "The tracker's label for each canonical role, one `role: label` per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "triageStarted: The triager applied needs-triage.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "triageStarted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "startRecord",
+            "description": "The item's labels once its evaluation starts.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "triageStarted",
+          "description": "The triager applied needs-triage.",
+          "when": "outputs.event == \"triageStarted\" && has(outputs.startRecord) && trim(outputs.startRecord) != \"\"",
+          "message": "Return event triageStarted with startRecord (string).",
+          "set": {
+            "currentState": "\"needs-triage\""
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the request's context from the codebase, the earlier rejections and the earlier triage notes.",
+      "outcome": "context.md holds the codebase summary, where an existing implementation was looked for and what was found, any resembling rejection, and what earlier notes settled or left open.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          }
+        ],
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "gathered: The triager's context passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gathered"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "gathered",
+          "description": "The triager's context passed the check.",
+          "when": "outputs.event == \"gathered\" && \"context.md\" in files && files[\"context.md\"] != \"\" && hasHeading(files[\"context.md\"], \"Codebase summary\") && hasHeading(files[\"context.md\"], \"Redundancy\") && hasHeading(files[\"context.md\"], \"Prior rejection\") && hasHeading(files[\"context.md\"], \"Prior triage notes\")",
+          "message": "Return event gathered with context.md with ## Codebase summary, ## Redundancy, ## Prior rejection, ## Prior triage notes."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Recommend",
+      "description": "Recommend a category and a state, with reasoning.",
+      "outcome": "recommendation.md holds the recommendation, its reasoning and a brief codebase summary saying whether it is already implemented; category and outcome hold the recommended roles.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "recommendation.md",
+            "description": "The category and state recommended, the reasoning and the codebase summary.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "recommended: The triager's recommendation passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recommended"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "recommended",
+          "description": "The triager's recommendation passed the check.",
+          "when": "outputs.event == \"recommended\" && \"recommendation.md\" in files && files[\"recommendation.md\"] != \"\" && hasHeading(files[\"recommendation.md\"], \"Recommendation\") && hasHeading(files[\"recommendation.md\"], \"Reasoning\") && hasHeading(files[\"recommendation.md\"], \"Codebase summary\") && has(outputs.category) && trim(outputs.category) != \"\" && has(outputs.outcome) && trim(outputs.outcome) != \"\"",
+          "message": "Return event recommended with recommendation.md with ## Recommendation, ## Reasoning, ## Codebase summary, category (one of bug, enhancement), outcome (one of ready-for-agent, ready-for-human, needs-info, needs-triage, wontfix-implemented, wontfix-rejected)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Direct",
+      "description": "Direct the triage: keep or change the recommended category and state.",
+      "outcome": "category and outcome hold the maintainer's direction, direction what they add.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "recommendation.md",
+            "description": "The category and state recommended, the reasoning and the codebase summary."
+          }
+        ],
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "direct": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "Recommendation for #${string(vars.itemNumber)}:\n\n${((\"recommendation.md\" in files) ? files[\"recommendation.md\"] : \"\")}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "description": "Its category.",
+                "enum": [
+                  "bug",
+                  "enhancement"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "description": "The state to move it to; for wontfix, say why: already implemented, or rejected.",
+                "enum": [
+                  "ready-for-agent",
+                  "ready-for-human",
+                  "needs-info",
+                  "needs-triage",
+                  "wontfix-implemented",
+                  "wontfix-rejected"
+                ]
+              },
+              "direction": {
+                "type": "string",
+                "description": "Anything to add."
+              },
+              "verifyFirst": {
+                "type": "boolean",
+                "description": "For a wontfix: verify the claim before closing? No applies it directly; any other state is always verified."
+              }
+            },
+            "required": [
+              "category",
+              "outcome",
+              "verifyFirst"
+            ]
+          },
+          "defaults": {
+            "category": "string(vars.category)",
+            "outcome": "string(vars.outcome)"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "checkAsked",
+          "description": "The maintainer asked for a wontfix's claim to be verified first.",
+          "when": "forms.direct.status == \"answered\" && forms.direct.value.outcome in [\"wontfix-implemented\",\"wontfix-rejected\"] && forms.direct.value.verifyFirst == true && has(forms.direct.value.category)",
+          "set": {
+            "category": "forms.direct.value.category",
+            "outcome": "forms.direct.value.outcome",
+            "direction": "has(forms.direct.value.direction) ? forms.direct.value.direction : \"\""
+          }
+        },
+        {
+          "event": "closeDirected",
+          "description": "The maintainer directed a wontfix.",
+          "when": "forms.direct.status == \"answered\" && forms.direct.value.outcome in [\"wontfix-implemented\",\"wontfix-rejected\"] && forms.direct.value.verifyFirst == false && has(forms.direct.value.category)",
+          "set": {
+            "category": "forms.direct.value.category",
+            "outcome": "forms.direct.value.outcome",
+            "direction": "has(forms.direct.value.direction) ? forms.direct.value.direction : \"\""
+          }
+        },
+        {
+          "event": "directed",
+          "description": "The maintainer directed the triage to go on.",
+          "when": "forms.direct.status == \"answered\" && forms.direct.value.outcome in [\"ready-for-agent\",\"ready-for-human\",\"needs-info\",\"needs-triage\"] && has(forms.direct.value.category)",
+          "set": {
+            "category": "forms.direct.value.category",
+            "outcome": "forms.direct.value.outcome",
+            "direction": "has(forms.direct.value.direction) ? forms.direct.value.direction : \"\""
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.direct.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Verify",
+      "description": "Verify the item's claim.",
+      "outcome": "verification.md reports what happened, with the code path when confirmed; it says whether grilling is needed and why; verified holds confirmed, failed or insufficient detail.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request."
+          }
+        ],
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "confirmed: The triager confirmed the claim. notConfirmed: The triager's check of the claim failed. insufficientDetail: The triager found too little detail to check the claim.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "confirmed",
+                "notConfirmed",
+                "insufficientDetail"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The triager confirmed the claim.",
+          "when": "outputs.event == \"confirmed\" && \"verification.md\" in files && files[\"verification.md\"] != \"\" && hasHeading(files[\"verification.md\"], \"What happened\") && hasHeading(files[\"verification.md\"], \"Is grilling needed\")",
+          "message": "Return event confirmed with verification.md with ## What happened, ## Is grilling needed.",
+          "set": {
+            "verified": "\"confirmed\""
+          }
+        },
+        {
+          "event": "notConfirmed",
+          "description": "The triager's check of the claim failed.",
+          "when": "outputs.event == \"notConfirmed\" && \"verification.md\" in files && files[\"verification.md\"] != \"\" && hasHeading(files[\"verification.md\"], \"What happened\") && hasHeading(files[\"verification.md\"], \"Is grilling needed\")",
+          "message": "Return event notConfirmed with verification.md with ## What happened, ## Is grilling needed.",
+          "set": {
+            "verified": "\"failed\""
+          }
+        },
+        {
+          "event": "insufficientDetail",
+          "description": "The triager found too little detail to check the claim.",
+          "when": "outputs.event == \"insufficientDetail\" && \"verification.md\" in files && files[\"verification.md\"] != \"\" && hasHeading(files[\"verification.md\"], \"What happened\") && hasHeading(files[\"verification.md\"], \"Is grilling needed\")",
+          "message": "Return event insufficientDetail with verification.md with ## What happened, ## Is grilling needed.",
+          "set": {
+            "verified": "\"insufficient detail\"",
+            "outcome": "\"needs-info\""
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Settle",
+      "description": "Read the report, then have the request grilled or settle its category and state.",
+      "outcome": "category and outcome hold the settled roles, or the request goes to grilling.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          },
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          },
+          {
+            "name": "verified",
+            "description": "The verification's verdict.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "confirmed",
+                "failed",
+                "insufficient detail"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "settle": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "#${string(vars.itemNumber)}: verification\n\n${((\"verification.md\" in files) ? files[\"verification.md\"] : \"\")}\n\nEstablished in grilling:\n\n${((\"established.md\" in files) ? files[\"established.md\"] : \"\")}\n\nGrill the request, or apply an outcome?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "string",
+                "description": "Apply the outcome, or grill the request into shape first.",
+                "enum": [
+                  "apply",
+                  "grill"
+                ]
+              },
+              "category": {
+                "type": "string",
+                "description": "Its category.",
+                "enum": [
+                  "bug",
+                  "enhancement"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "description": "The state to move it to; for wontfix, say why: already implemented, or rejected.",
+                "enum": [
+                  "ready-for-agent",
+                  "ready-for-human",
+                  "needs-info",
+                  "needs-triage",
+                  "wontfix-implemented",
+                  "wontfix-rejected"
+                ]
+              }
+            },
+            "required": [
+              "step",
+              "category",
+              "outcome"
+            ]
+          },
+          "defaults": {
+            "category": "string(vars.category)",
+            "outcome": "string(vars.outcome)"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "grillAsked",
+          "description": "The maintainer asked for the request to be grilled.",
+          "when": "forms.settle.status == \"answered\" && forms.settle.value.step == \"grill\" && has(forms.settle.value.category) && has(forms.settle.value.outcome)",
+          "set": {
+            "category": "forms.settle.value.category",
+            "outcome": "forms.settle.value.outcome"
+          }
+        },
+        {
+          "event": "settled",
+          "description": "The maintainer settled the outcome.",
+          "when": "forms.settle.status == \"answered\" && forms.settle.value.step == \"apply\" && has(forms.settle.value.category) && has(forms.settle.value.outcome)",
+          "set": {
+            "category": "forms.settle.value.category",
+            "outcome": "forms.settle.value.outcome"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.settle.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Grill",
+      "description": "Ask the next round of questions, or conclude the grilling.",
+      "outcome": "grillQuestions holds the next round, or established.md everything resolved, with GLOSSARY.md and the ADRs updated.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request."
+          },
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grillLog",
+            "description": "Each round's questions and answers so far.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Skill"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "roundAsked: The triager asked a round of questions. grilled: The triager wrote what the grilling established.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "roundAsked",
+                "grilled"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "grillQuestions",
+            "description": "The current round's questions.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "roundAsked",
+          "description": "The triager asked a round of questions.",
+          "when": "outputs.event == \"roundAsked\" && has(outputs.grillQuestions) && trim(outputs.grillQuestions) != \"\"",
+          "message": "Return event roundAsked with grillQuestions (string)."
+        },
+        {
+          "event": "grilled",
+          "description": "The triager wrote what the grilling established.",
+          "when": "outputs.event == \"grilled\" && \"established.md\" in files && files[\"established.md\"] != \"\"",
+          "message": "Return event grilled with established.md."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AnswerRound",
+      "description": "Answer the round of questions.",
+      "outcome": "grillLog holds the round's questions and answers.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "grillQuestions",
+            "description": "The current round's questions.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grillLog",
+            "description": "Each round's questions and answers so far.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "grillLog",
+            "description": "Each round's questions and answers so far.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "answerRound": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "${vars.grillQuestions}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answers": {
+                "type": "string",
+                "description": "Your answers to the questions.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "answers"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "description": "The maintainer answered the round.",
+          "when": "forms.answerRound.status == \"answered\" && trim(forms.answerRound.value.answers) != \"\"",
+          "message": "Fill in answers: it may not be left blank.",
+          "set": {
+            "grillLog": "(has(vars.grillLog) ? vars.grillLog + \"\\n\\n\" : \"\") + \"Q: \" + (has(vars.grillQuestions) ? vars.grillQuestions : \"\") + \"\\nA: \" + forms.answerRound.value.answers"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.answerRound.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Transition",
+      "description": "Check the move from the current state to the settled one.",
+      "outcome": "An unusual transition goes to the maintainer, a usual one to its comment.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentState",
+            "description": "The state role the item carries now.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unlabeled",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          },
+          {
+            "name": "reporterReplied",
+            "description": "Whether the reporter was active since the last triage notes.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "unusual",
+          "description": "The decision read a transition outside the usual ones.",
+          "when": "!(vars.currentState in [\"unlabeled\", \"needs-triage\"] || vars.outcome.startsWith(vars.currentState) || (vars.currentState == \"needs-info\" && (vars.reporterReplied || vars.outcome == \"needs-triage\")))"
+        },
+        {
+          "event": "usual",
+          "description": "The decision read a usual transition.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ConfirmUnusual",
+      "description": "Confirm the unusual transition or choose another outcome.",
+      "outcome": "The maintainer's decision is approve or reject.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "currentState",
+            "description": "The state role the item carries now.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unlabeled",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          }
+        ]
+      },
+      "asks": {
+        "confirmUnusual": {
+          "kind": "approval",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "Moving #${string(vars.itemNumber)} from ${vars.currentState} to ${vars.outcome} looks unusual. Go ahead? Reject to choose another outcome."
+        }
+      },
+      "events": [
+        {
+          "event": "proceed",
+          "description": "The maintainer confirmed the unusual transition.",
+          "when": "forms.confirmUnusual.status == \"answered\" && forms.confirmUnusual.value.decision == \"approve\""
+        },
+        {
+          "event": "reconsidered",
+          "description": "The maintainer refused the unusual transition.",
+          "when": "forms.confirmUnusual.status == \"answered\" && forms.confirmUnusual.value.decision == \"reject\"",
+          "reason": "has(forms.confirmUnusual.value.comment) ? forms.confirmUnusual.value.comment : \"\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The maintainer stopped the triage.",
+          "when": "forms.confirmUnusual.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ByOutcome",
+      "description": "Route the item to the comment its outcome calls for.",
+      "outcome": "Each outcome goes to its own draft; a rejected enhancement is recorded first.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "toAgent",
+          "description": "The decision read ready-for-agent.",
+          "when": "vars.outcome == \"ready-for-agent\""
+        },
+        {
+          "event": "toHuman",
+          "description": "The decision read ready-for-human.",
+          "when": "vars.outcome == \"ready-for-human\""
+        },
+        {
+          "event": "toReporter",
+          "description": "The decision read needs-info.",
+          "when": "vars.outcome == \"needs-info\""
+        },
+        {
+          "event": "stillTriage",
+          "description": "The decision read needs-triage.",
+          "when": "vars.outcome == \"needs-triage\""
+        },
+        {
+          "event": "rejectedEnhancement",
+          "description": "The decision read a rejected enhancement.",
+          "when": "vars.outcome == \"wontfix-rejected\" && vars.category == \"enhancement\""
+        },
+        {
+          "event": "closing",
+          "description": "The decision read a wontfix with nothing to record.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "DraftBrief",
+      "description": "Draft the agent brief.",
+      "outcome": "comment.md holds the disclaimer, then the agent brief.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request.",
+            "required": false
+          },
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          },
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false
+          },
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            }
+          },
+          {
+            "name": "docs",
+            "description": "The folder of AGENT-BRIEF.md and OUT-OF-SCOPE.md."
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "briefDrafted: The triager's draft passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "briefDrafted"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "briefDrafted",
+          "description": "The triager's draft passed the check.",
+          "when": "outputs.event == \"briefDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && (((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").startsWith(constants.disclaimer))",
+          "message": "comment.md must start with the disclaimer line: > *This was generated by AI during triage.*."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftHumanBrief",
+      "description": "Draft the brief for a human.",
+      "outcome": "comment.md holds the disclaimer, a brief structured as an agent brief, and a `Why this needs a human` section.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request.",
+            "required": false
+          },
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          },
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false
+          },
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            }
+          },
+          {
+            "name": "docs",
+            "description": "The folder of AGENT-BRIEF.md and OUT-OF-SCOPE.md."
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "humanBriefDrafted: The triager's draft passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "humanBriefDrafted"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "humanBriefDrafted",
+          "description": "The triager's draft passed the check.",
+          "when": "outputs.event == \"humanBriefDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && (((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").startsWith(constants.disclaimer) && hasHeading(((\"comment.md\" in files) ? files[\"comment.md\"] : \"\"), \"Why this needs a human\"))",
+          "message": "comment.md must start with the disclaimer line: > *This was generated by AI during triage.*, and hold the sections the outcome names."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftNotes",
+      "description": "Draft the triage notes for the reporter.",
+      "outcome": "comment.md holds the disclaimer, then `Triage Notes` with what is established so far and what is still needed from the reporter.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request.",
+            "required": false
+          },
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          },
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false
+          },
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "notesDrafted: The triager's draft passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "notesDrafted"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "notesDrafted",
+          "description": "The triager's draft passed the check.",
+          "when": "outputs.event == \"notesDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && (((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").startsWith(constants.disclaimer) && hasHeading(((\"comment.md\" in files) ? files[\"comment.md\"] : \"\"), \"Triage Notes\") && ((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").contains(\"established so far\") && ((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").contains(\"still need from you\"))",
+          "message": "comment.md must start with the disclaimer line: > *This was generated by AI during triage.*, and hold the sections the outcome names."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftClosing",
+      "description": "Draft the closing comment.",
+      "outcome": "comment.md holds the disclaimer, then why the item is closed: where the change lives, a polite explanation, or a link to the recorded rejection.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request.",
+            "required": false
+          },
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          },
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false
+          },
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "kbPath",
+            "description": "The .out-of-scope/ file recording the rejection.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "closingDrafted: The triager's draft passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "closingDrafted"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "closingDrafted",
+          "description": "The triager's draft passed the check.",
+          "when": "outputs.event == \"closingDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && (((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").startsWith(constants.disclaimer))",
+          "message": "comment.md must start with the disclaimer line: > *This was generated by AI during triage.*."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "RecordRejection",
+      "description": "Record the rejected enhancement in the .out-of-scope/ knowledge base.",
+      "outcome": "kbPath holds the path of the .out-of-scope/ file recording the rejection.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request.",
+            "required": false
+          },
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          },
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          },
+          {
+            "name": "docs",
+            "description": "The folder of AGENT-BRIEF.md and OUT-OF-SCOPE.md."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "recorded: The triager recorded the rejection.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recorded"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "kbPath",
+            "description": "The .out-of-scope/ file recording the rejection.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "recorded",
+          "description": "The triager recorded the rejection.",
+          "when": "outputs.event == \"recorded\" && has(outputs.kbPath) && trim(outputs.kbPath) != \"\" && (outputs.kbPath.contains(\".out-of-scope/\"))",
+          "message": "kbPath must be the path of a file in .out-of-scope/."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftProgress",
+      "description": "Draft a comment on the partial progress, if there is any.",
+      "outcome": "comment.md holds the disclaimer, then the partial progress, or there is none to note.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          },
+          {
+            "path": "context.md",
+            "description": "What the codebase, the earlier rejections and the earlier triage notes say of the request.",
+            "required": false
+          },
+          {
+            "path": "verification.md",
+            "description": "What happened when the claim was checked, with the code path when confirmed.",
+            "required": false
+          },
+          {
+            "path": "established.md",
+            "description": "Everything resolved during grilling.",
+            "required": false
+          },
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "direction",
+            "description": "What the maintainer adds to the direction.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "progressDrafted: The triager's progress comment passed the check. nothingToNote: The triager found no partial progress to note.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "progressDrafted",
+                "nothingToNote"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "progressDrafted",
+          "description": "The triager's progress comment passed the check.",
+          "when": "outputs.event == \"progressDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && (((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").startsWith(constants.disclaimer))",
+          "message": "comment.md must start with the disclaimer line: > *This was generated by AI during triage.*."
+        },
+        {
+          "event": "nothingToNote",
+          "description": "The triager found no partial progress to note.",
+          "when": "outputs.event == \"nothingToNote\"",
+          "message": "Return event nothingToNote."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PostComment",
+      "description": "Post the drafted comment on the item.",
+      "outcome": "commentUrl holds the posted comment's URL.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The comment to post on the item, disclaimer first."
+          }
+        ],
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "posted: The triager posted the comment.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "posted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "commentUrl",
+            "description": "The posted comment's URL.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "posted",
+          "description": "The triager posted the comment.",
+          "when": "outputs.event == \"posted\" && has(outputs.commentUrl) && trim(outputs.commentUrl) != \"\" && (outputs.commentUrl.startsWith(\"http\"))",
+          "message": "Return the URL of the posted comment."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "SetRoles",
+      "description": "Apply the category and state roles to the item.",
+      "outcome": "appliedRoles holds the item's labels: exactly one category role and one state role.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "item.md",
+            "description": "The full issue or PR: body, comments, labels, author, dates and, for a PR, the diff."
+          }
+        ],
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            }
+          },
+          {
+            "name": "labelMap",
+            "description": "The tracker's label for each canonical role, one `role: label` per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "description": "The item's category role.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "rolesSet: The triager applied the roles.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rolesSet"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "appliedRoles",
+            "description": "The labels the item carries after the change.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "rolesSet",
+          "description": "The triager applied the roles.",
+          "when": "outputs.event == \"rolesSet\" && has(outputs.appliedRoles) && trim(outputs.appliedRoles) != \"\"",
+          "message": "Return event rolesSet with appliedRoles (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ByState",
+      "description": "End the triage by the state applied; a wontfix is closed first.",
+      "outcome": "Each state goes to its end, a wontfix to its closing.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "outcome",
+            "description": "The state role to apply; wontfix says why.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready-for-agent",
+                "ready-for-human",
+                "needs-info",
+                "needs-triage",
+                "wontfix-implemented",
+                "wontfix-rejected"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "readyForAgent",
+          "description": "The decision read ready-for-agent applied.",
+          "when": "vars.outcome == \"ready-for-agent\""
+        },
+        {
+          "event": "readyForHuman",
+          "description": "The decision read ready-for-human applied.",
+          "when": "vars.outcome == \"ready-for-human\""
+        },
+        {
+          "event": "needsInfo",
+          "description": "The decision read needs-info applied.",
+          "when": "vars.outcome == \"needs-info\""
+        },
+        {
+          "event": "needsTriage",
+          "description": "The decision read needs-triage applied.",
+          "when": "vars.outcome == \"needs-triage\""
+        },
+        {
+          "event": "wontfixState",
+          "description": "The decision read a wontfix applied.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Close",
+      "description": "Close the item.",
+      "outcome": "closeRecord holds the tracker's output on closing.",
+      "roles": [
+        "triager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "itemNumber",
+            "description": "The issue's or pull request's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "itemKind",
+            "description": "Whether the item is an issue or a pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The project repository's folder, where the tracker's commands run."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "wontfix: The triager closed the item.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "wontfix"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "closeRecord",
+            "description": "The tracker's output on closing the item.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "wontfix",
+          "description": "The triager closed the item.",
+          "when": "outputs.event == \"wontfix\" && has(outputs.closeRecord) && trim(outputs.closeRecord) != \"\"",
+          "message": "Return event wontfix with closeRecord (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    }
+  ]
+}

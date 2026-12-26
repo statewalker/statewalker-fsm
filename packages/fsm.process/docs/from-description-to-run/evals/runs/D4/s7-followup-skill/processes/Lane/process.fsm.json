@@ -1,0 +1,3363 @@
+{
+  "key": "Lane",
+  "description": "Resolve one repository's issues strictly in sequence, each through the merge gate, then release the repository.",
+  "outcome": "The shared data holds the repository's table, lanes/<repo>.md, and what waits on the human, waiting/<repo>.md.",
+  "roles": [
+    "human",
+    "session",
+    "lane",
+    "reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "review.md",
+        "description": "The reviewer's findings, each with the evidence."
+      }
+    ],
+    "variables": [
+      {
+        "name": "position",
+        "description": "How many of the lane's issues were taken.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "ticket",
+        "description": "The issue in hand; for a release, the version pull request.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "note",
+        "description": "The note on the issue in hand.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "newBranch",
+        "description": "The other branch name the human gave.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "pullRequest",
+        "description": "The pull request in hand (URL), empty when none is open.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "headSha",
+        "description": "The pull request's head commit with green CI.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "ciChecks",
+        "description": "The check runs' output on headSha.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "newIssues",
+        "description": "The issues this step filed for problems outside the issue's scope.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "filedIssues",
+        "description": "Every issue the lane filed along the way.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "risk",
+        "description": "The risks the change carries, by the rubric.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "reviewedSha",
+        "description": "The last commit reviewed, empty before the first pass.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "reproduction",
+        "description": "What the reviewer must reproduce through the shipped dependencies, empty when nothing is asked.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "record",
+        "description": "The pull request's gate record so far: each pass's rows and gate line.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "recordUrl",
+        "description": "The posted gate record.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "reviewPasses",
+        "description": "The re-verifications asked on this pull request.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "reproductionAsks",
+        "description": "The reproductions asked on this pull request.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "humanSteps",
+        "description": "The exact steps the human must take.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "waitingComment",
+        "description": "The Waiting on human comment's URL.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "mergeCommit",
+        "description": "The merge commit.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "results",
+        "description": "One table row per issue handled: issue, pull request, status.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "waiting",
+        "description": "What waits on the human in this repository, one item per line.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "newPackages",
+        "description": "The packages the version pull request would publish for the first time.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "releasedVersions",
+        "description": "The new versions as npm view prints them.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "gateFindings",
+        "description": "The verdicts of the merged pull requests: the gate findings fixed before merging.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "taken",
+        "description": "The issues the lane has taken.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "heldBack",
+        "description": "The issues left waiting on the human.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "verdict",
+        "description": "Each finding with its judged severity, reason and fix, and the decision.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "gateLine",
+        "description": "The pull request's `<!-- gate: ... -->` line.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "TakeIssue"
+    ],
+    [
+      "TakeIssue",
+      "issueHeldBack",
+      "ParkIssue"
+    ],
+    [
+      "TakeIssue",
+      "issueTaken",
+      "Fix"
+    ],
+    [
+      "Fix",
+      "handedBack",
+      "NameRisk"
+    ],
+    [
+      "Fix",
+      "stuck",
+      "ParkIssue"
+    ],
+    [
+      "Fix",
+      "revise",
+      "Fix"
+    ],
+    [
+      "Fix",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Fix",
+      "failed",
+      ""
+    ],
+    [
+      "NameRisk",
+      "riskNamed",
+      "Review"
+    ],
+    [
+      "NameRisk",
+      "revise",
+      "NameRisk"
+    ],
+    [
+      "NameRisk",
+      "checkFailed",
+      ""
+    ],
+    [
+      "NameRisk",
+      "failed",
+      ""
+    ],
+    [
+      "Review",
+      "reviewed",
+      "Judge"
+    ],
+    [
+      "Review",
+      "revise",
+      "Review"
+    ],
+    [
+      "Review",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Judge",
+      "mergeDecided",
+      "ApplyVerdict"
+    ],
+    [
+      "Judge",
+      "passesSpent",
+      "ParkIssue"
+    ],
+    [
+      "Judge",
+      "criticalFound",
+      "FixCritical"
+    ],
+    [
+      "Judge",
+      "evidenceMissing",
+      "ParkIssue"
+    ],
+    [
+      "Judge",
+      "reproductionAsked",
+      "Review"
+    ],
+    [
+      "Judge",
+      "humanNeeded",
+      "ParkIssue"
+    ],
+    [
+      "Judge",
+      "revise",
+      "Judge"
+    ],
+    [
+      "Judge",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Judge",
+      "failed",
+      ""
+    ],
+    [
+      "FixCritical",
+      "criticalFixed",
+      "Review"
+    ],
+    [
+      "FixCritical",
+      "revise",
+      "FixCritical"
+    ],
+    [
+      "FixCritical",
+      "checkFailed",
+      ""
+    ],
+    [
+      "FixCritical",
+      "failed",
+      ""
+    ],
+    [
+      "ApplyVerdict",
+      "recordPosted",
+      "MergeFix"
+    ],
+    [
+      "ApplyVerdict",
+      "revise",
+      "ApplyVerdict"
+    ],
+    [
+      "ApplyVerdict",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ApplyVerdict",
+      "failed",
+      ""
+    ],
+    [
+      "MergeFix",
+      "fixMerged",
+      "MoreIssues"
+    ],
+    [
+      "MergeFix",
+      "lowerReleaseMissing",
+      "ParkIssue"
+    ],
+    [
+      "MergeFix",
+      "revise",
+      "MergeFix"
+    ],
+    [
+      "MergeFix",
+      "checkFailed",
+      ""
+    ],
+    [
+      "MergeFix",
+      "failed",
+      ""
+    ],
+    [
+      "MoreIssues",
+      "issuesLeft",
+      "TakeIssue"
+    ],
+    [
+      "MoreIssues",
+      "issuesDone",
+      "OpenVersion"
+    ],
+    [
+      "ParkIssue",
+      "parked",
+      "RestOfLane"
+    ],
+    [
+      "ParkIssue",
+      "revise",
+      "ParkIssue"
+    ],
+    [
+      "ParkIssue",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ParkIssue",
+      "failed",
+      ""
+    ],
+    [
+      "RestOfLane",
+      "noneLeft",
+      "OpenVersion"
+    ],
+    [
+      "RestOfLane",
+      "branchBlocked",
+      "AskBranch"
+    ],
+    [
+      "RestOfLane",
+      "branchFree",
+      "TakeIssue"
+    ],
+    [
+      "AskBranch",
+      "branchGiven",
+      "TakeIssue"
+    ],
+    [
+      "AskBranch",
+      "branchRefused",
+      "ParkRest"
+    ],
+    [
+      "ParkRest",
+      "restParked",
+      "OpenVersion"
+    ],
+    [
+      "ParkRest",
+      "revise",
+      "ParkRest"
+    ],
+    [
+      "ParkRest",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ParkRest",
+      "failed",
+      ""
+    ],
+    [
+      "OpenVersion",
+      "versionHandedBack",
+      "ReviewVersion"
+    ],
+    [
+      "OpenVersion",
+      "noVersion",
+      "HandBack"
+    ],
+    [
+      "OpenVersion",
+      "revise",
+      "OpenVersion"
+    ],
+    [
+      "OpenVersion",
+      "checkFailed",
+      ""
+    ],
+    [
+      "OpenVersion",
+      "failed",
+      ""
+    ],
+    [
+      "ReviewVersion",
+      "reviewed",
+      "JudgeVersion"
+    ],
+    [
+      "ReviewVersion",
+      "revise",
+      "ReviewVersion"
+    ],
+    [
+      "ReviewVersion",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReviewVersion",
+      "failed",
+      ""
+    ],
+    [
+      "JudgeVersion",
+      "mergeDecided",
+      "ApplyVersionVerdict"
+    ],
+    [
+      "JudgeVersion",
+      "passesSpent",
+      "PostReleaseWait"
+    ],
+    [
+      "JudgeVersion",
+      "criticalFound",
+      "FixVersion"
+    ],
+    [
+      "JudgeVersion",
+      "evidenceMissing",
+      "PostReleaseWait"
+    ],
+    [
+      "JudgeVersion",
+      "reproductionAsked",
+      "ReviewVersion"
+    ],
+    [
+      "JudgeVersion",
+      "humanNeeded",
+      "PostReleaseWait"
+    ],
+    [
+      "JudgeVersion",
+      "revise",
+      "JudgeVersion"
+    ],
+    [
+      "JudgeVersion",
+      "checkFailed",
+      ""
+    ],
+    [
+      "JudgeVersion",
+      "failed",
+      ""
+    ],
+    [
+      "FixVersion",
+      "criticalFixed",
+      "ReviewVersion"
+    ],
+    [
+      "FixVersion",
+      "revise",
+      "FixVersion"
+    ],
+    [
+      "FixVersion",
+      "checkFailed",
+      ""
+    ],
+    [
+      "FixVersion",
+      "failed",
+      ""
+    ],
+    [
+      "ApplyVersionVerdict",
+      "recordPosted",
+      "RouteRelease"
+    ],
+    [
+      "ApplyVersionVerdict",
+      "revise",
+      "ApplyVersionVerdict"
+    ],
+    [
+      "ApplyVersionVerdict",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ApplyVersionVerdict",
+      "failed",
+      ""
+    ],
+    [
+      "RouteRelease",
+      "firstPublish",
+      "PostReleaseWait"
+    ],
+    [
+      "RouteRelease",
+      "versionReady",
+      "MergeVersion"
+    ],
+    [
+      "MergeVersion",
+      "versionMerged",
+      "ConfirmPublish"
+    ],
+    [
+      "MergeVersion",
+      "lowerVersionMissing",
+      "PostReleaseWait"
+    ],
+    [
+      "MergeVersion",
+      "revise",
+      "MergeVersion"
+    ],
+    [
+      "MergeVersion",
+      "checkFailed",
+      ""
+    ],
+    [
+      "MergeVersion",
+      "failed",
+      ""
+    ],
+    [
+      "ConfirmPublish",
+      "versionsServed",
+      "HandBack"
+    ],
+    [
+      "ConfirmPublish",
+      "publisherMissing",
+      "PostReleaseWait"
+    ],
+    [
+      "ConfirmPublish",
+      "notServed",
+      "PostReleaseWait"
+    ],
+    [
+      "ConfirmPublish",
+      "revise",
+      "ConfirmPublish"
+    ],
+    [
+      "ConfirmPublish",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ConfirmPublish",
+      "failed",
+      ""
+    ],
+    [
+      "PostReleaseWait",
+      "releaseWaitPosted",
+      "HandBack"
+    ],
+    [
+      "PostReleaseWait",
+      "revise",
+      "PostReleaseWait"
+    ],
+    [
+      "PostReleaseWait",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PostReleaseWait",
+      "failed",
+      ""
+    ],
+    [
+      "HandBack",
+      "resultShared",
+      "LaneEnd"
+    ],
+    [
+      "LaneEnd",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "LaneEnd",
+      "resolved",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "TakeIssue",
+      "description": "Take the lane's next issue.",
+      "outcome": "ticket and note hold the lane's next issue.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "position",
+            "description": "How many of the lane's issues were taken.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "name": "taken",
+            "description": "The issues the lane has taken.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "heldBack",
+            "description": "The issues left waiting on the human.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "issues",
+            "description": "The lane's issues in order, each with its batch, note and the issues it builds on."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "position",
+            "description": "How many of the lane's issues were taken.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "note",
+            "description": "The note on the issue in hand.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "taken",
+            "description": "The issues the lane has taken.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "reviewPasses",
+            "description": "The re-verifications asked on this pull request.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "reproductionAsks",
+            "description": "The reproductions asked on this pull request.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The last commit reviewed, empty before the first pass.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "reproduction",
+            "description": "What the reviewer must reproduce through the shipped dependencies, empty when nothing is asked.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "issueHeldBack",
+          "description": "The decision read an issue that builds on one left waiting.",
+          "when": "(has(vars.position) && vars.position > 0 ? vars.position : 0) < size((has(params.issues) ? params.issues : [])) && (has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].buildsOn.exists(b, b in (has(vars.heldBack) ? vars.heldBack.filter(x, x != \"\") : []))",
+          "set": {
+            "position": "(has(vars.position) && vars.position > 0 ? vars.position : 0) + 1",
+            "ticket": "(has(vars.position) && vars.position > 0 ? vars.position : 0) < size((has(params.issues) ? params.issues : [])) ? (has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].issue : \"\"",
+            "note": "(has(vars.position) && vars.position > 0 ? vars.position : 0) < size((has(params.issues) ? params.issues : [])) ? (has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].note : \"\"",
+            "pullRequest": "\"\"",
+            "reviewPasses": "0",
+            "reproductionAsks": "0",
+            "record": "\"\"",
+            "reviewedSha": "\"\"",
+            "reproduction": "\"\"",
+            "humanSteps": "\"First settle the issue it builds on: \" + join((has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].buildsOn, \", \")",
+            "taken": "(has(vars.position) && vars.position > 0 ? vars.position : 0) < size((has(params.issues) ? params.issues : [])) ? (has(vars.taken) ? vars.taken.filter(x, x != \"\") : []) + [(has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].issue] : (has(vars.taken) ? vars.taken.filter(x, x != \"\") : [])"
+          }
+        },
+        {
+          "event": "issueTaken",
+          "description": "The decision read an issue nothing holds back.",
+          "when": "true",
+          "set": {
+            "position": "(has(vars.position) && vars.position > 0 ? vars.position : 0) + 1",
+            "ticket": "(has(vars.position) && vars.position > 0 ? vars.position : 0) < size((has(params.issues) ? params.issues : [])) ? (has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].issue : \"\"",
+            "note": "(has(vars.position) && vars.position > 0 ? vars.position : 0) < size((has(params.issues) ? params.issues : [])) ? (has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].note : \"\"",
+            "pullRequest": "\"\"",
+            "reviewPasses": "0",
+            "reproductionAsks": "0",
+            "record": "\"\"",
+            "reviewedSha": "\"\"",
+            "reproduction": "\"\"",
+            "humanSteps": "\"\"",
+            "taken": "(has(vars.position) && vars.position > 0 ? vars.position : 0) < size((has(params.issues) ? params.issues : [])) ? (has(vars.taken) ? vars.taken.filter(x, x != \"\") : []) + [(has(params.issues) ? params.issues : [])[(has(vars.position) && vars.position > 0 ? vars.position : 0)].issue] : (has(vars.taken) ? vars.taken.filter(x, x != \"\") : [])"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Fix",
+      "description": "Claim the issue and fix it in a pull request with green CI.",
+      "outcome": "pullRequest and headSha name the fix, and ciChecks shows its CI green.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "newBranch",
+            "description": "The other branch name the human gave.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "note",
+            "description": "The note on the issue in hand.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "Every issue the lane filed along the way.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, in the workspace."
+          },
+          {
+            "name": "branch",
+            "description": "The lane's branch name."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief's text."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "handedBack: The lane handed back a pull request with green CI. stuck: The lane found the issue needs a human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "handedBack",
+                "stuck"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "claim",
+            "description": "The claim made on the issue (its comment's URL).",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "ciChecks",
+            "description": "The check runs' output on headSha.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "newIssues",
+            "description": "The issues this step filed for problems outside the issue's scope.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "handedBack",
+          "description": "The lane handed back a pull request with green CI.",
+          "when": "outputs.event == \"handedBack\" && has(outputs.claim) && trim(outputs.claim) != \"\" && has(outputs.pullRequest) && trim(outputs.pullRequest) != \"\" && has(outputs.headSha) && trim(outputs.headSha) != \"\" && has(outputs.ciChecks) && trim(outputs.ciChecks) != \"\"",
+          "message": "Return event handedBack with claim (string), pullRequest (string), headSha (string), ciChecks (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])"
+          }
+        },
+        {
+          "event": "stuck",
+          "description": "The lane found the issue needs a human.",
+          "when": "outputs.event == \"stuck\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\"",
+          "message": "Return event stuck with humanSteps (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "NameRisk",
+      "description": "Name the risk the change carries.",
+      "outcome": "risk names what the reviewer must try to break.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "note",
+            "description": "The note on the issue in hand.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "riskNamed: The session named the change's risk.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "riskNamed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "risk",
+            "description": "The risks the change carries, by the rubric.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "riskNamed",
+          "description": "The session named the change's risk.",
+          "when": "outputs.event == \"riskNamed\" && has(outputs.risk) && trim(outputs.risk) != \"\"",
+          "message": "Return event riskNamed with risk (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Review the pull request and try to break it.",
+      "outcome": "review.md holds the findings with their evidence; reviewedSha is the commit reviewed.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "risk",
+            "description": "The risks the change carries, by the rubric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The last commit reviewed, empty before the first pass.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reproduction",
+            "description": "What the reviewer must reproduce through the shipped dependencies, empty when nothing is asked.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The reviewer's findings, each with the evidence.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewed: The reviewer's findings passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewed"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer's findings passed the check.",
+          "when": "outputs.event == \"reviewed\" && \"review.md\" in files && files[\"review.md\"] != \"\" && hasHeading(files[\"review.md\"], \"Findings\")",
+          "message": "Return event reviewed with review.md with ## Findings.",
+          "set": {
+            "reviewedSha": "(has(vars.headSha) ? vars.headSha : \"\")"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding and decide on the pull request.",
+      "outcome": "verdict holds each finding's severity and reason and the decision; record holds the record rows and gate line.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The reviewer's findings, each with the evidence."
+          }
+        ],
+        "variables": [
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "risk",
+            "description": "The risks the change carries, by the rubric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "Every issue the lane filed along the way.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "mergeDecided: The session decided the pull request may merge. criticalFound: The session judged a finding critical. reproductionAsked: The session found the fix's evidence skips the production path. humanNeeded: The session decided the pull request waits on the human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mergeDecided",
+                "criticalFound",
+                "reproductionAsked",
+                "humanNeeded"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "verdict",
+            "description": "Each finding with its judged severity, reason and fix, and the decision.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "gateLine",
+            "description": "The pull request's `<!-- gate: ... -->` line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "reproduction",
+            "description": "What the reviewer must reproduce through the shipped dependencies, empty when nothing is asked.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "newIssues",
+            "description": "The issues this step filed for problems outside the issue's scope.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "mergeDecided",
+          "description": "The session decided the pull request may merge.",
+          "when": "outputs.event == \"mergeDecided\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\"",
+          "message": "Return event mergeDecided with verdict (string), gateLine (string), record (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])"
+          }
+        },
+        {
+          "event": "passesSpent",
+          "description": "The check found a critical finding open after three passes.",
+          "when": "outputs.event == \"criticalFound\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.reviewPasses) ? int(vars.reviewPasses) : 0) >= 2",
+          "set": {}
+        },
+        {
+          "event": "criticalFound",
+          "description": "The session judged a finding critical.",
+          "when": "outputs.event == \"criticalFound\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.reviewPasses) ? int(vars.reviewPasses) : 0) < 2",
+          "message": "Return event criticalFound with verdict (string), gateLine (string), record (string), humanSteps (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])",
+            "reviewPasses": "(has(vars.reviewPasses) ? int(vars.reviewPasses) : 0) + 1"
+          },
+          "reason": "\"Fix the critical findings of the verdict\""
+        },
+        {
+          "event": "evidenceMissing",
+          "description": "The check found two reproductions asked without evidence through the production path.",
+          "when": "outputs.event == \"reproductionAsked\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.reproduction) && trim(outputs.reproduction) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.reproductionAsks) ? int(vars.reproductionAsks) : 0) >= 2",
+          "set": {}
+        },
+        {
+          "event": "reproductionAsked",
+          "description": "The session found the fix's evidence skips the production path.",
+          "when": "outputs.event == \"reproductionAsked\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.reproduction) && trim(outputs.reproduction) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.reproductionAsks) ? int(vars.reproductionAsks) : 0) < 2",
+          "message": "Return event reproductionAsked with verdict (string), gateLine (string), record (string), reproduction (string), humanSteps (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])",
+            "reproductionAsks": "(has(vars.reproductionAsks) ? int(vars.reproductionAsks) : 0) + 1"
+          },
+          "reason": "outputs.reproduction"
+        },
+        {
+          "event": "humanNeeded",
+          "description": "The session decided the pull request waits on the human.",
+          "when": "outputs.event == \"humanNeeded\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\"",
+          "message": "Return event humanNeeded with verdict (string), gateLine (string), record (string), humanSteps (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FixCritical",
+      "description": "Fix the findings of the verdict for re-verification.",
+      "outcome": "headSha is the fixed head, and ciChecks shows its CI green.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "Each finding with its judged severity, reason and fix, and the decision.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, in the workspace."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief's text."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "criticalFixed: The lane pushed the fix with green CI.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "criticalFixed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ciChecks",
+            "description": "The check runs' output on headSha.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "criticalFixed",
+          "description": "The lane pushed the fix with green CI.",
+          "when": "outputs.event == \"criticalFixed\" && has(outputs.headSha) && trim(outputs.headSha) != \"\" && has(outputs.ciChecks) && trim(outputs.ciChecks) != \"\"",
+          "message": "Return event criticalFixed with headSha (string), ciChecks (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ApplyVerdict",
+      "description": "Apply the verdict's fixes and post the gate record.",
+      "outcome": "headSha is the head to merge with green CI, and recordUrl links the posted record.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "Each finding with its judged severity, reason and fix, and the decision.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, in the workspace."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief's text."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "recordPosted: The lane posted the gate record on a green head.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recordPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ciChecks",
+            "description": "The check runs' output on headSha.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "recordUrl",
+            "description": "The posted gate record.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "recordPosted",
+          "description": "The lane posted the gate record on a green head.",
+          "when": "outputs.event == \"recordPosted\" && has(outputs.headSha) && trim(outputs.headSha) != \"\" && has(outputs.ciChecks) && trim(outputs.ciChecks) != \"\" && has(outputs.recordUrl) && trim(outputs.recordUrl) != \"\"",
+          "message": "Return event recordPosted with headSha (string), ciChecks (string), recordUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "MergeFix",
+      "description": "Merge the pull request and close its issue.",
+      "outcome": "mergeCommit holds the merge, closedIssue the issue's closed state, and results the issue's row.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "verdict",
+            "description": "Each finding with its judged severity, reason and fix, and the decision.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "note",
+            "description": "The note on the issue in hand.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "results",
+            "description": "One table row per issue handled: issue, pull request, status.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "gateFindings",
+            "description": "The verdicts of the merged pull requests: the gate findings fixed before merging.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "fixMerged: The lane closed the issue by its merged pull request. lowerReleaseMissing: The lane found the lower-layer release the issue needs missing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fixMerged",
+                "lowerReleaseMissing"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "closedIssue",
+            "description": "The closed issue's state as the tracker shows it.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixMerged",
+          "description": "The lane closed the issue by its merged pull request.",
+          "when": "outputs.event == \"fixMerged\" && has(outputs.mergeCommit) && trim(outputs.mergeCommit) != \"\" && has(outputs.closedIssue) && trim(outputs.closedIssue) != \"\"",
+          "message": "Return event fixMerged with mergeCommit (string), closedIssue (string).",
+          "set": {
+            "results": "(has(vars.results) ? vars.results.filter(x, x != \"\") : []) + [\"| \" + (has(vars.ticket) ? vars.ticket : \"\") + \" | \" + (has(vars.pullRequest) ? vars.pullRequest : \"\") + \" | merged and closed |\"]",
+            "gateFindings": "(has(vars.gateFindings) ? vars.gateFindings.filter(x, x != \"\") : []) + [(has(vars.ticket) ? vars.ticket : \"\") + \": \" + (has(vars.verdict) ? vars.verdict : \"\")]"
+          }
+        },
+        {
+          "event": "lowerReleaseMissing",
+          "description": "The lane found the lower-layer release the issue needs missing.",
+          "when": "outputs.event == \"lowerReleaseMissing\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\"",
+          "message": "Return event lowerReleaseMissing with humanSteps (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "MoreIssues",
+      "description": "Go on to the lane's next issue, or to its release.",
+      "outcome": "Every issue was taken before the release starts.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "position",
+            "description": "How many of the lane's issues were taken.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "issues",
+            "description": "The lane's issues in order, each with its batch, note and the issues it builds on."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "issuesLeft",
+          "description": "The decision read issues not yet taken.",
+          "when": "(has(vars.position) ? vars.position : 1) < size((has(params.issues) ? params.issues : []))"
+        },
+        {
+          "event": "issuesDone",
+          "description": "The decision read every issue taken.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ParkIssue",
+      "description": "Leave the work open and mark its ticket Waiting on human.",
+      "outcome": "waitingComment links the comment with the exact steps; results and waiting list the item.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "results",
+            "description": "One table row per issue handled: issue, pull request, status.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "heldBack",
+            "description": "The issues left waiting on the human.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human in this repository, one item per line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "parked: The lane marked the ticket Waiting on human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "parked"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitingComment",
+            "description": "The Waiting on human comment's URL.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "parked",
+          "description": "The lane marked the ticket Waiting on human.",
+          "when": "outputs.event == \"parked\" && has(outputs.waitingComment) && trim(outputs.waitingComment) != \"\"",
+          "message": "Return event parked with waitingComment (string).",
+          "set": {
+            "results": "(has(vars.results) ? vars.results.filter(x, x != \"\") : []) + [\"| \" + (has(vars.ticket) ? vars.ticket : \"\") + \" | \" + (has(vars.pullRequest) ? vars.pullRequest : \"\") + \" | waiting on human |\"]",
+            "heldBack": "(has(vars.heldBack) ? vars.heldBack.filter(x, x != \"\") : []) + [(has(vars.ticket) ? vars.ticket : \"\")]",
+            "waiting": "(has(vars.waiting) ? vars.waiting.filter(x, x != \"\") : []) + [(has(vars.ticket) ? vars.ticket : \"\") + \": \" + (has(vars.humanSteps) ? vars.humanSteps : \"\")]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "RestOfLane",
+      "description": "Route the rest of the lane after an item was left waiting.",
+      "outcome": "The rest needs another branch name only when an open pull request blocks the branch.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "position",
+            "description": "How many of the lane's issues were taken.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issues",
+            "description": "The lane's issues in order, each with its batch, note and the issues it builds on."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "noneLeft",
+          "description": "The decision read no issue left in the lane.",
+          "when": "vars.position >= size(params.issues)"
+        },
+        {
+          "event": "branchBlocked",
+          "description": "The decision read issues left behind an open pull request.",
+          "when": "vars.pullRequest != \"\""
+        },
+        {
+          "event": "branchFree",
+          "description": "The decision read issues left and no open pull request.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "AskBranch",
+      "description": "Give another branch name for the rest of the lane.",
+      "outcome": "newBranch holds the other branch name.",
+      "roles": [
+        "human"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue in hand; for a release, the version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "newBranch",
+            "description": "The other branch name the human gave.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "branch",
+            "description": "The lane's branch name."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "newBranch",
+            "description": "The other branch name the human gave.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "asks": {
+        "askBranch": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "human"
+            ]
+          },
+          "message": "${params.repo}: ${vars.pullRequest} stays open and blocks the branch ${has(vars.newBranch) ? vars.newBranch : params.branch}.\n\n${vars.ticket} waits on you: ${vars.humanSteps}\n\nWhich other branch name may the rest of the lane use?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "description": "Another branch name, not the blocked one.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branch"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "branchGiven",
+          "description": "The human gave another branch name.",
+          "when": "forms.askBranch.status == \"answered\" && trim(forms.askBranch.value.branch) != \"\"",
+          "message": "Give a branch name.",
+          "set": {
+            "newBranch": "trim(forms.askBranch.value.branch)"
+          }
+        },
+        {
+          "event": "branchRefused",
+          "description": "The human gave no other branch name.",
+          "when": "forms.askBranch.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ParkRest",
+      "description": "Mark the lane's remaining issues Waiting on human for a branch name.",
+      "outcome": "restComments links a comment on each remaining issue; results and waiting list them.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "taken",
+            "description": "The issues the lane has taken.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "results",
+            "description": "One table row per issue handled: issue, pull request, status.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human in this repository, one item per line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "issues",
+            "description": "The lane's issues in order, each with its batch, note and the issues it builds on."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "restParked: The lane marked the remaining issues Waiting on human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "restParked"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "restComments",
+            "description": "The Waiting on human comments on the issues not started, one URL per line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "restParked",
+          "description": "The lane marked the remaining issues Waiting on human.",
+          "when": "outputs.event == \"restParked\" && has(outputs.restComments) && trim(outputs.restComments) != \"\"",
+          "message": "Return event restParked with restComments (string).",
+          "set": {
+            "results": "(has(vars.results) ? vars.results.filter(x, x != \"\") : []) + (has(params.issues) ? params.issues : []).filter(i, !(i.issue in (has(vars.taken) ? vars.taken.filter(x, x != \"\") : []))).map(i, \"| \" + i.issue + \" |  | waiting on human |\")",
+            "waiting": "(has(vars.waiting) ? vars.waiting.filter(x, x != \"\") : []) + (has(params.issues) ? params.issues : []).filter(i, !(i.issue in (has(vars.taken) ? vars.taken.filter(x, x != \"\") : []))).map(i, i.issue + \": give another branch name for \" + (has(params.repo) ? params.repo : \"\"))"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "OpenVersion",
+      "description": "Hand back the repository's version pull request.",
+      "outcome": "pullRequest and headSha name the version pull request, and newPackages the packages never published.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, in the workspace."
+          },
+          {
+            "name": "release",
+            "description": "The repository's release mechanics."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief's text."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "versionHandedBack: The lane handed back the version pull request with green CI. noVersion: The lane found no version pull request to release.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "versionHandedBack",
+                "noVersion"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ciChecks",
+            "description": "The check runs' output on headSha.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "newPackages",
+            "description": "The packages the version pull request would publish for the first time.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "versionHandedBack",
+          "description": "The lane handed back the version pull request with green CI.",
+          "when": "outputs.event == \"versionHandedBack\" && has(outputs.pullRequest) && trim(outputs.pullRequest) != \"\" && has(outputs.headSha) && trim(outputs.headSha) != \"\" && has(outputs.ciChecks) && trim(outputs.ciChecks) != \"\" && (has(outputs.newPackages))",
+          "message": "Return newPackages, an empty list when npm knows every package.",
+          "set": {
+            "ticket": "outputs.pullRequest",
+            "record": "\"\"",
+            "reviewedSha": "\"\"",
+            "reproduction": "\"\"",
+            "humanSteps": "\"\"",
+            "risk": "\"The release path (class e)\""
+          }
+        },
+        {
+          "event": "noVersion",
+          "description": "The lane found no version pull request to release.",
+          "when": "outputs.event == \"noVersion\"",
+          "message": "Return event noVersion."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReviewVersion",
+      "description": "Review the version pull request and try to break it.",
+      "outcome": "review.md holds the findings with their evidence; reviewedSha is the commit reviewed.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "risk",
+            "description": "The risks the change carries, by the rubric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The last commit reviewed, empty before the first pass.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reproduction",
+            "description": "What the reviewer must reproduce through the shipped dependencies, empty when nothing is asked.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The reviewer's findings, each with the evidence.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewed: The reviewer's findings passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewed"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer's findings passed the check.",
+          "when": "outputs.event == \"reviewed\" && \"review.md\" in files && files[\"review.md\"] != \"\" && hasHeading(files[\"review.md\"], \"Findings\")",
+          "message": "Return event reviewed with review.md with ## Findings.",
+          "set": {
+            "reviewedSha": "(has(vars.headSha) ? vars.headSha : \"\")"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "JudgeVersion",
+      "description": "Judge every finding and decide on the version pull request.",
+      "outcome": "verdict holds each finding's severity and reason and the decision; record holds the record rows and gate line.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The reviewer's findings, each with the evidence."
+          }
+        ],
+        "variables": [
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "risk",
+            "description": "The risks the change carries, by the rubric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "Every issue the lane filed along the way.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "mergeDecided: The session decided the pull request may merge. criticalFound: The session judged a finding critical. reproductionAsked: The session found the fix's evidence skips the production path. humanNeeded: The session decided the pull request waits on the human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mergeDecided",
+                "criticalFound",
+                "reproductionAsked",
+                "humanNeeded"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "verdict",
+            "description": "Each finding with its judged severity, reason and fix, and the decision.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "gateLine",
+            "description": "The pull request's `<!-- gate: ... -->` line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "reproduction",
+            "description": "What the reviewer must reproduce through the shipped dependencies, empty when nothing is asked.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "newIssues",
+            "description": "The issues this step filed for problems outside the issue's scope.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "mergeDecided",
+          "description": "The session decided the pull request may merge.",
+          "when": "outputs.event == \"mergeDecided\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\"",
+          "message": "Return event mergeDecided with verdict (string), gateLine (string), record (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])"
+          }
+        },
+        {
+          "event": "passesSpent",
+          "description": "The check found a critical finding open after three passes.",
+          "when": "outputs.event == \"criticalFound\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.versionPasses) ? int(vars.versionPasses) : 0) >= 2",
+          "set": {}
+        },
+        {
+          "event": "criticalFound",
+          "description": "The session judged a finding critical.",
+          "when": "outputs.event == \"criticalFound\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.versionPasses) ? int(vars.versionPasses) : 0) < 2",
+          "message": "Return event criticalFound with verdict (string), gateLine (string), record (string), humanSteps (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])",
+            "versionPasses": "(has(vars.versionPasses) ? int(vars.versionPasses) : 0) + 1"
+          },
+          "reason": "\"Fix the critical findings of the verdict\""
+        },
+        {
+          "event": "evidenceMissing",
+          "description": "The check found two reproductions asked without evidence through the production path.",
+          "when": "outputs.event == \"reproductionAsked\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.reproduction) && trim(outputs.reproduction) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.versionAsks) ? int(vars.versionAsks) : 0) >= 2",
+          "set": {}
+        },
+        {
+          "event": "reproductionAsked",
+          "description": "The session found the fix's evidence skips the production path.",
+          "when": "outputs.event == \"reproductionAsked\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.reproduction) && trim(outputs.reproduction) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\" && (has(vars.versionAsks) ? int(vars.versionAsks) : 0) < 2",
+          "message": "Return event reproductionAsked with verdict (string), gateLine (string), record (string), reproduction (string), humanSteps (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])",
+            "versionAsks": "(has(vars.versionAsks) ? int(vars.versionAsks) : 0) + 1"
+          },
+          "reason": "outputs.reproduction"
+        },
+        {
+          "event": "humanNeeded",
+          "description": "The session decided the pull request waits on the human.",
+          "when": "outputs.event == \"humanNeeded\" && has(outputs.verdict) && trim(outputs.verdict) != \"\" && has(outputs.gateLine) && trim(outputs.gateLine) != \"\" && has(outputs.record) && trim(outputs.record) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\"",
+          "message": "Return event humanNeeded with verdict (string), gateLine (string), record (string), humanSteps (string).",
+          "set": {
+            "filedIssues": "(has(vars.filedIssues) ? vars.filedIssues.filter(x, x != \"\") : []) + (has(outputs.newIssues) ? outputs.newIssues.filter(n, n != \"\") : [])"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FixVersion",
+      "description": "Fix the findings of the verdict for re-verification.",
+      "outcome": "headSha is the fixed head, and ciChecks shows its CI green.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "Each finding with its judged severity, reason and fix, and the decision.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, in the workspace."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief's text."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "criticalFixed: The lane pushed the fix with green CI.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "criticalFixed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ciChecks",
+            "description": "The check runs' output on headSha.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "criticalFixed",
+          "description": "The lane pushed the fix with green CI.",
+          "when": "outputs.event == \"criticalFixed\" && has(outputs.headSha) && trim(outputs.headSha) != \"\" && has(outputs.ciChecks) && trim(outputs.ciChecks) != \"\"",
+          "message": "Return event criticalFixed with headSha (string), ciChecks (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ApplyVersionVerdict",
+      "description": "Apply the verdict's fixes and post the gate record.",
+      "outcome": "headSha is the head to merge with green CI, and recordUrl links the posted record.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "Each finding with its judged severity, reason and fix, and the decision.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The pull request's gate record so far: each pass's rows and gate line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, in the workspace."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief's text."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with the process documents and the checkouts."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "recordPosted: The lane posted the gate record on a green head.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recordPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ciChecks",
+            "description": "The check runs' output on headSha.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "recordUrl",
+            "description": "The posted gate record.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "recordPosted",
+          "description": "The lane posted the gate record on a green head.",
+          "when": "outputs.event == \"recordPosted\" && has(outputs.headSha) && trim(outputs.headSha) != \"\" && has(outputs.ciChecks) && trim(outputs.ciChecks) != \"\" && has(outputs.recordUrl) && trim(outputs.recordUrl) != \"\"",
+          "message": "Return event recordPosted with headSha (string), ciChecks (string), recordUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "RouteRelease",
+      "description": "Route the version pull request that passed the gate.",
+      "outcome": "A version pull request with a brand-new package stays open; any other goes to its merge.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "newPackages",
+            "description": "The packages the version pull request would publish for the first time.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "firstPublish",
+          "description": "The decision read a brand-new package in the version pull request.",
+          "when": "has(vars.newPackages) && size(vars.newPackages) > 0",
+          "set": {
+            "humanSteps": "\"first publish of \" + join(vars.newPackages, \", \") + \", then add its npm trusted publisher\""
+          }
+        },
+        {
+          "event": "versionReady",
+          "description": "The decision read a version pull request of existing packages.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "MergeVersion",
+      "description": "Merge the version pull request.",
+      "outcome": "mergeCommit holds the merge commit.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit with green CI.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "release",
+            "description": "The repository's release mechanics."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "versionMerged: The session merged the version pull request. lowerVersionMissing: The session found a lower layer's version missing on npm.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "versionMerged",
+                "lowerVersionMissing"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "versionMerged",
+          "description": "The session merged the version pull request.",
+          "when": "outputs.event == \"versionMerged\" && has(outputs.mergeCommit) && trim(outputs.mergeCommit) != \"\"",
+          "message": "Return event versionMerged with mergeCommit (string)."
+        },
+        {
+          "event": "lowerVersionMissing",
+          "description": "The session found a lower layer's version missing on npm.",
+          "when": "outputs.event == \"lowerVersionMissing\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\"",
+          "message": "Return event lowerVersionMissing with humanSteps (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ConfirmPublish",
+      "description": "Wait for the publish job and confirm the versions on npm.",
+      "outcome": "publishJob holds the job's result and releasedVersions what npm serves, or humanSteps what the human must do.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "release",
+            "description": "The repository's release mechanics."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "versionsServed: The session saw npm serve the new versions. publisherMissing: The session found an existing package without a trusted publisher. notServed: The session found the new versions missing on npm.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "versionsServed",
+                "publisherMissing",
+                "notServed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "publishJob",
+            "description": "The publish job's result on the merge commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "releasedVersions",
+            "description": "The new versions as npm view prints them.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "versionsServed",
+          "description": "The session saw npm serve the new versions.",
+          "when": "outputs.event == \"versionsServed\" && has(outputs.publishJob) && trim(outputs.publishJob) != \"\" && has(outputs.releasedVersions) && trim(outputs.releasedVersions) != \"\"",
+          "message": "Return event versionsServed with publishJob (string), releasedVersions (string)."
+        },
+        {
+          "event": "publisherMissing",
+          "description": "The session found an existing package without a trusted publisher.",
+          "when": "outputs.event == \"publisherMissing\" && has(outputs.publishJob) && trim(outputs.publishJob) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\"",
+          "message": "Return event publisherMissing with publishJob (string), humanSteps (string)."
+        },
+        {
+          "event": "notServed",
+          "description": "The session found the new versions missing on npm.",
+          "when": "outputs.event == \"notServed\" && has(outputs.publishJob) && trim(outputs.publishJob) != \"\" && has(outputs.humanSteps) && trim(outputs.humanSteps) != \"\"",
+          "message": "Return event notServed with publishJob (string), humanSteps (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PostReleaseWait",
+      "description": "Comment what the release waits on the human for.",
+      "outcome": "waitingComment links the comment on the version pull request, and waiting lists it.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The pull request in hand (URL), empty when none is open.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "humanSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human in this repository, one item per line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The repository (owner/name)."
+          },
+          {
+            "name": "release",
+            "description": "The repository's release mechanics."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "releaseWaitPosted: The session commented what the release waits for.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "releaseWaitPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitingComment",
+            "description": "The Waiting on human comment's URL.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "releaseWaitPosted",
+          "description": "The session commented what the release waits for.",
+          "when": "outputs.event == \"releaseWaitPosted\" && has(outputs.waitingComment) && trim(outputs.waitingComment) != \"\"",
+          "message": "Return event releaseWaitPosted with waitingComment (string).",
+          "set": {
+            "waiting": "(has(vars.waiting) ? vars.waiting.filter(x, x != \"\") : []) + [(has(vars.pullRequest) ? vars.pullRequest : \"\") + \": \" + (has(vars.humanSteps) ? vars.humanSteps : \"\")]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "HandBack",
+      "description": "Put the lane's result in the run's shared data.",
+      "outcome": "lanes/<repo>.md holds the lane's table and waiting/<repo>.md its Waiting on human items.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "results",
+            "description": "One table row per issue handled: issue, pull request, status.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "releasedVersions",
+            "description": "The new versions as npm view prints them.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "gateFindings",
+            "description": "The verdicts of the merged pull requests: the gate findings fixed before merging.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "filedIssues",
+            "description": "Every issue the lane filed along the way.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human in this repository, one item per line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lanes/\" + string(slug(params.repo)) + \".md\"",
+          "content": "\"## \" + string(params.repo) + \"\\n\\n| Issue | Pull request | Status | Release |\\n| --- | --- | --- | --- |\\n\" + string(join((has(vars.results) ? vars.results : []).map(r, r + \" \" + (has(vars.releasedVersions) && !r.contains(\"| waiting on human |\") ? join(lines(vars.releasedVersions), \", \") : \"not released\") + \" |\"), \"\\n\")) + \"\\n\\nGate findings:\\n\\n\" + string(join((has(vars.gateFindings) ? vars.gateFindings : []), \"\\n\\n\")) + \"\\n\\nIssues filed: \" + string(size((has(vars.filedIssues) ? vars.filedIssues : [])) == 0 ? \"none\" : join((has(vars.filedIssues) ? vars.filedIssues : []), \", \")) + \"\\n\"",
+          "shared": true
+        },
+        {
+          "path": "\"waiting/\" + string(slug(params.repo)) + \".md\"",
+          "content": "string(join((has(vars.waiting) ? vars.waiting : []).map(w, \"1. \" + w + \"\\n\"), \"\"))",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "resultShared",
+          "description": "The handler wrote the lane's result to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "LaneEnd",
+      "description": "End the lane by whether anything waits on the human.",
+      "outcome": "The lane ends resolved, or waitingOnHuman when waiting has items.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "waiting",
+            "description": "What waits on the human in this repository, one item per line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "waitingOnHuman",
+          "description": "The decision read items waiting on the human.",
+          "when": "has(vars.waiting) && size(vars.waiting) > 0"
+        },
+        {
+          "event": "resolved",
+          "description": "The decision read nothing waiting on the human.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

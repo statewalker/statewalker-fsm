@@ -1,0 +1,60 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "D4",
+  "scores": {
+    "C1": 3,
+    "C2": 2,
+    "C3": 1,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 19,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Offer withdrawn 'at any point before day one' is only partly modelled. IT, Facilities, Payroll and manager forms offer no withdrawal, and one recorded in Preparation/AttachContract ends that child `unconfirmed`: the other two children keep waiting (probe withdraw-parallel-alone: NOT ENDED, orderLaptop and prepareDesk open), then the Head of People is asked to move or cancel with 'payroll: NOT confirmed' and no word of the withdrawal. The owner's answer asked for any moment. The departure says it cannot be expressed; the skill's reference/shapes.md ('Cancel at any point') gives a shape for it: a small withdraw form beside every leaf that stays active.",
+      "fix": "alternatives/D-compiler/model.schema.json + compiler/chart.ts: a process-level `cancelAnytime: { role, event, until }`, compiled into a second `withdraw<State>` ask on every waiting leaf (forms and the spawn) before `until`, first rule in each event table, routed to the named end; compiler/routes.ts: one generated path per kind of leaf withdrawn; writer/GUIDE.md: name it, and remove this case from what counts as a departure."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Waits with nobody to answer have no step kind, so three waits of the source are form text only: IT's retry the next working day (PickLaptop waitPicked goes straight back to OrderLaptop), the send three working days before the start (SendWelcome opens at once), the survey at the end of the week. The engine has timers (`after`, `at`; reference/waits.md), and this chart already uses `at` for confirmBy.",
+      "fix": "alternatives/D-compiler/model.schema.json, compiler/chart.ts, compiler/routes.ts: a step kind `wait` with `until` (a CEL epoch-ms expression over cells and parameters) or `after`, compiled to a leaf with a timer, its length a parameter the generated paths shorten; alternatives/D-compiler/writer/GUIDE.md: use it, and drop 'a pure wait' from the departures list."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A withdrawal box inside a questions form cannot be used alone: the form's other fields stay required. Probes: `{offerWithdrawn: true}` on writeWelcome is refused ('startTime is required; receptionContact is required; schedule is required'), on attachContract 'value.contract is required'. ReturnRequest and AssignBuddy have the same schema. Every generated path hides it by filling all fields.",
+      "fix": "alternatives/D-compiler/compiler/chart.ts: when a form has an answer whose `when` does not use its required fields, make those fields optional in the schema and require them in the other answers' rules; alternatives/D-compiler/compiler/artifacts.ts: answer a branch with only the fields it needs; alternatives/D-compiler/writer/GUIDE.md: say so under `form`."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "No generated path lets a deadline expire: `Prepare:teamMissing` is reached only by IT declining. RESULT.md does not list it as unproved, because check.sh prints pairs by event name and `unconfirmed` is shared by expiry and decline. The deadline itself works: probes deadline-moved and deadline-cancel (start date three days off) pass.",
+      "fix": "alternatives/D-compiler/compiler/routes.ts (childCovering, usable) and compiler/artifacts.ts: for a spawn passing a computed deadline, generate one `missing` path by expiry, with a date cell near now; .claude/skills/fsm-process-from-description/scripts/check.sh: substitute an ISO date form of $NOW in path files."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Paths repeat and miss checks. preparation-confirmed and preparation-confirmed-5 have the same answers as complete (three identical runs; both AMBIGUOUS). tell-teams-teams-told omits the children count, so nothing pins that confirmed teams are spared (the run made 5 children: 3, then IT only, twice); its answers 7-9 and 12-14 are never played, silently. preparation-confirmed-3 does not check that the second order asks for Linux.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts: drop a child path whose answers equal a kept path's; evaluate `skipIf` to answer only the spawned items and to emit `children`; add `forms` checks for child forms (root.1/orderLaptop#2)."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "WeekEnd declares rating and comment as its own `cells` and no `outputs`, though they are the root's outputs: compiler/chart.ts composite() counts a cell as leaving a phase only if a step outside reads it, never when it is a process result.",
+      "fix": "alternatives/D-compiler/compiler/chart.ts composite(): also push a cell to `outs` when an inner step writes it and `results` includes it, and do not redeclare it in `cells`."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Events and goals: `unconfirmed` stands for expiry, decline and withdrawal; the root outcome says 'the survey is in' though surveyDeclined also ends complete; `complete` names both a full request (CheckRequest) and the end. AssignBuddy still offers the withdrawal when reached from Meet's decline on day one, after the source's limit.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: one event per cause even with one target; compiler/model.ts --check: warn when an event name equals an end's but its step routes it inside, and when an end's description contradicts the root outcome's facts."
+    }
+  ]
+}

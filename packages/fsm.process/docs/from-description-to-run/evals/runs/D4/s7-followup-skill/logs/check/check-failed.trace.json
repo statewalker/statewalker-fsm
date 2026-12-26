@@ -1,0 +1,77 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "Followup",
+    "Collect"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "revise",
+   "from": [
+    "Followup",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "revise",
+   "from": [
+    "Followup",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "Followup",
+    "Collect"
+   ]
+  }
+ ],
+ "visits": {
+  "Followup": 1,
+  "Collect": 3
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/gh.json": "{\n  \"tool\": \"gh\",\n  \"responses\": [\n    {\n      \"match\": \"issue view 40\",\n      \"stdout\": \"{\\\"number\\\":40,\\\"title\\\":\\\"Research: parser follow-ups\\\",\\\"state\\\":\\\"OPEN\\\",\\\"labels\\\":[],\\\"url\\\":\\\"https://github.com/statewalker/planning/issues/40\\\",\\\"comments\\\":[{\\\"body\\\":\\\"Follow-ups: statewalker/parser#12, statewalker/parser#13\\\"}]}\\n\"\n    },\n    {\n      \"match\": \"issue view 12\",\n      \"stdout\": \"{\\\"number\\\":12,\\\"title\\\":\\\"parse(null) throws a TypeError\\\",\\\"state\\\":\\\"CLOSED\\\",\\\"labels\\\":[{\\\"name\\\":\\\"bug\\\"}],\\\"comments\\\":[]}\\n\",\n      \"when\": \"closed\"\n    },\n    {\n      \"match\": \"issue view 12\",\n      \"stdout\": \"{\\\"number\\\":12,\\\"title\\\":\\\"parse(null) throws a TypeError\\\",\\\"body\\\":\\\"parse(null) must return null.\\\",\\\"state\\\":\\\"OPEN\\\",\\\"labels\\\":[{\\\"name\\\":\\\"bug\\\"}],\\\"comments\\\":[]}\\n\"\n    },\n    {\n      \"match\": \"issue view 13\",\n      \"stdout\": \"{\\\"number\\\":13,\\\"title\\\":\\\"parse fails on null\\\",\\\"body\\\":\\\"Duplicate of #12\\\",\\\"state\\\":\\\"CLOSED\\\",\\\"labels\\\":[{\\\"name\\\":\\\"duplicate\\\"}],\\\"comments\\\":[]}\\n\"\n    },\n    {\n      \"match\": \"issue list\",\n      \"stdout\": \"12\\tOPEN\\tparse(null) throws a TypeError\\tbug\\n\"\n    },\n    {\n      \"match\": \"issue close\",\n      \"stdout\": \"✓ Closed issue statewalker/parser#12\\n\",\n      \"sets\": \"closed\"\n    },\n    {\n      \"match\": \"issue comment 40|pr comment|issue comment\",\n      \"stdout\": \"https://github.com/statewalker/parser/issues/12#issuecomment-1001\\n\"\n    },\n    {\n      \"match\": \"issue edit\",\n      \"stdout\": \"https://github.com/statewalker/planning/issues/40\\n\"\n    },\n    {\n      \"match\": \"issue create\",\n      \"stdout\": \"https://github.com/statewalker/parser/issues/15\\n\"\n    },\n    {\n      \"match\": \"pr create\",\n      \"stdout\": \"https://github.com/statewalker/parser/pull/31\\n\",\n      \"sets\": \"opened\"\n    },\n    {\n      \"match\": \"pr checks\",\n      \"stdout\": \"build\\tpass\\t41s\\ntest\\tpass\\t58s\\n\"\n    },\n    {\n      \"match\": \"pr merge\",\n      \"stdout\": \"✓ Squashed and merged pull request\\n\",\n      \"sets\": \"merged\"\n    },\n    {\n      \"match\": \"pr list\",\n      \"stdout\": \"32\\tVersion Packages\\tchangeset-release/main\\tOPEN\\n\",\n      \"when\": \"merged\"\n    },\n    {\n      \"match\": \"pr list\",\n      \"stdout\": \"\"\n    },\n    {\n      \"match\": \"pr view 32\",\n      \"stdout\": \"{\\\"number\\\":32,\\\"title\\\":\\\"Version Packages\\\",\\\"state\\\":\\\"OPEN\\\",\\\"headRefOid\\\":\\\"5ab10c2\\\",\\\"url\\\":\\\"https://github.com/statewalker/parser/pull/32\\\",\\\"mergeCommit\\\":{\\\"oid\\\":\\\"c0ffee2\\\"}}\\n\"\n    },\n    {\n      \"match\": \"pr view\",\n      \"stdout\": \"{\\\"number\\\":31,\\\"title\\\":\\\"Return null for null input\\\",\\\"state\\\":\\\"OPEN\\\",\\\"headRefOid\\\":\\\"9f1c2ab\\\",\\\"url\\\":\\\"https://github.com/statewalker/parser/pull/31\\\",\\\"mergeCommit\\\":{\\\"oid\\\":\\\"c0ffee1\\\"}}\\n\"\n    },\n    {\n      \"match\": \"pr diff\",\n      \"stdout\": \"diff --git a/src/parse.js b/src/parse.js\\n+  if (text === null) return null;\\n\"\n    },\n    {\n      \"match\": \"run (list|view|watch)|api\",\n      \"stdout\": \"completed\\tsuccess\\tpublish\\tmain\\n\"\n    }\n  ]\n}\n",
+  "fixtures/.server/gh.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/.server/npm.json": "{\n  \"tool\": \"npm\",\n  \"responses\": [\n    {\n      \"match\": \"view @statewalker/parser\",\n      \"stdout\": \"1.4.0\\n\"\n    },\n    {\n      \"match\": \"view\",\n      \"stdout\": \"npm error code E404\\n\",\n      \"exit\": 1\n    }\n  ]\n}\n",
+  "fixtures/.server/npm.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\n// flags the calls set (a label added, an issue closed) and later responses depend on (\"when\"/\"unless\")\nconst stateFile = join(here, tool + \".state.json\");\nlet flags = []; try { flags = JSON.parse(readFileSync(stateFile, \"utf8\")); } catch {}\nconst hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(\"used:\" + i)));\nif (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }\n// a response marked \"once\" answers one call: the next call with the same arguments takes the next response\nif (hit && hit.once) { const used = \"used:\" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/bin/npm": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/npm.mjs\" \"$@\"\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes each fake repository a git repository: its files as the first commit on main, then each further commit\n# on its branch, at fixed dates (so ids are fixed).\nset -e\nG=\"git -c user.name=fixture -c user.email=fixture@example.org\"\nOLDPWD_ROOT=\"$(pwd)\"\ncd \"workspace/parser\"\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z $G commit -q --allow-empty -m \"Initial state\"\ncd \"$OLDPWD_ROOT\"\n",
+  "fixtures/workspace/LANE-BRIEF.md": "# Lane brief\n\nWork your issues strictly in sequence, tests first. Hand back repository, pull request, head SHA and ticket once CI is green.\n",
+  "fixtures/workspace/REVIEWER-BRIEF.md": "# Reviewer brief\n\nTry to break the change. Report findings with evidence, as text.\n",
+  "fixtures/workspace/docs/agents/issue-tracker.md": "# Issue tracker\n\nClaim an issue with a comment `Claimed by: <session>`.\n\n## Checkpoints\n\nA `Progress:` comment, then `Waiting on human:` lines.\n",
+  "fixtures/workspace/docs/process/README.md": "# Process\n\nLand lower layers first. Release through the version pull request.\n",
+  "fixtures/workspace/docs/process/handoffs.md": "# Handoffs\n\n## When to write a note\n\nOnly when the issues cannot hold what is left.\n",
+  "fixtures/workspace/docs/process/merging.md": "# The merge gate\n\nClasses: b published API, c storage format, d new authority, e release path. Severities: critical, high, below the gate. The record has one row per finding, `| pass | finding | severity | outcome |`, and ends with `<!-- gate: pass=N decision=D -->`.\n",
+  "fixtures/workspace/docs/process/prevention.md": "# Prevention\n\nWrite a failing test before the fix.\n",
+  "fixtures/workspace/docs/projects.md": "# Projects\n\n| Project | Layer |\n| --- | --- |\n| statewalker/parser | 1 |\n",
+  "fixtures/workspace/parser/PUBLISHING.md": "# Publishing\n\nChangesets opens the version pull request. The publish job in ci.yml publishes on merge. A first publish is done by a human with `npm publish`, who then adds the trusted publisher.\n",
+  "fixtures/workspace/parser/package.json": "{\"name\":\"@statewalker/parser\",\"version\":\"1.3.0\",\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n",
+  "fixtures/workspace/parser/src/parse.js": "export function parse(text) {\n  return text.trim();\n}\n"
+ },
+ "vars": {
+  "request": "Resolve the follow-ups of statewalker/planning#40",
+  "workspace": "/tmp/claude-0/s/803252319537/scratchpad/druns/D4/s7-followup-skill/.home/check-failed/world/workspace",
+  "sessionBranch": "claude/followups",
+  "batchSize": 7,
+  "event": "collected",
+  "Collect_rounds": 0
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

@@ -1,0 +1,66 @@
+process AxisReview
+cell                scope                           readers                             writers
+file findings.md    AxisReview                      Publish,ReviewSpec,ReviewStandards  ReviewSpec,ReviewStandards
+var axis            AxisReview (import)             Axis,Publish                        -
+var commits         AxisReview (import)             ReviewSpec,ReviewStandards          -
+var diffCommand     AxisReview (import)             ReviewSpec,ReviewStandards          -
+var findingCount    AxisReview                      Publish                             ReviewSpec,ReviewStandards
+var repo            AxisReview (import)             ReviewSpec,ReviewStandards          -
+var smellBaseline   local ReviewStandards (import)  ReviewStandards                     -
+var spec            local ReviewSpec (import)       ReviewSpec                          -
+var standardsFiles  local ReviewStandards (import)  ReviewStandards                     -
+var worstFinding    AxisReview                      Publish                             ReviewSpec,ReviewStandards
+imports: parameters axis, repo, diffCommand, commits, standardsFiles, smellBaseline, spec
+exports: shared results/*.md (by axis), results/*-summary.md (by axis); ends checkFailed, failed, published
+AxisReview: shares findings.md, axis, commits, diffCommand, findingCount, repo, worstFinding; reads from outside -; writes up -
+flow ReviewSpec -> Publish: file findings.md
+flow ReviewSpec -> ReviewStandards: file findings.md
+flow ReviewStandards -> Publish: file findings.md
+flow ReviewStandards -> ReviewSpec: file findings.md
+flow ReviewSpec -> Publish: variable findingCount
+flow ReviewStandards -> Publish: variable findingCount
+flow ReviewSpec -> Publish: variable worstFinding
+flow ReviewStandards -> Publish: variable worstFinding
+
+process CodeReview
+cell                scope                      readers                                 writers
+file report.md      local Aggregate            -                                       Aggregate
+var axes            CodeReview                 Aggregate,Reviews                       AskSpec,FindSpec
+var branch          CodeReview                 FindSpec                                PinDiff
+var commits         CodeReview                 FindSpec,Reviews                        PinDiff
+var diffCommand     CodeReview                 PinDiff,Reviews                         AskFixedPoint,FixedPoint
+var fixedPoint      local FixedPoint (import)  FixedPoint                              -
+var fixedPointRef   CodeReview                 PinDiff                                 AskFixedPoint,FixedPoint
+var foundFiles      local FindStandards        -                                       FindStandards
+var logCommand      CodeReview                 PinDiff                                 AskFixedPoint,FixedPoint
+var notice          CodeReview                 -                                       AskFixedPoint,PinDiff,Tracker
+var repo            CodeReview (import)        FindSpec,FindStandards,PinDiff,Reviews  -
+var smellBaseline   local Reviews (import)     Reviews                                 -
+var spec            CodeReview                 Reviews                                 FindSpec
+var specNote        CodeReview                 AskSpec                                 FindSpec
+var specPath        local FindSpec (import)    FindSpec                                -
+var specPointer     CodeReview                 FindSpec                                AskSpec
+var standardsFiles  CodeReview                 Reviews                                 FindStandards
+var trackerDoc      CodeReview (import)        FindSpec,Tracker                        -
+imports: parameters repo, fixedPoint, specPath, trackerDoc, smellBaseline; shared results/spec-summary.md, results/spec.md, results/standards-summary.md, results/standards.md
+exports: ends trackerMissing, noDiff, checkFailed, failed, childFailed, reviewed
+CodeReview: shares axes, branch, commits, diffCommand, fixedPointRef, logCommand, notice, repo, spec, specNote, specPointer, standardsFiles, trackerDoc; reads from outside -; writes up -
+flow AskSpec -> Aggregate: variable axes
+flow AskSpec -> Reviews: variable axes
+flow FindSpec -> Aggregate: variable axes
+flow FindSpec -> Reviews: variable axes
+flow PinDiff -> FindSpec: variable branch
+flow PinDiff -> FindSpec: variable commits
+flow PinDiff -> Reviews: variable commits
+flow AskFixedPoint -> PinDiff: variable diffCommand
+flow AskFixedPoint -> Reviews: variable diffCommand
+flow FixedPoint -> PinDiff: variable diffCommand
+flow FixedPoint -> Reviews: variable diffCommand
+flow AskFixedPoint -> PinDiff: variable fixedPointRef
+flow FixedPoint -> PinDiff: variable fixedPointRef
+flow AskFixedPoint -> PinDiff: variable logCommand
+flow FixedPoint -> PinDiff: variable logCommand
+flow FindSpec -> Reviews: variable spec
+flow FindSpec -> AskSpec: variable specNote
+flow AskSpec -> FindSpec: variable specPointer
+flow FindStandards -> Reviews: variable standardsFiles
