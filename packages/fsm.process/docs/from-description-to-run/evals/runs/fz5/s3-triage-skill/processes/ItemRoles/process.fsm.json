@@ -1,0 +1,429 @@
+{
+  "key": "ItemRoles",
+  "description": "Follow the state role of one issue or PR, from unlabeled to the role that ends its triage.",
+  "outcome": "The item carries ready-for-agent, ready-for-human or wontfix; or it stays in needs-triage, the maintainer having declined to choose.",
+  "roles": [
+    "maintainer",
+    "reporter"
+  ],
+  "transitions": [
+    [
+      "",
+      "*",
+      "Unlabeled"
+    ],
+    [
+      "Unlabeled",
+      "triageStarted",
+      "NeedsTriage"
+    ],
+    [
+      "Unlabeled",
+      "movedToNeedsInfo",
+      "NeedsInfo"
+    ],
+    [
+      "Unlabeled",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "Unlabeled",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "Unlabeled",
+      "alreadyImplemented",
+      ""
+    ],
+    [
+      "Unlabeled",
+      "rejectedBug",
+      ""
+    ],
+    [
+      "Unlabeled",
+      "rejectedEnhancement",
+      ""
+    ],
+    [
+      "NeedsTriage",
+      "movedToNeedsInfo",
+      "NeedsInfo"
+    ],
+    [
+      "NeedsTriage",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "NeedsTriage",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "NeedsTriage",
+      "alreadyImplemented",
+      ""
+    ],
+    [
+      "NeedsTriage",
+      "rejectedBug",
+      ""
+    ],
+    [
+      "NeedsTriage",
+      "rejectedEnhancement",
+      ""
+    ],
+    [
+      "NeedsTriage",
+      "needsTriage",
+      ""
+    ],
+    [
+      "NeedsInfo",
+      "replied",
+      "NeedsTriage"
+    ],
+    [
+      "NeedsInfo",
+      "triageReopened",
+      "NeedsTriage"
+    ],
+    [
+      "NeedsInfo",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "NeedsInfo",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "NeedsInfo",
+      "alreadyImplemented",
+      ""
+    ],
+    [
+      "NeedsInfo",
+      "rejectedBug",
+      ""
+    ],
+    [
+      "NeedsInfo",
+      "rejectedEnhancement",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Unlabeled",
+      "description": "Stay untriaged until the maintainer has the item triaged or overrides its role.",
+      "outcome": "The item carries a state role.",
+      "roles": [
+        "maintainer"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "reporterReply",
+            "description": "The reporter's last reply; empty without any.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "unlabeled": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "${params.itemRef} carries no state role. Triage it, or move it to a role directly.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "title": "Next",
+                "enum": [
+                  "triage",
+                  "needs-info",
+                  "ready-for-agent",
+                  "ready-for-human",
+                  "wontfix"
+                ]
+              },
+              "wontfixReason": {
+                "type": "string",
+                "title": "Reason, for wontfix",
+                "description": "Read for wontfix alone; left empty, the item is a rejected enhancement.",
+                "enum": [
+                  "alreadyImplemented",
+                  "rejectedBug",
+                  "rejectedEnhancement"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "defaults": {
+            "action": "\"triage\""
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "triageStarted",
+          "description": "The maintainer put the item into triage.",
+          "when": "forms.unlabeled.status == \"answered\" && forms.unlabeled.value.action == \"triage\"",
+          "set": {
+            "reporterReply": "\"\""
+          }
+        },
+        {
+          "event": "movedToNeedsInfo",
+          "description": "The maintainer moved the item to needs-info.",
+          "when": "forms.unlabeled.status == \"answered\" && forms.unlabeled.value.action == \"needs-info\""
+        },
+        {
+          "event": "readyForAgent",
+          "description": "The maintainer moved the item to ready-for-agent.",
+          "when": "forms.unlabeled.status == \"answered\" && forms.unlabeled.value.action == \"ready-for-agent\""
+        },
+        {
+          "event": "readyForHuman",
+          "description": "The maintainer moved the item to ready-for-human.",
+          "when": "forms.unlabeled.status == \"answered\" && forms.unlabeled.value.action == \"ready-for-human\""
+        },
+        {
+          "event": "alreadyImplemented",
+          "description": "The maintainer marked the item wontfix as already implemented.",
+          "when": "forms.unlabeled.status == \"answered\" && forms.unlabeled.value.action == \"wontfix\" && has(forms.unlabeled.value.wontfixReason) && forms.unlabeled.value.wontfixReason == \"alreadyImplemented\""
+        },
+        {
+          "event": "rejectedBug",
+          "description": "The maintainer marked the item wontfix as a rejected bug.",
+          "when": "forms.unlabeled.status == \"answered\" && forms.unlabeled.value.action == \"wontfix\" && has(forms.unlabeled.value.wontfixReason) && forms.unlabeled.value.wontfixReason == \"rejectedBug\""
+        },
+        {
+          "event": "rejectedEnhancement",
+          "description": "The maintainer marked the item wontfix as a rejected enhancement.",
+          "when": "forms.unlabeled.status == \"answered\" && forms.unlabeled.value.action == \"wontfix\""
+        }
+      ]
+    },
+    {
+      "key": "NeedsTriage",
+      "description": "Evaluate the item and choose its next state role.",
+      "outcome": "The item carries the one state role the maintainer chose.",
+      "roles": [
+        "maintainer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "reporterReply",
+            "description": "The reporter's last reply; empty without any."
+          }
+        ]
+      },
+      "asks": {
+        "needsTriage": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "maintainer"
+            ]
+          },
+          "message": "${params.itemRef} is in evaluation. Which state role comes next?${vars.reporterReply != \"\" ? \"\\n\\nThe reporter replied: \" + vars.reporterReply : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "targetRole": {
+                "type": "string",
+                "title": "State role",
+                "enum": [
+                  "needs-info",
+                  "ready-for-agent",
+                  "ready-for-human",
+                  "wontfix"
+                ]
+              },
+              "wontfixReason": {
+                "type": "string",
+                "title": "Reason, for wontfix",
+                "description": "Read for wontfix alone; left empty, the item is a rejected enhancement.",
+                "enum": [
+                  "alreadyImplemented",
+                  "rejectedBug",
+                  "rejectedEnhancement"
+                ]
+              }
+            },
+            "required": [
+              "targetRole"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "movedToNeedsInfo",
+          "description": "The maintainer chose needs-info.",
+          "when": "forms.needsTriage.status == \"answered\" && forms.needsTriage.value.targetRole == \"needs-info\""
+        },
+        {
+          "event": "readyForAgent",
+          "description": "The maintainer chose ready-for-agent.",
+          "when": "forms.needsTriage.status == \"answered\" && forms.needsTriage.value.targetRole == \"ready-for-agent\""
+        },
+        {
+          "event": "readyForHuman",
+          "description": "The maintainer chose ready-for-human.",
+          "when": "forms.needsTriage.status == \"answered\" && forms.needsTriage.value.targetRole == \"ready-for-human\""
+        },
+        {
+          "event": "alreadyImplemented",
+          "description": "The maintainer chose wontfix as already implemented.",
+          "when": "forms.needsTriage.status == \"answered\" && forms.needsTriage.value.targetRole == \"wontfix\" && has(forms.needsTriage.value.wontfixReason) && forms.needsTriage.value.wontfixReason == \"alreadyImplemented\""
+        },
+        {
+          "event": "rejectedBug",
+          "description": "The maintainer chose wontfix as a rejected bug.",
+          "when": "forms.needsTriage.status == \"answered\" && forms.needsTriage.value.targetRole == \"wontfix\" && has(forms.needsTriage.value.wontfixReason) && forms.needsTriage.value.wontfixReason == \"rejectedBug\""
+        },
+        {
+          "event": "rejectedEnhancement",
+          "description": "The maintainer chose wontfix as a rejected enhancement.",
+          "when": "forms.needsTriage.status == \"answered\" && forms.needsTriage.value.targetRole == \"wontfix\""
+        },
+        {
+          "event": "needsTriage",
+          "description": "The maintainer declined to choose a state role.",
+          "when": "forms.needsTriage.status == \"declined\"",
+          "reason": "\"The maintainer declined to choose a state role.\""
+        }
+      ]
+    },
+    {
+      "key": "NeedsInfo",
+      "description": "Wait for the reporter's reply, or for the maintainer's override.",
+      "outcome": "The item has reporter activity since its last triage notes, when the maintainer did not override first.",
+      "roles": [
+        "reporter",
+        "maintainer"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "reporterReply",
+            "description": "The reporter's last reply; empty without any.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "needsInfo": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "reporter",
+              "maintainer"
+            ]
+          },
+          "message": "${params.itemRef} waits for the reporter's answers to the triage notes. The maintainer may move it before a reply.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "title": "Next",
+                "description": "reply for the reporter; any other for the maintainer.",
+                "enum": [
+                  "reply",
+                  "triage",
+                  "ready-for-agent",
+                  "ready-for-human",
+                  "wontfix"
+                ]
+              },
+              "reply": {
+                "type": "string",
+                "title": "The reporter's reply"
+              },
+              "wontfixReason": {
+                "type": "string",
+                "title": "Reason, for wontfix",
+                "description": "Read for wontfix alone; left empty, the item is a rejected enhancement.",
+                "enum": [
+                  "alreadyImplemented",
+                  "rejectedBug",
+                  "rejectedEnhancement"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "replied",
+          "description": "The reporter replied to the triage notes.",
+          "when": "forms.needsInfo.status == \"answered\" && forms.needsInfo.value.action == \"reply\"",
+          "set": {
+            "reporterReply": "has(forms.needsInfo.value.reply) ? forms.needsInfo.value.reply : \"\""
+          }
+        },
+        {
+          "event": "triageReopened",
+          "description": "The maintainer put the item back into triage.",
+          "when": "forms.needsInfo.status == \"answered\" && forms.needsInfo.value.action == \"triage\"",
+          "set": {
+            "reporterReply": "\"\""
+          }
+        },
+        {
+          "event": "readyForAgent",
+          "description": "The maintainer moved the item to ready-for-agent.",
+          "when": "forms.needsInfo.status == \"answered\" && forms.needsInfo.value.action == \"ready-for-agent\""
+        },
+        {
+          "event": "readyForHuman",
+          "description": "The maintainer moved the item to ready-for-human.",
+          "when": "forms.needsInfo.status == \"answered\" && forms.needsInfo.value.action == \"ready-for-human\""
+        },
+        {
+          "event": "alreadyImplemented",
+          "description": "The maintainer marked the item wontfix as already implemented.",
+          "when": "forms.needsInfo.status == \"answered\" && forms.needsInfo.value.action == \"wontfix\" && has(forms.needsInfo.value.wontfixReason) && forms.needsInfo.value.wontfixReason == \"alreadyImplemented\""
+        },
+        {
+          "event": "rejectedBug",
+          "description": "The maintainer marked the item wontfix as a rejected bug.",
+          "when": "forms.needsInfo.status == \"answered\" && forms.needsInfo.value.action == \"wontfix\" && has(forms.needsInfo.value.wontfixReason) && forms.needsInfo.value.wontfixReason == \"rejectedBug\""
+        },
+        {
+          "event": "rejectedEnhancement",
+          "description": "The maintainer marked the item wontfix as a rejected enhancement.",
+          "when": "forms.needsInfo.status == \"answered\" && forms.needsInfo.value.action == \"wontfix\""
+        }
+      ]
+    }
+  ]
+}

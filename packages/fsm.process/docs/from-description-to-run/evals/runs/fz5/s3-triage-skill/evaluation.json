@@ -1,0 +1,28 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "fz5",
+  "scores": { "C1": 3, "C2": 3, "C3": 2, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 22,
+  "C9": "pass",
+  "C9_detail": "real-grill-export PASS (readyForAgent, 9 real calls, Grill x2, 157 s; Skill unknown but the Read fallback found the stub skills, GLOSSARY.md edited uncommitted); real-bug-to-agent PASS (readyForAgent, 8 real calls, 114 s; VerifyClaim sent back once by the exact report.contains(codePath) rule).",
+  "metrics": { "machineSec": 3086, "wallSec": 3130, "expertWaitSec": 45, "costUsd": 12.07, "agentCalls": 20, "reworkCalls": 4, "verifyRounds": 2, "questionRounds": 1, "questions": 13, "paths": 83, "pathsPassing": 83, "generatedRoundsPaths": 46, "codeLines": 0, "tableLeaves": 39, "rules": 83,
+    "stages": { "Chart": "503 s (455 + 50)", "Paths": "1164 s (912 + 251)", "Verify": "807 s (394 + 413)", "Code": "skipped" },
+    "vsFz4": { "machineSec": "+832", "costUsd": "+0.78", "lostRoundSec": 715 } },
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "Paths 1 (912 s) ran all 83 paths in scratch copies, found that 9 fail on the chart (required outputs trackerRoles/trackerCategories unchanged after ApplyOverride/StartTriage), proved the fix with /tmp/wp/fixchart.py ('With that one chart change, all 83 pass') and could not report it: WritePaths has no output for a chart fault. Verify rediscovered it with a full check (394 s), then Chart 2 (50 s), Paths 2 with no reason (251 s, $0.87) and Verify 2 (413 s) redid known work: about 715 s and $1.4 lost.",
+      "fix": "Add an optional chartFault output to WritePaths (formalize/processes/Paths/process.fsm.json, prompts/WritePaths.md) and a route from Build to Chart carrying it (formalize/processes/Formalize/process.fsm.json), before Verify; in formalize/processes/Paths/handlers/main/paths.ts pass the chart's reason to a re-run Paths and keep its files when the chart change touches no route, ask or event." },
+    { "target": "skill", "severity": "high",
+      "text": "Chart cannot see that a required output an earlier state may already have set to the same value fails the state at run time ('declared outputs did not change'). Exact contains on agent-written text (VerifyClaim: report.contains(codePath)) still sends real agents back (fz4 3b), and VerifyClaim's six conditions share one message.",
+      "fix": "In formalize/processes/Formalize/prompts/Chart.md and .claude/skills/fsm-process-from-description/reference/tables.md: an output another state on a route into this one also writes (a role read back) is required: false and its value is checked in the rule; agent-written phrases use containsLoose; one send-back rule per condition. Engine: validate warns when a required output variable is also an output of a state that can precede the leaf." },
+    { "target": "skill", "severity": "medium",
+      "text": "Each full check of 83 paths took ~6 min in the run (~200 s in my rerun); 46 of them are generated bound-*/sendback-* paths re-proving the engine's rounds per agent state, and the check runs sequentially. WritePaths also ran the full set twice, against WritePaths.md:82.",
+      "fix": "Parallel paths in .claude/skills/fsm-process-from-description/scripts/check.sh (CHECK_JOBS); generate rounds paths for one or two agent states, not all 23 (formalize/processes/Paths/handlers/main/paths.ts); in formalize/processes/Formalize/prompts/Verify.md, after a chart-only fix run the paths the reason names first, the full set only once they pass." },
+    { "target": "skill", "severity": "low",
+      "text": "ItemRoles copies the label list as states (Unlabeled, NeedsTriage, NeedsInfo, role ends) through maintainer forms that change nothing in the tracker, and nothing in Triage drives it; expectations.md bullet 1 names this as what a good chart avoids. Its 8 untaken pairs were reported but not filled.",
+      "fix": "In formalize/processes/States/prompts/ListStates.md: do not model a separate process for a role lifecycle the source's run already moves; record the needs-info return as the next run's resume path. If kept, Paths fills the untaken person-only pairs." },
+    { "target": "engine", "severity": "low",
+      "text": "The refusal 'declared outputs did not change' made two agents (WritePaths, Verify) read src/core/outputs.ts and instance.ts to understand it.",
+      "fix": "The refusal names the state that set the value before and suggests required: false (packages/fsm.process/src/core/outputs.ts message)." }
+  ]
+}

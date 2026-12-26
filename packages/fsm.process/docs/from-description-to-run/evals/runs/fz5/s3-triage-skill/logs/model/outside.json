@@ -1,0 +1,129 @@
+{
+  "systems": [
+    {
+      "name": "issue tracker",
+      "from": ["I3"],
+      "actions": [
+        { "name": "list issues and external PRs with labels, author, dates and comments", "writes": false, "how": "agent with gh on the repository parameter (owner/name, default: the current checkout's remote); another tracker named by the config wins and is reached as the config says" },
+        { "name": "resolve a bare number to an issue or PR", "writes": false, "how": "agent with gh, following the tracker config" },
+        { "name": "read one issue or PR: body, comments (with prior triage notes and reporter replies), labels, author, dates, PR diff", "writes": false, "how": "agent with gh" },
+        { "name": "set the needs-triage label when triage of a picked unlabeled item starts, without a comment", "writes": true, "step": "I51", "how": "agent sets the mapped label with gh before the evaluation; not done in a quick override" },
+        { "name": "move a needs-info item whose reporter has replied back to needs-triage", "writes": true, "step": "I100", "how": "agent replaces the mapped state label with gh, then resumes from the triage notes" },
+        { "name": "resolve conflicting state labels as the maintainer directs", "writes": true, "step": "I27", "how": "agent asks first, then removes the other state labels with gh; in a quick override this is part of the confirmed plan (I93)" },
+        { "name": "post the agent brief and set the category and ready-for-agent labels", "writes": true, "step": "I73", "how": "agent posts the drafted comment file after it was checked (disclaimer first), then sets the mapped labels, removing other state labels" },
+        { "name": "post the human brief and set the category and ready-for-human labels", "writes": true, "step": "I76", "how": "agent posts the checked draft (disclaimer first), then sets the mapped labels, removing other state labels" },
+        { "name": "post triage notes and set the category and needs-info labels", "writes": true, "step": "I78", "how": "agent posts the checked draft (disclaimer first), then sets the mapped labels, removing other state labels" },
+        { "name": "comment where the existing implementation lives", "writes": true, "step": "I82", "how": "agent posts the checked draft (disclaimer first)" },
+        { "name": "set the category and wontfix labels and close as already implemented", "writes": true, "step": "I80", "how": "agent sets the mapped labels and closes with gh, after the comment is posted" },
+        { "name": "post the polite explanation, set the bug and wontfix labels and close", "writes": true, "step": "I85", "how": "agent posts the checked draft (disclaimer first), then labels and closes" },
+        { "name": "post the comment on a rejected enhancement, set the enhancement and wontfix labels and close", "writes": true, "step": "I87", "how": "agent posts the checked draft (disclaimer first): it links the out-of-scope entry if that was pushed; if the maintainer declined the push, it gives the reason and names the file path; then labels and closes" },
+        { "name": "set the category and needs-triage labels, with an optional progress comment", "writes": true, "step": "I89", "how": "agent sets the mapped labels; any comment is a checked draft with the disclaimer first" },
+        { "name": "apply the maintainer's override: role labels, that role's usual comment, and close", "writes": true, "step": "I93", "how": "agent applies only what the maintainer confirmed (the maintainer may drop or change the comment), removing other state labels; any comment is a checked draft with the disclaimer first" }
+      ],
+      "capabilities": [
+        "GitHub with gh by default; the tracker config may name another tracker",
+        "label strings may differ from the canonical role names: read the mapping before the first write",
+        "external pull requests may or may not be a request surface (tracker config)",
+        "who counts as an external PR author is defined by the tracker config",
+        "a bare number resolves to an issue or PR as the tracker config says"
+      ],
+      "fake": "a script standing in for gh, answering in gh's format from a folder of issue and PR files (labels, authors, dates, comments, diffs) and logging each call; writes change only that folder"
+    },
+    {
+      "name": "issue-tracker config and label mapping",
+      "from": ["I6"],
+      "actions": [
+        { "name": "read the tracker and how to reach it, whether external PRs are in scope, who is external, how numbers resolve, and the label mapping", "writes": false, "how": "agent reads the project's config files named by a parameter" }
+      ],
+      "capabilities": [
+        "PR request surface on or off",
+        "the label mapping is a table from the seven canonical roles to the tracker's label strings",
+        "the mapping may be missing: the run then tells the user to run /setup-matt-pocock-skills and stops, writing nothing"
+      ],
+      "fake": "a folder of config files with the tracker settings and the role-to-label table, with variants: PRs in scope, PRs out of scope, mapping missing"
+    },
+    {
+      "name": "AGENT-BRIEF.md",
+      "from": ["I11"],
+      "actions": [
+        { "name": "read how to write a durable agent brief", "writes": false, "how": "agent reads the file from the triage skill's folder before drafting a brief" }
+      ],
+      "capabilities": [
+        "sets how the agent brief is written; the human brief has the same structure",
+        "may be absent: the brief then has category, summary, current behaviour, desired behaviour, key interfaces, testable acceptance criteria and out of scope, describing behaviour and interfaces rather than file paths and line numbers"
+      ],
+      "fake": "a stand-in file with that minimum structure in the fixtures folder, and a variant without it"
+    },
+    {
+      "name": "OUT-OF-SCOPE.md",
+      "from": ["I12"],
+      "actions": [
+        { "name": "read how the out-of-scope knowledge base works", "writes": false, "how": "agent reads the file from the triage skill's folder before searching or writing the knowledge base" }
+      ],
+      "capabilities": [
+        "describes how the knowledge base works",
+        "may be absent: then one markdown file per rejected concept with the decision, the reason and links to the requests, adding to an existing file for the same concept"
+      ],
+      "fake": "a stand-in file with that minimum in the fixtures folder, and a variant without it"
+    },
+    {
+      "name": ".out-of-scope/ knowledge base",
+      "from": ["I13"],
+      "actions": [
+        { "name": "read entries resembling the request", "writes": false, "how": "agent reads .out-of-scope/*.md in the repository checkout" },
+        { "name": "record a rejected enhancement", "writes": true, "step": "I87", "how": "agent writes the checked entry, a new file or an addition to the concept's file, into the working copy before the comment is posted" },
+        { "name": "commit and push the entry so the reporter can open the link", "writes": true, "step": "I87", "how": "agent asks the maintainer to approve, then commits only that file and pushes it with git to the default branch unless the maintainer names another; never pushes without approval" },
+        { "name": "record and, with approval, push the entry when an override rejects an enhancement", "writes": true, "step": "I93", "how": "as in a full triage: agent writes the entry and asks before committing and pushing it" }
+      ],
+      "capabilities": [
+        "holds rejected enhancement requests only, never already built ones",
+        "may be absent or empty: then no prior rejection",
+        "a link works for the reporter only after the entry is pushed"
+      ],
+      "fake": "a git repository with a .out-of-scope/ folder of markdown files and a bare repository as its origin, so a test sees what was or was not pushed"
+    },
+    {
+      "name": "codebase",
+      "from": ["I55"],
+      "actions": [
+        { "name": "search for an existing implementation and summarise the relevant code", "writes": false, "how": "agent searches the repository checkout named by a parameter" },
+        { "name": "reproduce a bug from the reporter's steps", "writes": false, "how": "agent runs commands in a throwaway copy of the repository" },
+        { "name": "check out a PR and run the relevant tests or commands", "writes": false, "how": "agent with gh and git in a throwaway copy, leaving the maintainer's checkout unchanged; this runs the contributor's code" }
+      ],
+      "capabilities": ["tests or commands may or may not be runnable: verification then reports insufficient detail or failure"],
+      "fake": "a plain git repository with a small runnable test, and a branch per fake PR"
+    },
+    {
+      "name": "domain glossary and ADRs",
+      "from": ["I56"],
+      "actions": [
+        { "name": "read the glossary and the ADRs for the area", "writes": false, "how": "agent reads GLOSSARY.md and the ADR files in the repository checkout" },
+        { "name": "record sharpened terms and decisions", "writes": true, "step": "I71", "how": "agent edits GLOSSARY.md and the ADR files as decisions land, leaves them uncommitted and tells the maintainer" }
+      ],
+      "capabilities": ["the glossary and ADRs may not exist yet", "changes stay in the working copy: no commit or push"],
+      "fake": "GLOSSARY.md and an ADR folder inside the fake git repository"
+    },
+    {
+      "name": "setup-matt-pocock-skills command",
+      "from": ["I31"],
+      "actions": [
+        { "name": "name the command to the user when the label mapping is missing", "writes": false, "how": "the run does not call it; it writes the message for the user and stops" }
+      ],
+      "capabilities": ["run by the user, outside this run"],
+      "fake": "none needed: a test checks the message and that nothing was written to the tracker"
+    },
+    {
+      "name": "grilling and domain-modeling skills",
+      "from": ["I69"],
+      "actions": [
+        { "name": "load the grilling and domain-modeling instructions", "writes": false, "how": "agent step calls its Skill tool for each; the file edits they lead to belong to the domain glossary and ADRs" }
+      ],
+      "capabilities": [
+        "assumed available",
+        "if missing: the agent says so to the maintainer and asks rounds of questions itself, with a recommended answer where possible, checking terms against the glossary"
+      ],
+      "fake": "stub skill files with short instructions in the fixtures folder, and a variant without them"
+    }
+  ],
+  "questions": []
+}

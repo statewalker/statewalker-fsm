@@ -1,0 +1,51 @@
+diff --git a/bin/shelf.mjs b/bin/shelf.mjs
+index 3798698..d701112 100644
+--- a/bin/shelf.mjs
++++ b/bin/shelf.mjs
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env node
+-import { listing } from "../src/listing.mjs";
++import { jsonListing, listing } from "../src/listing.mjs";
+ import { add, load, remove, save, search, sortBooks } from "../src/shelf.mjs";
+ 
+ const file = process.env.SHELF_FILE ?? "shelf.json";
+@@ -13,7 +13,8 @@ if (command === "add") {
+ else if (command === "search") console.log(listing(search(books, args.join(" "))));
+ else if (command === "list") {
+   const at = args.indexOf("--sort");
+-  console.log(listing(sortBooks(books, at < 0 ? "title" : args[at + 1])));
++  const sorted = sortBooks(books, at < 0 ? "title" : args[at + 1]);
++  console.log(args.includes("--json") ? jsonListing(sorted) : listing(sorted));
+ } else {
+   console.error("usage: shelf add|list|search|remove");
+   process.exitCode = 2;
+diff --git a/src/listing.mjs b/src/listing.mjs
+index e17bc12..271b160 100644
+--- a/src/listing.mjs
++++ b/src/listing.mjs
+@@ -3,3 +3,6 @@ export function listing(books) {
+   const width = books.map((b) => b.title.length).reduce((a, b) => Math.max(a, b));
+   return books.map((b) => `${b.title.padEnd(width)}  ${b.year}  ${b.isbn}`).join("\n");
+ }
++
++// The same books for programs: a JSON list.
++export const jsonListing = (books) => JSON.stringify(books, null, 2);
+diff --git a/test/shelf.test.mjs b/test/shelf.test.mjs
+index 8db809d..560626c 100644
+--- a/test/shelf.test.mjs
++++ b/test/shelf.test.mjs
+@@ -1,6 +1,6 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+-import { listing } from "../src/listing.mjs";
++import { jsonListing, listing } from "../src/listing.mjs";
+ import { add, remove, search, sortBooks } from "../src/shelf.mjs";
+ 
+ const emma = { isbn: "9780141439587", title: "Emma", year: 1815 };
+@@ -23,3 +23,6 @@ test("sorts by title or by year", () => {
+ test("lists one book per line", () => {
+   assert.equal(listing([dune]), "Dune  1965  9780441172719");
+ });
++test("lists books as JSON", () => {
++  assert.deepEqual(JSON.parse(jsonListing([dune])), [dune]);
++});
