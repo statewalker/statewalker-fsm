@@ -1,0 +1,128 @@
+{
+  "key": "ReportSection",
+  "description": "Write one section of the report, from its bullet points to an accepted text.",
+  "outcome": "The run's shared data holds the accepted text in sections/<id>.md and the reviewer's remaining notes in notes/<id>.json.",
+  "roles": ["writer", "reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "title", "description": "The report's title." },
+      { "name": "subject", "description": "The report's subject." },
+      { "name": "audience", "description": "Who the report is for." },
+      { "name": "heading", "description": "The section's heading." },
+      { "name": "question", "description": "The question the section answers." },
+      { "name": "points", "description": "The bullet points the section must cover." },
+      { "name": "changes", "description": "What the requester wants changed in the section; empty on its first writing." },
+      { "name": "previous", "description": "The section's text the requester read; empty on its first writing." }
+    ]
+  },
+  "cells": {
+    "files": [{ "path": "section.md", "description": "The section's text in Markdown, without its heading." }],
+    "variables": [
+      { "name": "verdict", "description": "The reviewer's verdict on the current draft: accept or fix." },
+      { "name": "notes", "description": "What the reviewer asks to fix, one sentence each." },
+      { "name": "remaining", "description": "The reviewer's notes left when the section was accepted." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Draft", "revise", "Draft"],
+    ["Draft", "checkFailed", ""],
+    ["Draft", "failed", ""],
+    ["Review", "accepted", "Publish"],
+    ["Review", "acceptedAsIs", "Publish"],
+    ["Review", "fix", "Draft"],
+    ["Review", "revise", "Review"],
+    ["Review", "checkFailed", ""],
+    ["Review", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Draft the section from its bullet points for the audience, or revise it as the reviewer's notes or the requester's changes ask.",
+      "outcome": "section.md holds the section's text, without its heading.",
+      "roles": ["writer"],
+      "inputs": {
+        "files": [{ "path": "section.md", "required": false, "description": "The previous draft, on a revision." }],
+        "variables": [
+          { "name": "notes", "required": false, "description": "What the reviewer asks to fix in the previous draft." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section's text in Markdown, without its heading." }]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The writer's draft passed the check.",
+          "when": "trim(files[\"section.md\"]) != \"\" && !trim(files[\"section.md\"]).startsWith(\"#\")",
+          "message": "section.md must hold the section's text, and must not start with a heading: the report adds the section's heading.",
+          "set": { "verdict": "null" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Review",
+      "description": "Check the draft against the section's bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict says whether the draft is accepted; notes lists what to fix; once accepted, remaining holds the notes left after maxFixRounds rounds of fixes, empty when the reviewer accepted it.",
+      "roles": ["reviewer"],
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The draft to check." }]
+      },
+      "agent": { "tools": ["read_data", "Read"] },
+      "outputs": {
+        "variables": [
+          { "name": "verdict", "description": "accept, or fix when something must change.", "schema": { "type": "string", "enum": ["accept", "fix"] } },
+          { "name": "notes", "description": "What to fix, one sentence each; an empty list with accept.", "schema": { "type": "array", "items": { "type": "string" } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "accepted",
+          "description": "The reviewer accepted the section.",
+          "when": "outputs.verdict == \"accept\"",
+          "message": "Return verdict accept, or verdict fix with at least one note saying what to fix.",
+          "set": { "remaining": "[]" }
+        },
+        {
+          "event": "acceptedAsIs",
+          "description": "The check found the rounds of fixes used up.",
+          "when": "outputs.verdict == \"fix\" && size(outputs.notes) > 0 && (has(vars.fixRounds) ? int(vars.fixRounds) : 0) >= params.maxFixRounds",
+          "set": { "remaining": "outputs.notes" }
+        },
+        {
+          "event": "fix",
+          "description": "The reviewer listed what to fix.",
+          "when": "outputs.verdict == \"fix\" && size(outputs.notes) > 0",
+          "reason": "\"The reviewer asks to fix: \" + join(outputs.notes, \" \")",
+          "set": { "fixRounds": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) + 1" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the accepted section, with the reviewer's remaining notes beside it.",
+      "outcome": "sections/<id>.md holds the section's text and notes/<id>.json the remaining notes, both in the run's shared data.",
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The accepted text." }],
+        "variables": [{ "name": "remaining", "description": "The reviewer's remaining notes." }]
+      },
+      "write": [
+        { "path": "\"sections/\" + params.id + \".md\"", "content": "trim(files[\"section.md\"]) + \"\\n\"", "shared": true },
+        { "path": "\"notes/\" + params.id + \".json\"", "content": "join([vars.remaining], \"\")", "shared": true }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The handler published the section with its notes.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
