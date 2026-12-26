@@ -1,0 +1,6 @@
+Fetch `reference` and read it whole. Only read: change nothing where it lives.
+
+1. Tell what it is. A path is a spec file (a relative one starts at `codebase`). An issue number, or the URL of an issue of `trackerProject`, is an existing issue: read it with the operations of `trackerDoc` when it is given, else with the tracker's own command-line tool, naming the project in every command (`gh issue view <number> -R <trackerProject> --comments`). Any other URL is a page.
+2. Write `source.md`: a line naming the reference, `## Body` with its full body, word for word, and `## Comments` with every comment, its author and its text. Write "None." under `## Comments` when there are none. Do not summarise. Push headings inside the body down a level so that these two stay the only ones at theirs.
+3. Return the variable `sourceIssue`: the issue's id as the tracker writes it (`#12`, `LIN-12`), or an empty string for a file or a page.
+4. Return `event`: `fetched`. When nothing can be read at the reference (no such file, issue or page), do not guess another one: write `source-not-found.md` for the user, with the reference exactly as they gave it and why it could not be read, leave `source.md` unwritten and return `sourceNotFound`.

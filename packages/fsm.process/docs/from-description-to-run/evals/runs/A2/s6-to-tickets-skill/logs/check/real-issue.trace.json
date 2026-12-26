@@ -1,0 +1,350 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckReference"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "Fetch"
+   ],
+   "event": "referenced",
+   "from": [
+    "ToTickets",
+    "CheckReference"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "fetched",
+   "from": [
+    "ToTickets",
+    "Fetch"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "unexplored",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Breakdown",
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "RouteTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "issueTracker",
+   "from": [
+    "ToTickets",
+    "RouteTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "CheckReference": 1,
+  "Fetch": 1,
+  "CheckExplored": 1,
+  "Explore": 1,
+  "Breakdown": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "RouteTracker": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "codebase.md": "# Codebase: what issue #1 (export expenses to CSV) touches\n\nRepository `ledger`: plain ES modules, with no dependencies in `package.json`. One commit: \"The ledger: entries, their API and their screens\".\n\n## Current state\n\n### Schema / store (`src/store.js`)\n- An entry is `{ id, date, label, cents }`. There is **no tag** field.\n- `createStore()` keeps entries in an in-memory array; there is no persistence.\n- `add({ date, label, cents })` throws unless `date` and `label` are present and `cents` is a whole number. It builds the entry from those three fields only, so any other field sent (such as a tag) is dropped. `id` is the entry count plus 1.\n- `date` is a string whose format is not checked.\n- `all()` returns a copy sorted by date, newest first. There is no filtering.\n\n### API (`src/api.js`)\n- `createApi(store)` returns `handle({ method, path, body })`, which returns `{ status, body }`.\n- `GET /entries` → 200 with `store.all()`. `POST /entries` → `store.add(body)`, 201, or 400 with `{ error }`. Anything else → 404.\n- Paths are matched exactly and there is no query parameter handling, so a `?tag=…` path would get a 404.\n- Responses carry no headers or content type, and no route returns text or a file.\n- The repository has no HTTP server or other entry point: `handle` is called directly (by the tests).\n\n### UI (`src/ui.js`)\n- Screens are functions that return HTML text.\n- `ledgerScreen(entries)` (the list screen) renders `<li>date label: 12.50 €</li>` per entry, then the total. It has no tag, no filter control and no export link or button.\n- `entryForm()` posts to `/entries` with inputs `date`, `label` and `cents` (`type=\"number\"`, so the person types cents). It has no tag input.\n- Values are interpolated into the HTML without escaping.\n- Cents become euros with `(cents / 100).toFixed(2)`, written inline twice in `ledgerScreen` (each followed by ` €`).\n\n### CSV / export\n- Nothing exists: no CSV writing, no escaping of separators, quotes or newlines, no download route.\n\n### Tests and checks (`test/ledger.test.js`)\n- Run with `node --test` (also `npm test`). Both existing tests pass on Node v22.24.0 (run as `node --test`).\n- Test 1 goes end to end: POST an entry through `createApi(createStore())`, GET the list, render `ledgerScreen`, match `Train: 12.50 €`.\n- Test 2: a POST with fractional cents is refused with 400.\n- `entryForm` has no test. No linter, type check or CI configuration is in the repository.\n\n## Glossary\n\nFrom `CONTEXT.md`:\n- **Entry**: one expense in the ledger, with its date, its label and its amount. Not \"record\" or \"row\".\n- **Ledger**: the list of a person's entries, newest first.\n- **Cents**: the whole number an amount is stored as.\n\n\"Tag\" is not in the glossary. The issue says \"expense\" and \"list screen\"; the project's terms are **Entry** and the ledger screen (`ledgerScreen`).\n\n## ADRs\n\n- **`docs/adr/0001-amounts-in-cents.md`: Amounts are stored in cents** (Accepted). An amount is a whole number of cents in the store and in the API. It becomes euros only where a person reads it: a screen **or a file they download**. So the CSV export converts to euros when it produces the file; the store and the JSON entries keep cents.\n\n## Prefactoring\n\n- **Extract the cents-to-euros formatting** from `ledgerScreen` (`src/ui.js`, two inline copies, on the entry line and the total) into one function returning the number with two decimals and no `€`. The CSV export needs the same conversion (two decimals always, per the issue's comments), so it could reuse it in place of a third copy.\n- No mechanical change spreads widely. Adding a tag to an entry touches `store.add` (one production call site, `src/api.js`, which passes the whole body through), `ledgerScreen` if the tag is to be shown, and `entryForm`. The tests create entries through POST in two places in `test/ledger.test.js`; an optional tag leaves both valid.\n",
+  "source.md": "Reference: #1 (acme/ledger) — Export expenses to CSV\nhttps://github.com/acme/ledger/issues/1\n\n## Body\n\n### Problem\n\nPeople keep their expenses in the ledger and retype them into a spreadsheet at the end of the month.\n\n### Solution\n\nAn export to CSV from the list screen: every expense, or only those carrying one tag.\n\n### Decisions\n\n- Tags do not exist yet. An expense can get one tag when it is entered.\n- One line per expense: date, label, tag, amount.\n- The amount leaves the ledger the way people read it, in euros.\n\n### Out of scope\n\nEditing the tag of an expense already entered; other file formats.\n\n## Comments\n\n- **lee**: The separator should be a semicolon: our accountant's spreadsheet reads the comma as the decimal mark.\n- **dana**: Agreed: semicolons between fields and two decimals in the amount, always.\n",
+  "fixtures/.server/gh.mjs": "// A stand-in for the gh CLI on one repository: issues, labels, blocking links and sub-issues.\n// State in state.json beside this file; each successful write and refused call is one line of log.jsonl.\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst file = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(file, \"utf8\"));\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(entry)}\\n`);\nconst save = (entry) => {\n  writeFileSync(file, `${JSON.stringify(state, null, 2)}\\n`);\n  log(entry);\n};\nconst fail = (text, code = 1) => {\n  process.stderr.write(`${text}\\n`);\n  process.exit(code);\n};\n\nconst argv = process.argv.slice(2);\nconst SHORT = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", q: \"jq\", X: \"method\", f: \"raw-field\", H: \"header\", c: \"comments\", L: \"limit\", s: \"state\" };\nconst BOOL = new Set([\"comments\", \"help\", \"paginate\", \"yes\", \"web\", \"include\", \"silent\"]);\nconst isApi = argv[0] === \"api\";\nconst pos = [];\nconst opts = {};\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  let name;\n  let value;\n  if (/^--[a-z]/.test(a)) {\n    const eq = a.indexOf(\"=\");\n    name = a.slice(2, eq < 0 ? undefined : eq);\n    if (eq >= 0) value = a.slice(eq + 1);\n  } else if (/^-[A-Za-z]/.test(a)) {\n    name = isApi && a[1] === \"F\" ? \"field\" : (SHORT[a[1]] ?? a[1]);\n    if (a.length > 2) value = a.slice(2);\n  } else {\n    pos.push(a);\n    continue;\n  }\n  if (value === undefined) value = BOOL.has(name) ? \"true\" : argv[++i];\n  opts[name] = [...(opts[name] ?? []), value ?? \"\"];\n}\nconst opt = (name) => opts[name]?.at(-1);\nconst list = (name) => (opts[name] ?? []).flatMap((v) => v.split(\",\")).map((v) => v.trim()).filter(Boolean);\nconst readInput = (path) => (path === \"-\" ? readFileSync(0, \"utf8\") : existsSync(path) ? readFileSync(path, \"utf8\") : fail(`open ${path}: no such file or directory`));\n\nconst url = (n) => `https://github.com/${state.repo}/issues/${n}`;\nconst find = (ref) => {\n  const n = Number(/(\\d+)$/.exec(String(ref ?? \"\"))?.[1]);\n  return state.issues.find((i) => i.number === n) ?? fail(`GraphQL: Could not resolve to an issue or pull request with the number of ${ref}. (repository.issue)`);\n};\nconst rest = (i) => ({ id: i.id, number: i.number, title: i.title, state: i.state.toLowerCase(), html_url: url(i.number), body: i.body, user: { login: i.author }, labels: i.labels.map((name) => ({ name })), comments: i.comments.length });\nconst FIELDS = {\n  id: (i) => `I_${i.id}`,\n  number: (i) => i.number,\n  title: (i) => i.title,\n  state: (i) => i.state,\n  url: (i) => url(i.number),\n  body: (i) => i.body,\n  author: (i) => ({ login: i.author }),\n  labels: (i) => i.labels.map((name) => ({ name })),\n  comments: (i) => i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),\n};\n// The part of jq the documents use: .a.b, .[], .[].a, .a[].b\nconst jq = (value, expr) => {\n  let values = [value];\n  for (const m of expr.trim().matchAll(/\\.?\\[\\]|\\.([A-Za-z_]\\w*)|\\.$|([^\\s])/g)) {\n    if (m[2]) fail(`failed to parse jq expression: ${expr}`);\n    if (m[0].endsWith(\"[]\")) values = values.flatMap((v) => v ?? []);\n    else if (m[1]) values = values.map((v) => v?.[m[1]]);\n  }\n  return values.map((v) => (typeof v === \"string\" ? v : JSON.stringify(v ?? null))).join(\"\\n\");\n};\nconst print = (value) => console.log(opt(\"jq\") ? jq(value, opt(\"jq\")) : JSON.stringify(value));\nconst pick = (i) => Object.fromEntries(opt(\"json\").split(\",\").map((k) => [k, (FIELDS[k] ?? (() => fail(`Unknown JSON field: \"${k}\"`)))(i)]));\nconst needRepo = () => {\n  const r = opt(\"repo\")?.replace(/^https:\\/\\/github\\.com\\//, \"\");\n  if (!r) fail(\"failed to determine base repo: no git remotes found; use -R <owner/repo>\");\n  if (r !== state.repo) fail(`GraphQL: Could not resolve to a Repository with the name '${r}'. (repository)`);\n};\nconst checkLabels = (labels) => {\n  for (const l of labels) if (!state.labels.includes(l)) fail(`could not add label: '${l}' not found`);\n};\n\nfunction api() {\n  const path = (pos[1] ?? \"\").replace(/^\\//, \"\").replace(/\\?.*$/, \"\");\n  const fields = Object.fromEntries([...(opts.field ?? []), ...(opts[\"raw-field\"] ?? [])].map((f) => [f.slice(0, f.indexOf(\"=\")), f.slice(f.indexOf(\"=\") + 1)]));\n  if (opt(\"input\")) Object.assign(fields, JSON.parse(readInput(opt(\"input\"))));\n  const method = (opt(\"method\") ?? (Object.keys(fields).length ? \"POST\" : \"GET\")).toUpperCase();\n  const m = /^repos\\/([^/]+\\/[^/]+)\\/issues(?:\\/(\\d+)(?:\\/(comments|parent|sub_issues|dependencies\\/blocked_by))?)?$/.exec(path);\n  if (!m || m[1] !== state.repo) return fail(\"gh: Not Found (HTTP 404)\");\n  if (!m[2]) return method === \"GET\" ? print(state.issues.map(rest)) : fail(\"gh: use gh issue create (HTTP 400)\");\n  const issue = find(m[2]);\n  const byId = (id) => state.issues.find((i) => i.id === Number(id)) ?? fail(\"gh: The provided issue id does not exist (HTTP 422)\");\n  if (!m[3]) {\n    if (method === \"GET\") return print(rest(issue));\n    if (fields.state) issue.state = String(fields.state).toUpperCase();\n    if (fields.title) issue.title = fields.title;\n    if (fields.body) issue.body = fields.body;\n    save({ op: fields.state === \"closed\" ? \"close\" : \"edit\", issue: issue.number });\n    return print(rest(issue));\n  }\n  if (m[3] === \"comments\") return print(issue.comments.map((c) => ({ user: { login: c.author }, body: c.body })));\n  if (m[3] === \"parent\") {\n    const parent = state.issues.find((i) => i.subIssues.includes(issue.number));\n    return parent ? print(rest(parent)) : fail(\"gh: Not Found (HTTP 404)\");\n  }\n  if (m[3] === \"sub_issues\") {\n    if (method === \"GET\") return print(issue.subIssues.map((n) => rest(find(n))));\n    const child = byId(fields.sub_issue_id);\n    if (state.issues.some((i) => i.subIssues.includes(child.number))) return fail(\"gh: Issue may not contain duplicate sub-issues and Sub issue may only have one parent (HTTP 422)\");\n    issue.subIssues.push(child.number);\n    save({ op: \"sub-issue\", issue: child.number, parent: issue.number });\n    return print(rest(issue));\n  }\n  if (method === \"GET\") return print(issue.blockedBy.map((n) => rest(find(n))));\n  const blocker = byId(fields.issue_id);\n  if (issue.blockedBy.includes(blocker.number)) return fail(\"gh: Target issue has already been taken (HTTP 422)\");\n  issue.blockedBy.push(blocker.number);\n  save({ op: \"blocked-by\", issue: issue.number, by: blocker.number });\n  return print(rest(issue));\n}\n\nfunction issue() {\n  const verb = pos[1];\n  if (opt(\"help\")) return console.log(\"Work with GitHub issues.\\n\\nUSAGE\\n  gh issue <create|list|view|edit|comment|close> [flags]\");\n  needRepo();\n  if (verb === \"list\") {\n    const label = list(\"label\");\n    const found = state.issues.filter((i) => (opt(\"state\") === \"all\" || i.state === (opt(\"state\") ?? \"open\").toUpperCase()) && label.every((l) => i.labels.includes(l)));\n    if (opt(\"json\")) return print(found.map(pick));\n    return found.reverse().forEach((i) => console.log([i.number, i.state, i.title, i.labels.join(\", \")].join(\"\\t\")));\n  }\n  if (verb === \"create\") {\n    const title = opt(\"title\") ?? fail(\"must provide `--title` and `--body` (or `--fill`) when not running interactively\");\n    const body = opt(\"body\") ?? (opt(\"body-file\") ? readInput(opt(\"body-file\")) : fail(\"must provide `--title` and `--body` (or `--fill`) when not running interactively\"));\n    const labels = list(\"label\");\n    checkLabels(labels);\n    const number = Math.max(...state.issues.map((i) => i.number)) + 1;\n    state.issues.push({ number, id: 900000 + number, title, state: \"OPEN\", author: \"ledger-bot\", labels, body, comments: [], blockedBy: [], subIssues: [] });\n    save({ op: \"create\", issue: number, title, labels, body });\n    return console.log(url(number));\n  }\n  const i = find(pos[2]);\n  if (verb === \"view\") {\n    if (opt(\"json\")) return print(pick(i));\n    if (opt(\"comments\")) return i.comments.forEach((c) => console.log(`author:\\t${c.author}\\nassociation:\\tmember\\nedited:\\tfalse\\nstatus:\\tnone\\n--\\n${c.body}\\n--`));\n    return console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nauthor:\\t${i.author}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nassignees:\\t\\nprojects:\\t\\nmilestone:\\t\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  }\n  if (verb === \"edit\") {\n    checkLabels(list(\"add-label\"));\n    if (opt(\"title\")) i.title = opt(\"title\");\n    if (opt(\"body\") ?? opt(\"body-file\")) i.body = opt(\"body\") ?? readInput(opt(\"body-file\"));\n    i.labels = [...new Set([...i.labels, ...list(\"add-label\")])].filter((l) => !list(\"remove-label\").includes(l));\n    save({ op: \"edit\", issue: i.number });\n    return console.log(url(i.number));\n  }\n  if (verb === \"comment\") {\n    i.comments.push({ author: \"ledger-bot\", body: opt(\"body\") ?? readInput(opt(\"body-file\")) });\n    save({ op: \"comment\", issue: i.number });\n    return console.log(`${url(i.number)}#issuecomment-${i.comments.length}`);\n  }\n  if (verb === \"close\") {\n    i.state = \"CLOSED\";\n    save({ op: \"close\", issue: i.number });\n    return console.log(`✓ Closed issue #${i.number} (${i.title})`);\n  }\n  return fail(`unknown command \"${verb}\" for \"gh issue\"`);\n}\n\nif (isApi) api();\nelse if (argv[0] === \"issue\") issue();\nelse if (argv[0] === \"label\" && pos[1] === \"list\") {\n  needRepo();\n  if (opt(\"json\")) print(state.labels.map((name) => ({ name })));\n  else state.labels.forEach((l) => console.log(`${l}\\t\\t#ededed`));\n} else if (argv[0] === \"repo\" && pos[1] === \"view\") {\n  if (pos[2] && pos[2] !== state.repo) fail(`GraphQL: Could not resolve to a Repository with the name '${pos[2]}'. (repository)`);\n  console.log(opt(\"json\") ? JSON.stringify({ nameWithOwner: state.repo }) : `name:\\t${state.repo}\\ndescription:\\tAn expense ledger`);\n} else if (argv[0] === \"auth\") console.log(\"github.com\\n  ✓ Logged in to github.com account ledger-bot\");\nelse if (argv[0] === \"--version\" || argv[0] === \"version\") console.log(\"gh version 2.83.0 (2025-11-04)\");\nelse {\n  log({ op: \"refused\", argv });\n  fail(`unknown command \"${argv[0] ?? \"\"}\" for \"gh\"`);\n}\n",
+  "fixtures/.server/log.jsonl": "{\"op\":\"create\",\"issue\":2,\"title\":\"Give the cents-to-euros conversion one home\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#1\\n\\n## What to build\\n\\nThe ledger screen reads exactly as before, but the conversion of cents to euros with two decimals lives in one shared function that the export can reuse. Amounts stay in cents in the store and the API, as ADR 0001 requires.\\n\\n## Acceptance criteria\\n\\n- [ ] One function turns a whole number of cents into euros with always two decimals and no currency sign, so 1250 gives 12.50 and 5 gives 0.05.\\n- [ ] The entry lines and the total on the ledger screen both use that function, and no inline copy of the conversion remains.\\n- [ ] The ledger screen's output is unchanged.\\n- [ ] The function can be used from outside the ledger screen.\\n- [ ] Run the test suite: the existing ledger screen test passes unchanged, and a new test calls the conversion directly.\\n\"}\n{\"op\":\"create\",\"issue\":3,\"title\":\"Tag an entry when it is entered\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#1\\n\\n## What to build\\n\\nA person entering an expense can give it one tag, and sees that tag beside the entry in the ledger. The tag is optional, and it cannot be changed once the entry is made (out of scope).\\n\\n## Acceptance criteria\\n\\n- [ ] The entry form has an optional field for one tag.\\n- [ ] An entry posted with a tag is stored with it, and the list of entries returns it.\\n- [ ] An entry posted without a tag, or with a blank one, is accepted and has no tag.\\n- [ ] A tag that is not a single text value is refused with a 400 and an error message.\\n- [ ] The ledger screen shows the tag of each entry that has one, and entries without a tag look as they did before.\\n- [ ] A tag containing HTML special characters appears on the ledger screen as it was typed.\\n- [ ] The glossary defines \\\"Tag\\\".\\n- [ ] An end-to-end test posts one entry with the tag \\\"travel\\\" and one without, lists the entries and renders the ledger screen: the first shows its tag, the second reads as it does today.\\n\"}\n{\"op\":\"create\",\"issue\":4,\"title\":\"Export the whole ledger to CSV\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#1\\n\\n## What to build\\n\\nFrom the ledger screen, a person downloads every entry as a CSV file that opens in the accountant's spreadsheet, one line per entry, with amounts in euros. It does not wait for tags: each line already has its tag field, left empty here, and the ticket that exports one tag fills it, so the columns never move. To confirm at review: the issue settles the semicolon and the two decimals but not the decimal mark; this ticket uses a comma (12,50), because the comments say the accountant's spreadsheet reads the comma as the decimal mark.\\n\\n## Acceptance criteria\\n\\n- [ ] The ledger screen offers an export of all entries.\\n- [ ] The export is returned as a CSV file to download, not as JSON.\\n- [ ] The file has one line per entry, in the ledger's order (newest first), and no header line, since the issue asks for none.\\n- [ ] Each line holds four fields separated by semicolons: date, label, tag and amount, in that order.\\n- [ ] The tag field is empty on every line, and nothing in this ticket needs entries to have tags.\\n- [ ] The amount is in euros with always two decimals, a comma as the decimal mark and no currency sign, so 1250 cents gives 12,50.\\n- [ ] A date or label containing a semicolon, a double quote or a line break is quoted so that it reads back as one unchanged field.\\n- [ ] Exporting an empty ledger gives an empty file, not an error.\\n- [ ] The JSON list of entries still gives amounts in cents.\\n- [ ] An end-to-end test posts several entries without tags, follows the export link found on the ledger screen through the API, and compares the returned CSV text with the expected lines; the same text saved to a file opens in a spreadsheet with four columns, the tag column empty.\\n\"}\n{\"op\":\"create\",\"issue\":5,\"title\":\"Export only the entries carrying one tag\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#1\\n\\n## What to build\\n\\nFrom the ledger screen, a person picks one tag and downloads a CSV file holding only the entries that carry it, in the same format as the full export. From this ticket on, both exports write each entry's tag in the tag field.\\n\\n## Acceptance criteria\\n\\n- [ ] The ledger screen lets the person choose one of the tags in use, each offered once, and export its entries.\\n- [ ] The file holds every entry carrying the chosen tag and no other, untagged entries included among those left out.\\n- [ ] Only the whole tag matches, so exporting \\\"travel\\\" leaves out entries tagged \\\"travel-abroad\\\".\\n- [ ] In both exports the tag field holds the entry's tag, and stays empty for an entry without one, so every line keeps four fields.\\n- [ ] A tag containing a semicolon, a double quote or a line break is quoted so that it reads back as one unchanged field.\\n- [ ] The lines have the same fields, separator, amount format and order as the full export.\\n- [ ] A tag containing spaces, accents or characters special in a URL can be chosen and exported.\\n- [ ] Asking for a tag that no entry carries gives an empty file, not an error.\\n- [ ] The export of all entries remains available and, apart from the tag field now being filled, unchanged.\\n- [ ] An end-to-end test posts entries with two different tags and one without, exports one tag from the choice offered on the ledger screen, and checks that only the lines of that tag come back; it then exports every entry and checks that each line shows its entry's tag, or an empty field.\\n\"}\n{\"op\":\"blocked-by\",\"issue\":4,\"by\":2}\n{\"op\":\"blocked-by\",\"issue\":5,\"by\":3}\n{\"op\":\"blocked-by\",\"issue\":5,\"by\":4}\n{\"op\":\"sub-issue\",\"issue\":2,\"parent\":1}\n{\"op\":\"sub-issue\",\"issue\":3,\"parent\":1}\n{\"op\":\"sub-issue\",\"issue\":4,\"parent\":1}\n{\"op\":\"sub-issue\",\"issue\":5,\"parent\":1}\n",
+  "fixtures/.server/state.json": "{\n  \"repo\": \"acme/ledger\",\n  \"labels\": [\n    \"enhancement\",\n    \"bug\",\n    \"needs-triage\",\n    \"ready-for-agent\"\n  ],\n  \"issues\": [\n    {\n      \"number\": 1,\n      \"id\": 900001,\n      \"title\": \"Export expenses to CSV\",\n      \"state\": \"OPEN\",\n      \"author\": \"dana\",\n      \"labels\": [\n        \"enhancement\"\n      ],\n      \"body\": \"## Problem\\n\\nPeople keep their expenses in the ledger and retype them into a spreadsheet at the end of the month.\\n\\n## Solution\\n\\nAn export to CSV from the list screen: every expense, or only those carrying one tag.\\n\\n## Decisions\\n\\n- Tags do not exist yet. An expense can get one tag when it is entered.\\n- One line per expense: date, label, tag, amount.\\n- The amount leaves the ledger the way people read it, in euros.\\n\\n## Out of scope\\n\\nEditing the tag of an expense already entered; other file formats.\",\n      \"comments\": [\n        {\n          \"author\": \"lee\",\n          \"body\": \"The separator should be a semicolon: our accountant's spreadsheet reads the comma as the decimal mark.\"\n        },\n        {\n          \"author\": \"dana\",\n          \"body\": \"Agreed: semicolons between fields and two decimals in the amount, always.\"\n        }\n      ],\n      \"blockedBy\": [],\n      \"subIssues\": [\n        2,\n        3,\n        4,\n        5\n      ]\n    },\n    {\n      \"number\": 2,\n      \"id\": 900002,\n      \"title\": \"Give the cents-to-euros conversion one home\",\n      \"state\": \"OPEN\",\n      \"author\": \"ledger-bot\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nThe ledger screen reads exactly as before, but the conversion of cents to euros with two decimals lives in one shared function that the export can reuse. Amounts stay in cents in the store and the API, as ADR 0001 requires.\\n\\n## Acceptance criteria\\n\\n- [ ] One function turns a whole number of cents into euros with always two decimals and no currency sign, so 1250 gives 12.50 and 5 gives 0.05.\\n- [ ] The entry lines and the total on the ledger screen both use that function, and no inline copy of the conversion remains.\\n- [ ] The ledger screen's output is unchanged.\\n- [ ] The function can be used from outside the ledger screen.\\n- [ ] Run the test suite: the existing ledger screen test passes unchanged, and a new test calls the conversion directly.\\n\",\n      \"comments\": [],\n      \"blockedBy\": [],\n      \"subIssues\": []\n    },\n    {\n      \"number\": 3,\n      \"id\": 900003,\n      \"title\": \"Tag an entry when it is entered\",\n      \"state\": \"OPEN\",\n      \"author\": \"ledger-bot\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nA person entering an expense can give it one tag, and sees that tag beside the entry in the ledger. The tag is optional, and it cannot be changed once the entry is made (out of scope).\\n\\n## Acceptance criteria\\n\\n- [ ] The entry form has an optional field for one tag.\\n- [ ] An entry posted with a tag is stored with it, and the list of entries returns it.\\n- [ ] An entry posted without a tag, or with a blank one, is accepted and has no tag.\\n- [ ] A tag that is not a single text value is refused with a 400 and an error message.\\n- [ ] The ledger screen shows the tag of each entry that has one, and entries without a tag look as they did before.\\n- [ ] A tag containing HTML special characters appears on the ledger screen as it was typed.\\n- [ ] The glossary defines \\\"Tag\\\".\\n- [ ] An end-to-end test posts one entry with the tag \\\"travel\\\" and one without, lists the entries and renders the ledger screen: the first shows its tag, the second reads as it does today.\\n\",\n      \"comments\": [],\n      \"blockedBy\": [],\n      \"subIssues\": []\n    },\n    {\n      \"number\": 4,\n      \"id\": 900004,\n      \"title\": \"Export the whole ledger to CSV\",\n      \"state\": \"OPEN\",\n      \"author\": \"ledger-bot\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nFrom the ledger screen, a person downloads every entry as a CSV file that opens in the accountant's spreadsheet, one line per entry, with amounts in euros. It does not wait for tags: each line already has its tag field, left empty here, and the ticket that exports one tag fills it, so the columns never move. To confirm at review: the issue settles the semicolon and the two decimals but not the decimal mark; this ticket uses a comma (12,50), because the comments say the accountant's spreadsheet reads the comma as the decimal mark.\\n\\n## Acceptance criteria\\n\\n- [ ] The ledger screen offers an export of all entries.\\n- [ ] The export is returned as a CSV file to download, not as JSON.\\n- [ ] The file has one line per entry, in the ledger's order (newest first), and no header line, since the issue asks for none.\\n- [ ] Each line holds four fields separated by semicolons: date, label, tag and amount, in that order.\\n- [ ] The tag field is empty on every line, and nothing in this ticket needs entries to have tags.\\n- [ ] The amount is in euros with always two decimals, a comma as the decimal mark and no currency sign, so 1250 cents gives 12,50.\\n- [ ] A date or label containing a semicolon, a double quote or a line break is quoted so that it reads back as one unchanged field.\\n- [ ] Exporting an empty ledger gives an empty file, not an error.\\n- [ ] The JSON list of entries still gives amounts in cents.\\n- [ ] An end-to-end test posts several entries without tags, follows the export link found on the ledger screen through the API, and compares the returned CSV text with the expected lines; the same text saved to a file opens in a spreadsheet with four columns, the tag column empty.\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        2\n      ],\n      \"subIssues\": []\n    },\n    {\n      \"number\": 5,\n      \"id\": 900005,\n      \"title\": \"Export only the entries carrying one tag\",\n      \"state\": \"OPEN\",\n      \"author\": \"ledger-bot\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nFrom the ledger screen, a person picks one tag and downloads a CSV file holding only the entries that carry it, in the same format as the full export. From this ticket on, both exports write each entry's tag in the tag field.\\n\\n## Acceptance criteria\\n\\n- [ ] The ledger screen lets the person choose one of the tags in use, each offered once, and export its entries.\\n- [ ] The file holds every entry carrying the chosen tag and no other, untagged entries included among those left out.\\n- [ ] Only the whole tag matches, so exporting \\\"travel\\\" leaves out entries tagged \\\"travel-abroad\\\".\\n- [ ] In both exports the tag field holds the entry's tag, and stays empty for an entry without one, so every line keeps four fields.\\n- [ ] A tag containing a semicolon, a double quote or a line break is quoted so that it reads back as one unchanged field.\\n- [ ] The lines have the same fields, separator, amount format and order as the full export.\\n- [ ] A tag containing spaces, accents or characters special in a URL can be chosen and exported.\\n- [ ] Asking for a tag that no entry carries gives an empty file, not an error.\\n- [ ] The export of all entries remains available and, apart from the tag field now being filled, unchanged.\\n- [ ] An end-to-end test posts entries with two different tags and one without, exports one tag from the choice offered on the ledger screen, and checks that only the lines of that tag come back; it then exports every entry and checks that each line shows its entry's tag, or an empty field.\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        3,\n        4\n      ],\n      \"subIssues\": []\n    }\n  ]\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repo/CONTEXT.md": "# Ledger: domain glossary\n\n- **Entry**: one expense in the ledger, with its date, its label and its amount. Not \"record\" or \"row\".\n- **Ledger**: the list of a person's entries, newest first.\n- **Cents**: the whole number an amount is stored as.\n\nDecisions are in `docs/adr/`. Checks: `node --test`.\n",
+  "fixtures/repo/docs/adr/0001-amounts-in-cents.md": "# 1. Amounts are stored in cents\n\nAccepted.\n\nAn amount is a whole number of cents in the store and in the API. It becomes euros only where a person reads it: a screen or a file they download.\n",
+  "fixtures/repo/docs/agents/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live in the GitHub repository `acme/ledger`. Use the `gh` CLI and name the repository in every command.\n\n- **Read an issue**: `gh issue view <number> -R acme/ledger`, and its comments with `gh issue view <number> -R acme/ledger --comments`.\n- **List issues**: `gh issue list -R acme/ledger --state all`.\n- **Create an issue**: `gh issue create -R acme/ledger --title \"…\" --body-file <file> --label <label>`. It prints the new issue's URL.\n- **Read an issue's REST id** (not its number): `gh api repos/acme/ledger/issues/<number> --jq .id`.\n- **Block an issue by another** (native): `gh api repos/acme/ledger/issues/<number>/dependencies/blocked_by -X POST -F issue_id=<REST id of the blocker>`. The same path without `-X POST` lists its blockers.\n- **Make an issue a sub-issue**: `gh api repos/acme/ledger/issues/<parent number>/sub_issues -X POST -F sub_issue_id=<REST id of the child>`. The same path without `-X POST` lists the sub-issues.\n\nTriage labels: `needs-triage`, `ready-for-agent`.\n",
+  "fixtures/repo/package.json": "{\n  \"name\": \"ledger\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+  "fixtures/repo/src/api.js": "// The routes: GET /entries lists the ledger, POST /entries adds an entry.\nexport function createApi(store) {\n  return function handle({ method, path, body }) {\n    if (method === \"GET\" && path === \"/entries\") return { status: 200, body: store.all() };\n    if (method === \"POST\" && path === \"/entries\") {\n      try {\n        return { status: 201, body: store.add(body) };\n      } catch (error) {\n        return { status: 400, body: { error: error.message } };\n      }\n    }\n    return { status: 404, body: { error: \"not found\" } };\n  };\n}\n",
+  "fixtures/repo/src/store.js": "// The schema: an entry is { id, date, label, cents }.\nexport function createStore() {\n  const entries = [];\n  return {\n    add({ date, label, cents }) {\n      if (!date || !label || !Number.isInteger(cents)) throw new Error(\"an entry needs a date, a label and whole cents\");\n      const entry = { id: entries.length + 1, date, label, cents };\n      entries.push(entry);\n      return entry;\n    },\n    all: () => [...entries].sort((a, b) => b.date.localeCompare(a.date)),\n  };\n}\n",
+  "fixtures/repo/src/ui.js": "// The screens, as HTML text: the ledger and the form that adds an entry.\nexport function ledgerScreen(entries) {\n  const rows = entries.map((e) => `<li>${e.date} ${e.label}: ${(e.cents / 100).toFixed(2)} €</li>`);\n  const total = entries.reduce((sum, e) => sum + e.cents, 0);\n  return `<ul>${rows.join(\"\")}</ul><p>Total: ${(total / 100).toFixed(2)} €</p>`;\n}\n\nexport function entryForm() {\n  return `<form action=\"/entries\" method=\"post\"><input name=\"date\" type=\"date\"><input name=\"label\"><input name=\"cents\" type=\"number\"><button>Add</button></form>`;\n}\n",
+  "fixtures/repo/test/ledger.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { createApi } from \"../src/api.js\";\nimport { createStore } from \"../src/store.js\";\nimport { ledgerScreen } from \"../src/ui.js\";\n\ntest(\"an entry added through the API shows on the ledger screen in euros\", () => {\n  const handle = createApi(createStore());\n  assert.equal(handle({ method: \"POST\", path: \"/entries\", body: { date: \"2026-03-02\", label: \"Train\", cents: 1250 } }).status, 201);\n  const { body } = handle({ method: \"GET\", path: \"/entries\" });\n  assert.match(ledgerScreen(body), /Train: 12\\.50 €/);\n});\n\ntest(\"an entry without whole cents is refused\", () => {\n  const handle = createApi(createStore());\n  assert.equal(handle({ method: \"POST\", path: \"/entries\", body: { date: \"2026-03-02\", label: \"Train\", cents: 12.5 } }).status, 400);\n});\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes repo/ a git repository of its own; no origin: the process only reads it.\nset -e\ncd repo\ngit init -q -b main .\ngit add -A\nGIT_AUTHOR_DATE=\"2026-03-01T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-03-01T09:00:00Z\" \\\n  git -c user.name=ledger -c user.email=ledger@example.com -c commit.gpgsign=false commit -q -m \"The ledger: entries, their API and their screens\"\n"
+ },
+ "vars": {
+  "request": "Break issue 1 into tickets.",
+  "reference": "1",
+  "codebase": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A2/s6-to-tickets-skill/.home/real-issue/world/repo",
+  "tracker": "github",
+  "readyLabel": "ready-for-agent",
+  "trackerProject": "acme/ledger",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A2/s6-to-tickets-skill/.home/real-issue/world/repo/docs/agents/issue-tracker.md",
+  "nativeBlocking": true,
+  "alreadyExplored": false,
+  "applyReadyLabel": true,
+  "event": "published",
+  "sourceIssue": "#1",
+  "feature": "CSV expense export",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Give the cents-to-euros conversion one home",
+    "kind": "prefactor",
+    "refactor": "",
+    "delivers": "The ledger screen reads exactly as before, but the conversion of cents to euros with two decimals lives in one shared function that the export can reuse. Amounts stay in cents in the store and the API, as ADR 0001 requires.",
+    "layers": [
+     "UI",
+     "tests"
+    ],
+    "demo": "Run the test suite: the existing ledger screen test passes unchanged, and a new test calls the conversion directly.",
+    "criteria": [
+     "One function turns a whole number of cents into euros with always two decimals and no currency sign, so 1250 gives 12.50 and 5 gives 0.05.",
+     "The entry lines and the total on the ledger screen both use that function, and no inline copy of the conversion remains.",
+     "The ledger screen's output is unchanged.",
+     "The function can be used from outside the ledger screen."
+    ],
+    "blockedBy": [],
+    "snippet": ""
+   },
+   {
+    "number": 2,
+    "title": "Tag an entry when it is entered",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "A person entering an expense can give it one tag, and sees that tag beside the entry in the ledger. The tag is optional, and it cannot be changed once the entry is made (out of scope).",
+    "layers": [
+     "store",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "demo": "An end-to-end test posts one entry with the tag \"travel\" and one without, lists the entries and renders the ledger screen: the first shows its tag, the second reads as it does today.",
+    "criteria": [
+     "The entry form has an optional field for one tag.",
+     "An entry posted with a tag is stored with it, and the list of entries returns it.",
+     "An entry posted without a tag, or with a blank one, is accepted and has no tag.",
+     "A tag that is not a single text value is refused with a 400 and an error message.",
+     "The ledger screen shows the tag of each entry that has one, and entries without a tag look as they did before.",
+     "A tag containing HTML special characters appears on the ledger screen as it was typed.",
+     "The glossary defines \"Tag\"."
+    ],
+    "blockedBy": [],
+    "snippet": ""
+   },
+   {
+    "number": 3,
+    "title": "Export the whole ledger to CSV",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "From the ledger screen, a person downloads every entry as a CSV file that opens in the accountant's spreadsheet, one line per entry, with amounts in euros. It does not wait for tags: each line already has its tag field, left empty here, and the ticket that exports one tag fills it, so the columns never move. To confirm at review: the issue settles the semicolon and the two decimals but not the decimal mark; this ticket uses a comma (12,50), because the comments say the accountant's spreadsheet reads the comma as the decimal mark.",
+    "layers": [
+     "store",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "demo": "An end-to-end test posts several entries without tags, follows the export link found on the ledger screen through the API, and compares the returned CSV text with the expected lines; the same text saved to a file opens in a spreadsheet with four columns, the tag column empty.",
+    "criteria": [
+     "The ledger screen offers an export of all entries.",
+     "The export is returned as a CSV file to download, not as JSON.",
+     "The file has one line per entry, in the ledger's order (newest first), and no header line, since the issue asks for none.",
+     "Each line holds four fields separated by semicolons: date, label, tag and amount, in that order.",
+     "The tag field is empty on every line, and nothing in this ticket needs entries to have tags.",
+     "The amount is in euros with always two decimals, a comma as the decimal mark and no currency sign, so 1250 cents gives 12,50.",
+     "A date or label containing a semicolon, a double quote or a line break is quoted so that it reads back as one unchanged field.",
+     "Exporting an empty ledger gives an empty file, not an error.",
+     "The JSON list of entries still gives amounts in cents."
+    ],
+    "blockedBy": [
+     1
+    ],
+    "snippet": ""
+   },
+   {
+    "number": 4,
+    "title": "Export only the entries carrying one tag",
+    "kind": "slice",
+    "refactor": "",
+    "delivers": "From the ledger screen, a person picks one tag and downloads a CSV file holding only the entries that carry it, in the same format as the full export. From this ticket on, both exports write each entry's tag in the tag field.",
+    "layers": [
+     "store",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "demo": "An end-to-end test posts entries with two different tags and one without, exports one tag from the choice offered on the ledger screen, and checks that only the lines of that tag come back; it then exports every entry and checks that each line shows its entry's tag, or an empty field.",
+    "criteria": [
+     "The ledger screen lets the person choose one of the tags in use, each offered once, and export its entries.",
+     "The file holds every entry carrying the chosen tag and no other, untagged entries included among those left out.",
+     "Only the whole tag matches, so exporting \"travel\" leaves out entries tagged \"travel-abroad\".",
+     "In both exports the tag field holds the entry's tag, and stays empty for an entry without one, so every line keeps four fields.",
+     "A tag containing a semicolon, a double quote or a line break is quoted so that it reads back as one unchanged field.",
+     "The lines have the same fields, separator, amount format and order as the full export.",
+     "A tag containing spaces, accents or characters special in a URL can be chosen and exported.",
+     "Asking for a tag that no entry carries gives an empty file, not an error.",
+     "The export of all entries remains available and, apart from the tag field now being filled, unchanged."
+    ],
+    "blockedBy": [
+     2,
+     3
+    ],
+    "snippet": ""
+   }
+  ],
+  "feedback": "Granularity: right.\nBlocking edges: correct\nMerge or split: Exporting every entry and exporting only one tag must be separate tickets, and the export of every entry must not wait for tags.",
+  "issues": [
+   {
+    "number": 1,
+    "id": "#2",
+    "url": "https://github.com/acme/ledger/issues/2",
+    "blockedBy": [],
+    "linkedAs": "none",
+    "parent": "#1",
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 2,
+    "id": "#3",
+    "url": "https://github.com/acme/ledger/issues/3",
+    "blockedBy": [],
+    "linkedAs": "none",
+    "parent": "#1",
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 3,
+    "id": "#4",
+    "url": "https://github.com/acme/ledger/issues/4",
+    "blockedBy": [
+     "#2"
+    ],
+    "linkedAs": "native",
+    "parent": "#1",
+    "labels": [
+     "ready-for-agent"
+    ]
+   },
+   {
+    "number": 4,
+    "id": "#5",
+    "url": "https://github.com/acme/ledger/issues/5",
+    "blockedBy": [
+     "#3",
+     "#4"
+    ],
+    "linkedAs": "native",
+    "parent": "#1",
+    "labels": [
+     "ready-for-agent"
+    ]
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Proposed breakdown, 4 tickets:\n\n1. **Give the cents-to-euros conversion one home**\n   - Blocked by: None (can start immediately)\n   - What it delivers: The ledger screen reads exactly as before, but the conversion of cents to euros with two decimals lives in one shared function that the export can reuse. Amounts stay in cents in the store and the API, as ADR 0001 requires.\n2. **Tag an entry when it is entered**\n   - Blocked by: None (can start immediately)\n   - What it delivers: A person entering an expense can give it one tag, and sees that tag beside the entry in the ledger. The tag is optional, and it cannot be changed once the entry is made (out of scope).\n3. **Export the whole ledger to CSV**\n   - Blocked by: 1 (Give the cents-to-euros conversion one home), 2 (Tag an entry when it is entered)\n   - What it delivers: From the ledger screen, a person downloads every entry as a CSV file that opens in the accountant's spreadsheet, one line per entry, with amounts in euros. To confirm at review: the issue settles the semicolon and the two decimals but not the decimal mark; this ticket uses a comma (12,50), because the comments say the accountant's spreadsheet reads the comma as the decimal mark.\n4. **Export only the entries carrying one tag**\n   - Blocked by: 3 (Export the whole ledger to CSV)\n   - What it delivers: From the ledger screen, a person picks one tag and downloads a CSV file holding only the entries that carry it, in the same format as the full export.\n\nApprove it, or say what to change.",
+   "default": {
+    "granularity": "right"
+   }
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Proposed breakdown, 4 tickets:\n\n1. **Give the cents-to-euros conversion one home**\n   - Blocked by: None (can start immediately)\n   - What it delivers: The ledger screen reads exactly as before, but the conversion of cents to euros with two decimals lives in one shared function that the export can reuse. Amounts stay in cents in the store and the API, as ADR 0001 requires.\n2. **Tag an entry when it is entered**\n   - Blocked by: None (can start immediately)\n   - What it delivers: A person entering an expense can give it one tag, and sees that tag beside the entry in the ledger. The tag is optional, and it cannot be changed once the entry is made (out of scope).\n3. **Export the whole ledger to CSV**\n   - Blocked by: 1 (Give the cents-to-euros conversion one home)\n   - What it delivers: From the ledger screen, a person downloads every entry as a CSV file that opens in the accountant's spreadsheet, one line per entry, with amounts in euros. It does not wait for tags: each line already has its tag field, left empty here, and the ticket that exports one tag fills it, so the columns never move. To confirm at review: the issue settles the semicolon and the two decimals but not the decimal mark; this ticket uses a comma (12,50), because the comments say the accountant's spreadsheet reads the comma as the decimal mark.\n4. **Export only the entries carrying one tag**\n   - Blocked by: 2 (Tag an entry when it is entered), 3 (Export the whole ledger to CSV)\n   - What it delivers: From the ledger screen, a person picks one tag and downloads a CSV file holding only the entries that carry it, in the same format as the full export. From this ticket on, both exports write each entry's tag in the tag field.\n\nApprove it, or say what to change.",
+   "default": {
+    "granularity": "right"
+   }
+  }
+ ],
+ "errors": []
+}
