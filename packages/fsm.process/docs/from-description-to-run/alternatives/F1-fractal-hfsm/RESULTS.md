@@ -29,6 +29,7 @@ Machine: 4 CPUs, at most 2 formalizer runs and 3 `claude` processes at once, wit
 | F1i2 | after iteration 1's fixes | merged checker b0479f66 |
 | F1i2b | the same as F1i2, a second run of s3 (variance) | b0479f66 |
 | F1i3 | adds the merge-time tidy and a stricter Verify | the parent's 57d830c4, frozen copy (s1, s3, s5) |
+| F1i3r | s3 again on the final library (all of F1i3's fixes) | 57d830c4 |
 
 Every run is scored by a fresh evaluator sub-agent following `evals/evaluator-prompt.md`, plus F1's note (`harness/eval-prompt.sh`). The one exception is F1i1/s7, which failed before any library existed (self-scored 0).
 
@@ -215,6 +216,8 @@ For small sources, a single session (the skill, or B's hybrid) remains simpler a
 | F1i2/s3 | P3 stale prompt: validate fails, 3/37 states reached, `unverified` | a part renamed a state and its old prompt was kept | `tidyProcess` (F1i3) |
 | F1i2/s7 | P3 and P4 left, `unverified` | the same, plus a leaf with a prompt and no output | `tidyProcess` (P3) in F1i3; P4 open |
 | F1i2/s4 | C9 fail | generated paths set no `repository` | open (generator; an F1 fixture-params step) |
+| F1i3/s3 | P3 and P6 from stand-in modules final-check had kept from an earlier round; required root outputs failed every end | final-check copied modules back each round; `rootOutputs` keeps the plan's outputs required | final check removes the modules first; root outputs optional (F1i3r) |
+| F1i3r/s3 | C9 fail; 2 of 10 ends not generated; `unverified` | no fixture tracker or `request` param; the lifted `Apply` composite's agent tools were lost by `flattenD5`; gaps sent back only in round 0, which a validator error used up | `flattenD5` keeps the composite's agent block (committed after the run, not measured); the rest open |
 
 ## Files
 
