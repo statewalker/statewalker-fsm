@@ -68,6 +68,28 @@ export type RoundsSpec = {
   counter?: string;
 };
 
+/**
+ * A table leaf's declarative fan-out (event-tables.ts): on entry the engine spawns one child of
+ * `process` per item of `forEach`, under the key `key` gives, with the `parameters` given, but for
+ * the items `skipIf` holds for. Every value is a CEL expression; `item` and `index` name the
+ * current item. `into` names a variable that gets the keys of the visit's spawns.
+ */
+export type TableSpawn = {
+  forEach: string;
+  key: string;
+  process: string;
+  parameters?: Record<string, string>;
+  skipIf?: string;
+  into?: string;
+};
+
+/**
+ * A file a table leaf writes on entry (event-tables.ts): `path` and `content` are CEL string
+ * expressions, `when` a bool one. A declared output file of the instance's own data, or with
+ * `shared`, a file of the run's shared data.
+ */
+export type TableWrite = { path: string; content: string; when?: string; shared?: boolean };
+
 /** A sub-process a state may spawn, with the parameters it passes when they are fixed in the chart. */
 export type SpawnSpec = { process: string; parameters?: Record<string, unknown> };
 
@@ -90,6 +112,10 @@ export type ProcessState = {
   table?: EventRule[];
   /** An agent state's bounded send-back, beside its table. */
   rounds?: RoundsSpec;
+  /** A table leaf's fan-out, done by the engine on entry (no handler). */
+  spawn?: TableSpawn;
+  /** The files a table leaf writes on entry (no handler). */
+  write?: TableWrite[];
   /** The root's constants, which a table's expressions read as `constants`. */
   constants?: Record<string, unknown>;
 } & Record<string, unknown>;
