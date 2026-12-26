@@ -1,0 +1,945 @@
+{
+ "key": "Roles",
+ "roles": [
+  "caller",
+  "analyst",
+  "owner",
+  "designer",
+  "checker",
+  "reviewer"
+ ],
+ "description": "Turn a written process into a checked FSM process library with three role sessions: the Analyst models the source and asks the owner, the Designer writes and checks the library, the Reviewer judges it against the source and the check; then the Designer reports and the check is finished into RESULT.md.",
+ "outcome": "The work folder holds MAPPING.md, processes/, paths/ and RESULT.md; the run ends formalized when the Reviewer accepted the library, or unverified with RESULT.md naming why (rounds out, a hard fault, a stage that failed or ran out of time); nothing a stage wrote is lost.",
+ "agent": {
+  "tier": "normal",
+  "effort": "medium"
+ },
+ "inputs": {
+  "variables": [
+   {
+    "name": "source",
+    "description": "Host path of the source."
+   },
+   {
+    "name": "work",
+    "description": "Host folder the library is written into."
+   },
+   {
+    "name": "fsmCli",
+    "description": "The engine's CLI script."
+   },
+   {
+    "name": "skillDir",
+    "description": "The skill's folder."
+   },
+   {
+    "name": "cTools",
+    "description": "This alternative's tools/ folder."
+   }
+  ]
+ },
+ "cells": {
+  "files": [
+   {
+    "path": "model/analysis.md",
+    "description": "The Analyst's model of the source."
+   },
+   {
+    "path": "model/check.json",
+    "description": "The last check's report: {hard, advisory, summary}."
+   },
+   {
+    "path": "model/check.txt",
+    "description": "The last check's text."
+   }
+  ],
+  "variables": [
+   {
+    "name": "verdict",
+    "description": "accepted, roundsOut or broken: how the review ended."
+   },
+   {
+    "name": "contested",
+    "description": "The Designer's contested findings, with reasons."
+   }
+  ]
+ },
+ "transitions": [
+  [
+   "",
+   "*",
+   "Model"
+  ],
+  [
+   "Model",
+   "analysed",
+   "Design"
+  ],
+  [
+   "Model",
+   "settled",
+   "Design"
+  ],
+  [
+   "Model",
+   "unsettled",
+   "Design"
+  ],
+  [
+   "Model",
+   "failed",
+   "Design"
+  ],
+  [
+   "Model",
+   "timedOut",
+   "Design"
+  ],
+  [
+   "Design",
+   "designed",
+   "Check"
+  ],
+  [
+   "Design",
+   "revise",
+   "Design"
+  ],
+  [
+   "Check",
+   "revise",
+   "Check"
+  ],
+  [
+   "Review",
+   "revise",
+   "Review"
+  ],
+  [
+   "Report",
+   "revise",
+   "Report"
+  ],
+  [
+   "Publish",
+   "revise",
+   "Publish"
+  ],
+  [
+   "Design",
+   "undesigned",
+   "Check"
+  ],
+  [
+   "Design",
+   "failed",
+   "Check"
+  ],
+  [
+   "Design",
+   "timedOut",
+   "Check"
+  ],
+  [
+   "Check",
+   "broken",
+   "Design"
+  ],
+  [
+   "Check",
+   "brokenOut",
+   "Report"
+  ],
+  [
+   "Check",
+   "checked",
+   "Review"
+  ],
+  [
+   "Check",
+   "unchecked",
+   "Review"
+  ],
+  [
+   "Check",
+   "failed",
+   "Review"
+  ],
+  [
+   "Check",
+   "timedOut",
+   "Review"
+  ],
+  [
+   "Review",
+   "accepted",
+   "Report"
+  ],
+  [
+   "Review",
+   "toDesign",
+   "Design"
+  ],
+  [
+   "Review",
+   "toAnalysis",
+   "Model"
+  ],
+  [
+   "Review",
+   "roundsOut",
+   "Report"
+  ],
+  [
+   "Review",
+   "unreviewed",
+   "Report"
+  ],
+  [
+   "Review",
+   "failed",
+   "Report"
+  ],
+  [
+   "Review",
+   "timedOut",
+   "Report"
+  ],
+  [
+   "Report",
+   "reported",
+   "Publish"
+  ],
+  [
+   "Report",
+   "unreported",
+   "Publish"
+  ],
+  [
+   "Report",
+   "failed",
+   "Publish"
+  ],
+  [
+   "Report",
+   "timedOut",
+   "Publish"
+  ],
+  [
+   "Publish",
+   "formalized",
+   ""
+  ],
+  [
+   "Publish",
+   "unverified",
+   ""
+  ],
+  [
+   "Publish",
+   "unfinished",
+   ""
+  ],
+  [
+   "Publish",
+   "failed",
+   ""
+  ],
+  [
+   "Publish",
+   "timedOut",
+   ""
+  ]
+ ],
+ "states": [
+  {
+   "key": "Model",
+   "description": "Model the source and settle what it leaves open with the owner.",
+   "outcome": "model/analysis.md holds the model of the source, with the owner's answers (or the recommended ones) folded in when questions were asked.",
+   "cells": {
+    "files": [
+     {
+      "path": "model/questions.json",
+      "description": "The Analyst's open questions: [{id, question, recommended}]."
+     }
+    ],
+    "variables": [
+     {
+      "name": "ownerAnswers",
+      "description": "The owner's answers, or why the owner declined."
+     }
+    ]
+   },
+   "outputs": {
+    "files": [
+     {
+      "path": "model/analysis.md",
+      "description": "The model of the source.",
+      "required": false
+     }
+    ]
+   },
+   "agent": {
+    "tier": "big",
+    "effort": "medium"
+   },
+   "transitions": [
+    [
+     "",
+     "*",
+     "Analyse"
+    ],
+    [
+     "Analyse",
+     "asking",
+     "Ask"
+    ],
+    [
+     "Analyse",
+     "revise",
+     "Analyse"
+    ],
+    [
+     "Settle",
+     "revise",
+     "Settle"
+    ],
+    [
+     "Analyse",
+     "analysed",
+     ""
+    ],
+    [
+     "Analyse",
+     "unsettled",
+     ""
+    ],
+    [
+     "Analyse",
+     "failed",
+     ""
+    ],
+    [
+     "Analyse",
+     "timedOut",
+     ""
+    ],
+    [
+     "Ask",
+     "answered",
+     "Settle"
+    ],
+    [
+     "Ask",
+     "declined",
+     "Settle"
+    ],
+    [
+     "Settle",
+     "settled",
+     ""
+    ],
+    [
+     "Settle",
+     "unsettled",
+     ""
+    ],
+    [
+     "Settle",
+     "failed",
+     ""
+    ],
+    [
+     "Settle",
+     "timedOut",
+     ""
+    ]
+   ],
+   "states": [
+    {
+     "key": "Analyse",
+     "roles": [
+      "analyst"
+     ],
+     "timeout": "25m",
+     "description": "Read the source whole and model it: its roles, entities and data, its stages as states with their events, its ends and loops, its outside systems and waits, and every point it leaves open; ask the owner only what changes a route, a bound or a rule.",
+     "outcome": "model/analysis.md holds the model (Cast, Data, States with events and ends, Loops, Outside, Waits, Gaps), each item quoting the source; model/questions.json lists the open questions {id, question, recommended} (an empty list when nothing is open).",
+     "agent": {
+      "tools": [
+       "read_data",
+       "Read",
+       "Write",
+       "Edit",
+       "Bash",
+       "Glob",
+       "Grep"
+      ]
+     },
+     "inputs": {
+      "files": [
+       {
+        "path": "model/review.json",
+        "description": "On a send-back: the Reviewer's findings for the Analyst.",
+        "required": false
+       }
+      ]
+     },
+     "outputs": {
+      "files": [
+       {
+        "path": "model/analysis.md"
+       },
+       {
+        "path": "model/questions.json"
+       }
+      ],
+      "variables": [
+       {
+        "name": "event",
+        "description": "asking when model/questions.json lists questions for the owner; analysed when nothing is open.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "asking",
+          "analysed"
+         ]
+        }
+       }
+      ]
+     },
+     "events": [
+      {
+       "event": "asking",
+       "description": "The Analyst's model leaves questions only the owner can settle.",
+       "when": "outputs.event == \"asking\" && size(parse(files[\"model/questions.json\"])) > 0",
+       "message": "model/questions.json must be a JSON list of {id, question, recommended}, at least one, when you claim asking."
+      },
+      {
+       "event": "analysed",
+       "description": "The Analyst's model is complete with nothing left open.",
+       "when": "outputs.event == \"analysed\" && hasHeading(files[\"model/analysis.md\"], \"States\") && size(parse(files[\"model/questions.json\"])) == 0",
+       "message": "model/analysis.md needs a section ## States, and model/questions.json must be [] when you claim analysed."
+      }
+     ],
+     "rounds": {
+      "max": 2,
+      "onExhausted": "unsettled"
+     }
+    },
+    {
+     "key": "Ask",
+     "roles": [
+      "owner"
+     ],
+     "description": "Show the owner every open question with the Analyst's recommended answer, and take the answers.",
+     "outcome": "ownerAnswers holds the owner's answers as JSON text of [{id, answer, kind}], or the owner's reason for declining.",
+     "inputs": {
+      "files": [
+       {
+        "path": "model/questions.json"
+       }
+      ]
+     },
+     "outputs": {
+      "variables": [
+       {
+        "name": "ownerAnswers",
+        "description": "The owner's answers (JSON text of [{id, answer, kind}]) or, when declined, why."
+       }
+      ]
+     },
+     "asks": {
+      "answers": {
+       "kind": "questions",
+       "addressee": {
+        "roles": [
+         "owner"
+        ]
+       },
+       "message": "Answer the open questions below, as the process's owner. A question you leave out keeps its recommended answer.\n\n${join(parse(files[\"model/questions.json\"]).map(q, \"- id: \" + string(q.id) + \"\\n  question: \" + string(q.question) + \"\\n  recommended: \" + (has(q.recommended) ? string(q.recommended) : \"none\")), \"\\n\")}",
+       "schema": {
+        "type": "object",
+        "properties": {
+         "answers": {
+          "type": "string",
+          "minLength": 2,
+          "description": "JSON text of [{ \"id\": string, \"answer\": string, \"kind\": \"fact\" | \"assume\" }]."
+         }
+        },
+        "required": [
+         "answers"
+        ]
+       }
+      }
+     },
+     "events": [
+      {
+       "event": "answered",
+       "description": "The owner answered the questions.",
+       "when": "forms.answers.status == \"answered\"",
+       "set": {
+        "ownerAnswers": "forms.answers.value.answers"
+       }
+      },
+      {
+       "event": "declined",
+       "description": "The owner did not answer the form: the recommended answers hold.",
+       "when": "forms.answers.status in [\"declined\", \"expired\"]",
+       "set": {
+        "ownerAnswers": "\"declined: \" + forms.answers.reason"
+       }
+      }
+     ]
+    },
+    {
+     "key": "Settle",
+     "roles": [
+      "analyst"
+     ],
+     "timeout": "15m",
+     "description": "Fold the owner's answers into the model: each question settled by its answer, or by its recommended answer when the owner left it out or declined.",
+     "outcome": "model/analysis.md holds the settled model, with a section ## Answers listing each question id, the answer that holds and whose it is (owner or recommended).",
+     "agent": {
+      "tools": [
+       "read_data",
+       "Read",
+       "Write",
+       "Edit",
+       "Bash",
+       "Glob",
+       "Grep"
+      ],
+      "effort": "low"
+     },
+     "inputs": {
+      "files": [
+       {
+        "path": "model/questions.json"
+       },
+       {
+        "path": "model/analysis.md"
+       }
+      ],
+      "variables": [
+       {
+        "name": "ownerAnswers"
+       }
+      ]
+     },
+     "outputs": {
+      "files": [
+       {
+        "path": "model/analysis.md"
+       }
+      ],
+      "variables": [
+       {
+        "name": "event",
+        "description": "settled once every question is settled in model/analysis.md.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "settled"
+         ]
+        }
+       }
+      ]
+     },
+     "events": [
+      {
+       "event": "settled",
+       "description": "The Analyst settled every question in the model.",
+       "when": "outputs.event == \"settled\" && hasHeading(files[\"model/analysis.md\"], \"Answers\")",
+       "message": "model/analysis.md needs a section ## Answers with each question id and the answer that holds."
+      }
+     ],
+     "rounds": {
+      "max": 2,
+      "onExhausted": "unsettled"
+     }
+    }
+   ]
+  },
+  {
+   "key": "Design",
+   "roles": [
+    "designer"
+   ],
+   "timeout": "40m",
+   "description": "Write the library into the work folder: MAPPING.md, each process's chart with CEL event tables, its prompts, its stand-ins and fixtures, as the skill's steps 1-4 describe; run validate --strict and the check script yourself until both are clean or each finding left is contested. On a send-back, fix what the check or the Reviewer found, or contest it with a reason.",
+   "outcome": "The work folder holds MAPPING.md and processes/ that pass cli validate --strict; contested lists each check or review finding left as it is, with the reason.",
+   "agent": {
+    "tools": [
+     "read_data",
+     "Read",
+     "Write",
+     "Edit",
+     "Bash",
+     "Glob",
+     "Grep"
+    ],
+    "tier": "big",
+    "effort": "medium"
+   },
+   "inputs": {
+    "files": [
+     {
+      "path": "model/analysis.md",
+      "description": "The Analyst's model."
+     },
+     {
+      "path": "model/check.json",
+      "description": "On a send-back: the last check.",
+      "required": false
+     },
+     {
+      "path": "model/review.json",
+      "description": "On a send-back: the Reviewer's findings.",
+      "required": false
+     }
+    ]
+   },
+   "outputs": {
+    "variables": [
+     {
+      "name": "event",
+      "description": "designed when the library is written and checked.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "designed"
+       ]
+      }
+     },
+     {
+      "name": "contested",
+      "description": "Each finding left as it is, one per line: the finding, then why.",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "events": [
+    {
+     "event": "designed",
+     "description": "The Designer returned the library as designed.",
+     "when": "outputs.event == \"designed\""
+    }
+   ],
+   "rounds": {
+    "max": 2,
+    "onExhausted": "undesigned"
+   }
+  },
+  {
+   "key": "Check",
+   "roles": [
+    "checker"
+   ],
+   "timeout": "15m",
+   "description": "Run the alternative's check script once over the work folder and keep its report: validate --strict, build, the layers (routes, rules, data flow) and the smoke paths generated from the covering routes.",
+   "outcome": "model/check.json holds this round's report: hard (validate errors, unparsable files, missing outputs) and advisory findings; model/check.txt its text.",
+   "agent": {
+    "tools": [
+     "read_data",
+     "Read",
+     "Write",
+     "Bash"
+    ],
+    "tier": "small",
+    "effort": "low"
+   },
+   "outputs": {
+    "files": [
+     {
+      "path": "model/check.json"
+     },
+     {
+      "path": "model/check.txt"
+     }
+    ],
+    "variables": [
+     {
+      "name": "event",
+      "description": "checked once the script wrote the report.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "checked"
+       ]
+      }
+     }
+    ]
+   },
+   "events": [
+    {
+     "event": "broken",
+     "description": "The check found a hard fault (a validate error, an unparsable file, a missing output): back to the Designer, no review.",
+     "when": "outputs.event == \"checked\" && size(parse(files[\"model/check.json\"]).hard) > 0 && (has(vars.fixRounds) ? int(vars.fixRounds) : 0) < 2",
+     "set": {
+      "fixRounds": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) + 1"
+     },
+     "reason": "\"The check found hard faults: \" + join(parse(files[\"model/check.json\"]).hard.map(h, string(h)), \"; \")"
+    },
+    {
+     "event": "brokenOut",
+     "description": "The check found hard faults a third time: the run reports unverified.",
+     "when": "outputs.event == \"checked\" && size(parse(files[\"model/check.json\"]).hard) > 0",
+     "set": {
+      "verdict": "\"broken\""
+     }
+    },
+    {
+     "event": "checked",
+     "description": "The check found no hard fault: its advisory findings go to the Reviewer.",
+     "when": "outputs.event == \"checked\" && \"advisory\" in parse(files[\"model/check.json\"])",
+     "message": "Run the script exactly as the instructions say: it writes model/check.json and model/check.txt."
+    }
+   ],
+   "rounds": {
+    "max": 2,
+    "onExhausted": "unchecked"
+   }
+  },
+  {
+   "key": "Review",
+   "roles": [
+    "reviewer"
+   ],
+   "timeout": "25m",
+   "description": "Judge the library against the source and the check's report: each advisory finding real or not, each contested finding fair or not, each stage, decision, person, wait and loop of the source in the chart; accept it, or send it back to the Designer or the Analyst with each finding and its fix.",
+   "outcome": "model/review.json holds the verdict (accepted, toDesign or toAnalysis) and the findings [{target, text, fix}]; findings left after an acceptance are listed for the report.",
+   "agent": {
+    "tools": [
+     "read_data",
+     "Read",
+     "Write",
+     "Edit",
+     "Bash",
+     "Glob",
+     "Grep"
+    ],
+    "tier": "normal",
+    "effort": "medium"
+   },
+   "inputs": {
+    "files": [
+     {
+      "path": "model/analysis.md"
+     },
+     {
+      "path": "model/check.json"
+     },
+     {
+      "path": "model/check.txt"
+     }
+    ],
+    "variables": [
+     {
+      "name": "contested",
+      "required": false
+     }
+    ]
+   },
+   "outputs": {
+    "files": [
+     {
+      "path": "model/review.json"
+     }
+    ],
+    "variables": [
+     {
+      "name": "event",
+      "description": "accepted, toDesign (the library is at fault) or toAnalysis (the model is).",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "accepted",
+        "toDesign",
+        "toAnalysis"
+       ]
+      }
+     }
+    ]
+   },
+   "events": [
+    {
+     "event": "accepted",
+     "description": "The Reviewer accepted the library.",
+     "when": "outputs.event == \"accepted\"",
+     "set": {
+      "verdict": "\"accepted\""
+     }
+    },
+    {
+     "event": "toDesign",
+     "description": "The Reviewer sent the library back to the Designer with findings.",
+     "when": "outputs.event == \"toDesign\" && size(parse(files[\"model/review.json\"]).findings) > 0 && (has(vars.reviewRounds) ? int(vars.reviewRounds) : 0) < 2",
+     "set": {
+      "reviewRounds": "(has(vars.reviewRounds) ? int(vars.reviewRounds) : 0) + 1"
+     },
+     "reason": "\"The Reviewer sent the library back: see model/review.json.\"",
+     "message": "model/review.json needs findings [{target, text, fix}] when you send work back."
+    },
+    {
+     "event": "toAnalysis",
+     "description": "The Reviewer sent the model back to the Analyst with findings.",
+     "when": "outputs.event == \"toAnalysis\" && size(parse(files[\"model/review.json\"]).findings) > 0 && (has(vars.reviewRounds) ? int(vars.reviewRounds) : 0) < 2",
+     "set": {
+      "reviewRounds": "(has(vars.reviewRounds) ? int(vars.reviewRounds) : 0) + 1"
+     },
+     "reason": "\"The Reviewer sent the model back: see model/review.json.\"",
+     "message": "model/review.json needs findings [{target, text, fix}] when you send work back."
+    },
+    {
+     "event": "roundsOut",
+     "description": "The Reviewer sent work back a third time: the run reports unverified, the findings listed.",
+     "when": "outputs.event in [\"toDesign\", \"toAnalysis\"] && size(parse(files[\"model/review.json\"]).findings) > 0",
+     "set": {
+      "verdict": "\"roundsOut\""
+     }
+    }
+   ],
+   "rounds": {
+    "max": 2,
+    "onExhausted": "unreviewed"
+   }
+  },
+  {
+   "key": "Report",
+   "roles": [
+    "designer"
+   ],
+   "timeout": "15m",
+   "description": "Write RESULT.md in the work folder as the skill's step 6 asks: what was built, each ambiguity and the decision taken, each owner answer and where the library honours it, each outside resource and its fake, each departure, and every finding contested or left open.",
+   "outcome": "The work folder's RESULT.md names the processes, the ambiguities and decisions, the owner's answers, the fakes, the departures and the open findings; MAPPING.md matches the final chart.",
+   "agent": {
+    "tools": [
+     "read_data",
+     "Read",
+     "Write",
+     "Edit",
+     "Bash",
+     "Glob",
+     "Grep"
+    ],
+    "tier": "big",
+    "effort": "low"
+   },
+   "inputs": {
+    "files": [
+     {
+      "path": "model/check.json",
+      "required": false
+     },
+     {
+      "path": "model/review.json",
+      "required": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "verdict",
+      "required": false
+     }
+    ]
+   },
+   "outputs": {
+    "variables": [
+     {
+      "name": "event",
+      "description": "reported once RESULT.md is written.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "reported"
+       ]
+      }
+     }
+    ]
+   },
+   "events": [
+    {
+     "event": "reported",
+     "description": "The Designer wrote RESULT.md.",
+     "when": "outputs.event == \"reported\""
+    }
+   ],
+   "rounds": {
+    "max": 2,
+    "onExhausted": "unreported"
+   }
+  },
+  {
+   "key": "Publish",
+   "roles": [
+    "checker"
+   ],
+   "timeout": "15m",
+   "description": "Run the alternative's finish script over the work folder: rerun the check, and append the check's summary, the sequence diagram, the review's verdict and open findings, and the run's status to RESULT.md.",
+   "outcome": "RESULT.md ends with ## Check, ## Sequence, ## Review and ## Status; model/finish.txt holds the script's output.",
+   "agent": {
+    "tools": [
+     "read_data",
+     "Read",
+     "Write",
+     "Bash"
+    ],
+    "tier": "small",
+    "effort": "low"
+   },
+   "inputs": {
+    "files": [
+     {
+      "path": "model/review.json",
+      "required": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "verdict",
+      "required": false
+     }
+    ]
+   },
+   "outputs": {
+    "files": [
+     {
+      "path": "model/finish.txt"
+     }
+    ],
+    "variables": [
+     {
+      "name": "event",
+      "description": "finished once the script ran.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "finished"
+       ]
+      }
+     }
+    ]
+   },
+   "events": [
+    {
+     "event": "formalized",
+     "description": "The finish script ran on a library the Reviewer accepted.",
+     "when": "outputs.event == \"finished\" && has(vars.verdict) && vars.verdict == \"accepted\""
+    },
+    {
+     "event": "unverified",
+     "description": "The finish script ran on a library the Reviewer did not accept.",
+     "when": "outputs.event == \"finished\"",
+     "message": "Run the script exactly as the instructions say: it writes model/finish.txt."
+    }
+   ],
+   "rounds": {
+    "max": 2,
+    "onExhausted": "unfinished"
+   }
+  }
+ ]
+}
