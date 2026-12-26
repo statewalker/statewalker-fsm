@@ -1,0 +1,164 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmBack"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate"
+   ]
+  },
+  {
+   "entered": [
+    "PostmortemRoute"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Incident",
+    "ConfirmBack"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "due",
+   "from": [
+    "Incident",
+    "PostmortemRoute"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "PageOnCall": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "ConfirmBack": 1,
+  "PostmortemRoute": 1,
+  "Postmortem": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "## Probable cause\n\ncheckout-api release 4.18.0 added a query on orders-db that has no index. Its slow scans hold connections for too long, the connection pool is exhausted, and payments fail. The connection pool settings did not change, so a settings change is not the cause. The new query, the missing index and the unchanged settings come from the engineer's objection to the previous diagnosis.\n\nWhat in the alert points to it:\n\n- checkout-api 4.18.0 was deployed at 02:05 UTC, 9 minutes before the alert at 02:14 UTC.\n- payment-worker logs \"connection pool exhausted\" on orders-db.\n- checkout-api returns HTTP 5xx at 38% (threshold 2%), and all customers fail to pay.\n\nAssumptions, not confirmed by the alert or the objection:\n\n- checkout-api and payment-worker draw on the same pool or the same orders-db connection limit, so the slow query also starves payment-worker.\n- Rolling back to the release before 4.18.0 removes the query and is safe (for example, no incompatible schema migration).\n- Scans already running may keep holding connections after a rollback and need to be terminated.\n\nSuggested mitigation: roll back checkout-api 4.18.0, or disable the new query if it can be switched off on its own, then check orders-db for long-running scans and confirm that payments succeed. Adding the missing index is an alternative or follow-up fix; if done during the incident, build it in a way that does not block writes to the table. Enlarging the pool is not recommended, since it would leave the slow query in place and could add load on orders-db (assumption).\n\n## Affected services\n\ncheckout-api\npayment-worker\norders-db\n\ncheckout-api is returning the errors, payment-worker is logging the pool failure, and orders-db is running the slow query and is where connections are exhausted.\n\n## Severity\n\nSEV1. All customers fail to pay and, according to the objection, all payments are still down. A core, revenue-critical function is completely unavailable.\n",
+  "postmortem.md": "# Postmortem: checkout-api HTTP 5xx and failed payments\n\n## Alert\n\nMonitoring raised this alert at 02:14 UTC:\n\n- **Service:** checkout-api\n- **Symptom:** HTTP 5xx rate of 38% for 5 minutes (threshold 2%)\n- **Impact:** all customers failed to pay\n- **Logs:** payment-worker logged \"connection pool exhausted\" on orders-db\n- **Last deploy:** checkout-api 4.18.0 at 02:05 UTC\n\n## Diagnosis\n\n**Severity:** SEV1\n\n**Probable cause:** checkout-api release 4.18.0 added a query on orders-db that has no index. Its slow scans hold connections for too long, the connection pool is exhausted, and payments fail. The connection pool settings did not change, so a settings change is not the cause. The new query, the missing index and the unchanged settings come from the engineer's objection to the previous diagnosis.\n\n**Affected services:**\n\n- checkout-api: returning the errors\n- payment-worker: logging the pool failure\n- orders-db: running the slow query, and where connections are exhausted\n\n**Assumptions in the diagnosis, not confirmed by the alert or the objection:**\n\n- checkout-api and payment-worker draw on the same pool or the same orders-db connection limit, so the slow query also starves payment-worker.\n- Rolling back to the release before 4.18.0 removes the query and is safe (for example, no incompatible schema migration).\n- Scans already running may keep holding connections after a rollback and need to be terminated.\n\n## Mitigation\n\n- **02:31 UTC:** the engineer rolled checkout-api back to 4.17 and restarted payment-worker.\n- **02:36 UTC:** the 5xx rate fell below 1%.\n\n**Open:**\n\n- Whether payments were confirmed to succeed after the rollback.\n- Whether orders-db was checked for long-running scans, and whether any had to be terminated.\n- Whether the missing index will be added, or the query changed, before it is released again. The diagnosis names adding the index as an alternative or follow-up fix, built in a way that does not block writes to the table.\n"
+ },
+ "vars": {
+  "alert": "ALERT 02:14 UTC checkout-api: HTTP 5xx rate 38% for 5 minutes (threshold 2%). All customers fail to pay. payment-worker logs: \"connection pool exhausted\" on orders-db. Last deploy: checkout-api 4.18.0 at 02:05 UTC.",
+  "maxRediagnoses": 2,
+  "acknowledgedBy": "on-call engineer",
+  "event": "resolved",
+  "severity": "SEV1",
+  "affectedServices": [
+   "checkout-api",
+   "payment-worker",
+   "orders-db"
+  ],
+  "objection": "The connection pool settings did not change. Release 4.18.0 added a query on orders-db that has no index, and its slow scans hold the connections. All payments are still down.",
+  "rediagnoses": 1,
+  "mitigationNotes": "Rolled checkout-api back to 4.17 at 02:31 UTC and restarted payment-worker; the 5xx rate fell below 1% at 02:36 UTC.",
+  "postmortem": "drafted"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "pageOnCall",
+   "message": "Monitoring raised an alert. Acknowledge it within 15 minutes (approve), or reject to pass it to the backup engineer.\n\nALERT 02:14 UTC checkout-api: HTTP 5xx rate 38% for 5 minutes (threshold 2%). All customers fail to pay. payment-worker logs: \"connection pool exhausted\" on orders-db. Last deploy: checkout-api 4.18.0 at 02:05 UTC."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer, who acknowledged the alert. Read the diagnosis and decide.\n\n## Probable cause\n\nThe most likely cause is that the checkout-api 4.18.0 deploy led to exhaustion of the connection pool on orders-db, so payments fail.\n\nWhat in the alert points to it:\n\n- checkout-api 4.18.0 was deployed at 02:05 UTC, 9 minutes before the alert at 02:14 UTC. With the 5xx rate above threshold for 5 minutes, the alert's condition had held since about 02:09 UTC, about 4 minutes after the deploy.\n- payment-worker logs \"connection pool exhausted\" on orders-db.\n\nAssumptions, not confirmed by the alert:\n\n- That 4.18.0 caused the exhaustion, for example by leaking connections, holding them longer (slow queries or long transactions) or changing pool settings. So far the link rests on timing alone.\n- That checkout-api and payment-worker compete for the same connections to orders-db. The alert does not say whose pool is exhausted or whether checkout-api uses orders-db.\n- Other causes are not ruled out: a problem in orders-db itself, a traffic spike, or a change in payment-worker.\n\nTo confirm: compare orders-db connection counts by client before and after 02:05 UTC, and review the 4.18.0 changes to database access and pool settings. Rolling back 4.18.0 is the first mitigation to consider, after checking that it is safe to roll back (for example, no incompatible schema migration).\n\n## Affected services\n\ncheckout-api\npayment-worker\norders-db\n\ncheckout-api is returning the errors and payment-worker is logging the pool failure. orders-db is listed as the resource the pool connects to; the alert does not show that the database itself is unhealthy.\n\n## Severity\n\nSEV1. The alert says all customers fail to pay, so a core, revenue-critical function is completely unavailable to customers. The HTTP 5xx rate is 38% against a threshold of 2%. That rate is for checkout-api requests as a whole (assumption), so it does not contradict every payment failing.\n"
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer, who acknowledged the alert. Read the diagnosis and decide.\n\n## Probable cause\n\ncheckout-api release 4.18.0 added a query on orders-db that has no index. Its slow scans hold connections for too long, the connection pool is exhausted, and payments fail. The connection pool settings did not change, so a settings change is not the cause. The new query, the missing index and the unchanged settings come from the engineer's objection to the previous diagnosis.\n\nWhat in the alert points to it:\n\n- checkout-api 4.18.0 was deployed at 02:05 UTC, 9 minutes before the alert at 02:14 UTC.\n- payment-worker logs \"connection pool exhausted\" on orders-db.\n- checkout-api returns HTTP 5xx at 38% (threshold 2%), and all customers fail to pay.\n\nAssumptions, not confirmed by the alert or the objection:\n\n- checkout-api and payment-worker draw on the same pool or the same orders-db connection limit, so the slow query also starves payment-worker.\n- Rolling back to the release before 4.18.0 removes the query and is safe (for example, no incompatible schema migration).\n- Scans already running may keep holding connections after a rollback and need to be terminated.\n\nSuggested mitigation: roll back checkout-api 4.18.0, or disable the new query if it can be switched off on its own, then check orders-db for long-running scans and confirm that payments succeed. Adding the missing index is an alternative or follow-up fix; if done during the incident, build it in a way that does not block writes to the table. Enlarging the pool is not recommended, since it would leave the slow query in place and could add load on orders-db (assumption).\n\n## Affected services\n\ncheckout-api\npayment-worker\norders-db\n\ncheckout-api is returning the errors, payment-worker is logging the pool failure, and orders-db is running the slow query and is where connections are exhausted.\n\n## Severity\n\nSEV1. All customers fail to pay and, according to the objection, all payments are still down. A core, revenue-critical function is completely unavailable.\n"
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "For the on-call engineer. Mitigate the incident (SEV1), then record what you did. The incident commander will confirm that the service is back.\n\n## Probable cause\n\ncheckout-api release 4.18.0 added a query on orders-db that has no index. Its slow scans hold connections for too long, the connection pool is exhausted, and payments fail. The connection pool settings did not change, so a settings change is not the cause. The new query, the missing index and the unchanged settings come from the engineer's objection to the previous diagnosis.\n\nWhat in the alert points to it:\n\n- checkout-api 4.18.0 was deployed at 02:05 UTC, 9 minutes before the alert at 02:14 UTC.\n- payment-worker logs \"connection pool exhausted\" on orders-db.\n- checkout-api returns HTTP 5xx at 38% (threshold 2%), and all customers fail to pay.\n\nAssumptions, not confirmed by the alert or the objection:\n\n- checkout-api and payment-worker draw on the same pool or the same orders-db connection limit, so the slow query also starves payment-worker.\n- Rolling back to the release before 4.18.0 removes the query and is safe (for example, no incompatible schema migration).\n- Scans already running may keep holding connections after a rollback and need to be terminated.\n\nSuggested mitigation: roll back checkout-api 4.18.0, or disable the new query if it can be switched off on its own, then check orders-db for long-running scans and confirm that payments succeed. Adding the missing index is an alternative or follow-up fix; if done during the incident, build it in a way that does not block writes to the table. Enlarging the pool is not recommended, since it would leave the slow query in place and could add load on orders-db (assumption).\n\n## Affected services\n\ncheckout-api\npayment-worker\norders-db\n\ncheckout-api is returning the errors, payment-worker is logging the pool failure, and orders-db is running the slow query and is where connections are exhausted.\n\n## Severity\n\nSEV1. All customers fail to pay and, according to the objection, all payments are still down. A core, revenue-critical function is completely unavailable.\n",
+   "default": {
+    "notes": ""
+   }
+  },
+  {
+   "instance": "root",
+   "id": "serviceBack",
+   "message": "SEV1 incident: is the service back? Approve to confirm it is; reject with what is still wrong.\n\nWhat the engineer did: Rolled checkout-api back to 4.17 at 02:31 UTC and restarted payment-worker; the 5xx rate fell below 1% at 02:36 UTC.\n\n## Probable cause\n\ncheckout-api release 4.18.0 added a query on orders-db that has no index. Its slow scans hold connections for too long, the connection pool is exhausted, and payments fail. The connection pool settings did not change, so a settings change is not the cause. The new query, the missing index and the unchanged settings come from the engineer's objection to the previous diagnosis.\n\nWhat in the alert points to it:\n\n- checkout-api 4.18.0 was deployed at 02:05 UTC, 9 minutes before the alert at 02:14 UTC.\n- payment-worker logs \"connection pool exhausted\" on orders-db.\n- checkout-api returns HTTP 5xx at 38% (threshold 2%), and all customers fail to pay.\n\nAssumptions, not confirmed by the alert or the objection:\n\n- checkout-api and payment-worker draw on the same pool or the same orders-db connection limit, so the slow query also starves payment-worker.\n- Rolling back to the release before 4.18.0 removes the query and is safe (for example, no incompatible schema migration).\n- Scans already running may keep holding connections after a rollback and need to be terminated.\n\nSuggested mitigation: roll back checkout-api 4.18.0, or disable the new query if it can be switched off on its own, then check orders-db for long-running scans and confirm that payments succeed. Adding the missing index is an alternative or follow-up fix; if done during the incident, build it in a way that does not block writes to the table. Enlarging the pool is not recommended, since it would leave the slow query in place and could add load on orders-db (assumption).\n\n## Affected services\n\ncheckout-api\npayment-worker\norders-db\n\ncheckout-api is returning the errors, payment-worker is logging the pool failure, and orders-db is running the slow query and is where connections are exhausted.\n\n## Severity\n\nSEV1. All customers fail to pay and, according to the objection, all payments are still down. A core, revenue-critical function is completely unavailable.\n"
+  }
+ ],
+ "errors": []
+}
