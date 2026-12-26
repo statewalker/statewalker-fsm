@@ -1,0 +1,110 @@
+{
+  "key": "Gather",
+  "description": "Gather the context the tickets are made from: the conversation, and the reference the user passed.",
+  "outcome": "source.md holds the full body and comments of the reference when one was passed, else what the conversation holds; parent names the issue it is, or is empty.",
+  "cells": { "variables": [
+    { "name": "sourceRef", "description": "The reference to fetch: the one passed at the start, or the user's later one." },
+    { "name": "fetchProblem", "description": "Why the reference could not be read." }
+  ] },
+  "outputs": {
+    "files": [{ "path": "source.md", "required": false, "description": "What the tickets are made from; absent when the user dropped the work." }],
+    "variables": [{ "name": "parent", "required": false, "description": "The existing issue the work comes from; empty when the source is no issue." }]
+  },
+  "transitions": [
+    ["", "*", "CheckReference"],
+    ["CheckReference", "given", "FetchReference"],
+    ["CheckReference", "notGiven", "UseConversation"],
+    ["FetchReference", "revise", "FetchReference"],
+    ["FetchReference", "fetched", ""],
+    ["FetchReference", "unreadable", "AskReference"],
+    ["FetchReference", "incomplete", "AskReference"],
+    ["FetchReference", "failed", ""],
+    ["AskReference", "given", "FetchReference"],
+    ["AskReference", "conversationOnly", "UseConversation"],
+    ["AskReference", "cancelled", ""],
+    ["UseConversation", "inConversation", ""]
+  ],
+  "states": [
+    {
+      "key": "CheckReference",
+      "description": "Decide whether the user passed a reference.",
+      "outcome": "sourceRef holds the reference passed, or the parameter reference is empty.",
+      "outputs": { "variables": [{ "name": "sourceRef", "required": false, "description": "The reference to fetch." }] },
+      "events": [
+        { "event": "given", "description": "The decision read a reference.", "when": "trim(params.reference) != \"\"", "set": { "sourceRef": "trim(params.reference)" } },
+        { "event": "notGiven", "description": "The decision read no reference.", "when": "true" }
+      ]
+    },
+    {
+      "key": "FetchReference",
+      "description": "Fetch the reference the user passed and read its full body and comments.",
+      "outcome": "source.md holds the whole body under ## Body and every comment under ## Comments, and parent names the issue when the reference is one; or fetchProblem says why it could not be read.",
+      "roles": ["ticket writer"],
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash", "WebFetch"], "tier": "small", "effort": "low" },
+      "inputs": { "variables": [
+        { "name": "sourceRef", "description": "The reference: a spec path, an issue number or URL." },
+        { "name": "repository", "description": "The codebase a relative path belongs to; empty when none was named." },
+        { "name": "trackerDoc", "description": "How the issue tracker is used." }
+      ] },
+      "outputs": {
+        "files": [{ "path": "source.md", "required": false, "description": "The reference, with the headings ## Body and ## Comments." }],
+        "variables": [
+          { "name": "event", "description": "fetched when source.md holds the reference; unreadable when it could not be read.", "schema": { "type": "string", "enum": ["fetched", "unreadable"] } },
+          { "name": "parent", "required": false, "description": "The issue's identifier as its tracker names it; an empty text when the reference is no issue.", "schema": { "type": "string" } },
+          { "name": "fetchProblem", "required": false, "description": "Why the reference could not be read.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        { "event": "fetched", "description": "The ticket writer fetched the reference.",
+          "when": "outputs.event == \"fetched\" && \"source.md\" in files && hasHeading(files[\"source.md\"], \"Body\") && hasHeading(files[\"source.md\"], \"Comments\") && has(outputs.parent)",
+          "message": "Check: source.md needs the headings ## Body and ## Comments (\"None.\" under it when there are none), and parent must be returned (an empty text when the reference is no issue)." },
+        { "event": "unreadable", "description": "The ticket writer could not read the reference.",
+          "when": "outputs.event == \"unreadable\" && has(outputs.fetchProblem) && trim(outputs.fetchProblem) != \"\"",
+          "message": "Check: fetchProblem must say why the reference could not be read." }
+      ],
+      "rounds": { "max": 3, "onExhausted": "incomplete" }
+    },
+    {
+      "key": "AskReference",
+      "description": "Tell the user why the reference could not be read and ask for a readable one.",
+      "outcome": "sourceRef holds another reference, or the user chose to go on from the conversation alone.",
+      "roles": ["user"],
+      "inputs": { "variables": [
+        { "name": "sourceRef", "description": "The reference that could not be read." },
+        { "name": "fetchProblem", "required": false, "description": "Why it could not be read." }
+      ] },
+      "outputs": { "variables": [{ "name": "sourceRef", "required": false, "description": "The reference to fetch next." }] },
+      "asks": { "readable": {
+        "kind": "questions",
+        "message": "The reference ${vars.sourceRef} could not be read: ${has(vars.fetchProblem) && vars.fetchProblem != \"\" ? vars.fetchProblem : \"its content came back incomplete\"}. Give a readable reference, or go on from the conversation alone.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+        "addressee": { "kinds": ["person"] },
+        "schema": { "type": "object", "required": ["next"], "properties": {
+          "next": { "type": "string", "title": "Next", "enum": ["reference", "conversation"], "description": "reference: fetch the one given below; conversation: go on without it." },
+          "reference": { "type": "string", "title": "Readable reference", "description": "A spec path, an issue number or URL." }
+        } }
+      } },
+      "events": [
+        { "event": "given", "description": "The user gave another reference.",
+          "when": "forms.readable.status == \"answered\" && forms.readable.value.next == \"reference\" && has(forms.readable.value.reference) && trim(forms.readable.value.reference) != \"\"",
+          "message": "Give the reference to fetch.",
+          "set": { "sourceRef": "trim(forms.readable.value.reference)" } },
+        { "event": "conversationOnly", "description": "The user chose the conversation alone.",
+          "when": "forms.readable.status == \"answered\" && forms.readable.value.next == \"conversation\"" },
+        { "event": "cancelled", "description": "The user dropped the work.", "when": "forms.readable.status == \"declined\" || forms.readable.status == \"expired\"" }
+      ]
+    },
+    {
+      "key": "UseConversation",
+      "description": "Take what the conversation holds as the source of the tickets.",
+      "outcome": "source.md holds the context and parent is empty.",
+      "outputs": {
+        "files": [{ "path": "source.md", "description": "What the tickets are made from." }],
+        "variables": [{ "name": "parent", "required": false, "description": "Empty: the source is no issue." }]
+      },
+      "write": [{ "path": "\"source.md\"", "content": "\"## Body\\n\\n\" + params.context + \"\\n\\n## Comments\\n\\nNone.\\n\"" }],
+      "events": [
+        { "event": "inConversation", "description": "The handler wrote source.md from the conversation.", "when": "true", "set": { "parent": "\"\"" } }
+      ]
+    }
+  ]
+}

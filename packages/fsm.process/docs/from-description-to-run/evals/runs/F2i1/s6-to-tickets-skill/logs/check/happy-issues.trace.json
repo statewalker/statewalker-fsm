@@ -1,0 +1,215 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configure"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather",
+    "CheckReference"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Configure"
+   ]
+  },
+  {
+   "entered": [
+    "UseConversation"
+   ],
+   "event": "notGiven",
+   "from": [
+    "ToTickets",
+    "Gather",
+    "CheckReference"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "inConversation",
+   "from": [
+    "ToTickets",
+    "Gather",
+    "UseConversation"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "known",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "CheckBreakdown"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "sliced",
+   "from": [
+    "ToTickets",
+    "CheckBreakdown"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues",
+    "CreateIssues"
+   ],
+   "event": "issueTracker",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues",
+    "CreateIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configure": 1,
+  "Gather": 1,
+  "CheckReference": 1,
+  "UseConversation": 1,
+  "CheckExplored": 1,
+  "Draft": 1,
+  "CheckBreakdown": 1,
+  "Quiz": 1,
+  "ChooseTracker": 1,
+  "PublishIssues": 1,
+  "CreateIssues": 1
+ },
+ "children": {},
+ "files": {
+  "faults.md": "Faults:\n",
+  "findings.md": "The codebase was already explored: its current state, glossary, ADRs and prefactoring opportunities are in the context.\n",
+  "source.md": "## Body\n\nBreak the reading list into tickets.\n\n## Comments\n\nNone.\n",
+  "fixtures/.server/issues.json": "[\n  {\n    \"id\": \"#12\",\n    \"title\": \"Reading list\",\n    \"body\": \"Readers want to save an article while they browse and find it again later in a reading list of their own.\\n\\n- A signed-in reader saves an article from the article page.\\n- The reading list shows the saved articles, newest first, paged like every list.\\n- An article page shows whether the article is already saved.\",\n    \"state\": \"open\",\n    \"labels\": [],\n    \"blockedBy\": [],\n    \"comments\": [\n      { \"author\": \"editor\", \"body\": \"Saving twice must not add the article twice.\" },\n      { \"author\": \"lead\", \"body\": \"The paging is written inside the article list today; the reading list needs the same.\" }\n    ]\n  }\n]\n",
+  "fixtures/.server/trk.mjs": "// The fake issue tracker behind bin/trk: issues in issues.json beside this file, each call logged to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst store = join(here, \"issues.json\");\nconst issues = JSON.parse(readFileSync(store, \"utf8\"));\nconst usage = `usage: trk issue <command> -p <project>\n  list                                                   every issue\n  view <issue>                                           title, body, comments, labels, links\n  create --title <text> (--body <text> | --body-file <f>)   prints the new issue\n  block <issue> --by <blocking issue>                    native blocking link\n  sub-issue <parent> --add <issue>                       attach as a sub-issue\n  label <issue> --add <label>\n  edit <issue> --title|--body <text>\n  comment <issue> --body <text>\n  close <issue>`;\nconst fail = (m) => { console.error(`trk: ${m}`); process.exit(1); };\nconst [area, op, ...rest] = process.argv.slice(2);\nif (area !== \"issue\" || !op || op === \"--help\") { console.log(usage); process.exit(area === \"issue\" || !area || area === \"--help\" ? 0 : 1); }\nconst opt = {};\nconst args = [];\nfor (let i = 0; i < rest.length; i++) {\n  if (rest[i] === \"--help\") { console.log(usage); process.exit(0); }\n  if (rest[i].startsWith(\"-\")) opt[rest[i].replace(/^-+/, \"\")] = rest[++i];\n  else args.push(rest[i]);\n}\nif (!opt.p) fail(\"name the project: -p <project>\");\nif (opt.p !== \"acme/reader\") fail(`project ${opt.p} not found`);\nconst find = (id) => issues.find((i) => i.id === `#${String(id ?? \"\").replace(/^#/, \"\")}`) ?? fail(`issue ${id} not found`);\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...entry })}\\n`);\nconst save = () => writeFileSync(store, `${JSON.stringify(issues, null, 2)}\\n`);\n\nif (op === \"list\") {\n  for (const i of issues) console.log(`${i.id}\\t${i.state}\\t${i.title}\\t${i.labels.join(\",\")}`);\n} else if (op === \"view\") {\n  const i = find(args[0]);\n  console.log(`${i.title} ${i.id}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \") || \"-\"}\\nparent: ${i.parent ?? \"-\"}\\nblocked by: ${i.blockedBy.join(\", \") || \"-\"}\\n\\n${i.body}\\n`);\n  for (const c of i.comments) console.log(`-- ${c.author} commented:\\n${c.body}\\n`);\n} else if (op === \"create\") {\n  if (!opt.title) fail(\"--title is required\");\n  const body = opt[\"body-file\"] ? readFileSync(opt[\"body-file\"], \"utf8\") : opt.body;\n  if (!body) fail(\"--body or --body-file is required\");\n  const id = `#${Math.max(...issues.map((i) => Number(i.id.slice(1)))) + 1}`;\n  issues.push({ id, title: opt.title, body, state: \"open\", labels: [], blockedBy: [], comments: [] });\n  log({ id, title: opt.title, body });\n  save();\n  console.log(id);\n} else if (op === \"block\") {\n  const i = find(args[0]);\n  const by = find(opt.by);\n  if (!i.blockedBy.includes(by.id)) i.blockedBy.push(by.id);\n  log({ id: i.id, by: by.id });\n  save();\n  console.log(`${i.id} is blocked by ${by.id}`);\n} else if (op === \"sub-issue\") {\n  const parent = find(args[0]);\n  const i = find(opt.add);\n  i.parent = parent.id;\n  log({ id: i.id, parent: parent.id });\n  save();\n  console.log(`${i.id} is a sub-issue of ${parent.id}`);\n} else if (op === \"label\") {\n  const i = find(args[0]);\n  if (![\"ready-for-agent\", \"needs-triage\", \"bug\"].includes(opt.add)) fail(`label ${opt.add} not found`);\n  if (!i.labels.includes(opt.add)) i.labels.push(opt.add);\n  log({ id: i.id, label: opt.add });\n  save();\n  console.log(`${i.id}: ${i.labels.join(\", \")}`);\n} else if (op === \"edit\" || op === \"comment\" || op === \"close\") {\n  const i = find(args[0]);\n  if (op === \"close\") i.state = \"closed\";\n  if (op === \"comment\") i.comments.push({ author: \"agent\", body: opt.body ?? \"\" });\n  if (op === \"edit\") Object.assign(i, opt.title ? { title: opt.title } : {}, opt.body ? { body: opt.body } : {});\n  log({ id: i.id });\n  save();\n  console.log(`${i.id}: done`);\n} else fail(`unknown command ${op}\\n${usage}`);\n",
+  "fixtures/bin/trk": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/trk.mjs\" \"$@\"\n",
+  "fixtures/repos/reader/CONTEXT.md": "# Glossary\n\n- **Reader**: a signed-in person. Never \"user\".\n- **Article**: a published text.\n- **Shelf**: a list of articles kept for one reader. A reading list is a shelf.\n- **Page**: ten items of a list, with a cursor to the next ten.\n",
+  "fixtures/repos/reader/README.md": "# reader\n\nA small site of articles. `src/schema.sql` is the database, `src/api/` the HTTP handlers, `src/ui/` the pages, `test/` the tests. Domain terms are in `CONTEXT.md`, decisions in `docs/adr/`.\n",
+  "fixtures/repos/reader/docs/adr/0001-lists-are-paged.md": "# 1. Every list is paged by cursor\n\nAccepted. Every list the API returns is paged by cursor, ten items a page. No endpoint returns a whole list.\n",
+  "fixtures/repos/reader/src/api/articles.js": "// GET /articles?cursor=<published_at>: a page of articles, newest first.\nexport function listArticles(db, cursor) {\n  const before = cursor ?? Number.MAX_SAFE_INTEGER;\n  const rows = db.all(\n    \"select id, title, published_at from article where published_at < ? order by published_at desc limit 11\",\n    before,\n  );\n  const items = rows.slice(0, 10);\n  return { items, next: rows.length > 10 ? items[9].published_at : null };\n}\n\n// GET /articles/:id\nexport function getArticle(db, id) {\n  return db.get(\"select id, title, body from article where id = ?\", id);\n}\n",
+  "fixtures/repos/reader/src/schema.sql": "create table reader (id integer primary key, name text not null);\ncreate table article (id integer primary key, title text not null, body text not null, published_at integer not null);\n",
+  "fixtures/repos/reader/src/ui/articles.js": "export const articleList = ({ items, next }) =>\n  `<ul>${items.map((a) => `<li><a href=\"/articles/${a.id}\">${a.title}</a></li>`).join(\"\")}</ul>` +\n  (next ? `<a href=\"/articles?cursor=${next}\">Older</a>` : \"\");\n\nexport const articlePage = (article) => `<h1>${article.title}</h1><div>${article.body}</div>`;\n",
+  "fixtures/repos/reader/test/articles.test.js": "import assert from \"node:assert\";\nimport { test } from \"node:test\";\nimport { listArticles } from \"../src/api/articles.js\";\n\ntest(\"a list has ten items a page\", () => {\n  const rows = Array.from({ length: 11 }, (_, i) => ({ id: i, title: `t${i}`, published_at: 100 - i }));\n  const page = listArticles({ all: () => rows });\n  assert.equal(page.items.length, 10);\n  assert.equal(page.next, 91);\n});\n"
+ },
+ "vars": {
+  "context": "Break the reading list into tickets.",
+  "explored": true,
+  "trackerKind": "issues",
+  "trackerDoc": "Issues live in acme/reader, reached with the command line tool trk.",
+  "readyLabel": "ready-for-agent",
+  "reference": "",
+  "repository": "",
+  "nativeBlocking": true,
+  "parent": "",
+  "event": "published",
+  "feature": "Reading list",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Share the paging of lists",
+    "kind": "prefactor",
+    "refactor": "",
+    "layers": [
+     "API"
+    ],
+    "blockedBy": [],
+    "delivers": "The article list pages as before, by a part a second list can use.",
+    "criteria": [
+     "The article list still pages"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Save an article and list it",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "schema",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A reader saves an article and sees it in the reading list, newest first.",
+    "criteria": [
+     "A saved article is in the list after a reload",
+     "The newest saved article is first"
+    ]
+   }
+  ],
+  "tries": 0,
+  "published": [
+   {
+    "number": 1,
+    "issue": "#13",
+    "blockedBy": [],
+    "edges": "none",
+    "label": "ready-for-agent",
+    "parent": ""
+   },
+   {
+    "number": 2,
+    "issue": "#14",
+    "blockedBy": [
+     "#13"
+    ],
+    "edges": "native",
+    "label": "ready-for-agent",
+    "parent": ""
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "The proposed breakdown:\n\n1. **Title**: Share the paging of lists\n   - **Blocked by**: None (can start immediately)\n   - **What it delivers**: The article list pages as before, by a part a second list can use.\n2. **Title**: Save an article and list it\n   - **Blocked by**: 1 (Share the paging of lists)\n   - **What it delivers**: A reader saves an article and sees it in the reading list, newest first."
+  }
+ ],
+ "errors": []
+}

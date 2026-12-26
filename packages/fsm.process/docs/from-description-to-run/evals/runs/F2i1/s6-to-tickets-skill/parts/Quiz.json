@@ -1,0 +1,30 @@
+{
+  "key": "Quiz",
+  "description": "Quiz the user on the proposed breakdown: granularity, blocking edges, tickets to merge or split.",
+  "outcome": "The user approved the breakdown, or feedback holds what they asked to change.",
+  "roles": ["user"],
+  "inputs": { "variables": [{ "name": "tickets", "description": "The proposed tickets." }] },
+  "outputs": { "variables": [{ "name": "feedback", "required": false, "description": "What the user asked to change." }] },
+  "asks": { "breakdown": {
+    "kind": "questions",
+    "message": "The proposed breakdown:\n\n${join(vars.tickets.map(t, string(t.number) + \". **Title**: \" + t.title + \"\\n   - **Blocked by**: \" + (size(t.blockedBy) == 0 ? \"None (can start immediately)\" : join(vars.tickets.filter(o, o.number in t.blockedBy).map(o, string(o.number) + \" (\" + o.title + \")\"), \", \")) + \"\\n   - **What it delivers**: \" + t.delivers), \"\\n\")}${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+    "addressee": { "kinds": ["person"] },
+    "schema": { "type": "object", "required": ["granularity", "edges", "decision"], "properties": {
+      "granularity": { "type": "string", "title": "Does the granularity feel right?", "enum": ["right", "too coarse", "too fine"] },
+      "edges": { "type": "string", "title": "Are the blocking edges correct?", "description": "Does each ticket only depend on tickets that genuinely gate it?", "enum": ["correct", "wrong"] },
+      "mergeOrSplit": { "type": "string", "title": "Should any tickets be merged or split further?", "description": "Name them; leave empty for none." },
+      "comment": { "type": "string", "title": "Anything else to change", "description": "Say which edge is wrong, or what else to change." },
+      "decision": { "type": "string", "title": "Decision", "enum": ["approve", "change"], "description": "approve: publish this breakdown; change: draft it again with the answers above." }
+    } }
+  } },
+  "events": [
+    { "event": "approved", "description": "The user approved the breakdown.",
+      "when": "forms.breakdown.status == \"answered\" && forms.breakdown.value.decision == \"approve\"" },
+    { "event": "changesAsked", "description": "The user asked for changes to the breakdown.",
+      "when": "forms.breakdown.status == \"answered\" && forms.breakdown.value.decision == \"change\" && (forms.breakdown.value.granularity != \"right\" || forms.breakdown.value.edges != \"correct\" || (has(forms.breakdown.value.mergeOrSplit) && trim(forms.breakdown.value.mergeOrSplit) != \"\") || (has(forms.breakdown.value.comment) && trim(forms.breakdown.value.comment) != \"\"))",
+      "message": "Say what to change, or approve the breakdown.",
+      "reason": "\"The user asked for changes to the breakdown: see feedback.\"",
+      "set": { "feedback": "\"Granularity: \" + forms.breakdown.value.granularity + \". Blocking edges: \" + forms.breakdown.value.edges + \". Merge or split: \" + (has(forms.breakdown.value.mergeOrSplit) && trim(forms.breakdown.value.mergeOrSplit) != \"\" ? forms.breakdown.value.mergeOrSplit : \"none\") + \". Comment: \" + (has(forms.breakdown.value.comment) && trim(forms.breakdown.value.comment) != \"\" ? forms.breakdown.value.comment : \"none\")" } },
+    { "event": "cancelled", "description": "The user dropped the work.", "when": "forms.breakdown.status == \"declined\" || forms.breakdown.status == \"expired\"" }
+  ]
+}

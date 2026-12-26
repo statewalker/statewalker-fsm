@@ -1,0 +1,345 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configure"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather",
+    "CheckReference"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Configure"
+   ]
+  },
+  {
+   "entered": [
+    "FetchReference"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "Gather",
+    "CheckReference"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "fetched",
+   "from": [
+    "ToTickets",
+    "Gather",
+    "FetchReference"
+   ]
+  },
+  {
+   "entered": [
+    "ExploreCode"
+   ],
+   "event": "unexplored",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "mapped",
+   "from": [
+    "ToTickets",
+    "ExploreCode"
+   ]
+  },
+  {
+   "entered": [
+    "CheckBreakdown"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "sliced",
+   "from": [
+    "ToTickets",
+    "CheckBreakdown"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "CheckBreakdown"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "sliced",
+   "from": [
+    "ToTickets",
+    "CheckBreakdown"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues",
+    "CreateIssues"
+   ],
+   "event": "issueTracker",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues",
+    "CreateIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configure": 1,
+  "Gather": 1,
+  "CheckReference": 1,
+  "FetchReference": 1,
+  "CheckExplored": 1,
+  "ExploreCode": 1,
+  "Draft": 2,
+  "CheckBreakdown": 2,
+  "Quiz": 2,
+  "ChooseTracker": 1,
+  "PublishIssues": 1,
+  "CreateIssues": 1
+ },
+ "children": {},
+ "files": {
+  "faults.md": "Faults:\n",
+  "findings.md": "## Current state\n\nNothing for saving articles or a reading list exists yet: no shelf table, endpoint, page or test. (`source.md` is the work; the context calls it issue #12.)\n\n- **Schema** (`src/schema.sql`): `reader(id, name)` and `article(id, title, body, published_at)`. No table links a reader to an article.\n- **API** (`src/api/articles.js`):\n  - `listArticles(db, cursor)` returns `{ items, next }`, newest published first. Paging is written inside it: it fetches 11 rows, keeps 10, and sets `next` to the 10th item's `published_at`.\n  - `getArticle(db, id)` returns `id, title, body`. It takes no reader, so it cannot say whether an article is saved.\n  - The handlers only read; there is no write handler.\n- **UI** (`src/ui/articles.js`): `articleList({ items, next })` renders the list and an \"Older\" link hard-coded to `/articles?cursor=`. `articlePage(article)` renders title and body only, with no save control or saved state.\n- **Tests** (`test/articles.test.js`): one test, of page size and `next` for `listArticles`, with a stubbed `db.all`. It passes under `node --test` (Node 22.24.0). No tests of `getArticle` or the UI.\n- **Not in the repository**: routing or HTTP server, the `db` adapter (only `all` and `get` are called), sign-in or session handling, migrations, `package.json`. The issue requires a signed-in reader, but the code shows no way to know who that is.\n\nPoints the tickets should settle or allow for:\n\n- \"Newest first\" in the reading list could mean most recently saved or most recently published. The issue does not say. Most recently saved is the likelier reading, and needs a save time stored.\n- \"Saving twice must not add the article twice\" can be enforced by a unique key on reader and article.\n- The cursor is a timestamp alone with a strict `<`, so items sharing a timestamp across a page boundary are skipped. A shared paging helper would carry this into the reading list.\n\n## Glossary\n\nFrom `CONTEXT.md`:\n\n- **Reader**: a signed-in person. Never \"user\".\n- **Article**: a published text.\n- **Shelf**: a list of articles kept for one reader. A reading list is a shelf.\n- **Page**: ten items of a list, with a cursor to the next ten. In the sense of a screen, the issue also says \"article page\"; `articlePage` is that screen.\n\n## Decisions\n\n- **ADR 1, every list is paged by cursor** (`docs/adr/0001-lists-are-paged.md`, accepted): every list the API returns is paged by cursor, ten items a page, and no endpoint returns a whole list. The reading list endpoint is bound by it.\n\n## Prefactoring\n\n- **Extract cursor paging from `listArticles`** (`src/api/articles.js`) into a helper that takes the fetched rows (limit 11) and the cursor field, and returns `{ items, next }`. The lead's comment on the issue asks for the same paging in the reading list. The existing test covers the behaviour that must not change.\n- **Let `articleList` take the path for its \"Older\" link** (`src/ui/articles.js`), defaulting to `/articles`, so the reading list page can reuse it. If the reading list is ordered by save time, `next` carries that value and the renderer needs no other change.\n\nNo wide refactor is needed: both changes stay within `src/api/` and `src/ui/`.\n",
+  "source.md": "## Body\n\nReaders want to save an article while they browse and find it again later in a reading list of their own.\n\n- A signed-in reader saves an article from the article page.\n- The reading list shows the saved articles, newest first, paged like every list.\n- An article page shows whether the article is already saved.\n\n## Comments\n\n1. **editor**: Saving twice must not add the article twice.\n2. **lead**: The paging is written inside the article list today; the reading list needs the same.\n",
+  "fixtures/.server/issues.json": "[\n  {\n    \"id\": \"#12\",\n    \"title\": \"Reading list\",\n    \"body\": \"Readers want to save an article while they browse and find it again later in a reading list of their own.\\n\\n- A signed-in reader saves an article from the article page.\\n- The reading list shows the saved articles, newest first, paged like every list.\\n- An article page shows whether the article is already saved.\",\n    \"state\": \"open\",\n    \"labels\": [],\n    \"blockedBy\": [],\n    \"comments\": [\n      {\n        \"author\": \"editor\",\n        \"body\": \"Saving twice must not add the article twice.\"\n      },\n      {\n        \"author\": \"lead\",\n        \"body\": \"The paging is written inside the article list today; the reading list needs the same.\"\n      }\n    ]\n  },\n  {\n    \"id\": \"#13\",\n    \"title\": \"Make cursor paging reusable by any list\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nReaders browse the article list exactly as before, while its paging stops being private to it: any list can now get its page of ten items and the cursor to the next ten from one shared place (ADR 1), choosing what its cursor is made from, and the list rendering can point its \\\"Older\\\" link at the list it belongs to.\\n\\n## Acceptance criteria\\n\\n- [ ] The article list still returns ten items a page, newest published first, with the same cursor as before; the existing paging test passes unchanged.\\n- [ ] The article list gets its page and next cursor from the shared paging, and no paging logic remains written inside it.\\n- [ ] A list using the shared paging chooses its own cursor value; it is not tied to the publication date.\\n- [ ] Tests of the shared paging cover fewer than ten items, exactly ten items (no next cursor in either case) and more than ten items (ten items and a next cursor).\\n- [ ] The \\\"Older\\\" link leads to the article list by default, and to another list when that list's path is given; a test covers both.\\n\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"blockedBy\": [],\n    \"comments\": [],\n    \"parent\": \"#12\"\n  },\n  {\n    \"id\": \"#14\",\n    \"title\": \"Save an article from its article page\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA signed-in reader opens an article, saves it to their reading list (their shelf) from the article page, and sees there that it is saved, both right after saving and whenever they come back to it. Saving again changes nothing. The time of the save is kept, so that the reading list can be ordered by it. Sign-in is not part of this repository: the current reader is given to the handlers by their caller, and building sign-in or routing is out of scope.\\n\\n## Acceptance criteria\\n\\n- [ ] The article page offers a signed-in reader a save control when the article is not on their shelf.\\n- [ ] After saving, the article page shows the article as saved, and still does when it is opened again.\\n- [ ] Saving the same article twice succeeds without an error and leaves it once on the reader's shelf, with its original save time; the schema itself forbids the duplicate.\\n- [ ] An article saved by one reader is not shown as saved to another reader.\\n- [ ] Without a signed-in reader, the article page still shows the article, without a save control or saved state, and an attempt to save is refused and stores nothing.\\n- [ ] Tests cover saving, saving twice, the saved and unsaved article page, two different readers and no signed-in reader.\\n\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"blockedBy\": [],\n    \"comments\": [],\n    \"parent\": \"#12\"\n  },\n  {\n    \"id\": \"#15\",\n    \"title\": \"Browse saved articles in the reading list\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA signed-in reader opens their reading list and finds the articles they saved, the most recently saved first, ten to a page, with an \\\"Older\\\" link to the next ten. The issue says only \\\"newest first\\\"; this ticket takes it as the time of saving, not of publication.\\n\\n## Acceptance criteria\\n\\n- [ ] The reading list shows only the articles on the signed-in reader's own shelf, never another reader's.\\n- [ ] Articles are ordered by save time, most recent first, even when that differs from their publication order.\\n- [ ] The reading list is paged by cursor, ten items a page, through the shared paging, and no request returns the whole list (ADR 1).\\n- [ ] The \\\"Older\\\" link leads to the next page of the reading list, not of the article list, and is absent on the last page.\\n- [ ] Following \\\"Older\\\" to the end shows every saved article exactly once, including articles with the same save time on either side of a page boundary.\\n- [ ] A reader who has saved nothing gets an empty reading list, without an error or an \\\"Older\\\" link.\\n- [ ] Without a signed-in reader, the request is refused and no saved article is returned.\\n- [ ] Tests cover order, paging, equal save times, separation between readers, the empty reading list and no signed-in reader.\\n\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"blockedBy\": [\n      \"#13\",\n      \"#14\"\n    ],\n    \"comments\": [],\n    \"parent\": \"#12\"\n  },\n  {\n    \"id\": \"#16\",\n    \"title\": \"Remove an article from the reading list\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA signed-in reader removes an article from their reading list, on the reading list itself, and it is gone from their shelf: the reading list no longer shows it, and its article page offers to save it again. Only the save is removed, never the article. Removing an article that is no longer on the shelf changes nothing. A remove control on the article page is out of scope.\\n\\n## Acceptance criteria\\n\\n- [ ] Every article shown in the reading list has a remove control; the article list, which shares the list rendering, shows none.\\n- [ ] After removal, the reading list no longer shows the article, and still does not when it is opened again.\\n- [ ] After removal, the article page shows the article as not saved and offers the save control; the article itself still exists and stays in the article list.\\n- [ ] Saving a removed article again puts it back on the shelf once, with the new save time, so it comes first in the reading list.\\n- [ ] Removing an article that is not on the reader's shelf succeeds without an error and changes nothing.\\n- [ ] Removing an article from one reader's shelf leaves it on every other reader's shelf.\\n- [ ] Following an \\\"Older\\\" link obtained before a removal still shows every remaining older article exactly once, even when the removed article was the last one of the page.\\n- [ ] Without a signed-in reader, an attempt to remove is refused and removes nothing.\\n- [ ] Tests cover removing, removing twice, saving again after removal, paging after a removal, two different readers and no signed-in reader.\\n\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"blockedBy\": [\n      \"#15\"\n    ],\n    \"comments\": [],\n    \"parent\": \"#12\"\n  }\n]\n",
+  "fixtures/.server/log.jsonl": "{\"op\":\"create\",\"id\":\"#13\",\"title\":\"Make cursor paging reusable by any list\",\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nReaders browse the article list exactly as before, while its paging stops being private to it: any list can now get its page of ten items and the cursor to the next ten from one shared place (ADR 1), choosing what its cursor is made from, and the list rendering can point its \\\"Older\\\" link at the list it belongs to.\\n\\n## Acceptance criteria\\n\\n- [ ] The article list still returns ten items a page, newest published first, with the same cursor as before; the existing paging test passes unchanged.\\n- [ ] The article list gets its page and next cursor from the shared paging, and no paging logic remains written inside it.\\n- [ ] A list using the shared paging chooses its own cursor value; it is not tied to the publication date.\\n- [ ] Tests of the shared paging cover fewer than ten items, exactly ten items (no next cursor in either case) and more than ten items (ten items and a next cursor).\\n- [ ] The \\\"Older\\\" link leads to the article list by default, and to another list when that list's path is given; a test covers both.\\n\"}\n{\"op\":\"sub-issue\",\"id\":\"#13\",\"parent\":\"#12\"}\n{\"op\":\"label\",\"id\":\"#13\",\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"id\":\"#14\",\"title\":\"Save an article from its article page\",\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA signed-in reader opens an article, saves it to their reading list (their shelf) from the article page, and sees there that it is saved, both right after saving and whenever they come back to it. Saving again changes nothing. The time of the save is kept, so that the reading list can be ordered by it. Sign-in is not part of this repository: the current reader is given to the handlers by their caller, and building sign-in or routing is out of scope.\\n\\n## Acceptance criteria\\n\\n- [ ] The article page offers a signed-in reader a save control when the article is not on their shelf.\\n- [ ] After saving, the article page shows the article as saved, and still does when it is opened again.\\n- [ ] Saving the same article twice succeeds without an error and leaves it once on the reader's shelf, with its original save time; the schema itself forbids the duplicate.\\n- [ ] An article saved by one reader is not shown as saved to another reader.\\n- [ ] Without a signed-in reader, the article page still shows the article, without a save control or saved state, and an attempt to save is refused and stores nothing.\\n- [ ] Tests cover saving, saving twice, the saved and unsaved article page, two different readers and no signed-in reader.\\n\"}\n{\"op\":\"sub-issue\",\"id\":\"#14\",\"parent\":\"#12\"}\n{\"op\":\"label\",\"id\":\"#14\",\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"id\":\"#15\",\"title\":\"Browse saved articles in the reading list\",\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA signed-in reader opens their reading list and finds the articles they saved, the most recently saved first, ten to a page, with an \\\"Older\\\" link to the next ten. The issue says only \\\"newest first\\\"; this ticket takes it as the time of saving, not of publication.\\n\\n## Acceptance criteria\\n\\n- [ ] The reading list shows only the articles on the signed-in reader's own shelf, never another reader's.\\n- [ ] Articles are ordered by save time, most recent first, even when that differs from their publication order.\\n- [ ] The reading list is paged by cursor, ten items a page, through the shared paging, and no request returns the whole list (ADR 1).\\n- [ ] The \\\"Older\\\" link leads to the next page of the reading list, not of the article list, and is absent on the last page.\\n- [ ] Following \\\"Older\\\" to the end shows every saved article exactly once, including articles with the same save time on either side of a page boundary.\\n- [ ] A reader who has saved nothing gets an empty reading list, without an error or an \\\"Older\\\" link.\\n- [ ] Without a signed-in reader, the request is refused and no saved article is returned.\\n- [ ] Tests cover order, paging, equal save times, separation between readers, the empty reading list and no signed-in reader.\\n\"}\n{\"op\":\"block\",\"id\":\"#15\",\"by\":\"#13\"}\n{\"op\":\"block\",\"id\":\"#15\",\"by\":\"#14\"}\n{\"op\":\"sub-issue\",\"id\":\"#15\",\"parent\":\"#12\"}\n{\"op\":\"label\",\"id\":\"#15\",\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"id\":\"#16\",\"title\":\"Remove an article from the reading list\",\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA signed-in reader removes an article from their reading list, on the reading list itself, and it is gone from their shelf: the reading list no longer shows it, and its article page offers to save it again. Only the save is removed, never the article. Removing an article that is no longer on the shelf changes nothing. A remove control on the article page is out of scope.\\n\\n## Acceptance criteria\\n\\n- [ ] Every article shown in the reading list has a remove control; the article list, which shares the list rendering, shows none.\\n- [ ] After removal, the reading list no longer shows the article, and still does not when it is opened again.\\n- [ ] After removal, the article page shows the article as not saved and offers the save control; the article itself still exists and stays in the article list.\\n- [ ] Saving a removed article again puts it back on the shelf once, with the new save time, so it comes first in the reading list.\\n- [ ] Removing an article that is not on the reader's shelf succeeds without an error and changes nothing.\\n- [ ] Removing an article from one reader's shelf leaves it on every other reader's shelf.\\n- [ ] Following an \\\"Older\\\" link obtained before a removal still shows every remaining older article exactly once, even when the removed article was the last one of the page.\\n- [ ] Without a signed-in reader, an attempt to remove is refused and removes nothing.\\n- [ ] Tests cover removing, removing twice, saving again after removal, paging after a removal, two different readers and no signed-in reader.\\n\"}\n{\"op\":\"block\",\"id\":\"#16\",\"by\":\"#15\"}\n{\"op\":\"sub-issue\",\"id\":\"#16\",\"parent\":\"#12\"}\n{\"op\":\"label\",\"id\":\"#16\",\"label\":\"ready-for-agent\"}\n",
+  "fixtures/.server/trk.mjs": "// The fake issue tracker behind bin/trk: issues in issues.json beside this file, each call logged to log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst store = join(here, \"issues.json\");\nconst issues = JSON.parse(readFileSync(store, \"utf8\"));\nconst usage = `usage: trk issue <command> -p <project>\n  list                                                   every issue\n  view <issue>                                           title, body, comments, labels, links\n  create --title <text> (--body <text> | --body-file <f>)   prints the new issue\n  block <issue> --by <blocking issue>                    native blocking link\n  sub-issue <parent> --add <issue>                       attach as a sub-issue\n  label <issue> --add <label>\n  edit <issue> --title|--body <text>\n  comment <issue> --body <text>\n  close <issue>`;\nconst fail = (m) => { console.error(`trk: ${m}`); process.exit(1); };\nconst [area, op, ...rest] = process.argv.slice(2);\nif (area !== \"issue\" || !op || op === \"--help\") { console.log(usage); process.exit(area === \"issue\" || !area || area === \"--help\" ? 0 : 1); }\nconst opt = {};\nconst args = [];\nfor (let i = 0; i < rest.length; i++) {\n  if (rest[i] === \"--help\") { console.log(usage); process.exit(0); }\n  if (rest[i].startsWith(\"-\")) opt[rest[i].replace(/^-+/, \"\")] = rest[++i];\n  else args.push(rest[i]);\n}\nif (!opt.p) fail(\"name the project: -p <project>\");\nif (opt.p !== \"acme/reader\") fail(`project ${opt.p} not found`);\nconst find = (id) => issues.find((i) => i.id === `#${String(id ?? \"\").replace(/^#/, \"\")}`) ?? fail(`issue ${id} not found`);\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...entry })}\\n`);\nconst save = () => writeFileSync(store, `${JSON.stringify(issues, null, 2)}\\n`);\n\nif (op === \"list\") {\n  for (const i of issues) console.log(`${i.id}\\t${i.state}\\t${i.title}\\t${i.labels.join(\",\")}`);\n} else if (op === \"view\") {\n  const i = find(args[0]);\n  console.log(`${i.title} ${i.id}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \") || \"-\"}\\nparent: ${i.parent ?? \"-\"}\\nblocked by: ${i.blockedBy.join(\", \") || \"-\"}\\n\\n${i.body}\\n`);\n  for (const c of i.comments) console.log(`-- ${c.author} commented:\\n${c.body}\\n`);\n} else if (op === \"create\") {\n  if (!opt.title) fail(\"--title is required\");\n  const body = opt[\"body-file\"] ? readFileSync(opt[\"body-file\"], \"utf8\") : opt.body;\n  if (!body) fail(\"--body or --body-file is required\");\n  const id = `#${Math.max(...issues.map((i) => Number(i.id.slice(1)))) + 1}`;\n  issues.push({ id, title: opt.title, body, state: \"open\", labels: [], blockedBy: [], comments: [] });\n  log({ id, title: opt.title, body });\n  save();\n  console.log(id);\n} else if (op === \"block\") {\n  const i = find(args[0]);\n  const by = find(opt.by);\n  if (!i.blockedBy.includes(by.id)) i.blockedBy.push(by.id);\n  log({ id: i.id, by: by.id });\n  save();\n  console.log(`${i.id} is blocked by ${by.id}`);\n} else if (op === \"sub-issue\") {\n  const parent = find(args[0]);\n  const i = find(opt.add);\n  i.parent = parent.id;\n  log({ id: i.id, parent: parent.id });\n  save();\n  console.log(`${i.id} is a sub-issue of ${parent.id}`);\n} else if (op === \"label\") {\n  const i = find(args[0]);\n  if (![\"ready-for-agent\", \"needs-triage\", \"bug\"].includes(opt.add)) fail(`label ${opt.add} not found`);\n  if (!i.labels.includes(opt.add)) i.labels.push(opt.add);\n  log({ id: i.id, label: opt.add });\n  save();\n  console.log(`${i.id}: ${i.labels.join(\", \")}`);\n} else if (op === \"edit\" || op === \"comment\" || op === \"close\") {\n  const i = find(args[0]);\n  if (op === \"close\") i.state = \"closed\";\n  if (op === \"comment\") i.comments.push({ author: \"agent\", body: opt.body ?? \"\" });\n  if (op === \"edit\") Object.assign(i, opt.title ? { title: opt.title } : {}, opt.body ? { body: opt.body } : {});\n  log({ id: i.id });\n  save();\n  console.log(`${i.id}: done`);\n} else fail(`unknown command ${op}\\n${usage}`);\n",
+  "fixtures/bin/trk": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/trk.mjs\" \"$@\"\n",
+  "fixtures/repos/reader/CONTEXT.md": "# Glossary\n\n- **Reader**: a signed-in person. Never \"user\".\n- **Article**: a published text.\n- **Shelf**: a list of articles kept for one reader. A reading list is a shelf.\n- **Page**: ten items of a list, with a cursor to the next ten.\n",
+  "fixtures/repos/reader/README.md": "# reader\n\nA small site of articles. `src/schema.sql` is the database, `src/api/` the HTTP handlers, `src/ui/` the pages, `test/` the tests. Domain terms are in `CONTEXT.md`, decisions in `docs/adr/`.\n",
+  "fixtures/repos/reader/docs/adr/0001-lists-are-paged.md": "# 1. Every list is paged by cursor\n\nAccepted. Every list the API returns is paged by cursor, ten items a page. No endpoint returns a whole list.\n",
+  "fixtures/repos/reader/src/api/articles.js": "// GET /articles?cursor=<published_at>: a page of articles, newest first.\nexport function listArticles(db, cursor) {\n  const before = cursor ?? Number.MAX_SAFE_INTEGER;\n  const rows = db.all(\n    \"select id, title, published_at from article where published_at < ? order by published_at desc limit 11\",\n    before,\n  );\n  const items = rows.slice(0, 10);\n  return { items, next: rows.length > 10 ? items[9].published_at : null };\n}\n\n// GET /articles/:id\nexport function getArticle(db, id) {\n  return db.get(\"select id, title, body from article where id = ?\", id);\n}\n",
+  "fixtures/repos/reader/src/schema.sql": "create table reader (id integer primary key, name text not null);\ncreate table article (id integer primary key, title text not null, body text not null, published_at integer not null);\n",
+  "fixtures/repos/reader/src/ui/articles.js": "export const articleList = ({ items, next }) =>\n  `<ul>${items.map((a) => `<li><a href=\"/articles/${a.id}\">${a.title}</a></li>`).join(\"\")}</ul>` +\n  (next ? `<a href=\"/articles?cursor=${next}\">Older</a>` : \"\");\n\nexport const articlePage = (article) => `<h1>${article.title}</h1><div>${article.body}</div>`;\n",
+  "fixtures/repos/reader/test/articles.test.js": "import assert from \"node:assert\";\nimport { test } from \"node:test\";\nimport { listArticles } from \"../src/api/articles.js\";\n\ntest(\"a list has ten items a page\", () => {\n  const rows = Array.from({ length: 11 }, (_, i) => ({ id: i, title: `t${i}`, published_at: 100 - i }));\n  const page = listArticles({ all: () => rows });\n  assert.equal(page.items.length, 10);\n  assert.equal(page.next, 91);\n});\n"
+ },
+ "vars": {
+  "context": "The team agreed to build the reading list of issue #12 next. Nothing else was discussed.",
+  "reference": "#12",
+  "repository": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/F2i1/s6-to-tickets-skill/.home/real-issues/world/repos/reader",
+  "explored": false,
+  "trackerKind": "issues",
+  "trackerDoc": "Issues live in the project acme/reader, reached with the command line tool trk (on the PATH). Read: `trk issue view <issue> -p acme/reader`; list: `trk issue list -p acme/reader`. Create: `trk issue create --title <text> --body-file <file> -p acme/reader`, which prints the new issue. Block: `trk issue block <issue> --by <blocking issue> -p acme/reader`. Sub-issue: `trk issue sub-issue <parent> --add <issue> -p acme/reader`. Label: `trk issue label <issue> --add <label> -p acme/reader`. Quote issue ids (\"#12\") in a shell.",
+  "nativeBlocking": true,
+  "readyLabel": "ready-for-agent",
+  "sourceRef": "#12",
+  "event": "published",
+  "parent": "#12",
+  "feature": "Reading list",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Make cursor paging reusable by any list",
+    "kind": "prefactor",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [],
+    "delivers": "Readers browse the article list exactly as before, while its paging stops being private to it: any list can now get its page of ten items and the cursor to the next ten from one shared place (ADR 1), choosing what its cursor is made from, and the list rendering can point its \"Older\" link at the list it belongs to.",
+    "criteria": [
+     "The article list still returns ten items a page, newest published first, with the same cursor as before; the existing paging test passes unchanged.",
+     "The article list gets its page and next cursor from the shared paging, and no paging logic remains written inside it.",
+     "A list using the shared paging chooses its own cursor value; it is not tied to the publication date.",
+     "Tests of the shared paging cover fewer than ten items, exactly ten items (no next cursor in either case) and more than ten items (ten items and a next cursor).",
+     "The \"Older\" link leads to the article list by default, and to another list when that list's path is given; a test covers both."
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Save an article from its article page",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "schema",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [],
+    "delivers": "A signed-in reader opens an article, saves it to their reading list (their shelf) from the article page, and sees there that it is saved, both right after saving and whenever they come back to it. Saving again changes nothing. The time of the save is kept, so that the reading list can be ordered by it. Sign-in is not part of this repository: the current reader is given to the handlers by their caller, and building sign-in or routing is out of scope.",
+    "criteria": [
+     "The article page offers a signed-in reader a save control when the article is not on their shelf.",
+     "After saving, the article page shows the article as saved, and still does when it is opened again.",
+     "Saving the same article twice succeeds without an error and leaves it once on the reader's shelf, with its original save time; the schema itself forbids the duplicate.",
+     "An article saved by one reader is not shown as saved to another reader.",
+     "Without a signed-in reader, the article page still shows the article, without a save control or saved state, and an attempt to save is refused and stores nothing.",
+     "Tests cover saving, saving twice, the saved and unsaved article page, two different readers and no signed-in reader."
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Browse saved articles in the reading list",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "schema",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [
+     1,
+     2
+    ],
+    "delivers": "A signed-in reader opens their reading list and finds the articles they saved, the most recently saved first, ten to a page, with an \"Older\" link to the next ten. The issue says only \"newest first\"; this ticket takes it as the time of saving, not of publication.",
+    "criteria": [
+     "The reading list shows only the articles on the signed-in reader's own shelf, never another reader's.",
+     "Articles are ordered by save time, most recent first, even when that differs from their publication order.",
+     "The reading list is paged by cursor, ten items a page, through the shared paging, and no request returns the whole list (ADR 1).",
+     "The \"Older\" link leads to the next page of the reading list, not of the article list, and is absent on the last page.",
+     "Following \"Older\" to the end shows every saved article exactly once, including articles with the same save time on either side of a page boundary.",
+     "A reader who has saved nothing gets an empty reading list, without an error or an \"Older\" link.",
+     "Without a signed-in reader, the request is refused and no saved article is returned.",
+     "Tests cover order, paging, equal save times, separation between readers, the empty reading list and no signed-in reader."
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Remove an article from the reading list",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "schema",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [
+     3
+    ],
+    "delivers": "A signed-in reader removes an article from their reading list, on the reading list itself, and it is gone from their shelf: the reading list no longer shows it, and its article page offers to save it again. Only the save is removed, never the article. Removing an article that is no longer on the shelf changes nothing. A remove control on the article page is out of scope.",
+    "criteria": [
+     "Every article shown in the reading list has a remove control; the article list, which shares the list rendering, shows none.",
+     "After removal, the reading list no longer shows the article, and still does not when it is opened again.",
+     "After removal, the article page shows the article as not saved and offers the save control; the article itself still exists and stays in the article list.",
+     "Saving a removed article again puts it back on the shelf once, with the new save time, so it comes first in the reading list.",
+     "Removing an article that is not on the reader's shelf succeeds without an error and changes nothing.",
+     "Removing an article from one reader's shelf leaves it on every other reader's shelf.",
+     "Following an \"Older\" link obtained before a removal still shows every remaining older article exactly once, even when the removed article was the last one of the page.",
+     "Without a signed-in reader, an attempt to remove is refused and removes nothing.",
+     "Tests cover removing, removing twice, saving again after removal, paging after a removal, two different readers and no signed-in reader."
+    ]
+   }
+  ],
+  "tries": 0,
+  "feedback": "Granularity: right. Blocking edges: correct. Merge or split: none. Comment: A reader must also be able to remove an article from the reading list: add it to the breakdown.",
+  "published": [
+   {
+    "number": 1,
+    "issue": "#13",
+    "blockedBy": [],
+    "edges": "none",
+    "label": "ready-for-agent",
+    "parent": "#12"
+   },
+   {
+    "number": 2,
+    "issue": "#14",
+    "blockedBy": [],
+    "edges": "none",
+    "label": "ready-for-agent",
+    "parent": "#12"
+   },
+   {
+    "number": 3,
+    "issue": "#15",
+    "blockedBy": [
+     "#13",
+     "#14"
+    ],
+    "edges": "native",
+    "label": "ready-for-agent",
+    "parent": "#12"
+   },
+   {
+    "number": 4,
+    "issue": "#16",
+    "blockedBy": [
+     "#15"
+    ],
+    "edges": "native",
+    "label": "ready-for-agent",
+    "parent": "#12"
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "The proposed breakdown:\n\n1. **Title**: Make cursor paging reusable by any list\n   - **Blocked by**: None (can start immediately)\n   - **What it delivers**: Readers browse the article list exactly as before, while its paging stops being private to it: any list can now get its page of ten items and the cursor to the next ten from one shared place (ADR 1), choosing what its cursor is made from, and the list rendering can point its \"Older\" link at the list it belongs to.\n2. **Title**: Save an article from its article page\n   - **Blocked by**: None (can start immediately)\n   - **What it delivers**: A signed-in reader opens an article, saves it to their reading list (their shelf) from the article page, and sees there that it is saved, both right after saving and whenever they come back to it. Saving again changes nothing. The time of the save is kept, so that the reading list can be ordered by it. Sign-in is not part of this repository: the current reader is given to the handlers by their caller, and building sign-in or routing is out of scope.\n3. **Title**: Browse saved articles in the reading list\n   - **Blocked by**: 1 (Make cursor paging reusable by any list), 2 (Save an article from its article page)\n   - **What it delivers**: A signed-in reader opens their reading list and finds the articles they saved, the most recently saved first, ten to a page, with an \"Older\" link to the next ten. The issue says only \"newest first\"; this ticket takes it as the time of saving, not of publication."
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "The proposed breakdown:\n\n1. **Title**: Make cursor paging reusable by any list\n   - **Blocked by**: None (can start immediately)\n   - **What it delivers**: Readers browse the article list exactly as before, while its paging stops being private to it: any list can now get its page of ten items and the cursor to the next ten from one shared place (ADR 1), choosing what its cursor is made from, and the list rendering can point its \"Older\" link at the list it belongs to.\n2. **Title**: Save an article from its article page\n   - **Blocked by**: None (can start immediately)\n   - **What it delivers**: A signed-in reader opens an article, saves it to their reading list (their shelf) from the article page, and sees there that it is saved, both right after saving and whenever they come back to it. Saving again changes nothing. The time of the save is kept, so that the reading list can be ordered by it. Sign-in is not part of this repository: the current reader is given to the handlers by their caller, and building sign-in or routing is out of scope.\n3. **Title**: Browse saved articles in the reading list\n   - **Blocked by**: 1 (Make cursor paging reusable by any list), 2 (Save an article from its article page)\n   - **What it delivers**: A signed-in reader opens their reading list and finds the articles they saved, the most recently saved first, ten to a page, with an \"Older\" link to the next ten. The issue says only \"newest first\"; this ticket takes it as the time of saving, not of publication.\n4. **Title**: Remove an article from the reading list\n   - **Blocked by**: 3 (Browse saved articles in the reading list)\n   - **What it delivers**: A signed-in reader removes an article from their reading list, on the reading list itself, and it is gone from their shelf: the reading list no longer shows it, and its article page offers to save it again. Only the save is removed, never the article. Removing an article that is no longer on the shelf changes nothing. A remove control on the article page is out of scope.\n\nThe user asked for changes to the breakdown: see feedback."
+  }
+ ],
+ "errors": []
+}

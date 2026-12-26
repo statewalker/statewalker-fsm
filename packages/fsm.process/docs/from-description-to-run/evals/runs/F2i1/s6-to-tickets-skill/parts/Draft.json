@@ -1,0 +1,41 @@
+{
+  "key": "Draft",
+  "description": "Break the work into tracer-bullet tickets, each with its blocking edges; revise the last breakdown when asked.",
+  "outcome": "tickets lists every ticket with its title, blockers, delivered behaviour and acceptance criteria, numbered from 1 with blockers first; feature names what they build.",
+  "roles": ["ticket writer"],
+  "agent": { "tools": ["read_data", "Read"], "tier": "big", "effort": "high" },
+  "inputs": {
+    "files": [
+      { "path": "source.md", "description": "What the tickets are made from." },
+      { "path": "findings.md", "description": "What exploring the codebase found." }
+    ],
+    "variables": [
+      { "name": "context", "description": "What the conversation already holds." },
+      { "name": "tickets", "required": false, "description": "The last breakdown, when it is revised." },
+      { "name": "feedback", "required": false, "description": "What the user asked to change in it." }
+    ]
+  },
+  "outputs": { "variables": [
+    { "name": "event", "description": "drafted once the breakdown is complete.", "schema": { "type": "string", "enum": ["drafted"] } },
+    { "name": "feature", "description": "The short name of the feature the tickets build.", "schema": { "type": "string", "minLength": 1 } },
+    { "name": "tickets", "description": "The tickets, numbered from 1 in dependency order.",
+      "schema": { "type": "array", "minItems": 1, "items": { "type": "object",
+        "required": ["number", "title", "kind", "refactor", "layers", "blockedBy", "delivers", "criteria"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["prefactor", "slice", "expand", "migrate", "contract", "integrate"] },
+          "refactor": { "type": "string", "description": "The wide refactor the ticket is a part of; empty for none." },
+          "layers": { "type": "array", "items": { "type": "string" }, "description": "The layers the ticket cuts through." },
+          "blockedBy": { "type": "array", "items": { "type": "integer" }, "description": "The numbers of the tickets that must complete first." },
+          "delivers": { "type": "string", "minLength": 1, "description": "The end-to-end behaviour the ticket makes work." },
+          "criteria": { "type": "array", "items": { "type": "string" }, "description": "The acceptance criteria." }
+        } } } }
+  ] },
+  "events": [
+    { "event": "drafted", "description": "The ticket writer drafted the breakdown.",
+      "when": "outputs.event == \"drafted\" && outputs.feature != \"\" && slug(outputs.feature) != \"\" && size(outputs.tickets) > 0 && outputs.tickets.all(t, slug(t.title) != \"\" && t.delivers != \"\" && !(t.number in t.blockedBy))",
+      "message": "Check: name the feature in words and return at least one ticket, each with a title in words and what it delivers, none blocked by itself." }
+  ],
+  "rounds": { "max": 3, "onExhausted": "failed" }
+}

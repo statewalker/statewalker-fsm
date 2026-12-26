@@ -1,0 +1,87 @@
+{
+  "key": "PublishIssues",
+  "description": "Publish one issue per approved ticket to the issue tracker, blockers first.",
+  "outcome": "published records, for every ticket, its issue, its blockers' issues, its label and its parent; the parent issue is neither closed nor modified. When the user stopped halfway, it records those published so far.",
+  "cells": { "variables": [
+    { "name": "published", "description": "One record per published ticket." },
+    { "name": "problem", "description": "The error that halted the publishing." }
+  ] },
+  "transitions": [
+    ["", "*", "CreateIssues"],
+    ["CreateIssues", "revise", "CreateIssues"],
+    ["CreateIssues", "published", ""],
+    ["CreateIssues", "halted", "DecideResume"],
+    ["CreateIssues", "unverified", "DecideResume"],
+    ["CreateIssues", "failed", "DecideResume"],
+    ["DecideResume", "resume", "CreateIssues"],
+    ["DecideResume", "publishingStopped", ""]
+  ],
+  "states": [
+    {
+      "key": "CreateIssues",
+      "description": "Create one issue per ticket not yet published, in dependency order, with its blocking edges, its label and its parent.",
+      "outcome": "published records every ticket's issue with its blockers' issues, how the edges were set, its label and its parent; or problem holds the error that halted the publishing.",
+      "roles": ["ticket writer"],
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash", "WebFetch"], "tier": "normal", "effort": "medium" },
+      "inputs": { "variables": [
+        { "name": "tickets", "description": "The approved tickets, in dependency order." },
+        { "name": "parent", "description": "The existing issue the work comes from; empty when the source is no issue." },
+        { "name": "published", "required": false, "description": "The tickets already published: never create these again." },
+        { "name": "trackerDoc", "description": "How the issue tracker is used: its project and operations." },
+        { "name": "nativeBlocking", "description": "Whether the tracker has a native blocking relationship." },
+        { "name": "readyLabel", "description": "The triage label every issue gets." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "description": "published when every ticket has its issue; halted when the tracker refused an operation.", "schema": { "type": "string", "enum": ["published", "halted"] } },
+        { "name": "published", "description": "One record per ticket published so far, earlier rounds included.",
+          "schema": { "type": "array", "items": { "type": "object", "required": ["number", "issue", "blockedBy", "edges", "label", "parent"], "properties": {
+            "number": { "type": "integer", "description": "The ticket's number." },
+            "issue": { "type": "string", "description": "The issue's identifier as the tracker names it." },
+            "blockedBy": { "type": "array", "items": { "type": "string" }, "description": "The identifiers of the blocking issues set on it." },
+            "edges": { "type": "string", "enum": ["native", "text", "none"], "description": "How its blockers were set; none when it has none." },
+            "label": { "type": "string", "description": "The triage label it carries." },
+            "parent": { "type": "string", "description": "The issue it is a sub-issue of; empty when there is none." }
+          } } } },
+        { "name": "problem", "required": false, "description": "The tracker's error, and the ticket it halted at.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "published", "description": "The ticket writer's record covered every ticket.",
+          "when": "outputs.event == \"published\" && vars.tickets.all(t, outputs.published.exists_one(r, r.number == t.number && r.issue != \"\" && r.label == params.readyLabel && r.parent == vars.parent && size(r.blockedBy) == size(t.blockedBy) && t.blockedBy.all(b, outputs.published.exists(p, p.number == b && p.issue in r.blockedBy)) && r.edges == (size(t.blockedBy) == 0 ? \"none\" : (params.nativeBlocking ? \"native\" : \"text\"))))",
+          "message": "Check: the record does not cover every ticket once with its issue, its blockers' issues, edges (native or text as nativeBlocking says, none without blockers), the label readyLabel and the parent. Read the issues again in the tracker and correct the record; create no issue that already exists." },
+        { "event": "halted", "description": "The tracker's refusal halted the publishing.",
+          "when": "outputs.event == \"halted\" && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "Check: problem must hold the tracker's error." }
+      ],
+      "rounds": { "max": 2, "onExhausted": "unverified" }
+    },
+    {
+      "key": "DecideResume",
+      "description": "Report to the user what was published, what was not, with the error, and ask whether to resume.",
+      "outcome": "The user resumed the publishing, or stopped it with published naming what the tracker holds.",
+      "roles": ["user"],
+      "inputs": { "variables": [
+        { "name": "tickets", "description": "The approved tickets." },
+        { "name": "published", "required": false, "description": "The tickets already published." },
+        { "name": "problem", "required": false, "description": "The error." }
+      ] },
+      "outputs": { "variables": [{ "name": "decision", "required": false, "description": "resume or stop." }] },
+      "asks": { "halted": {
+        "kind": "questions",
+        "message": "Publishing halted: ${has(vars.problem) && vars.problem != \"\" ? vars.problem : \"the ticket writer did not finish, or its record failed its check\"}.\n\nPublished:\n${has(vars.published) && size(vars.published) > 0 ? join(vars.published.map(r, \"- ticket \" + string(r.number) + \": \" + r.issue), \"\\n\") : \"- none recorded\"}\n\nNot published:\n${join(vars.tickets.filter(t, !(has(vars.published) && vars.published.exists(r, r.number == t.number))).map(t, \"- ticket \" + string(t.number) + \": \" + t.title), \"\\n\")}\n\nNothing published is rolled back. Resume with the remaining tickets, or stop?",
+        "addressee": { "kinds": ["person"] },
+        "schema": { "type": "object", "required": ["decision"], "properties": {
+          "decision": { "type": "string", "title": "Decision", "enum": ["resume", "stop"] }
+        } }
+      } },
+      "events": [
+        { "event": "resume", "description": "The user resumed the publishing.",
+          "when": "forms.halted.status == \"answered\" && forms.halted.value.decision == \"resume\"",
+          "reason": "\"The user asked to resume: publish only the remaining tickets.\"",
+          "set": { "decision": "\"resume\"" } },
+        { "event": "publishingStopped", "description": "The user stopped the publishing halfway.",
+          "when": "forms.halted.status == \"declined\" || forms.halted.status == \"expired\" || (forms.halted.status == \"answered\" && forms.halted.value.decision == \"stop\")",
+          "set": { "decision": "\"stop\"" } }
+      ]
+    }
+  ]
+}
