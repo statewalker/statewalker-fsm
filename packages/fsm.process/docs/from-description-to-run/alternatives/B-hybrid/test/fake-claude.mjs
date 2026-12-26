@@ -23,6 +23,6 @@ if (state === "Design") {
   out = { event: "done", summary: "fake design turn" };
 } else if (state === "Verify") {
   const n = readFileSync(process.env.FAKE_LOG, "utf8").split("\n").filter((l) => l.includes('"state":"Verify"')).length;
-  out = n === 1 ? { event: "revise", reviewFindings: ["C3 MAPPING.md: a fake finding. Fix: a fake fix."] } : { event: "pass", reviewFindings: [] };
+  out = n === 1 ? { event: "sentBack", reviewFindings: ["C3 MAPPING.md: a fake finding. Fix: a fake fix."] } : { event: "passed", reviewFindings: [] };
 }
 say({ type: "result", subtype: "success", is_error: false, num_turns: 1, total_cost_usd: 0.01, usage: { input_tokens: 10, output_tokens: 20 }, modelUsage: { [args[args.indexOf("--model") + 1]]: {} }, session_id: "x", structured_output: out });

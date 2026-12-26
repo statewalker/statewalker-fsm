@@ -126,12 +126,12 @@ function runClaude() {
     let buf = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {
-      appendFileSync(log, chunk);
       buf += chunk;
       let i;
       while ((i = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, i);
         buf = buf.slice(i + 1);
+        if (!line.startsWith('{"type":"stream_event"')) appendFileSync(log, `${line}\n`); // partial deltas: not kept
         let msg;
         try {
           msg = JSON.parse(line);

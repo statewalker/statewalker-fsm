@@ -113,7 +113,7 @@ function answersFor(name, leaf, event, vars, forms) {
   };
   for (const [id, ask] of Object.entries(leaf.asks ?? {})) {
     tryData({ request: id, decline: "smoke run" }, { ...forms, [id]: { status: "declined", value: {}, reason: "smoke run" } });
-    const props = ask.schema?.properties ?? {};
+    const props = schemaOf(ask).properties ?? {};
     const fields = Object.keys(props);
     const lists = fields.map((f) => candidates(props[f], text, f).slice(0, 8));
     const idx = fields.map(() => 0);
@@ -126,6 +126,14 @@ function answersFor(name, leaf, event, vars, forms) {
     }
   }
   return out;
+}
+
+/** A form's answer schema: its own, or the engine's for an approval or a choice (definitions/requests.ts). */
+function schemaOf(ask) {
+  if (ask.schema) return ask.schema;
+  if (ask.kind === "approval") return { properties: { decision: { type: "string", enum: ["approve", "reject"] }, comment: { type: "string" } } };
+  if (ask.kind === "choice") return { properties: { choice: { type: "string", enum: (ask.options ?? []).map((o) => (typeof o === "string" ? o : o.value)) } } };
+  return {};
 }
 
 /** Answers for the steps from i on, backtracking over each form's accepted values so later decisions hold. */

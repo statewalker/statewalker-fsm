@@ -15,4 +15,4 @@ Judge against this rubric:
 
 `contested`, when given, holds findings of the last round the design session disputes, each with its reason: weigh each, drop it when the reason holds, and repeat it with why when it does not.
 
-Return `event` `revise` only for defects that would cost a point on the rubric (an omission or invention, a wrong primitive, a route the source does not have, an unbounded loop, an overridden answer, a validate error), with `reviewFindings`: one string each, `<criterion> <file>: <defect>. Fix: <fix>.`, at most eight, the most important first. Otherwise return `event` `pass` and `reviewFindings` empty: style nits do not send work back.
+Return `event` `sentBack` only for defects that would cost a point on the rubric (an omission or invention, a wrong primitive, a route the source does not have, an unbounded loop, an overridden answer, a validate error), with `reviewFindings`: one string each, `<criterion> <file>: <defect>. Fix: <fix>.`, at most eight, the most important first. Otherwise return `event` `passed` and `reviewFindings` empty: style nits do not send work back.

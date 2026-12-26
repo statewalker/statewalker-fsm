@@ -1,0 +1,25 @@
+{ "scenario": "s1-purchase-request", "iteration": 1, "alternative": "B1 (hybrid)",
+  "scores": { "C1": 3, "C2": 0, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 }, "total": 21, "C9": "n/a",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "reference/tables.md:25 shows form defaults as `\"defaults\": { \"item\": \"vars.item\" }` without saying that a variable unset on the first visit fails the state's entry (the run ends `failed`: `asks.request.defaults.item: No such key`). The session hit it (LOG.md:12, FRICTION LOG.md:17). Reproduced: with the session's chart changed back to `vars.item`, `check.sh <copy> small` prints `FAIL small (expected ordered, got failed)`.",
+      "fix": "In reference/tables.md (Forms bullet) write the guarded form `\"item\": \"has(vars.item) ? dyn(vars.item) : dyn(null)\"` and add: a default that reads a variable some route reaches unset must guard it with has(); a null default is skipped." },
+    { "target": "engine", "severity": "high",
+      "text": "`validate --strict`, `check.sh --routes` and `--cases` all pass a chart whose form default reads an unset variable; only a real run shows the failure (FRICTION LOG.md:17: \"validate, --routes and --cases all pass that chart\").",
+      "fix": "Either make the engine treat a missing key in an ask's `defaults` as no default (as it does for null), or have validate (data scopes) / scripts/cases.mjs (or the flow check) evaluate each ask's `defaults` and `${}` message expressions with the variables a route into the state can leave unset, and report it." },
+    { "target": "skill", "severity": "medium",
+      "text": "With no path files the session had no supported way to see a form open, so it made 12 ad-hoc `.scratch` runs (LOG.md:12-14, FRICTION LOG.md:21: \"with no path files nothing shows that a form opens, so the scratch runs were added to see it\"). Those runs found the only real defect, yet they are not in the library and only one generated smoke path ships: of the six paths expectations.md names, only `large approved+ordered` has a path file (C2 0). The evaluator's six hand-written paths (small, large, manager rejects, finance rejects, send back once, send back twice unchanged) all PASS on the library, so the gap is in proof, not behaviour.",
+      "fix": "In SKILL.md step 5 (and the hybrid's Design.md item 2 / Check.md smoke step) generate by code one path per covering route that ends on each distinct end, each pinning `vars.status`, and offer it to the design session as a command (e.g. `check.sh --smoke <work>`) instead of forbidding paths outright; then ad-hoc scratch runs are unnecessary." },
+    { "target": "skill", "severity": "low",
+      "text": "FRICTION LOG.md:19: \"the skill wants MAPPING.md first. The chart was written first here, because the source is short\". No harm resulted (mapping lint ok).",
+      "fix": "SKILL.md step 1: allow writing the chart first for a source of a few stages, provided MAPPING.md is written and linted before the layers run." },
+    { "target": "scenario", "severity": "low",
+      "text": "The shared brief (no agent writes paths) makes C2 structurally 0-1 for every alternative, so C2 no longer separates them.",
+      "fix": "In criteria.md, for runs under the no-paths brief, score C2 by the covering routes of `check.sh --routes` plus the generated paths, or have the evaluator's own paths count, and say so." }
+  ],
+  "expertAnswers": "none: 0 question rounds (metrics.json questionRounds 0; no r<n>-form.md)",
+  "hybridChanges": [
+    { "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/processes/Hybrid/prompts/Check.md and bin/smoke.mjs (the smoke generator)", "change": "Generate one path per covering route to each end and per loop (7 covering routes here), each with a `vars.status` check, not only the first success route; would have raised C2 from 0 to 3." },
+    { "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/processes/Hybrid/prompts/Design.md", "change": "Item 2: give the design session the smoke/route-path generator to run itself during step 5 rather than leaving it to improvise .scratch runs; tell it to record which scratch runs it made in RESULT.md." },
+    { "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/processes/Hybrid/prompts/Check.md (data flow step)", "change": "Extend the data-flow check to ask `defaults` and `${}` message expressions: a variable read there that some route into the state reaches unset, unguarded by has(), is a hard refusal (the defect that failed every run here)." }
+  ] }
