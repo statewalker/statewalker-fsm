@@ -1,0 +1,426 @@
+{
+  "key": "Report",
+  "description": "Write a technical report that answers the requester's questions for their audience.",
+  "outcome": "When the requester approved, report.md is the report they approved, with one section per question of the brief; when the requester cancelled, status says at which step; when a section could not be written, missing names it.",
+  "roles": ["requester", "assistant", "writer", "reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": {
+    "variables": [
+      { "name": "subject", "description": "What the report is about." },
+      { "name": "audience", "description": "Who will read the report." },
+      { "name": "questions", "description": "The questions the report must answer, in the requester's order." },
+      { "name": "title", "description": "The report's title." },
+      { "name": "sections", "description": "The outline's sections, in order: { id, question, heading, points }." },
+      { "name": "outlineComments", "description": "Every comment the requester made on the outline, oldest first; they bind the later writing too." },
+      { "name": "redo", "description": "The ids of the sections the requester wants changed." },
+      { "name": "changes", "description": "What the requester wants changed in those sections." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "report.md", "required": false, "description": "The whole report, in Markdown." }],
+    "variables": [
+      { "name": "status", "required": false, "description": "How the requester ended the report: approved, or cancelled at the brief, the outline or the final approval." },
+      { "name": "missing", "required": false, "description": "The headings of the sections that could not be written." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Brief"],
+    ["Brief", "briefed", "Outline"],
+    ["Brief", "abandoned", ""],
+    ["Outline", "outlined", "ApproveOutline"],
+    ["Outline", "revise", "Outline"],
+    ["Outline", "checkFailed", ""],
+    ["Outline", "failed", ""],
+    ["ApproveOutline", "outlineApproved", "Sections"],
+    ["ApproveOutline", "outlineSentBack", "Outline"],
+    ["ApproveOutline", "abandoned", ""],
+    ["Sections", "written", "Assemble"],
+    ["Sections", "incomplete", ""],
+    ["Sections", "childFailed", ""],
+    ["Assemble", "assembled", "ApproveReport"],
+    ["Assemble", "checkFailed", ""],
+    ["Assemble", "failed", ""],
+    ["ApproveReport", "approved", ""],
+    ["ApproveReport", "changesAsked", "Sections"],
+    ["ApproveReport", "abandoned", ""]
+  ],
+  "states": [
+    {
+      "key": "Brief",
+      "description": "Give the report's subject, its audience and the questions it must answer.",
+      "outcome": "subject, audience and questions hold the brief; questions has at least one question and at most maxQuestions.",
+      "roles": ["requester"],
+      "outputs": {
+        "variables": [
+          { "name": "subject", "required": false, "description": "What the report is about.", "schema": { "type": "string" } },
+          { "name": "audience", "required": false, "description": "Who will read the report.", "schema": { "type": "string" } },
+          { "name": "questions", "required": false, "description": "The questions the report must answer, in the requester's order.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "outlineComments", "required": false, "description": "The requester's comments on the outline: none yet.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "status", "required": false, "description": "Where the requester cancelled." }
+        ]
+      },
+      "asks": {
+        "brief": {
+          "kind": "questions",
+          "message": "What should the report be about? Give its subject, its audience and up to ${params.maxQuestions} questions it must answer. Decline to cancel.",
+          "addressee": { "kinds": ["person"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "subject": { "type": "string", "title": "Subject", "description": "What the report is about.", "minLength": 1 },
+              "audience": { "type": "string", "title": "Audience", "description": "Who will read it, and what they know already.", "minLength": 1 },
+              "questions": { "type": "string", "title": "Questions", "description": "The questions the report must answer, one per line, at most ${params.maxQuestions}.", "minLength": 1 }
+            },
+            "required": ["subject", "audience", "questions"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "briefed",
+          "description": "The requester gave a usable brief.",
+          "when": "forms.brief.status == \"answered\" && trim(forms.brief.value.subject) != \"\" && trim(forms.brief.value.audience) != \"\" && size(forms.brief.value.questions.split(\"\\n\").filter(q, trim(q) != \"\")) >= 1 && size(forms.brief.value.questions.split(\"\\n\").filter(q, trim(q) != \"\")) <= params.maxQuestions",
+          "message": "Give a subject, an audience and at least one question, one question per line, no more than the form allows.",
+          "set": {
+            "subject": "trim(forms.brief.value.subject)",
+            "audience": "trim(forms.brief.value.audience)",
+            "questions": "forms.brief.value.questions.split(\"\\n\").map(q, trim(q)).filter(q, q != \"\")",
+            "outlineComments": "[]"
+          }
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester cancelled the report.",
+          "when": "forms.brief.status == \"declined\"",
+          "set": { "status": "\"cancelled at the brief\"" }
+        }
+      ]
+    },
+    {
+      "key": "Outline",
+      "description": "Propose the report's outline, revising the last one when the requester sent it back.",
+      "outcome": "title is the report's title; sections holds one section per question, each with its question, a heading and two or three bullet points of what it will say; when the requester commented, the outline follows the comments.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data"] },
+      "inputs": {
+        "variables": [
+          { "name": "subject", "description": "What the report is about." },
+          { "name": "audience", "description": "Who will read the report." },
+          { "name": "questions", "description": "The questions the report must answer." },
+          { "name": "outlineComments", "description": "Every comment the requester made on the outline, oldest first." },
+          { "name": "title", "required": false, "description": "The title last proposed." },
+          { "name": "sections", "required": false, "description": "The sections last proposed." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "outlined, once the outline is made." },
+          { "name": "title", "description": "The report's title.", "schema": { "type": "string" } },
+          {
+            "name": "sections",
+            "description": "One section per question, in the order of the report.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "description": "s1, s2, … in the order of the report." },
+                  "question": { "type": "string", "description": "The question it answers, copied from questions." },
+                  "heading": { "type": "string" },
+                  "points": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["id", "question", "heading", "points"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "outlined",
+          "description": "The check found the outline well formed.",
+          "when": "outputs.event == \"outlined\" && trim(outputs.title) != \"\" && size(outputs.sections) == size(vars.questions) && vars.questions.all(q, outputs.sections.exists(s, normalize(s.question) == normalize(q))) && outputs.sections.all(s, trim(s.heading) != \"\" && size(s.points) >= 2 && size(s.points) <= 3 && s.id.matches(\"^s[1-9][0-9]*$\") && size(outputs.sections.filter(t, t.id == s.id)) == 1)",
+          "message": "The outline needs: a title; exactly one section per question, its question copied word for word; in each section a heading, two or three points, and an id of its own (s1, s2, …)."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ApproveOutline",
+      "description": "Approve the outline, or send it back with comments.",
+      "outcome": "The outline is approved, or outlineComments ends with the requester's new comment.",
+      "roles": ["requester"],
+      "inputs": {
+        "variables": [
+          { "name": "title", "description": "The report's title." },
+          { "name": "sections", "description": "The sections proposed." },
+          { "name": "outlineComments", "description": "The comments made so far." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "outlineComments", "required": false, "description": "The comments, the new one last.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "redo", "required": false, "description": "No section is sent back yet.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "changes", "required": false, "description": "No change is asked yet.", "schema": { "type": "string" } },
+          { "name": "status", "required": false, "description": "Where the requester cancelled." }
+        ]
+      },
+      "asks": {
+        "outline": {
+          "kind": "approval",
+          "message": "Approve this outline? Reject it with a comment to have it revised; decline to cancel the report.\n\n# ${vars.title}\n\n${join(vars.sections.map(s, \"## \" + s.heading + \"\\n\\nAnswers: \" + s.question + \"\\n\\n\" + join(s.points.map(p, \"- \" + p), \"\\n\")), \"\\n\\n\")}",
+          "addressee": { "kinds": ["person"] }
+        }
+      },
+      "events": [
+        {
+          "event": "outlineApproved",
+          "description": "The requester approved the outline.",
+          "when": "forms.outline.status == \"answered\" && forms.outline.value.decision == \"approve\"",
+          "set": { "redo": "[]", "changes": "\"\"" }
+        },
+        {
+          "event": "outlineSentBack",
+          "description": "The requester sent the outline back.",
+          "when": "forms.outline.status == \"answered\" && forms.outline.value.decision == \"reject\" && has(forms.outline.value.comment) && trim(forms.outline.value.comment) != \"\"",
+          "message": "Say in the comment what to change in the outline.",
+          "reason": "forms.outline.value.comment",
+          "set": { "outlineComments": "vars.outlineComments + [forms.outline.value.comment]" }
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester cancelled the report.",
+          "when": "forms.outline.status == \"declined\"",
+          "set": { "status": "\"cancelled at the outline\"" }
+        }
+      ]
+    },
+    {
+      "key": "Sections",
+      "description": "Have every section written at the same time, each by its own writer; on a later visit, only the sections the requester wants changed.",
+      "outcome": "The run's shared data holds every section's accepted text in sections/<id>.md, with the reviewer's remaining notes in notes/<id>.md; when a section could not be written, missing names it.",
+      "inputs": {
+        "variables": [
+          { "name": "subject", "description": "What the report is about." },
+          { "name": "audience", "description": "Who will read the report." },
+          { "name": "title", "description": "The report's title." },
+          { "name": "sections", "description": "The outline: every section of the report, in order." },
+          { "name": "outlineComments", "description": "Every comment the requester made on the outline." },
+          { "name": "redo", "description": "The ids of the sections the requester wants changed." },
+          { "name": "changes", "description": "What the requester wants changed in those sections." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "missing", "required": false, "description": "The headings of the sections that could not be written.", "schema": { "type": "array", "items": { "type": "string" } } }
+        ]
+      },
+      "spawns": ["Section"],
+      "spawn": {
+        "forEach": "vars.sections",
+        "key": "\"section-\" + item.id + \"-v\" + string(state.visit)",
+        "process": "Section",
+        "parameters": {
+          "id": "item.id",
+          "subject": "vars.subject",
+          "audience": "vars.audience",
+          "question": "item.question",
+          "heading": "item.heading",
+          "points": "item.points",
+          "outlineComments": "vars.outlineComments",
+          "changes": "vars.changes",
+          "previous": "(\"sections/\" + item.id + \".md\") in shared ? shared[\"sections/\" + item.id + \".md\"] : \"\"",
+          "maxFixRounds": "params.maxFixRounds"
+        },
+        "skipIf": "(\"sections/\" + item.id + \".md\") in shared && !(item.id in vars.redo)"
+      },
+      "events": [
+        {
+          "event": "written",
+          "description": "Every section is published.",
+          "when": "children.all(c, c.status == \"done\" && c.end == \"published\")"
+        },
+        {
+          "event": "incomplete",
+          "description": "A section could not be written.",
+          "when": "children.all(c, c.status == \"done\") && children.exists(c, c.end != \"published\")",
+          "set": {
+            "missing": "vars.sections.filter(s, children.exists(c, c.key.startsWith(\"section-\" + s.id + \"-v\") && c.end != \"published\")).map(s, s.heading)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Assemble",
+      "description": "Assemble the report from its accepted sections.",
+      "outcome": "report.md holds the title, the introduction, every section in outline order and the conclusion; when reviewer notes remain, an appendix lists them by section.",
+      "cells": {
+        "files": [
+          { "path": "body.md", "description": "The sections, in outline order." },
+          { "path": "introduction.md", "description": "The introduction's text." },
+          { "path": "conclusion.md", "description": "The conclusion's text." }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          { "name": "title", "description": "The report's title." },
+          { "name": "sections", "description": "The outline: every section of the report, in order." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The whole report, in Markdown." }]
+      },
+      "transitions": [
+        ["", "*", "JoinSections"],
+        ["JoinSections", "joined", "Frame"],
+        ["Frame", "framed", "Compose"],
+        ["Frame", "revise", "Frame"],
+        ["Frame", "checkFailed", ""],
+        ["Frame", "failed", ""],
+        ["Compose", "assembled", ""]
+      ],
+      "states": [
+        {
+          "key": "JoinSections",
+          "description": "Join the accepted sections in outline order.",
+          "outcome": "body.md holds every section under its heading, in outline order.",
+          "inputs": { "variables": [{ "name": "sections", "description": "The outline's sections, in order." }] },
+          "outputs": { "files": [{ "path": "body.md", "description": "The sections, in outline order." }] },
+          "write": [
+            {
+              "path": "\"body.md\"",
+              "content": "join(vars.sections.map(s, shared[\"sections/\" + s.id + \".md\"]), \"\\n\")"
+            }
+          ],
+          "events": [
+            {
+              "event": "joined",
+              "description": "The handler wrote body.md.",
+              "when": "files[\"body.md\"] != \"\""
+            }
+          ]
+        },
+        {
+          "key": "Frame",
+          "description": "Write the report's introduction and its conclusion, from the sections as they now stand.",
+          "outcome": "introduction.md holds the introduction and conclusion.md the conclusion, both for the audience, as text without a heading.",
+          "roles": ["assistant"],
+          "agent": { "tools": ["read_data", "Read", "Write"] },
+          "inputs": {
+            "files": [{ "path": "body.md", "description": "The sections, in outline order." }],
+            "variables": [
+              { "name": "subject", "description": "What the report is about." },
+              { "name": "audience", "description": "Who will read the report." },
+              { "name": "questions", "description": "The questions the report answers." },
+              { "name": "outlineComments", "description": "Every comment the requester made on the outline." }
+            ]
+          },
+          "outputs": {
+            "files": [
+              { "path": "introduction.md", "description": "The introduction's text." },
+              { "path": "conclusion.md", "description": "The conclusion's text." }
+            ],
+            "variables": [{ "name": "event", "description": "framed, once both are written." }]
+          },
+          "events": [
+            {
+              "event": "framed",
+              "description": "The check found both texts well formed.",
+              "when": "outputs.event == \"framed\" && trim(files[\"introduction.md\"]) != \"\" && trim(files[\"conclusion.md\"]) != \"\" && !trim(files[\"introduction.md\"]).startsWith(\"#\") && !trim(files[\"conclusion.md\"]).startsWith(\"#\")",
+              "message": "introduction.md and conclusion.md must each hold text and start with it, not with a heading: the report adds the headings."
+            }
+          ],
+          "rounds": { "max": 3, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "Compose",
+          "description": "Compose the whole report under its title.",
+          "outcome": "report.md holds the title, the introduction, the sections, the conclusion and, when reviewer notes remain, the appendix listing them.",
+          "inputs": {
+            "files": [
+              { "path": "body.md", "description": "The sections, in outline order." },
+              { "path": "introduction.md", "description": "The introduction's text." },
+              { "path": "conclusion.md", "description": "The conclusion's text." }
+            ],
+            "variables": [
+              { "name": "title", "description": "The report's title." },
+              { "name": "sections", "description": "The outline's sections, in order." }
+            ]
+          },
+          "outputs": { "files": [{ "path": "report.md", "description": "The whole report, in Markdown." }] },
+          "write": [
+            {
+              "path": "\"report.md\"",
+              "content": "\"# \" + vars.title + \"\\n\\n## Introduction\\n\\n\" + trim(files[\"introduction.md\"]) + \"\\n\\n\" + trim(files[\"body.md\"]) + \"\\n\\n## Conclusion\\n\\n\" + trim(files[\"conclusion.md\"]) + \"\\n\" + (vars.sections.exists(s, trim(shared[\"notes/\" + s.id + \".md\"]) != \"\") ? \"\\n## Appendix: remaining reviewer notes\\n\\n\" + join(vars.sections.filter(s, trim(shared[\"notes/\" + s.id + \".md\"]) != \"\").map(s, \"### \" + s.heading + \"\\n\\n\" + trim(shared[\"notes/\" + s.id + \".md\"]) + \"\\n\"), \"\\n\") : \"\")"
+            }
+          ],
+          "events": [
+            {
+              "event": "assembled",
+              "description": "The handler wrote report.md.",
+              "when": "files[\"report.md\"] != \"\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "ApproveReport",
+      "description": "Approve the report, or ask for changes to named sections.",
+      "outcome": "The report is approved, or redo names the sections to change and changes says what to change in them.",
+      "roles": ["requester"],
+      "inputs": {
+        "files": [{ "path": "report.md", "description": "The whole report." }],
+        "variables": [{ "name": "sections", "description": "The outline's sections, with their ids." }]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "redo", "required": false, "description": "The ids of the sections to change.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "changes", "required": false, "description": "What to change in them.", "schema": { "type": "string" } },
+          { "name": "status", "required": false, "description": "Approved, or where the requester cancelled." }
+        ]
+      },
+      "asks": {
+        "report": {
+          "kind": "questions",
+          "message": "Approve the report, or ask for changes to some of its sections? Decline to cancel the report.\n\n${files[\"report.md\"]}",
+          "addressee": { "kinds": ["person"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "title": "Decision", "enum": ["approve", "changes"] },
+              "sections": { "type": "string", "title": "Sections to change", "description": "For changes: their ids, separated by commas. ${join(vars.sections.map(s, s.id + \": \" + s.heading), \"; \")}." },
+              "changes": { "type": "string", "title": "What to change", "description": "For changes: what to change in each section named." }
+            },
+            "required": ["decision"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The requester approved the report.",
+          "when": "forms.report.status == \"answered\" && forms.report.value.decision == \"approve\"",
+          "set": { "status": "\"approved\"" }
+        },
+        {
+          "event": "changesAsked",
+          "description": "The requester asked for changes to named sections.",
+          "when": "forms.report.status == \"answered\" && forms.report.value.decision == \"changes\" && has(forms.report.value.sections) && has(forms.report.value.changes) && trim(forms.report.value.changes) != \"\" && forms.report.value.sections.split(\",\").exists(t, slug(t) != \"\") && forms.report.value.sections.split(\",\").all(t, slug(t) == \"\" || vars.sections.exists(s, s.id == slug(t)))",
+          "message": "Name the sections to change by the ids the form lists, separated by commas, and say what to change.",
+          "reason": "\"Changes asked for \" + forms.report.value.sections + \": \" + forms.report.value.changes",
+          "set": {
+            "redo": "forms.report.value.sections.split(\",\").map(t, slug(t)).filter(t, t != \"\")",
+            "changes": "trim(forms.report.value.changes)"
+          }
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester cancelled the report.",
+          "when": "forms.report.status == \"declined\"",
+          "set": { "status": "\"cancelled at the final approval\"" }
+        }
+      ]
+    }
+  ]
+}
