@@ -1,0 +1,360 @@
+{
+  "key": "PurchaseRequest",
+  "roles": [
+    "requester",
+    "manager",
+    "finance",
+    "purchaser"
+  ],
+  "description": "Take a purchase request through the manager's review and, above the finance limit, finance's approval, to an order number.",
+  "outcome": "The request names an item, a reason and an amount in euros; when ordered, the manager approved it, finance approved it when the amount is above 1000 euros, and orderNumber holds the order number; when rejected, status is rejected (the manager or finance rejected it), declined (the manager or finance declined the form) or withdrawn (the requester or the purchaser declined the form).",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Request"
+    ],
+    [
+      "Request",
+      "submitted",
+      "Manager"
+    ],
+    [
+      "Request",
+      "unusable",
+      "Request"
+    ],
+    [
+      "Request",
+      "rejected",
+      ""
+    ],
+    [
+      "Manager",
+      "approve",
+      "Amount"
+    ],
+    [
+      "Manager",
+      "sendBack",
+      "Request"
+    ],
+    [
+      "Manager",
+      "rejected",
+      ""
+    ],
+    [
+      "Amount",
+      "aboveLimit",
+      "Finance"
+    ],
+    [
+      "Amount",
+      "withinLimit",
+      "Order"
+    ],
+    [
+      "Finance",
+      "approve",
+      "Order"
+    ],
+    [
+      "Finance",
+      "rejected",
+      ""
+    ],
+    [
+      "Order",
+      "ordered",
+      ""
+    ],
+    [
+      "Order",
+      "unusable",
+      "Order"
+    ],
+    [
+      "Order",
+      "rejected",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Request",
+      "roles": [
+        "requester"
+      ],
+      "description": "Ask the requester what they want to buy, why, and how much it costs in euros; on a send-back, ask them to answer the manager's question by editing the request.",
+      "outcome": "request names a non-blank item, a non-blank reason and an amount in euros; or status is withdrawn.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "required": false
+          },
+          {
+            "name": "note",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "submitted": "The requester submitted a request with an item and a reason.",
+        "unusable": "The requester left the item or the reason blank.",
+        "rejected": "The requester declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "request",
+            "required": false
+          },
+          {
+            "name": "note",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "requester"
+            ]
+          },
+          "message": "What do you want to buy for work, why, and how much does it cost (in euros)?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "item",
+              "reason",
+              "amount"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Manager",
+      "roles": [
+        "manager"
+      ],
+      "description": "Ask the requester's manager to approve the request, reject it, or send it back to the requester with a question.",
+      "outcome": "managerDecision is approve, reject or sendBack; a send-back carries its question in question; or status is declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request"
+          }
+        ]
+      },
+      "events": {
+        "approve": "The manager approved the request.",
+        "sendBack": "The manager sent the request back to the requester with a question.",
+        "rejected": "The manager rejected the request or declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "managerDecision",
+            "required": false
+          },
+          {
+            "name": "question",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "review": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "manager"
+            ]
+          },
+          "message": "Approve, reject, or send the request back with a question.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "reject",
+                  "sendBack"
+                ]
+              },
+              "question": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Amount",
+      "description": "Route by amount: to finance when it is above the finance limit (1000 euros), else straight to ordering.",
+      "outcome": "route is finance when request.amount is above financeLimitEur (1000), else order.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request"
+          },
+          {
+            "name": "financeLimitEur"
+          }
+        ]
+      },
+      "events": {
+        "aboveLimit": "The amount read above the finance limit.",
+        "withinLimit": "The amount read at most the finance limit."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Finance",
+      "roles": [
+        "finance"
+      ],
+      "description": "Ask the finance team to approve or reject the request the manager approved.",
+      "outcome": "financeDecision is approve or reject; or status is declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request"
+          },
+          {
+            "name": "financeLimitEur"
+          }
+        ]
+      },
+      "events": {
+        "approve": "The finance team approved the request.",
+        "rejected": "The finance team rejected the request or declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "financeDecision",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "finance": {
+          "kind": "approval",
+          "addressee": {
+            "roles": [
+              "finance"
+            ]
+          },
+          "message": "Approve this purchase above 1000 euros? The manager approved it."
+        }
+      }
+    },
+    {
+      "key": "Order",
+      "roles": [
+        "purchaser"
+      ],
+      "description": "Ask whoever orders to order the approved request and record the order number.",
+      "outcome": "orderNumber holds a non-blank order number; or status is withdrawn.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request"
+          },
+          {
+            "name": "note",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "ordered": "The purchaser recorded the order number.",
+        "unusable": "The purchaser left the order number blank.",
+        "rejected": "The purchaser declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "orderNumber",
+            "required": false
+          },
+          {
+            "name": "note",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "order": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "purchaser"
+            ]
+          },
+          "message": "Order the approved request and record its order number.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "orderNumber": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "orderNumber"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
