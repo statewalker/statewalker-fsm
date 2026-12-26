@@ -1,6 +1,6 @@
 # Events tables
 
-A leaf lists its events as rules in the chart: the engine fires the first whose `when` (CEL) holds. Every leaf gets a table.
+A leaf lists its events as rules in the chart; the engine fires the first whose `when` (CEL) holds.
 
 ```json
 {
@@ -13,23 +13,23 @@ A leaf lists its events as rules in the chart: the engine fires the first whose 
   "events": [
     { "event": "drafted", "description": "The proposal is written, with its cost.",
       "when": "outputs.event == \"drafted\" && hasHeading(files[\"proposal.md\"], \"Risks\") && outputs.amount > 0",
-      "message": "proposal.md needs a section ## Risks, and amount the cost in whole euros." },
-    { "event": "declined", "description": "The request cannot be proposed.", "when": "outputs.event == \"declined\"" }
+      "message": "proposal.md needs a section ## Risks, and amount the cost in whole euros." }
   ],
   "rounds": { "max": 3, "onExhausted": "checkFailed" }
 }
 ```
 
 - **Rules** `{ event, when, description, message?, reason?, set? }`, in order; a decision's last is `"when": "true"`.
-- **Expressions read** `vars`, `params`, `outputs`, `files["<path>"]` (a declared file), `forms.<id>` (`status`: `none`, `open`, `answered`, `declined`, `expired`, `withdrawn`; `value`; `reason`), `children`, `shared["<path>"]`, `state.visit`, `constants`. Functions: `hasHeading`, `containsLoose`, `normalize`, `parse`, `lines`, `trim`, `join`, `slug`, `list.sortBy("<field>")`, CEL's own.
-- **Agent states**: the output `event` is the agent's claim; the rule checks the evidence. When none holds, `rounds` sends it back (`revise`) with the rule's `message`; after `max` calls, `onExhausted`. Other outputs get a schema (E1 type-checks rules). Send back only malformed output; a real state of the item is a rule of its own. Check a phrase the agent writes with `containsLoose`, `contains` only for a fixed literal.
-- **Forms**: one rule per answer on `forms.<id>.value.<field>`, one for `declined`. A form showing run data writes it with `${<cel>}` in its `message` and fields' `description`s, and `defaults` maps fields to CEL: `"message": "Approve ${vars.item}?"`, `"defaults": { "item": "vars.item" }`. No handler. A form asked again shows the last comment through a variable its send-back rule `set`s.
-- **Fan-out**: `"spawn": { "forEach", "key", "process", "parameters", "skipIf"?, "into"? }` (and `spawns`) starts a child per item; the rules join (`children.all(c, c.status == "done")`).
-- **Writes**: `"write": [{ "path", "content", "when"?, "shared"? }]` composes a file on entry, before the rules. A child hands its result back with `"shared": true`; the parent reads `shared["sections/" + id + ".md"]` in a `write` or a `spawn`. A rule reads `shared[...]` and `files[...]` only by a literal path: a computed one cannot be watched (validate E1), so compose the parts with a `write` on entry and test the written file, or join on `children`. A file made only of data is always a `write`, never a copy-only agent.
-- **Required outputs**: a state's first visit must change each required output; an output another state on some route also writes is `"required": false`, its value checked in the rule.
-- **Set only what something later reads** (a rule, a form text, a write, a spawn, an input, an outcome); a counter is `int(vars.n) + 1`; a condition several rules share is `set` once, or kept with lookup tables in the root's `constants`.
-- **Keep code** only for: a rule across collections no expression states (`rule`), a structure built step by step (`built`), a stand-in simulating a whole outside world (`standin`), and a computation or outside call no expression gives, a hash or date arithmetic (`code`, with its reason).
+- **Expressions read** `vars`, `params`, `outputs`, `files["<path>"]` (a declared file), `forms.<id>` (`status`: `answered`, `declined`, `expired`…; `value`; `reason`), `children`, `shared["<path>"]`, `state.visit`, `constants`. Functions: `hasHeading`, `containsLoose` (an agent's phrase), `normalize`, `parse`, `lines`, `trim`, `join`, `slug`, `list.sortBy("<field>")`, CEL's own.
+- **Agent states**: the output `event` is the agent's claim, the rule checks the evidence; when none holds, `rounds` sends it back (`revise`) with the rule's `message`, after `max` calls `onExhausted`. Other outputs get a schema (E1). Send back only malformed output; a real state of the item is a rule of its own.
+- **Forms**: one rule per answer on `forms.<id>.value.<field>`, one for `declined`. Run data goes in with `${<cel>}` in the `message` and fields' `description`s, and `defaults` (`"defaults": { "item": "vars.item" }`); no handler. A form asked again shows the last comment through a variable its send-back rule `set`s.
+- **Fan-out**: `"spawn": { "forEach", "key", "process", "parameters", "skipIf"?, "into"? }` (and `spawns`) starts a child per item, `parameters` the item alone; the rules join (`children.all(c, c.status == "done")`). The child's process description says its part of the parent's outcome; its agents are shown the spawning state.
+- **Writes**: `"write": [{ "path", "content", "when"?, "shared"? }]` composes a file on entry. A child hands its result back with `"shared": true`, read by the parent's `write` or `spawn`. A rule reads `shared[...]` and `files[...]` only by a literal path (E1): compose the parts with a `write` and test that file, or join on `children`. A file made only of data is a `write`, never a copy-only agent.
+- **Required outputs**: a first visit must change each; one another state also writes is `"required": false`, checked in the rule.
+- **Set only what something later reads**; a counter is `int(vars.n) + 1`; a shared condition is `set` once, or kept in the root's `constants`.
+- **Hierarchy**: a composite only for a real phase or region with one purpose, with a `description`, an `outcome` and `outputs`: what its leaves produce for later states, each written by a leaf inside (O1; `"required": false` for what an exit skips). Data later agent calls need goes in an ancestor's `inputs` or `outputs`: every agent call is shown its ancestors' descriptions, outcomes and inputs.
+- **Keep code** only for: a rule across collections (`rule`), a structure built step by step (`built`), a stand-in simulating a whole outside world (`standin`), a computation or outside call no expression gives (`code`, with its reason).
 
 Examples: `examples/processes/Proposal/` (agent, form, decision) and `Newsletter/` with `NewsSection/` (forms with `${}`, spawn, writes).
 
-Stand-ins are data: `scripts/standins.ts`, copied to `<Name>/lib/`, plays `<Name>/scripted/standins.json` (its header describes the rows); `scripted/index.ts` exports `export const Draft = play("Draft");` per agent state.
+Stand-ins are data: `scripts/standins.ts`, copied to `<Name>/lib/`, plays `<Name>/scripted/standins.json`; `scripted/index.ts` exports `export const Draft = play("Draft");` per agent state.

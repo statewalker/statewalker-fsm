@@ -142,6 +142,9 @@ const MOOD = "The lead's mood is noted.";
 // again (the engine's re-ask, a path through it); a coverage line read back by a computed shared path (the lint).
 const DECLINES = "A declined review closes the request, and a blank reason is asked again.";
 const COMPUTED = "The note reads each task's line back by its name.";
+// fz6 (hierarchy): the request's handling is one composite; the first visit gives it no description or outcome and
+// has the agent's prompt read teamSize, which nothing declares as an input (ChartTexts' lint); the fix declares both.
+const PHASE = "The request's handling is one phase, sized by the team.";
 // fz6: the paths' stage finds the chart at fault once (a chartFault), and Chart's fix keeps every route.
 const FAULT = "The paths' stage finds the chart wrong once.";
 // fz6: two agent states write one list, required in both on the first visit (the lint: "declared outputs did not change").
@@ -273,6 +276,22 @@ export async function Chart(call: Call) {
       },
     ],
   };
+  const phase = has(PHASE);
+  const phaseFixed = phase && /has no description and no outcome|which neither \w+ nor a state above it declares/.test(reason ?? "");
+  const leafStates = [...states.map(leaf), ...fanStates];
+  const handle = {
+    key: "Handle",
+    ...(phaseFixed
+      ? {
+          description: "Handle the request from its coverage note to the head's approval, for a team of teamSize.",
+          outcome: "The request ends as one of the model's ends, its coverage note naming a taker per task.",
+          inputs: { variables: [{ name: "teamSize" }] },
+          outputs: { variables: [{ name: "items", required: false }] },
+        }
+      : {}),
+    transitions: [["", "*", states[0]?.id ?? "Start"]],
+    states: leafStates,
+  };
   const chart = {
     key: "Leave",
     description: `Take a request through its states.${reworded ? " (reworded)" : reason ? " (revised)" : ""}`,
@@ -288,12 +307,17 @@ export async function Chart(call: Call) {
           ])
         : []),
     ],
-    states: [...states.map(leaf), ...fanStates],
+    states: phase ? [handle] : leafStates,
   };
-  const properties = hours ? { hoursLimit: { type: "number", default: 1000 } } : {};
+  if (phase) chart.transitions = [["", "*", "Handle"]];
+  const properties = {
+    ...(hours ? { hoursLimit: { type: "number", default: 1000 } } : {}),
+    ...(phase ? { teamSize: { type: "integer", description: "The team's size." } } : {}),
+  };
   await put(call, "/out/processes/Leave/process.fsm.json", pretty(chart));
   await put(call, "/out/processes/Leave/process.json", pretty({ name: "Leave", version: 1, description: chart.description, parameters: { type: "object", properties } }));
-  for (const s of states.filter((s) => s.kind === "agent")) await put(call, `/out/processes/Leave/prompts/${s.id}.md`, `${s.description}\n\nDone when ${s.outcome}\n`);
+  for (const s of states.filter((s) => s.kind === "agent"))
+    await put(call, `/out/processes/Leave/prompts/${s.id}.md`, `${s.description}${phase ? " With `read_data`, read `teamSize`." : ""}\n\nDone when ${s.outcome}\n`);
   if (fanout) {
     await put(call, "/out/processes/Task/process.fsm.json", pretty(task));
     const props = { task: { type: "string", description: "The open task." } };

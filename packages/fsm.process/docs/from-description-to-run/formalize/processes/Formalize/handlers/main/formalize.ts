@@ -24,6 +24,7 @@ const parse = (t: string | undefined): any => {
 };
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const pretty = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+const norm = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
 const ANALYSES = [
   ["cast", "Cast"],
   ["data", "Data"],
@@ -38,56 +39,11 @@ export async function NumberLines(ctx: Ctx) {
   await ctx.files.write("source.lines.md", `${lines.map((l, i) => `${String(i + 1).padStart(width)}| ${l}`).join("\n")}\n`);
 }
 
-// --- The context each child is given: a child sees only its parameters, so the spawning state's
-// chart entry goes with it. A handler cannot read the chart: these constants are copied from
-// process.fsm.json (the root's outcome, Analyse's and Build's description and outcome); the path
-// `formalized` pins them through analyseParent and buildParent, and fixtures/setup.sh compares
-// them with the chart before every path.
-const GOAL =
-  "target holds the work folder (MAPPING.md, RESULT.md, processes/, paths/, fixtures/) and every path passed; or Verify's rounds ran out and RESULT.md names the failing paths; or a stage's check failed three times, the reason naming the stage; or the work failed.";
-const PARENT = {
-  Analyse: {
-    process: "Formalize",
-    state: "Analyse",
-    description: "Start the analyses (Cast, Data, Outside, States) at once, on a later round only those the new answers touch, and wait for them.",
-    outcome:
-      "shared model/cast.json, model/data.json, model/outside.json and model/states.json hold the analyses, those run this round passing their check; or one ended on its check's bound, reason naming it.",
-  },
-  Build: {
-    process: "Formalize",
-    state: "Build",
-    description: "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; wait for them.",
-    outcome:
-      "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; or a child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to Chart; or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
-  },
-  BuildCode: {
-    process: "Formalize",
-    state: "BuildCode",
-    description: "Copy the paths' files into out/ with the stand-in player, then start the Code child when the residue has a stand-in (built from the paths' fixtures) or Verify sent only the code back, and wait for it.",
-    outcome:
-      "out/ holds the paths' files, lib/standins.ts and scripted/index.ts for every process with agent states, pathFiles listing them; shared build/code.json holds this round's code files of the residue, passing its check; or no Code child runs here (no residue, the code kept, or Code ran beside Paths); or the Code child ended on its check's bound, reason naming it.",
-  },
-};
-// What each child owns. What Gaps detects after the join is named, so no child asks it too.
-const PARTS: Record<string, string> = {
-  Cast: "model/cast.json: the roles (who starts, acts, decides, receives) and questions about who an actor is. Which role each state has is the States part; a step with no role is asked by Gaps after the join.",
-  Data: "model/data.json: the start parameters, variables and files, each with the steps producing and using it. Something used and never produced is asked by Gaps after the join.",
-  Outside: "model/outside.json: the outside systems the run reads or changes, their actions, capabilities and fakes. An outside write no state takes is asked by Gaps after the join.",
-  States: "model/states.json: the states, ends, loops and conflicting rules, each state's role a name of the Cast part. A state with no role, a decision with one way out, a loop no person can leave without a bound or an unreached end is asked by Gaps after the join; a role a step names but no state has is sent back to you.",
-  Code: "out/processes/<Name>/triggers/, handlers/ and scripted/ for the residue only (out/logs/residue.json: the leaves a table cannot express, the code states, the stand-ins of a simulated world), and out/logs/validate.txt; never the charts, the tables, the prompts, the paths, the fixtures or scripted/standins.json.",
-  Paths: "out/paths/*.json, out/fixtures/, out/processes/<Name>/scripted/standins.json (the stand-ins' rows) and model/paths.json: a path for every end, loop round and person's decline, a real-* path when the library has agent states; never the charts, the prompts or the code.",
-};
+// --- What a child is given beyond its inputs. The engine shows each child's agent calls where it comes from (the
+// Formalize process and the spawning state, each with its description and outcome), and the child's own process
+// description says its part; a redo's last result and the reason it runs again are the one thing it cannot know:
+// they go as the `previous` parameter.
 type Previous = { result: unknown; reason: string };
-function contextOf(state: keyof typeof PARENT, process: string, all: string[], round: number, previous?: Previous) {
-  return {
-    goal: GOAL,
-    parent: PARENT[state],
-    part: PARTS[process],
-    siblings: all.filter((p) => p !== process).map((p) => ({ process: p, part: PARTS[p] })),
-    round,
-    ...(previous ? { previous } : {}),
-  };
-}
 
 // Which analyses an answer touches: a child's own question by its id's prefix (cast:, data:, outside:, states:); a
 // gap (gap:<type>:<item>) by the item it names (a state, a role, a parameter, variable or file, a system, an inventory
@@ -140,7 +96,6 @@ export async function Analyse(ctx: Ctx) {
   const rounds = Number(ctx.variables.rounds ?? 0);
   const fresh = rounds ? list(parse(answersText)).filter((a) => a?.round === rounds).map((a) => String(a?.id)) : [];
   const reason = redo || (fresh.length ? `The owner answered ${fresh.join(", ")} since round ${rounds}.` : `Round ${ctx.visit} runs again with no new answer.`);
-  const all = ANALYSES.map(([, p]) => p as string);
   const rerun = redo ? new Set(["states"]) : ctx.visit > 1 && fresh.length ? await kindsTouched(ctx, fresh) : new Set(ANALYSES.map(([k]) => k as string));
   const keys: string[] = [];
   for (const [kind, process] of ANALYSES) {
@@ -148,10 +103,9 @@ export async function Analyse(ctx: Ctx) {
     const last = ctx.visit > 1 ? (await ctx.shared.read(`model/${kind}.json`))?.content : undefined;
     const previous = last !== undefined ? { result: parse(last) ?? last, reason } : undefined;
     keys.push(`${kind}-r${ctx.visit}`);
-    ctx.spawn(keys[keys.length - 1], { process, parameters: { ...parameters, context: contextOf("Analyse", process, all, ctx.visit, previous) } });
+    ctx.spawn(keys[keys.length - 1], { process, parameters: { ...parameters, ...(previous ? { previous } : {}) } });
   }
   ctx.variables.pending = keys;
-  ctx.variables.analyseParent = PARENT.Analyse;
 }
 
 // --- Gaps: merge, then detect what is missing. Every gap is a question with a stable id, so an answer drops it.
@@ -478,6 +432,18 @@ function computedReadsOf(rule: any): string[] {
   return exprs.flatMap(([where, e]) => (typeof e === "string" ? computedIndexes(e).map((c) => `${where}: ${c}`) : []));
 }
 
+// The variables an agent prompt reads (fz6, hierarchy): every backticked name in a sentence naming `read_data`, and
+// every `vars.<name>`. ChartTexts keeps those that are the instance's variables and not the state's own outputs; the
+// trigger refuses one that neither the state nor an ancestor declares as an input (the prompt would show no value).
+function promptReads(text: string): string[] {
+  const out = new Set<string>();
+  for (const sentence of text.split(/(?<=[.!?:])\s+|\n\s*\n/))
+    if (/`read_data`/.test(sentence)) for (const m of sentence.matchAll(/`([A-Za-z_][A-Za-z0-9_]*)`/g)) out.add(m[1]);
+  for (const m of text.matchAll(/\bvars\.([A-Za-z_][A-Za-z0-9_]*)/g)) out.add(m[1]);
+  for (const tool of ["read_data", "Read", "Write", "Bash", "Skill", "Edit"]) out.delete(tool);
+  return [...out];
+}
+
 // The texts and tables of the charts for the chart's check (ChartTexts' trigger cannot read a file at a computed path):
 // every state key, every leaf's event texts and every state's outcome, the parameters with a default, and per leaf
 // what the table check needs (its table, agent block, outputs, rounds, spawns, asks, prompt), per process of processes;
@@ -488,6 +454,7 @@ export async function ChartTexts(ctx: Ctx) {
   const outcomes: { proc: string; state: string; text: string }[] = [];
   const parameters: { proc: string; name: string; default: unknown }[] = [];
   const leaves: any[] = [];
+  const composites: { proc: string; state: string; top: boolean; description: boolean; outcome: boolean }[] = [];
   const unreadable: string[] = [];
   // For the set-unread lint: every rule's set target, and per process what reads variables (each piece an
   // expression or text, a set's own value marked with its target so a counter's self-read does not count).
@@ -500,8 +467,15 @@ export async function ChartTexts(ctx: Ctx) {
     const read = (t: unknown, of?: string) => {
       if (t !== undefined && t !== null && String(t).trim()) reads.push({ proc, text: typeof t === "string" ? t : JSON.stringify(t), ...(of ? { of } : {}) });
     };
-    const walk = (st: any, top: boolean) => {
+    const walk = (st: any, top: boolean, inherited: string[] = []) => {
       states.push({ proc, state: String(st?.key) });
+      const declared = [...inherited, ...list(st?.inputs?.variables).map((v: any) => String(v?.name))];
+      // fz6 (hierarchy): a composite (the root too) says what its states do together and what they leave true.
+      if (top || list(st?.states).length)
+        composites.push({ proc, state: String(st?.key), top, description: !!norm(st?.description), outcome: !!norm(st?.outcome) });
+      for (const v of [...list(st?.inputs?.variables), ...list(st?.outputs?.variables)]) known.add(String(v?.name));
+      for (const r of Array.isArray(st?.events) ? st.events : []) for (const t of Object.keys(r?.set ?? {})) known.add(t);
+      if (st?.spawn?.into) known.add(String(st.spawn.into));
       if (st?.outcome) outcomes.push({ proc, state: String(st.key), text: String(st.outcome) });
       read(st?.outcome);
       for (const v of list(st?.inputs?.variables)) read(`vars.${v?.name}`); // an input (an agent's prompt input, a handler's)
@@ -555,21 +529,29 @@ export async function ChartTexts(ctx: Ctx) {
           spawn: !!st?.spawn,
           writes: list(st?.write).length,
           asks: Object.keys(st?.asks ?? {}),
+          inputs: declared, // its own input variables and those its ancestors declare (the prompt shows them all)
+          ownOutputs: list(st?.outputs?.variables).map((v: any) => String(v?.name)),
         });
-      children.forEach((c) => walk(c, false));
+      children.forEach((c) => walk(c, false, declared));
     };
+    const known = new Set<string>(); // the instance's variables: the parameters, and every variable the chart declares or sets
+    const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
+    for (const name of Object.keys(manifest?.parameters?.properties ?? {})) known.add(name);
     walk(chart, true);
     for (const leaf of found) {
-      if (leaf.agent) leaf.prompt = await ctx.files.exists(`out/processes/${proc}/prompts/${leaf.state}.md`);
+      if (leaf.agent) {
+        const text = await ctx.files.read(`out/processes/${proc}/prompts/${leaf.state}.md`);
+        leaf.prompt = text !== undefined;
+        leaf.reads = text === undefined ? [] : promptReads(text).filter((n) => known.has(n) && !leaf.ownOutputs.includes(n));
+      }
       leaves.push(leaf);
     }
-    const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
     for (const [name, schema] of Object.entries(manifest?.parameters?.properties ?? {}))
       if ((schema as any)?.default !== undefined) parameters.push({ proc, name, default: (schema as any).default });
   }
   const residueText = await ctx.files.read("out/logs/residue.json");
   const residue = residueText === undefined ? null : (parse(residueText) ?? { unreadable: true });
-  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, sets, reads, residue, unreadable }));
+  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, sets, reads, residue, unreadable }));
 }
 
 // The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
@@ -607,7 +589,7 @@ const residueOf = async (ctx: Ctx) => list(parse(await ctx.files.read("out/logs/
 // The Paths child (when this round redoes the paths), and beside it the Code child when the residue is not empty and
 // has no stand-in: such code needs only the charts and the residue, not the paths' fixtures (fz4/s1 finding 3). A
 // residue with a stand-in waits for the fixtures: BuildCode spawns its Code child after Paths. Code skipped: no residue.
-async function spawnCode(ctx: Ctx, key: string, state: "Build" | "BuildCode", siblings: string[], extra: string[]) {
+async function spawnCode(ctx: Ctx, key: string, extra: string[]) {
   const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
   const done = list(ctx.variables.codeFiles).map(String);
   const previous = done.length ? { result: done, reason } : undefined;
@@ -615,7 +597,7 @@ async function spawnCode(ctx: Ctx, key: string, state: "Build" | "BuildCode", si
     process: "Code",
     parameters: {
       files: await buildFiles(ctx, [...extra, ...done]), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit, style: styleOf(ctx),
-      context: contextOf(state, "Code", siblings, ctx.visit, previous),
+      ...(previous ? { previous } : {}),
     },
   });
 }
@@ -650,27 +632,26 @@ export async function Build(ctx: Ctx) {
   ctx.variables.chartSignature = signature;
   const residue = await residueOf(ctx);
   const early = residue.length > 0 && redo.includes("code") && !residue.some((r) => r?.kind === "standin");
-  const all = ["Paths", ...(residue.length ? ["Code"] : [])];
   const keys: string[] = [];
   if (redo.includes("paths")) {
     const written = list(ctx.variables.pathFiles).map(String);
-    const previous = ctx.visit > 1 && written.length ? { result: written, reason } : undefined;
+    // A later round: what the last round wrote (none after a chart fault) and why the paths run again.
+    const previous = ctx.visit > 1 ? { result: written, reason } : undefined;
     keys.push(`paths-r${ctx.visit}`);
     ctx.spawn(keys[0], {
       process: "Paths",
       parameters: {
         files: await buildFiles(ctx, written), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit, style: styleOf(ctx),
-        context: contextOf("Build", "Paths", all, ctx.visit, previous),
+        ...(previous ? { previous } : {}),
       },
     });
   }
   if (early) {
     keys.push(`code-p${ctx.visit}`);
-    await spawnCode(ctx, keys[keys.length - 1], "Build", all, []);
+    await spawnCode(ctx, keys[keys.length - 1], []);
   }
   ctx.variables.codeEarly = early;
   ctx.variables.buildPending = keys;
-  ctx.variables.buildParent = PARENT.Build;
 }
 
 // The paths' files into out/, then the stand-in player for every process with agent states: lib/standins.ts (the
@@ -708,10 +689,9 @@ export async function BuildCode(ctx: Ctx) {
   const keys: string[] = [];
   if (residue.length && redo.includes("code") && ctx.variables.codeEarly !== true) {
     keys.push(`code-r${ctx.visit}`);
-    await spawnCode(ctx, keys[0], "BuildCode", ["Paths", "Code"], written);
+    await spawnCode(ctx, keys[0], written);
   }
   ctx.variables.codePending = keys;
-  ctx.variables.codeParent = PARENT.BuildCode;
 }
 
 // The Code child's files into out/ (the last round's when this one kept the code): only paths under out/ are taken.

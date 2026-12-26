@@ -61,9 +61,9 @@ export async function ListStates(call: Call) {
   // A source letting the lead send back as often as needed: a loop through a person, with no bound.
   const loops = [{ from: "Review", back: "Draft", bound: has("The lead may send the note back as often as needed.") ? null : 2, item: "I10" }];
   // The stand-in's blind spot, keyed by a line of the source: the head's step is folded into the lead's review, so the
-  // department head has no state, until Gaps sends States back naming the role (context.previous.reason).
+  // department head has no state, until Gaps sends States back naming the role (previous.json's reason).
   // A later round keeps what the previous result fixed, as the real agent changes only what the reason requires.
-  const previous = call.inputs.context?.previous;
+  const previous = await readJson(call, "/previous.json"); // a later round: the last result and why (Prepare writes it)
   const fixed = String(previous?.reason ?? "").includes("role department head") || list(previous?.result?.states).some((s) => s?.id === "HeadApproval");
   if (has("The head signs last.") && !fixed) {
     const at = states.findIndex((s) => s.id === "HeadApproval");

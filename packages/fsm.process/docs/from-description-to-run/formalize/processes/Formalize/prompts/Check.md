@@ -1,6 +1,6 @@
 Run the **check** once over the work folder `out/`, as one foreground Bash call, and stop. Do not read, judge or fix anything: the next stage reads the summary.
 
-With `read_data`, read `fsmCli` and `checkScript`. Then run, with Bash and its `timeout` parameter at `600000`:
+`fsmCli` and `checkScript` are shown under "Where this state sits" (the process's inputs). Run, with Bash and its `timeout` parameter at `600000`:
 
 ```sh
 rm -f out/logs/check/summary.txt out/logs/check/exit.txt; mkdir -p out/logs/check

@@ -469,11 +469,30 @@ function unreadSets(texts: any): string[] {
   }
   return problems;
 }
+// fz6 (hierarchy): a composite (the root too) has a description and an outcome, which the engine shows every agent
+// call inside it; an agent prompt reads only variables it or an ancestor declares as inputs, whose values it then shows.
+function hierarchyProblems(texts: any): string[] {
+  const problems: string[] = [];
+  for (const c of list(texts?.composites)) {
+    const missing = [c?.description ? "" : "description", c?.outcome ? "" : "outcome"].filter(Boolean);
+    if (missing.length)
+      problems.push(`processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state} has no ${missing.join(" and no ")}: say what its states do together and what they leave true (every agent call inside it is shown both)`);
+  }
+  for (const leaf of list(texts?.leaves)) {
+    if (!leaf?.agent) continue;
+    const declared = new Set(list(leaf.inputs).map(String));
+    const undeclared = list(leaf.reads).map(String).filter((n) => !declared.has(n));
+    if (undeclared.length)
+      problems.push(`processes/${leaf.proc}/prompts/${leaf.state}.md reads ${undeclared.map((n) => `\`${n}\``).join(", ")}, which neither ${leaf.state} nor a state above it declares as an input: declare it in the inputs of ${leaf.state}, or of the composite whose states all need it (the prompt then shows its value)`);
+  }
+  return problems;
+}
 function chartTextProblems(texts: any, model: any, events: any, style?: unknown): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
   problems.push(...tableProblems(texts, style));
   problems.push(...unreadSets(texts));
+  problems.push(...hierarchyProblems(texts));
   const names = roleNames(list(model?.cast?.roles));
   const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
   const params = [

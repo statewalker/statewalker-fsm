@@ -2,6 +2,19 @@
 
 The source is `DESIGN.md` beside this file: Formalize turns a written process into an `@statewalker/fsm.process` library in stages, each checked in code, with parallel children and a questions loop. The root process is `Formalize`; its six children are `Cast`, `Data`, `Outside`, `States` (the analyses) and `Code`, `Paths` (the build).
 
+## Phases (fz6 hierarchy)
+
+The root's stages are grouped in six phase composites, each with a description, an outcome and declared `outputs` its leaves write (validate O1; required ones checked when a leaf's event leaves the phase); an agent call inside a phase is shown the root's and the phase's description, outcome and inputs ("Where this state sits"), so the prompts do not restate them.
+
+| source | state | kind |
+| --- | --- | --- |
+| "Intake", "Inventory" | `Formalize/Read` (`Intake`, `NumberLines`, `Inventory`): `source.md`; `source.lines.md`, `model/inventory.json` | a phase |
+| "Analyse", "Gaps", "Clarify" | `Formalize/Model` (`Analyse`, `Gaps`, `Answerer`, `Owner`, `OwnerForm`, `Record`): `model/model.json`, `model/questions.json`, `model/answers.json`, all optional (a child's failure leaves them unwritten) | a phase, its loop inside |
+| "Events", "Chart" | `Formalize/Draw` (`Events`, `Chart`, `ChartTexts`): `model/events.json`; the charts, `out/logs/residue.json`, `out/logs/chart-texts.json`, `processes` | a phase, entered at `Chart` on a send-back |
+| "Build" | `Formalize/Make` (`Build`, `BuildCode`, `Assemble`): `pathFiles`, `codeFiles` | a phase, entered at `BuildCode` for `toCode` |
+| "Verify" | `Formalize/Prove` (`Check`, `Verify`): `out/logs/check/summary.txt`, `model/verify.json`, `verified` | a phase; its send-backs leave it for `Draw` or `Make` |
+| "Report" | `Formalize/Finish` (`Measure`, `Report`, `Outcome`): `out/logs/code-size.json`, `out/logs/coverage.json`; `out/MAPPING.md`, `out/RESULT.md`, `exportedTo` | a phase |
+
 ## Stages
 
 | source | state | kind |
@@ -15,7 +28,8 @@ The source is `DESIGN.md` beside this file: Formalize turns a written process in
 | (engine) a timed-out child must fail its parent | `TimedOut` in each child, `failed` | code |
 | "The join waits for all four. A child that fails ends the run `childFailed`" | `Analyse` `analysed`, `childFailed` | join |
 | "Gaps (code). Merge the four files … detect what is missing" | `Formalize/Gaps` | code: `model/model.json`, `model/questions.json` |
-| (coordinator) a child gets the spawning state's context; a question two stages ask is asked once | `Analyse`, `Build` give each child `context` (`goal`, `parent`, `part`, `siblings`, `round`, `previous`), written by its `Prepare` to `context.json`; `Gaps` merges a question another stage asked (`merged`), `Record` answers both (path `dedup`, its `files`) | code |
+| (coordinator, fz6 hierarchy) a child's agents see the spawning state; a question two stages ask is asked once | the engine shows each child's agents the spawning state (`Formalize › Model › Analyse`, `Formalize › Make › Build`) and the child's own description, which says its part of that state's outcome; `Analyse`, `Build` pass only `round` and, on a redo, `previous` (`{ result, reason }`), written by its `Prepare` to `previous.json` (paths `dedup`, `idle-role`, `rerun-touched`, their `files`); `Gaps` merges a question another stage asked (`merged`), `Record` answers both (path `dedup`, its `files`) | code |
+| (fz6 hierarchy) a composite of the written library says what its states do together, and an agent prompt reads only declared inputs | `ChartTexts` `reword` for a composite (the root too) with no description or outcome, and for a prompt whose `read_data` sentence (or `vars.<name>`) names an instance variable neither the state nor an ancestor declares as input (path `hierarchy-lint`, its `route` and `files`) | code |
 | "Clarify, while questions are open and fewer than two rounds have run" | `Gaps` `ask` / `settled` | a decision (`openQuestions`, `analyseRounds`: three analysis rounds, a round of questions or a redo of States each taking one) |
 | (evaluation fz1/s1, finding 3) a role a step names but no state has is States' omission, not a question; a role no step names is asked with the default "keep the role and add the step the source names for it", never "drop it" | `Gaps` `redoStates` → `Analyse` (only `States` again, its `context.previous.reason` naming the role, the item and its quote; `statesRedo`); `checkFailed` when the three rounds are spent (path `idle-role`, its `route`, `children` and `files`) | a decision (`omissions`) |
 | (evaluation fz1/s1, finding 1) a loop through a person (a person's state in it can leave it), or one an answer says has no limit, needs no bound | `ListStates`' check takes `bound: null` for it and still requires a whole-number bound for a loop no person can leave; Gaps asks a loop's limit only then; `CheckPaths` wants no `bound` cover for it (path `unbounded-loop`, its `files`) | code (the States check, Gaps, `CheckPaths`) |

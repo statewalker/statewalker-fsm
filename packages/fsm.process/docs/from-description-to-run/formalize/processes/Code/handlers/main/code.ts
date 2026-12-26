@@ -15,7 +15,7 @@ async function share(ctx: Ctx, path: string, text: string) {
 }
 
 export async function Prepare(ctx: Ctx) {
-  await ctx.files.write("context.json", `${JSON.stringify(ctx.variables.context ?? {}, null, 2)}\n`); // where the spawning state stands
+  if (ctx.variables.previous) await ctx.files.write("previous.json", `${JSON.stringify(ctx.variables.previous, null, 2)}\n`); // a later round: the last result and why
   const files: Record<string, string> = ctx.variables.files ?? {};
   for (const [p, t] of Object.entries(files)) await ctx.files.write(p, String(t));
   ctx.variables.given = Object.keys(files);

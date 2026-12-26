@@ -96,7 +96,7 @@ export async function WritePaths(call: Call) {
     written.push(file);
   }
   // A first round's world a later round drops (Verify sends the paths back): it must leave out/ with it.
-  if (source.includes("The calendar may be offline.") && Number(call.inputs.context?.round ?? 1) === 1) {
+  if (source.includes("The calendar may be offline.") && !(await read(call, "/previous.json"))) {
     await put(call, "/out/fixtures/first-world.md", "the first round's fake\n");
     written.push("out/fixtures/first-world.md");
   }
@@ -108,7 +108,7 @@ export async function WritePaths(call: Call) {
   await put(call, "/model/paths.json", { paths: index });
   // fz6: on its first round the stand-in finds the chart at fault and proves the fix (the parent's Chart makes it).
   const chartFault =
-    source.includes(FAULT) && Number(call.inputs.context?.round ?? 1) === 1
+    source.includes(FAULT) && !(await read(call, "/previous.json"))
       ? { paths: [ends[0] ?? "done"], reason: "Leave's Review: the lead's form is never answered on this path.", fix: "Route Review:done to HeadApproval." }
       : undefined;
   return { outputs: { written, ...(chartFault ? { chartFault } : {}) }, summary: `${index.length} paths.` };

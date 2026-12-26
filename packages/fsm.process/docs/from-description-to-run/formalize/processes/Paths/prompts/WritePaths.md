@@ -1,10 +1,10 @@
 ## Where you are
 
-`context` (read it with `read_data`) places this work: `parent` is the state that spawned you, serving `goal`. Your work is one part of that state's outcome: `part` is what you own, `siblings` what the other children own. Ask questions and write files only for your own part; leave the siblings' parts, and what `part` leaves to another stage, to them. On a later round, read `previous` and change only what the answers or its `reason` require.
+"Where this state sits" above places this work: the state of Formalize that started you and what it must leave true, and this process, whose description says your part of that outcome. Ask questions and write files only for your part; leave the other children's parts, and what your part leaves to another stage, to them. On a later round, `previous` (shown above, also in `previous.json`) holds your last result and why you run again (`reason`): change only what the answers or that reason require.
 
 Write the **path files** that run the library in `out/processes/` to every end, the **fixtures** (fakes of outside systems) they use, and the **stand-ins' rows**: what each agent state does on each path, as data the fixed player plays.
 
-Read the charts in `out/processes/<Name>/process.fsm.json` (states, events, form ids under `asks`, ends), `model/model.json` (ends, loops, person's states, outside systems with their fakes) and `source.md`. With `read_data`, read `skillDir`, `fsmCli` and `reason`. Your models, read with Bash (`cat`, `ls`): `<skillDir>/example/paths/*.json`, `<skillDir>/example/fixtures/`. The code stage runs after you, from your files: the charts' events tables decide the routes, so your rows and answers must make the tables' rules hold (read each rule's `when`). `out/logs/residue.json` lists the leaves with code: a leaf of kind `standin` gets a coded stand-in, not rows; its fakes come from your `out/fixtures/`, so write there everything it will read. A `reason` names what failed last time: fix that path.
+Read the charts in `out/processes/<Name>/process.fsm.json` (states, events, form ids under `asks`, ends), `model/model.json` (ends, loops, person's states, outside systems with their fakes) and `source.md`. `skillDir` and `fsmCli` are in your inputs, `reason` above. Your models, read with Bash (`cat`, `ls`): `<skillDir>/example/paths/*.json`, `<skillDir>/example/fixtures/`. The code stage runs after you, from your files: the charts' events tables decide the routes, so your rows and answers must make the tables' rules hold (read each rule's `when`). `out/logs/residue.json` lists the leaves with code: a leaf of kind `standin` gets a coded stand-in, not rows; its fakes come from your `out/fixtures/`, so write there everything it will read. A `reason` names what failed last time: fix that path.
 
 ## A path file: `out/paths/<name>.json`
 
@@ -46,7 +46,7 @@ The engine's `rounds` (an agent's malformed answer sent back, `max` times then `
 
 8. When the library has agent states, the **real-*** paths (`out/paths/real-<name>.json`), run only with the real agent: one straight path to the main end, and one through an agent loop (a send-back or a question round) when the library has one; realistic parameters, checks on what the outcome promises (never a stand-in's wording or value, never an exact visit count), and answers that tolerate extra rounds: in each loop a person drives, give one answer more than the scripted path needs (a real agent may ask a second round).
 
-A spawned child is given the spawning state's context as parameters (the goal, the state's description, its part, on a redo the reason and previous result): one path pins a child's part through its files (`root.1/<path>`) or the parent's `vars`.
+A spawned child's agent calls see the spawning state through the engine (its description and outcome); a child takes as parameters only its item and, on a redo, its previous result and the reason: one path pins a child's part through its files (`root.1/<path>`) or the parent's `vars`.
 
 **Tell paths apart**: two paths ending on one event need a check the other fails (name the inner state making the difference, or a `vars`/`files` value only one reaches).
 
@@ -92,7 +92,7 @@ A `real-*` path is indexed too, with `"real": true`. `covers` names each end (by
 
 **A later round after a chart change**: a reason naming the states the chart changed asks you to rerun and fix only the paths through those states; keep the others and their rows unchanged.
 
-**Style `code`** (read `style` with `read_data`): the charts have no events tables, so nothing is generated for you: write the decline paths (one per decline leading to a distinct end), one send-back path of the first agent state (its first visit malformed, visit 2) and one bound path (three malformed visits, `checkFailed`), and no re-ask path. A stand-in row for a send-back is keyed `when: { reason: { contains: "Check:" } }` (the triggers' reasons start so, and the Code stage writes them beside you).
+**Style `code`** (`style` in your inputs): the charts have no events tables, so nothing is generated for you: write the decline paths (one per decline leading to a distinct end), one send-back path of the first agent state (its first visit malformed, visit 2) and one bound path (three malformed visits, `checkFailed`), and no re-ask path. A stand-in row for a send-back is keyed `when: { reason: { contains: "Check:" } }` (the triggers' reasons start so, and the Code stage writes them beside you).
 
 Return the variable `written`: every file you wrote under `out/`, as paths from your folder (with `chartFault` when you found one).
 
