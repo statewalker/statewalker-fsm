@@ -1,0 +1,48 @@
+{
+  "key": "StandardsReview",
+  "roles": ["standardsReviewer"],
+  "description": "Review the diff against the repository's documented coding standards and the smell baseline, in a fresh context.",
+  "outcome": "shared reports/standards.md holds the Standards report, one finding per line, each a hard violation citing its standard or a judgement call (every baseline smell a judgement call), and reports/standards.json its count and worst finding; or the review failed.",
+  "transitions": [
+    ["", "*", "Review"],
+    ["Review", "reviewed", "Publish"],
+    ["Review", "revise", "Review"],
+    ["Review", "checkFailed", "GiveUp"],
+    ["Review", "failed", ""],
+    ["GiveUp", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "roles": ["standardsReviewer"],
+      "description": "Report every place the diff violates a documented standard and every baseline smell it shows.",
+      "outcome": "findings.md holds one line per finding, \"- hard: \" (a documented standard, cited as (<standards file>: <rule>)) or \"- judgement: \" (a baseline smell as possible <Smell> with its quoted hunk, or a documented standard's judgement call), or the single line No findings.; worst copies its worst line, or is none.",
+      "agent": {"tools": ["read_data", "Bash", "Read", "Write"]},
+      "inputs": {"variables": [{"name": "repo"}, {"name": "diffCommand"}, {"name": "commits"}, {"name": "standardsFiles"}]},
+      "events": {
+        "reviewed": "The standards reviewer's report passed the check.",
+        "revise": "The check found the report breaking its format and sent it back.",
+        "checkFailed": "The check found the report breaking its format a third time."
+      },
+      "outputs": {
+        "files": [{"path": "findings.md"}],
+        "variables": [{"name": "worst", "description": "The worst finding's line, copied from findings.md, or none."}]
+      }
+    },
+    {
+      "key": "GiveUp",
+      "description": "Fail the review, so the parent does not read a report that never passed its check as done.",
+      "outcome": "The child ended failed.",
+      "events": {"failed": "The work failed."}
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the report and its count and worst finding to the run's shared data for the parent.",
+      "outcome": "shared reports/standards.md holds findings.md and reports/standards.json its count and worst finding.",
+      "inputs": {"files": [{"path": "findings.md"}], "variables": [{"name": "worst"}]},
+      "events": {"published": "The handler copied the report to the shared data."},
+      "outputs": {"variables": [{"name": "published"}]}
+    }
+  ]
+}

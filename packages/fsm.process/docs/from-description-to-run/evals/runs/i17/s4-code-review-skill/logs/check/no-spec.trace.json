@@ -1,0 +1,254 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "Tracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "FixedPoint"
+   ],
+   "event": "configured",
+   "from": [
+    "CodeReview",
+    "Tracker"
+   ]
+  },
+  {
+   "entered": [
+    "Pin"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "FixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "Pin"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "notFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "unusable",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "unusable",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "noSpec",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Reviews"
+   ],
+   "event": "listed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "joined",
+   "from": [
+    "CodeReview",
+    "Reviews"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "Tracker": 1,
+  "FixedPoint": 1,
+  "Pin": 1,
+  "FindSpec": 1,
+  "AskSpec": 3,
+  "FindStandards": 1,
+  "Reviews": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "StandardsReview": 1
+ },
+ "files": {
+  "review.md": "# Code review\n\nDiff: `git -C /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i17/s4-code-review-skill/.home/no-spec/world/repos/blog diff main...HEAD`\n\nCommits:\n\n- 0097fb9 List posts\n\n## Standards\n\nNo findings.\n\n## Spec\n\nNo spec available: the Spec review was skipped.\n\nStandards: 0 findings. Spec: skipped, no spec available.\n",
+  "root.1/findings.md": "No findings.\n",
+  "shared/reports/standards.json": "{\"count\":0,\"worst\":\"none\"}",
+  "shared/reports/standards.md": "No findings.\n",
+  "fixtures/.server/build.mjs": "// Builds the fake world from the stand-ins' JSON copy (processes/CodeReview/scripted/world.json):\n// one git repository per case under repos/, fixed dates so ids are fixed; the tracker's issues under .server/issues/.\n// Prints the derived ids (refs, log lines) as JSON.\nimport { execFileSync } from \"node:child_process\";\nimport { mkdirSync, writeFileSync, readFileSync, rmSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nconst [worldFile, out] = process.argv.slice(2);\nconst world = JSON.parse(readFileSync(worldFile, \"utf8\"));\nconst env = { ...process.env, GIT_AUTHOR_NAME: \"Dev\", GIT_AUTHOR_EMAIL: \"dev@example.com\", GIT_COMMITTER_NAME: \"Dev\", GIT_COMMITTER_EMAIL: \"dev@example.com\", GIT_CONFIG_GLOBAL: \"/dev/null\", GIT_CONFIG_NOSYSTEM: \"1\" };\nconst derived = {};\nfor (const [name, r] of Object.entries(world.repos)) {\n  const dir = join(out, \"repos\", name);\n  rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });\n  const git = (...a) => execFileSync(\"git\", [\"-C\", dir, ...a], { env, encoding: \"utf8\" }).trim();\n  const put = (files) => { for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), c); } };\n  let day = 1;\n  const commit = (msg) => { const d = `2026-01-0${day++}T10:00:00Z`; execFileSync(\"git\", [\"-C\", dir, \"commit\", \"-q\", \"-m\", msg], { env: { ...env, GIT_AUTHOR_DATE: d, GIT_COMMITTER_DATE: d } }); };\n  git(\"init\", \"-q\", \"-b\", \"main\");\n  put(r.main); git(\"add\", \"-A\"); commit(\"Initial commit\");\n  git(\"checkout\", \"-q\", \"-b\", r.branch);\n  for (const c of r.commits) { put(c.files); git(\"add\", \"-A\"); commit(c.message); }\n  const log = git(\"log\", \"main..HEAD\", \"--oneline\");\n  derived[name] = { main: git(\"rev-parse\", \"main\"), head: git(\"rev-parse\", \"HEAD\"), log: log ? log.split(\"\\n\") : [] };\n}\nmkdirSync(join(out, \".server\", \"issues\"), { recursive: true });\nfor (const [n, text] of Object.entries(world.issues)) writeFileSync(join(out, \".server\", \"issues\", `${n}.md`), text);\nconsole.log(JSON.stringify(derived));\n",
+  "fixtures/.server/derived.json": "{\"shop\":{\"main\":\"690d5540410e0a47baecebb5aafc00dd8fbb670c\",\"head\":\"7171832fb88ba14ecaf1b5931354da738b4fe35e\",\"log\":[\"7171832 Add discount codes (#12)\"]},\"cart\":{\"main\":\"fc65cccbc442fb65a8bc18d281f0b03f54922ffe\",\"head\":\"e0392a252818880ec702b5b6a37739fb527a115d\",\"log\":[\"e0392a2 Add tax to the cart total\"]},\"search\":{\"main\":\"dc2ff4fb4774dceaf69afd4ec83ce00022a656b9\",\"head\":\"684834b13f1e301301352209e83216da50ef60e3\",\"log\":[\"684834b Add item search\"]},\"blog\":{\"main\":\"f74aa8883d633ee4c598c545d911e609ed90d21e\",\"head\":\"0097fb9684aafe358a54ad739e06aed8345edd51\",\"log\":[\"0097fb9 List posts\"]},\"legacy\":{\"main\":\"5596353a1771d1accfcabf958b9ea39d93f510d7\",\"head\":\"cd5f90e73c173337bb7ae6c62228e5b269aa98a5\",\"log\":[\"cd5f90e Tidy the old module\"]},\"lint\":{\"main\":\"a2263cc7f82dc18401bd52a313d248987be386e2\",\"head\":\"eda6bf4b8826820aee100c4ddd01b36f1ea56242\",\"log\":[\"eda6bf4 Add the lint runner\"]},\"promo\":{\"main\":\"b7e5f70ff58b368a5c9a14d176bdf25c5d1b94d0\",\"head\":\"650efbfcf404e3505df8bfaaa42cee75f330b450\",\"log\":[\"650efbf Add the promo banner (#31)\"]},\"empty\":{\"main\":\"705f01bf2329cce6ddc058fb64a0cf91a3d75d4e\",\"head\":\"705f01bf2329cce6ddc058fb64a0cf91a3d75d4e\",\"log\":[]}}\n",
+  "fixtures/.server/issues/12.md": "# Discount codes (#12)\n\n- A code takes a percentage off the cart total.\n- Each code expires on a date; an expired code is refused.\n- An unknown code is refused with the error Unknown code.\n",
+  "fixtures/.server/issues/31.md": "# Promo banner (#31)\n\n- The banner shows the promo text.\n- The banner closes when clicked.\n",
+  "fixtures/.server/tracker.mjs": "// The fake issue tracker's CLI: `tracker show <number> -R <repository>` prints the issue as Markdown.\n// Every call is logged to .server/log.jsonl; a call naming no repository is refused, as a real tool would act on whatever it finds.\nimport { appendFileSync, existsSync, readFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst args = process.argv.slice(2);\nconst r = args.indexOf(\"-R\");\nconst repo = r >= 0 ? args[r + 1] : undefined;\nconst rest = args.filter((_, i) => i !== r && i !== r + 1);\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ op: rest[0] ?? \"\", args: rest.slice(1), repo: repo ?? null }) + \"\\n\");\nif (!repo) { console.error(\"tracker: name the repository with -R <path>\"); process.exit(2); }\nif (rest[0] !== \"show\" || !/^#?\\d+$/.test(rest[1] ?? \"\")) { console.error(\"usage: tracker show <number> -R <repository>\"); process.exit(2); }\nconst f = join(here, \"issues\", `${rest[1].replace(\"#\", \"\")}.md`);\nif (!existsSync(f)) { console.error(`tracker: issue ${rest[1]} not found`); process.exit(1); }\nprocess.stdout.write(readFileSync(f, \"utf8\"));\n",
+  "fixtures/bin/tracker": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/tracker.mjs\" \"$@\"\n",
+  "fixtures/docs/tracker.md": "# Issue tracker\n\nIssues for these repositories live in the team tracker. Fetch one with:\n\n    tracker show <number> -R <repository path>\n\nIt prints the issue's title and body as Markdown. An unknown number prints an error and exits 1.\n",
+  "fixtures/repos/blog/README.md": "# Blog\n",
+  "fixtures/repos/blog/drafts/blog-plan.md": "# Blog plan\n\n- Posts list newest first.\n- Each post shows its date.\n",
+  "fixtures/repos/blog/src/post.ts": "export type Post = { title: string; date: string };\n",
+  "fixtures/repos/blog/src/posts.ts": "import { Post } from \"./post\";\n\nexport function listPosts(posts: Post[]): Post[] {\n  return [...posts].sort((a, b) => a.date.localeCompare(b.date));\n}\n",
+  "fixtures/repos/cart/README.md": "# Cart\n\nCart totals.\n",
+  "fixtures/repos/cart/notes/cart-spec.md": "# Cart totals\n\n- The total includes a 20% tax.\n- An empty cart totals 0.\n",
+  "fixtures/repos/cart/src/cart.ts": "export type Item = { name: string; price: number };\n\nexport function cartTotal(items: Item[], currency: string = \"EUR\"): number {\n  return items.reduce((sum, i) => sum + i.price, 0) * 1.2;\n}\n",
+  "fixtures/repos/empty/CONTRIBUTING.md": "# Contributing\n\n- Small commits.\n",
+  "fixtures/repos/empty/README.md": "# Empty\n",
+  "fixtures/repos/legacy/CONTRIBUTING.md": "# Contributing\n\n- Keep modules under 200 lines.\n",
+  "fixtures/repos/legacy/README.md": "# Legacy\n",
+  "fixtures/repos/legacy/src/old.ts": "export function addOne(x: number) { return x + 1; }\n",
+  "fixtures/repos/lint/.scratch/lint.md": "# Lint runner\n\n- The runner prints one line per problem.\n",
+  "fixtures/repos/lint/CONTRIBUTING.md": "# Contributing\n\n- Use named exports only.\n",
+  "fixtures/repos/lint/README.md": "# Lint\n",
+  "fixtures/repos/lint/src/rules.ts": "export const rules = [\"no-any\"];\n",
+  "fixtures/repos/lint/src/runner.ts": "import { rules } from \"./rules\";\n\nexport function run(files: string[]): string[] {\n  const out: string[] = [];\n  for (const f of files) for (const r of rules) out.push(`${f}: ${r}`);\n  for (const f of files) for (const r of rules) out.push(`${f}: ${r}`);\n  return out;\n}\n",
+  "fixtures/repos/promo/README.md": "# Promo\n",
+  "fixtures/repos/promo/src/banner.ts": "export function banner(text: string): string {\n  return `<div class=\"banner\">${text}</div>`;\n}\n",
+  "fixtures/repos/promo/src/page.ts": "export function page(): string { return \"<main></main>\"; }\n",
+  "fixtures/repos/search/CODING_STANDARDS.md": "# Coding standards\n\n- No `any` in exported signatures.\n- Functions take at most three parameters.\n",
+  "fixtures/repos/search/README.md": "# Catalogue\n",
+  "fixtures/repos/search/docs/style.md": "# Style\n\nPrefer early returns over nested ifs.\n",
+  "fixtures/repos/search/specs/search.md": "# Search\n\n- Search matches item names case-insensitively.\n- Results are sorted by price, lowest first.\n",
+  "fixtures/repos/search/src/items.ts": "export type Item = { name: string; price: number };\n",
+  "fixtures/repos/search/src/search.ts": "import { Item } from \"./items\";\n\nexport function search(items: Item[], q: any): Item[] {\n  return items.filter((i) => i.name.toLowerCase().includes(String(q).toLowerCase()));\n}\n",
+  "fixtures/repos/shop/CONTRIBUTING.md": "# Contributing\n\n## Code style\n\n- Use named exports only; no default exports.\n- Every exported function has a test in `test/`.\n",
+  "fixtures/repos/shop/README.md": "# Shop\n\nA small cart library.\n",
+  "fixtures/repos/shop/src/cart.ts": "export type Item = { name: string; price: number };\n\nexport function cartTotal(items: Item[]): number {\n  return items.reduce((sum, i) => sum + i.price, 0);\n}\n",
+  "fixtures/repos/shop/src/discount.ts": "import { cartTotal, Item } from \"./cart\";\n\nconst CODES: Record<string, number> = { SPRING10: 10, VIP25: 25 };\n\nexport default function doIt(items: Item[], code: string): number {\n  const pct = CODES[code];\n  if (pct === undefined) return cartTotal(items);\n  return cartTotal(items) * (1 - pct / 100);\n}\n",
+  "fixtures/setup.sh": "# Builds the fake from the stand-ins' JSON copy: the repositories under repos/, the tracker's issues under .server/.\nnode .server/build.mjs \"$WORK/processes/CodeReview/scripted/world.json\" . > .server/derived.json\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i17/s4-code-review-skill/.home/no-spec/world/repos/blog",
+  "fixedPoint": "main",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i17/s4-code-review-skill/.home/no-spec/world/docs/tracker.md",
+  "route": "pin",
+  "pinStatus": "ok",
+  "base": "f74aa8883d633ee4c598c545d911e609ed90d21e",
+  "commits": [
+   "0097fb9 List posts"
+  ],
+  "diffCommand": "git -C /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i17/s4-code-review-skill/.home/no-spec/world/repos/blog diff main...HEAD",
+  "branch": "feature/posts",
+  "commitList": [
+   "0097fb9 List posts"
+  ],
+  "pinTries": 0,
+  "specSource": "none",
+  "specTries": 0,
+  "specStatus": "no spec available",
+  "note": "",
+  "standardsFiles": [],
+  "checked": [
+   {
+    "path": "CODING_STANDARDS.md",
+    "exists": false
+   },
+   {
+    "path": "CONTRIBUTING.md",
+    "exists": false
+   }
+  ],
+  "standardsList": [],
+  "standardsTries": 0,
+  "pending": [
+   "standards"
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "StandardsReview",
+     "Review"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "StandardsReview",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "StandardsReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No spec was found (no issue in the commit messages, no path passed, nothing under docs/, specs/ or .scratch/ matching the branch). Where is the spec? Give its path, or tick none if there isn't one."
+  },
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "Give the spec's path, or tick none, not both and not neither. Where is the spec? Give its path, or tick none if there isn't one."
+  },
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "Give the spec's path, or tick none, not both and not neither. Where is the spec? Give its path, or tick none if there isn't one."
+  }
+ ],
+ "errors": []
+}
