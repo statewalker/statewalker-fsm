@@ -1,0 +1,69 @@
+{
+  "scenario": "s1-purchase-request",
+  "iteration": "v12t",
+  "scores": { "C1": 3, "C2": 0, "C3": 3, "C4": 3, "C5": 2, "C6": 3, "C7": 0, "C8": 2 },
+  "total": 16,
+  "C9": "n/a",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The export has no paths/ folder, so check.sh exits 1 on it and no path can be rerun, while RESULT.md cites eleven paths/gen-*.json as passing. In the version that ran, the Check state's outputs do not declare out/paths/*.json, so the engine dropped the files check.sh --paths wrote, and no stage checked the exported folder.",
+      "fix": "formalize/processes/Formalize/process.fsm.json: declare out/paths/*.json as an output of Check; prompts/Report.md: run check.sh on the export and refuse 'formalized' unless it exits 0. Both are in the working tree (v1.3) but were not exercised by this run: confirm on s1."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "WritePhase.md gives a route on data the sender (decision), while the check demands (clock) or (check) for a measure event; an amount threshold is both. It cost one WritePhase rework (60 s): 'CheckAmount.aboveThreshold: a measure event is sent by (clock) or (check), not \"(decision)\"'.",
+      "fix": "formalize/processes/Detail/lib/checks.ts:86 and formalize/processes/Formalize/lib/checks.ts:86: accept (decision) for a measure event, or state in Detail/prompts/WritePhase.md:24,35 which sender wins."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Plan.md defines a stage's shares as what two or more of its states use, so the plan listed request for the finance stage, Detail drew a FinanceApproval composite, and the library check sent it back (no outputs; D5: shares no cell). One more WritePhase call (58 s).",
+      "fix": "formalize/processes/Formalize/prompts/Plan.md:23: leave out of shares any cell written outside the stage; make CheckPlan refuse a stage whose shares are all written outside it."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "With no path file, check.sh prints a Node stack trace and 'FAIL * (path file is not valid JSON)': the unexpanded glob is read as a file and the real fault, no paths, is not named.",
+      "fix": "scripts/check.sh:120: when paths/*.json matches nothing, print 'NO PATHS: <work>/paths holds no path file' and exit 1."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The generated paths reach the manager's and finance's rejected event only by declining the form; the answer decision: reject is never run, yet the branches count as 13/13 covered.",
+      "fix": "scripts/smoke.mjs: count a rule taken by a decline or by an answer as two branches. The working tree does this (lines 1155-1165): confirm on s1."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "FinanceReview:reask is reported as 'not generated' and listed in RESULT.md for the owner to judge, although no answer the schema accepts can cause it and the case layer produced none.",
+      "fix": "scripts/smoke.mjs:1120-1122: skip a re-ask loop the case layer never produces for that leaf."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Loops are generated once only, so a request sent back twice is never run.",
+      "fix": "scripts/smoke.mjs:1123-1153: for an unbounded loop through a person, also generate a path taking it twice."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "CheckAmount's outcome is a routing rule ('A cost above financeThresholdEur goes to the finance team; any other cost goes to ordering.'), not a checkable fact.",
+      "fix": "formalize/processes/Detail/prompts/WritePhase.md:78: a decision's outcome states the fact found, never where each branch goes."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "cli sequence notes 'again: FinanceReview —approved→ Order', which is not a loop: any edge to a state already visited breadth-first is reported as a return.",
+      "fix": "packages/fsm.process/src/definitions/scopes.ts:1092-1093: note 'again' only when the target state can reach the source state."
+    },
+    {
+      "target": "scenario",
+      "severity": "medium",
+      "text": "The robustness line expects an unchanged resubmission to reach the manager again; the expert, reading the same source, answered as a fact that the request must differ, and the library follows that answer.",
+      "fix": "scenarios/s1-purchase-request/expectations.md:9: accept either reading, provided the process never gets stuck and follows the expert's answer."
+    }
+  ]
+}
