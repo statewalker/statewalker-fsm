@@ -1,0 +1,143 @@
+{
+  "systems": [
+    {
+      "name": "issue tracker (GitHub Issues and PRs)",
+      "from": ["I2"],
+      "actions": [
+        { "name": "resolve a number to an issue or PR", "writes": false, "step": "I7", "how": "agent with the gh CLI on the repository named by a parameter: gh api repos/<owner>/<repo>/issues/<n>; a pull_request key means it is a PR" },
+        { "name": "list open items by label, age and activity", "writes": false, "step": "I50", "how": "agent with gh issue list --json, and gh pr list --json when PRs are in scope; also serves the read-only lists by state (ready-for-agent and others). Passes an explicit --limit, as gh lists 30 items by default" },
+        { "name": "read who the PR authors are, to keep external ones", "writes": false, "step": "I58", "how": "agent with gh api (author_association), compared with the config's definition of external" },
+        { "name": "read the full issue or PR", "writes": false, "step": "I65", "how": "agent with gh issue view / gh pr view --json (body, comments, labels, author, dates) and gh pr diff for a PR; the result is saved in the run's files" },
+        { "name": "read the labels that exist", "writes": false, "step": "I50", "how": "agent with gh label list, compared with the label mapping before the first write" },
+        { "name": "post the agent brief comment", "writes": true, "step": "I104", "how": "agent posts the drafted comment file with gh issue comment / gh pr comment --body-file, after the draft is checked (disclaimer first, brief structure) and the maintainer has given direction" },
+        { "name": "post the human brief comment", "writes": true, "step": "I106", "how": "agent posts the drafted comment file with --body-file, after the draft is checked (disclaimer first, reason it can't be delegated)" },
+        { "name": "post the triage notes comment", "writes": true, "step": "I109", "how": "agent posts the drafted comment file with --body-file, after the draft is checked (disclaimer first, both template sections, specific questions)" },
+        { "name": "post the already-implemented comment", "writes": true, "step": "I115", "how": "agent posts the drafted comment file with --body-file, after the draft is checked (disclaimer first, names where the change lives), before the close" },
+        { "name": "post the bug rejection comment", "writes": true, "step": "I118", "how": "agent posts the drafted comment file with --body-file, after the draft is checked (disclaimer first, polite explanation), before the close" },
+        { "name": "post the enhancement rejection comment", "writes": true, "step": "I121", "how": "agent posts the drafted comment file with --body-file, after the draft is checked (disclaimer first, names the path of the .out-of-scope/ file, which exists), before the close" },
+        { "name": "post the progress comment", "writes": true, "step": "I125", "how": "agent posts the drafted comment file with --body-file, only if there is partial progress, after the draft is checked (disclaimer first)" },
+        { "name": "set the category and state labels", "writes": true, "step": "I123", "how": "agent with gh issue edit / gh pr edit --add-label and --remove-label, using the mapped label strings, after the maintainer's direction; leaves one category and one state label" },
+        { "name": "close the issue or PR", "writes": true, "step": "I112", "how": "agent with gh issue close --reason \"not planned\" or gh pr close, wontfix only, after its comment is posted" },
+        { "name": "carry out the announced override", "writes": true, "step": "I129", "how": "agent with the gh CLI makes exactly the announced role changes, comment and close; any comment is drafted and checked first. An unusual transition or a role conflict waits for the maintainer's answer before this" }
+      ],
+      "capabilities": [
+        "gh is installed and authenticated, with the right to label, comment and close",
+        "labels: one flat set, no category or state field, so the tracker does not prevent conflicting roles",
+        "label strings may differ from the canonical role names; a mapped label must exist before gh can add it",
+        "issues and PRs share one number sequence, so a bare number names only one of them",
+        "gh issue list leaves PRs out; PRs need their own query",
+        "the author's association with the repository is readable, so external authors can be told from collaborators",
+        "comments carry author and date, so reporter activity since the last triage notes can be computed",
+        "a closed issue can carry the reason \"not planned\"; a closed PR carries no reason",
+        "comment, label and close are separate calls, not one transaction: re-read the item before retrying, so that nothing is posted twice"
+      ],
+      "fake": "a small script named gh, first on the PATH, standing in for the subcommands above: issues, PRs, comments, labels and diffs in a JSON state file under a hidden folder, output in gh's own JSON format, writes applied to the state, and each call appended to a log that the test reads (order of comment and close, one comment per outcome, no write before the maintainer's direction). It refuses an unknown label, as gh does"
+    },
+    {
+      "name": "issue-tracker config and label mapping",
+      "from": ["I5"],
+      "actions": [
+        { "name": "read the tracker config", "writes": false, "how": "run input: files in the repository, typically docs/agents/issue-tracker.md, at a path named by a parameter; the agent reads which tracker it is, whether PRs are in scope, who counts as external and how a bare number resolves" },
+        { "name": "read the label mapping", "writes": false, "how": "run input: typically docs/agents/triage-labels.md, at a path named by a parameter; if absent, the run stops and tells the maintainer to run /setup-matt-pocock-skills" }
+      ],
+      "capabilities": [
+        "may be absent: the run stops before touching the tracker",
+        "says whether external PRs are a request surface",
+        "defines who counts as an external author",
+        "maps the seven canonical role names to label strings"
+      ],
+      "fake": "a folder with the two markdown files; variants with PRs in scope, with PRs out of scope, with labels that differ from the canonical names, and with the files missing"
+    },
+    {
+      "name": "setup-matt-pocock-skills skill",
+      "from": ["I38"],
+      "actions": [
+        { "name": "name the skill to the maintainer", "writes": false, "step": "I37", "how": "the run never calls it: it writes a message telling the maintainer to run /setup-matt-pocock-skills, and stops" }
+      ],
+      "capabilities": ["run by the maintainer only; it provides the tracker config and the label mapping"],
+      "fake": "none needed: the test leaves the config out and checks that the message names the skill and that the gh log is empty"
+    },
+    {
+      "name": "AGENT-BRIEF.md reference",
+      "from": ["I11"],
+      "actions": [
+        { "name": "read how to write a brief", "writes": false, "how": "a file packaged with the run, read by the agent that drafts a brief" }
+      ],
+      "capabilities": ["may be unavailable: the brief then uses the standard structure (problem, context and code paths, acceptance criteria, verification)"],
+      "fake": "a folder of files with a short AGENT-BRIEF.md; a variant without it"
+    },
+    {
+      "name": "OUT-OF-SCOPE.md reference",
+      "from": ["I13"],
+      "actions": [
+        { "name": "read how the knowledge base works", "writes": false, "how": "a file packaged with the run, read by the agent that writes a rejection" }
+      ],
+      "capabilities": ["may be unavailable: a rejection is then one markdown file per rejected idea, with the reason"],
+      "fake": "a folder of files with a short OUT-OF-SCOPE.md; a variant without it"
+    },
+    {
+      "name": ".out-of-scope/ knowledge base",
+      "from": ["I14"],
+      "actions": [
+        { "name": "read prior rejections", "writes": false, "step": "I78", "how": "agent reads .out-of-scope/*.md in the repository named by a parameter" },
+        { "name": "write the rejection of an enhancement", "writes": true, "step": "I120", "how": "agent writes the checked draft to a markdown file in .out-of-scope/ of the working tree, uncommitted, reports it to the maintainer, before the comment that links to it; never for an already-implemented request or a rejected bug" }
+      ],
+      "capabilities": [
+        "the folder may not exist yet: no prior rejections, created at the first write",
+        "the file stays uncommitted, so the comment gives its path; the file is not visible on GitHub until the maintainer lands it"
+      ],
+      "fake": "a .out-of-scope/ folder of markdown files in the test repository, one of them resembling the test request; a variant without the folder. The test compares the folder before and after"
+    },
+    {
+      "name": "codebase (git repository)",
+      "from": ["I70"],
+      "actions": [
+        { "name": "explore the code", "writes": false, "step": "I69", "how": "agent with file and search tools in the repository named by a parameter" },
+        { "name": "search for an existing implementation", "writes": false, "step": "I74", "how": "agent searches by domain concept and lists where it looked" },
+        { "name": "check out the PR", "writes": true, "step": "I90", "how": "agent with git fetch origin pull/<n>/head and git worktree add, in a separate throwaway worktree, so the maintainer's branch and uncommitted changes stay untouched; removed afterwards" },
+        { "name": "reproduce the bug", "writes": true, "step": "I88", "how": "agent runs the reporter's steps with its command-line tools in a throwaway worktree, which may leave build or test files there; nothing is committed or pushed" },
+        { "name": "run the relevant tests or commands", "writes": true, "step": "I91", "how": "agent runs them in the throwaway worktree, which may leave build or test files there; an external PR's code is untrusted, so it runs without the tracker's credentials" }
+      ],
+      "capabilities": [
+        "GitHub serves a PR's head as refs/pull/<n>/head on origin, also for a fork",
+        "the tests may not run where the agent runs: the verification is then reported as insufficient detail, with the reason",
+        "the run never commits or pushes"
+      ],
+      "fake": "a small git repository with a runnable test suite, a reproducible bug and an already-implemented behavior, and a bare repository as its origin holding refs/pull/<n>/head. The test checks that origin's refs and the maintainer's branch are unchanged"
+    },
+    {
+      "name": "domain glossary (GLOSSARY.md)",
+      "from": ["I71"],
+      "actions": [
+        { "name": "read the domain terms", "writes": false, "step": "I69", "how": "agent reads the glossary where the repository keeps it" },
+        { "name": "update terms", "writes": true, "step": "I102", "how": "agent edits the file in the working tree, uncommitted, as the maintainer settles each term during grilling, and reports the change" }
+      ],
+      "capabilities": ["may not exist: created at GLOSSARY.md in the repository's root when the first term is settled"],
+      "fake": "a GLOSSARY.md in the test repository; a variant without it. The test reads the working-tree diff"
+    },
+    {
+      "name": "ADRs",
+      "from": ["I72"],
+      "actions": [
+        { "name": "read the ADRs in the area", "writes": false, "step": "I69", "how": "agent finds them in the repository's existing location" },
+        { "name": "write or update an ADR", "writes": true, "step": "I102", "how": "agent writes the file in the working tree, uncommitted, in the location found, as the maintainer makes each decision during grilling, and reports the change" }
+      ],
+      "capabilities": ["the folder is not fixed: the existing location is used, docs/adr/ if there is none"],
+      "fake": "a docs/adr/ folder with one ADR in the test repository; variants with another location and with none. The test reads the working-tree diff"
+    },
+    {
+      "name": "Skill tool with the grilling and domain-modeling skills",
+      "from": ["I97", "I98", "I99"],
+      "actions": [
+        { "name": "load the grilling skill", "writes": false, "step": "I96", "how": "agent calls its Skill tool for \"grilling\"; the questions go to the maintainer, a round at a time" },
+        { "name": "load the domain-modeling skill", "writes": false, "step": "I96", "how": "agent calls its Skill tool for \"domain-modeling\"; the edits it leads to are the glossary's and the ADRs' writing actions" }
+      ],
+      "capabilities": [
+        "both skills are installed where the agent runs; they are not packaged with the run",
+        "grilling is interactive: it needs the maintainer's answers between rounds"
+      ],
+      "fake": "two short stub skills named grilling and domain-modeling in the test's skills folder, with the maintainer's answers to each round scripted"
+    }
+  ],
+  "questions": []
+}

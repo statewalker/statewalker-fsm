@@ -1,0 +1,664 @@
+{
+  "about": "The outside world the stand-ins read, copied from the fakes: the working trees by the last segment of `repository`, the trackers by the repository name their config gives (a tracker absent here cannot be reached), the guides by the end of their absolute path. sticky: items whose labels an automation puts back after every edit.",
+  "repos": {
+    "main": {
+      "files": {
+        ".out-of-scope/print-themes.md": "# Themes for printed output\n\nThemes, colours and fonts for printed or exported pages are out of scope.\n\n**Reason:** Seedbox writes plain text; how a page looks belongs to the tool that prints it.\n\n**Prior requests:** #17\n",
+        "GLOSSARY.md": "# Glossary\n\n- **Bed**: a named patch of the garden; it holds one or more crops.\n- **Packet**: ten seeds of one crop, the unit seeds are bought in.\n- **Sowing date**: the day a seed goes into the ground, written MM-DD.\n- **Last frost**: the last day of the year's first half on which frost is expected.\n",
+        "README.md": "# Seedbox\n\nA command-line planner for a small garden: what to sow, when, and how many packets to buy.\n\n```\nnode bin/seedbox.js frost <year> <MM-DD>       day of the year of the last frost\nnode bin/seedbox.js list [--order name|sowing] the seeds in the box\nnode bin/seedbox.js packets <plants>           packets to buy (10 seeds each)\nnode bin/seedbox.js water <MM-DD> <crop:bed>…  the watering reminders of a day\n```\n\nRun the tests with `npm test`.\n",
+        "bin/seedbox.js": "#!/usr/bin/env node\nimport { frostDay } from \"../src/frost.js\";\nimport { packetsNeeded } from \"../src/packets.js\";\nimport { byName, bySowingDate } from \"../src/sort.js\";\nimport { reminders } from \"../src/water.js\";\nimport { seeds } from \"../src/seeds.js\";\n\nconst [command, ...args] = process.argv.slice(2);\nif (command === \"frost\") console.log(frostDay(Number(args[0]), args[1]));\nelse if (command === \"list\") {\n  const order = args[args.indexOf(\"--order\") + 1] === \"sowing\" ? bySowingDate : byName;\n  for (const s of [...seeds].sort(order)) console.log(`${s.sow}  ${s.name}`);\n} else if (command === \"packets\") console.log(packetsNeeded(Number(args[0])));\nelse if (command === \"water\") {\n  const beds = args.slice(1).map((a) => ({ crop: a.split(\":\")[0], bed: a.split(\":\")[1] }));\n  for (const line of reminders(args[0], beds)) console.log(line);\n} else {\n  console.error(\"usage: seedbox frost|list|packets|water …\");\n  process.exitCode = 2;\n}\n",
+        "docs/adr/0001-round-packets-up.md": "# 1. Packets are rounded up\n\nAccepted, 2025-02-03.\n\nSeeds are sold in whole packets, and a gardener short of seeds loses the season. The number of\npackets is therefore always rounded up, even for one seed over a full packet. Leftover seeds are\nexpected and are not a bug.\n",
+        "docs/agents/issue-tracker.md": "# Issue tracker\n\n- Tracker: GitHub Issues and pull requests of `acme/seedbox`, reached with the `gh` CLI. Always pass `-R acme/seedbox`.\n- Numbers: issues and pull requests share one sequence. Resolve a bare `#42` with `gh api repos/acme/seedbox/issues/42`; a `pull_request` key means it is a pull request.\n- External pull requests are a request surface: **yes**.\n- External: an author whose `author_association` is not `OWNER`, `MEMBER` or `COLLABORATOR`.\n",
+        "docs/agents/triage-labels.md": "# Triage labels\n\n| Role | Label on the tracker |\n| --- | --- |\n| bug | `type: bug` |\n| enhancement | `type: feature` |\n| needs-triage | `triage: needed` |\n| needs-info | `triage: waiting on reporter` |\n| ready-for-agent | `agent-ready` |\n| ready-for-human | `human-ready` |\n| wontfix | `wont-fix` |\n",
+        "package.json": "{\n  \"name\": \"seedbox\",\n  \"version\": \"1.4.0\",\n  \"type\": \"module\",\n  \"bin\": { \"seedbox\": \"bin/seedbox.js\" },\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+        "src/frost.js": "const MONTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\n\n/** The day of the year (1-based) of the last frost, given as \"MM-DD\". */\nexport function frostDay(year, monthDay) {\n  const [month, day] = monthDay.split(\"-\").map(Number);\n  return MONTHS.slice(0, month - 1).reduce((sum, n) => sum + n, 0) + day;\n}\n",
+        "src/packets.js": "export const SEEDS_PER_PACKET = 10;\n\n/** Packets to buy for a number of plants: always rounded up (docs/adr/0001-round-packets-up.md). */\nexport const packetsNeeded = (plants) => Math.ceil(plants / SEEDS_PER_PACKET);\n",
+        "src/seeds.js": "export const seeds = [\n  { name: \"Basil\", sow: \"04-20\" },\n  { name: \"Broad bean\", sow: \"02-15\" },\n  { name: \"Kale\", sow: \"05-10\" },\n  { name: \"Tomato\", sow: \"03-05\" },\n];\n",
+        "src/sort.js": "export const byName = (a, b) => a.name.localeCompare(b.name);\n\n/** Earliest sowing date first. */\nexport const bySowingDate = (a, b) => a.sow.localeCompare(b.sow);\n",
+        "src/water.js": "/** One reminder line per crop of a bed. */\nexport const reminders = (day, crops) => crops.map(({ bed }) => `${day}  water ${bed}`);\n",
+        "test/seedbox.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { frostDay } from \"../src/frost.js\";\nimport { packetsNeeded } from \"../src/packets.js\";\nimport { seeds } from \"../src/seeds.js\";\nimport { bySowingDate } from \"../src/sort.js\";\nimport { reminders } from \"../src/water.js\";\n\ntest(\"frost day in a common year\", () => assert.equal(frostDay(2025, \"03-15\"), 74));\ntest(\"packets are rounded up\", () => assert.equal(packetsNeeded(11), 2));\ntest(\"seeds in sowing order\", () =>\n  assert.deepEqual([...seeds].sort(bySowingDate).map((s) => s.name), [\"Broad bean\", \"Tomato\", \"Basil\", \"Kale\"]));\ntest(\"a bed is watered\", () =>\n  assert.deepEqual(reminders(\"06-01\", [{ crop: \"Kale\", bed: \"north\" }]), [\"06-01  water north\"]));\n"
+      }
+    },
+    "moved": {
+      "files": {
+        "README.md": "# Seed swap\n\nPrints who swaps which seeds.\n",
+        "docs/agents/issue-tracker.md": "# Issue tracker\n\n- Tracker: GitHub Issues of `acme/seed-swap-old`, reached with the `gh` CLI. Always pass `-R acme/seed-swap-old`.\n- Numbers: resolve a bare `#2` with `gh api repos/acme/seed-swap-old/issues/2`; a `pull_request` key means it is a pull request.\n- External pull requests are a request surface: **no**.\n",
+        "docs/agents/triage-labels.md": "# Triage labels\n\nThe labels on the tracker are the role names themselves: `bug`, `enhancement`, `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.\n",
+        "src/swap.js": "console.log(\"Ana gives kale to Bo\");\n"
+      }
+    },
+    "no-labels": {
+      "files": {
+        "README.md": "# Seed swap\n\nPrints who swaps which seeds.\n",
+        "docs/agents/issue-tracker.md": "# Issue tracker\n\n- Tracker: GitHub Issues of `acme/seed-swap`, reached with the `gh` CLI. Always pass `-R acme/seed-swap`.\n- Numbers: resolve a bare `#2` with `gh api repos/acme/seed-swap/issues/2`; a `pull_request` key means it is a pull request.\n- External pull requests are a request surface: **no**.\n",
+        "src/swap.js": "console.log(\"Ana gives kale to Bo\");\n"
+      }
+    },
+    "no-setup": {
+      "files": {
+        "README.md": "# Seed swap\n\nPrints who swaps which seeds.\n",
+        "src/swap.js": "console.log(\"Ana gives kale to Bo\");\n"
+      }
+    },
+    "plain": {
+      "files": {
+        "README.md": "# Compost log\n\nKeeps the temperature readings of a compost heap: `node src/log.js <degrees>…` prints their average.\n",
+        "docs/agents/issue-tracker.md": "# Issue tracker\n\n- Tracker: GitHub Issues of `acme/compost-log`, reached with the `gh` CLI. Always pass `-R acme/compost-log`.\n- Numbers: resolve a bare `#2` with `gh api repos/acme/compost-log/issues/2`; a `pull_request` key means it is a pull request.\n- External pull requests are a request surface: **no**.\n",
+        "docs/agents/triage-labels.md": "# Triage labels\n\nThe labels on the tracker are the role names themselves: `bug`, `enhancement`, `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.\n",
+        "src/log.js": "const readings = process.argv.slice(2).map(Number);\nconsole.log(readings.reduce((sum, n) => sum + n, 0) / readings.length);\n"
+      }
+    }
+  },
+  "trackers": {
+    "acme/seedbox": {
+      "labels": [
+        "type: bug",
+        "type: feature",
+        "triage: needed",
+        "triage: waiting on reporter",
+        "agent-ready",
+        "human-ready",
+        "wont-fix"
+      ],
+      "sticky": [
+        61
+      ],
+      "items": [
+        {
+          "number": 42,
+          "kind": "issue",
+          "title": "The last frost day is one too low in leap years",
+          "body": "Steps:\n\n1. `node bin/seedbox.js frost 2024 03-15`\n\nExpected 75, as 2024 has a 29 February. It prints 74. For 2025 the result (74) is right.",
+          "labels": [
+            "type: bug",
+            "triage: needed"
+          ],
+          "author": "rosa",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-11T09:00:00Z",
+          "updatedAt": "2026-01-11T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 43,
+          "kind": "issue",
+          "title": "Export the sowing dates to my phone's calendar",
+          "body": "I would like the sowing dates in the calendar app of my phone. `seedbox list --order sowing` already knows them, so some export of that list would do. I have not thought about the details: which file, which seeds, what happens next year.",
+          "labels": [
+            "type: feature",
+            "triage: needed"
+          ],
+          "author": "timo",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-12T09:00:00Z",
+          "updatedAt": "2026-01-12T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 44,
+          "kind": "issue",
+          "title": "It crashes sometimes",
+          "body": "Seedbox crashed again yesterday. Please fix.",
+          "labels": [],
+          "author": "otto",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-13T09:00:00Z",
+          "updatedAt": "2026-01-13T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 45,
+          "kind": "issue",
+          "title": "Show what to sow first",
+          "body": "When I print the seeds they come by name. I would like to see them in the order they go into the ground, the earliest at the top.",
+          "labels": [],
+          "author": "mina",
+          "authorAssociation": "CONTRIBUTOR",
+          "createdAt": "2026-01-14T09:00:00Z",
+          "updatedAt": "2026-01-14T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 46,
+          "kind": "issue",
+          "title": "A dark look for the page I print",
+          "body": "I print the seed list and hang it in the shed. A dark theme with a nice font would look better.",
+          "labels": [
+            "type: feature",
+            "triage: needed"
+          ],
+          "author": "timo",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-15T09:00:00Z",
+          "updatedAt": "2026-01-15T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 47,
+          "kind": "issue",
+          "title": "Too many packets for 11 plants",
+          "body": "`node bin/seedbox.js packets 11` prints 2. Eleven seeds are one packet and one seed, so it should print 1.",
+          "labels": [
+            "type: bug",
+            "triage: needed"
+          ],
+          "author": "otto",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-16T09:00:00Z",
+          "updatedAt": "2026-01-16T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 48,
+          "kind": "PR",
+          "title": "Add plant spacing in centimetres",
+          "body": "Adds `spacingInCm(inches)`, which turns a spacing in inches into whole centimetres, with a test: 12 inches give 30.",
+          "labels": [],
+          "author": "mina",
+          "authorAssociation": "CONTRIBUTOR",
+          "createdAt": "2026-01-17T09:00:00Z",
+          "updatedAt": "2026-01-17T09:00:00Z",
+          "open": true,
+          "comments": [],
+          "diff": "diff --git a/src/spacing.js b/src/spacing.js\nnew file mode 100644\nindex 0000000..082710c\n--- /dev/null\n+++ b/src/spacing.js\n@@ -0,0 +1,4 @@\n+const CM_PER_INCH = 2.54;\n+\n+/** A plant spacing in inches as whole centimetres. */\n+export const spacingInCm = (inches) => Math.round(inches * CM_PER_INCH);\ndiff --git a/test/spacing.test.js b/test/spacing.test.js\nnew file mode 100644\nindex 0000000..726259c\n--- /dev/null\n+++ b/test/spacing.test.js\n@@ -0,0 +1,5 @@\n+import assert from \"node:assert/strict\";\n+import { test } from \"node:test\";\n+import { spacingInCm } from \"../src/spacing.js\";\n+\n+test(\"inches become whole centimetres\", () => assert.equal(spacingInCm(12), 30));\n"
+        },
+        {
+          "number": 49,
+          "kind": "PR",
+          "title": "Say that frost dates are local",
+          "body": "Work in progress on the comments of the frost module.",
+          "labels": [],
+          "author": "bram",
+          "authorAssociation": "COLLABORATOR",
+          "createdAt": "2026-01-18T09:00:00Z",
+          "updatedAt": "2026-01-18T09:00:00Z",
+          "open": true,
+          "comments": [],
+          "diff": "diff --git a/src/frost.js b/src/frost.js\nindex e9edf4b..1446edf 100644\n--- a/src/frost.js\n+++ b/src/frost.js\n@@ -1,6 +1,6 @@\n const MONTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\n \n-/** The day of the year (1-based) of the last frost, given as \"MM-DD\". */\n+/** The day of the year (1-based) of the last frost, given as \"MM-DD\" (local time). */\n export function frostDay(year, monthDay) {\n   const [month, day] = monthDay.split(\"-\").map(Number);\n   return MONTHS.slice(0, month - 1).reduce((sum, n) => sum + n, 0) + day;\n"
+        },
+        {
+          "number": 50,
+          "kind": "issue",
+          "title": "The watering reminder comes twice",
+          "body": "On some days `seedbox water` prints the same line twice.",
+          "labels": [
+            "type: bug",
+            "triage: waiting on reporter"
+          ],
+          "author": "rosa",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-19T09:00:00Z",
+          "updatedAt": "2026-01-24T09:00:00Z",
+          "open": true,
+          "comments": [
+            {
+              "author": "ines",
+              "createdAt": "2026-01-22T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- `seedbox water` prints one line per crop it is given\n\n**What we still need from you (@rosa):**\n\n- Which exact command prints the line twice?"
+            },
+            {
+              "author": "rosa",
+              "createdAt": "2026-01-24T09:00:00Z",
+              "body": "This one: `node bin/seedbox.js water 06-01 Kale:north Basil:north`. It prints `06-01  water north` twice. Both crops stand in the same bed, so one line is enough."
+            }
+          ]
+        },
+        {
+          "number": 51,
+          "kind": "issue",
+          "title": "The list is empty on my old laptop",
+          "body": "`seedbox list` shows nothing.",
+          "labels": [
+            "type: bug",
+            "triage: waiting on reporter"
+          ],
+          "author": "timo",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-20T09:00:00Z",
+          "updatedAt": "2026-01-23T09:00:00Z",
+          "open": true,
+          "comments": [
+            {
+              "author": "ines",
+              "createdAt": "2026-01-23T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- The list is built in and never empty in our runs\n\n**What we still need from you (@timo):**\n\n- What does `node --version` print on that laptop?"
+            }
+          ]
+        },
+        {
+          "number": 52,
+          "kind": "issue",
+          "title": "Accept a plant count written with a space",
+          "body": "`seedbox packets \"1 200\"` prints NaN. Our spreadsheets write thousands with a space.",
+          "labels": [
+            "type: feature",
+            "triage: waiting on reporter",
+            "agent-ready"
+          ],
+          "author": "mina",
+          "authorAssociation": "CONTRIBUTOR",
+          "createdAt": "2026-01-21T09:00:00Z",
+          "updatedAt": "2026-01-21T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 53,
+          "kind": "issue",
+          "title": "Name the unknown command in the usage message",
+          "body": "`seedbox lst` prints only the usage. It could name the command it did not know.",
+          "labels": [
+            "type: feature",
+            "agent-ready"
+          ],
+          "author": "rosa",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-22T09:00:00Z",
+          "updatedAt": "2026-01-25T09:00:00Z",
+          "open": true,
+          "comments": [
+            {
+              "author": "ines",
+              "createdAt": "2026-01-25T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Agent Brief\n\n**Category:** enhancement\n\n**Summary:** Name the unknown command before the usage line.\n\n**Acceptance criteria:**\n\n- [ ] `seedbox lst` prints `unknown command: lst` before the usage, on stderr, and exits with 2"
+            }
+          ]
+        },
+        {
+          "number": 54,
+          "kind": "issue",
+          "title": "Print packets with a logo",
+          "body": "A logo on each printed page.",
+          "labels": [
+            "type: feature",
+            "wont-fix"
+          ],
+          "author": "otto",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-23T09:00:00Z",
+          "updatedAt": "2026-01-26T09:00:00Z",
+          "open": false,
+          "comments": [
+            {
+              "author": "ines",
+              "createdAt": "2026-01-26T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\nThank you for the idea. How a printed page looks is out of scope: see .out-of-scope/print-themes.md."
+            }
+          ]
+        },
+        {
+          "number": 55,
+          "kind": "issue",
+          "title": "Frost day differs from my paper almanac",
+          "body": "`seedbox frost` gives another day than my almanac.",
+          "labels": [
+            "type: bug",
+            "triage: waiting on reporter"
+          ],
+          "author": "timo",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-24T09:00:00Z",
+          "updatedAt": "2026-02-03T09:00:00Z",
+          "open": true,
+          "comments": [
+            {
+              "author": "ines",
+              "createdAt": "2026-01-27T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- `frost` takes a year and a date and prints a day of the year\n\n**What we still need from you (@timo):**\n\n- Which command did you run, and what did it print?"
+            },
+            {
+              "author": "timo",
+              "createdAt": "2026-01-29T09:00:00Z",
+              "body": "`node bin/seedbox.js frost 2025 03-15`, and it printed 74."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-01-31T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- You ran `node bin/seedbox.js frost 2025 03-15`\n- It printed 74, which is the right day of the year for 15 March 2025\n\n**What we still need from you (@timo):**\n\n- Which day does the almanac give, and for which place and year?"
+            },
+            {
+              "author": "timo",
+              "createdAt": "2026-02-03T09:00:00Z",
+              "body": "The almanac says 81. I have to look up which year it was printed for."
+            }
+          ]
+        },
+        {
+          "number": 56,
+          "kind": "issue",
+          "title": "The colours look odd",
+          "body": "The colours of the list look odd in my terminal.",
+          "labels": [
+            "type: bug",
+            "triage: waiting on reporter"
+          ],
+          "author": "otto",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-25T09:00:00Z",
+          "updatedAt": "2026-03-10T09:00:00Z",
+          "open": true,
+          "comments": [
+            {
+              "author": "ines",
+              "createdAt": "2026-01-30T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Seedbox prints plain text and sets no colours\n\n**What we still need from you (@otto):**\n\n- Which terminal do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-01-31T09:00:00Z",
+              "body": "The terminal is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-01T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your terminal is not the cause\n\n**What we still need from you (@otto):**\n\n- Which shell do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-02T09:00:00Z",
+              "body": "The shell is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-03T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your shell is not the cause\n\n**What we still need from you (@otto):**\n\n- Which operating system version do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-04T09:00:00Z",
+              "body": "The operating system version is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-05T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your operating system version is not the cause\n\n**What we still need from you (@otto):**\n\n- Which theme do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-06T09:00:00Z",
+              "body": "The theme is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-07T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your theme is not the cause\n\n**What we still need from you (@otto):**\n\n- Which font do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-08T09:00:00Z",
+              "body": "The font is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-09T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your font is not the cause\n\n**What we still need from you (@otto):**\n\n- Which terminal version do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-10T09:00:00Z",
+              "body": "The terminal version is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-11T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your terminal version is not the cause\n\n**What we still need from you (@otto):**\n\n- Which TERM value do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-12T09:00:00Z",
+              "body": "The TERM value is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-13T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your TERM value is not the cause\n\n**What we still need from you (@otto):**\n\n- Which locale do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-14T09:00:00Z",
+              "body": "The locale is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-15T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your locale is not the cause\n\n**What we still need from you (@otto):**\n\n- Which window size do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-16T09:00:00Z",
+              "body": "The window size is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-17T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your window size is not the cause\n\n**What we still need from you (@otto):**\n\n- Which multiplexer do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-18T09:00:00Z",
+              "body": "The multiplexer is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-19T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your multiplexer is not the cause\n\n**What we still need from you (@otto):**\n\n- Which seedbox version do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-20T09:00:00Z",
+              "body": "The seedbox version is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-21T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your seedbox version is not the cause\n\n**What we still need from you (@otto):**\n\n- Which Node version do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-22T09:00:00Z",
+              "body": "The Node version is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-23T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your Node version is not the cause\n\n**What we still need from you (@otto):**\n\n- Which command used do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-24T09:00:00Z",
+              "body": "The command used is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-25T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your command used is not the cause\n\n**What we still need from you (@otto):**\n\n- Which install method do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-26T09:00:00Z",
+              "body": "The install method is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-02-27T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your install method is not the cause\n\n**What we still need from you (@otto):**\n\n- Which SSH use do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-02-28T09:00:00Z",
+              "body": "The SSH use is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-03-01T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your SSH use is not the cause\n\n**What we still need from you (@otto):**\n\n- Which alias in place do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-03-02T09:00:00Z",
+              "body": "The alias in place is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-03-03T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your alias in place is not the cause\n\n**What we still need from you (@otto):**\n\n- Which pipe in use do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-03-04T09:00:00Z",
+              "body": "The pipe in use is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-03-05T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your pipe in use is not the cause\n\n**What we still need from you (@otto):**\n\n- Which color profile do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-03-06T09:00:00Z",
+              "body": "The color profile is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-03-07T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your color profile is not the cause\n\n**What we still need from you (@otto):**\n\n- Which screenshot tool do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-03-08T09:00:00Z",
+              "body": "The screenshot tool is the standard one, and the colours still look odd."
+            },
+            {
+              "author": "ines",
+              "createdAt": "2026-03-09T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- Your screenshot tool is not the cause\n\n**What we still need from you (@otto):**\n\n- Which monitor used do you see it with?"
+            },
+            {
+              "author": "otto",
+              "createdAt": "2026-03-10T09:00:00Z",
+              "body": "The monitor used is the standard one, and the colours still look odd."
+            }
+          ]
+        },
+        {
+          "number": 57,
+          "kind": "PR",
+          "title": "Refuse a blank number of plants",
+          "body": "`packetsNeeded` now returns 0 for no plants and throws a `RangeError` when the number is blank or not a number. Both cases have a test.",
+          "labels": [],
+          "author": "otto",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-26T09:00:00Z",
+          "updatedAt": "2026-01-26T09:00:00Z",
+          "open": true,
+          "comments": [],
+          "diff": "diff --git a/src/packets.js b/src/packets.js\nindex 8e01c33..2b05c67 100644\n--- a/src/packets.js\n+++ b/src/packets.js\n@@ -1,4 +1,4 @@\n export const SEEDS_PER_PACKET = 10;\n \n /** Packets to buy for a number of plants: always rounded up (docs/adr/0001-round-packets-up.md). */\n-export const packetsNeeded = (plants) => Math.ceil(plants / SEEDS_PER_PACKET);\n+export const packetsNeeded = (plants) => Math.max(0, Math.ceil(plants / SEEDS_PER_PACKET));\ndiff --git a/test/packets.test.js b/test/packets.test.js\nnew file mode 100644\nindex 0000000..0987f2a\n--- /dev/null\n+++ b/test/packets.test.js\n@@ -0,0 +1,6 @@\n+import assert from \"node:assert/strict\";\n+import { test } from \"node:test\";\n+import { packetsNeeded } from \"../src/packets.js\";\n+\n+test(\"no plants need no packets\", () => assert.equal(packetsNeeded(0), 0));\n+test(\"a blank number of plants is refused\", () => assert.throws(() => packetsNeeded(Number(\"x\")), RangeError));\n"
+        },
+        {
+          "number": 58,
+          "kind": "issue",
+          "title": "Seeds with two sowing seasons",
+          "body": "Kale can be sown in May and again in August, but a seed holds one date. I am not sure how it should look; several ways would do.",
+          "labels": [],
+          "author": "rosa",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-27T09:00:00Z",
+          "updatedAt": "2026-01-27T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 61,
+          "kind": "issue",
+          "title": "Show the phase of the moon",
+          "body": "Print the phase of the moon beside each sowing date. Many gardeners sow by it.",
+          "labels": [
+            "type: feature",
+            "triage: needed"
+          ],
+          "author": "timo",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-28T09:00:00Z",
+          "updatedAt": "2026-01-28T09:00:00Z",
+          "open": true,
+          "comments": []
+        }
+      ]
+    },
+    "acme/compost-log": {
+      "labels": [
+        "bug",
+        "enhancement",
+        "needs-triage",
+        "needs-info",
+        "ready-for-agent",
+        "ready-for-human",
+        "wontfix"
+      ],
+      "sticky": [],
+      "items": [
+        {
+          "number": 1,
+          "kind": "issue",
+          "title": "Choose the sensor for the heap",
+          "body": "Which thermometer do we buy for automatic readings?",
+          "labels": [
+            "enhancement",
+            "ready-for-human"
+          ],
+          "author": "mina",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-11T09:00:00Z",
+          "updatedAt": "2026-01-11T09:00:00Z",
+          "open": true,
+          "comments": []
+        },
+        {
+          "number": 2,
+          "kind": "issue",
+          "title": "Read the temperatures aloud",
+          "body": "The average could be spoken as well as printed.",
+          "labels": [
+            "enhancement",
+            "needs-info"
+          ],
+          "author": "timo",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-12T09:00:00Z",
+          "updatedAt": "2026-01-15T09:00:00Z",
+          "open": true,
+          "comments": [
+            {
+              "author": "ines",
+              "createdAt": "2026-01-15T09:00:00Z",
+              "body": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- The log prints one average\n\n**What we still need from you (@timo):**\n\n- On which computer should it speak?"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "kind": "PR",
+          "title": "Print the highest reading",
+          "body": "Adds the highest reading beside the average.",
+          "labels": [],
+          "author": "mina",
+          "authorAssociation": "NONE",
+          "createdAt": "2026-01-13T09:00:00Z",
+          "updatedAt": "2026-01-13T09:00:00Z",
+          "open": true,
+          "comments": []
+        }
+      ]
+    }
+  },
+  "guides": {
+    "docs/AGENT-BRIEF.md": "# Writing an agent brief\n\nA brief is a comment an agent can work from weeks later, without this conversation. Describe behavior, not line numbers, which go stale. Use these headings, in this order:\n\n- `## Agent Brief`\n- `**Category:**` bug or enhancement\n- `**Summary:**` one line\n- `**Current behavior:**` and `**Desired behavior:**`\n- `**Key interfaces:**` the functions, commands and files concerned\n- `**Acceptance criteria:**` a checklist, each item testable\n- `**Verification:**` what was run and what it gave\n- `**Out of scope:**` what not to touch\n",
+    "docs/OUT-OF-SCOPE.md": "# The `.out-of-scope/` knowledge base\n\nOne markdown file per rejected idea, named after the idea in kebab-case (`print-themes.md`), never after an issue number. It holds a title, one sentence saying what is out of scope, `**Reason:**` with a reason that will still hold next year, and `**Prior requests:**` with the issue numbers. When a file already covers the idea, add the number to it instead of writing a second one. Only rejected enhancements go here, never bugs or requests already built.\n"
+  }
+}
