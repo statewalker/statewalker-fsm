@@ -1,0 +1,268 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckFixedPoint"
+   ],
+   "event": "trackerProvided",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "PinFixedPoint"
+   ],
+   "event": "specified",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "nothingFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "specNamed",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "specFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "ReviewBothAxes"
+   ],
+   "event": "standardsListed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "NameWorstIssues"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "ReviewBothAxes"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "worstNamed",
+   "from": [
+    "CodeReview",
+    "NameWorstIssues"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "CheckFixedPoint": 1,
+  "PinFixedPoint": 1,
+  "FindSpec": 2,
+  "AskSpec": 1,
+  "FindStandards": 1,
+  "ReviewBothAxes": 1,
+  "NameWorstIssues": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 2
+ },
+ "files": {
+  "review.md": "## Standards\n\n### Documented standards\n\nNone.\n\n### Baseline smells\n\nNone.\n\n## Spec\n\n### Missing or partial\n\n- [missing] src/export.js: the first line does not name the columns. Spec: \"The first line names the columns.\"\n\n### Scope creep\n\nNone.\n\n### Implemented wrongly\n\nNone.\n\nSummary: Standards: 0 findings; Spec: 1 finding (worst: the first line does not name the columns)\n",
+  "root.1/report.md": "### Documented standards\n\nNone.\n\n### Baseline smells\n\nNone.\n",
+  "root.2/report.md": "### Missing or partial\n\n- [missing] src/export.js: the first line does not name the columns. Spec: \"The first line names the columns.\"\n\n### Scope creep\n\nNone.\n\n### Implemented wrongly\n\nNone.\n",
+  "shared/reviews/spec.md": "### Missing or partial\n\n- [missing] src/export.js: the first line does not name the columns. Spec: \"The first line names the columns.\"\n\n### Scope creep\n\nNone.\n\n### Implemented wrongly\n\nNone.\n",
+  "shared/reviews/standards.md": "### Documented standards\n\nNone.\n\n### Baseline smells\n\nNone.\n",
+  "fixtures/setup.sh": "# Builds the fake repository under review, shop/, with fixed dates so that commit ids are fixed.\n# HEAD is the branch feature/shop-updates. What each fixed point shows:\n#   main           three commits, the first citing issue #12 (tracker/issues/12.md)\n#   before-export  two commits without an issue; docs/csv-export.md is the spec of the first\n#   before-rename  one commit without an issue or a spec\n#   HEAD           an empty diff;  any other name: a bad ref\nset -e\nrm -rf shop\ngit init -q -b main shop\ncd shop\ngit config user.name \"Shop Developer\"\ngit config user.email dev@example.com\ngit config commit.gpgsign false\nn=0\ncommit() {\n  n=$((n + 1))\n  git add -A\n  GIT_AUTHOR_DATE=\"2026-01-0${n}T10:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-0${n}T10:00:00Z\" git commit -q -m \"$1\" ${2:+-m \"$2\"}\n}\nmkdir -p src docs\ncat > CODING_STANDARDS.md <<'X'\n# Coding standards\n\n- Money is an integer number of cents, never a fraction.\n- Every exported function has a one-line comment saying what it returns.\n- An amount and its currency travel as two parameters; do not wrap them in a type.\nX\ncat > CONTRIBUTING.md <<'X'\n# Contributing\n\n- A change of behaviour comes with a test beside the file it changes.\n- `npm run lint` must pass: unused variables are errors.\nX\ncat > .eslintrc.json <<'X'\n{ \"rules\": { \"no-unused-vars\": \"error\" } }\nX\ncat > docs/csv-export.md <<'X'\n# CSV export of orders\n\n- The file has one line per order: id, date, total.\n- The first line names the columns.\nX\ncat > src/cart.js <<'X'\n// Returns the subtotal of the items, in cents.\nexport function subtotal(items) {\n  return items.reduce((sum, i) => sum + i.price * i.count, 0);\n}\nX\ncommit \"Cart subtotal\"\ngit checkout -q -b feature/shop-updates\ncat > src/discount.js <<'X'\nconst codes = { WELCOME: { percent: 10, expires: \"2026-12-31\" } };\n\nexport function applyDiscount(total, currency, code, loyaltyLevel) {\n  const found = codes[code];\n  if (!found) throw new Error(\"Unknown discount code\");\n  return total - (total * found.percent) / 100;\n}\nX\ncommit \"Add discount codes at checkout\" \"Closes #12\"\ngit tag before-export\ncat > src/export.js <<'X'\n// Returns the orders as CSV text.\nexport function ordersToCsv(orders) {\n  return orders.map((o) => [o.id, o.date, o.total].join(\",\")).join(\"\\n\");\n}\nX\ncommit \"Export orders as CSV\"\ngit tag before-rename\nsed -i 's/(sum, i) => sum + i.price \\* i.count/(sum, item) => sum + item.price * item.count/' src/cart.js\ncommit \"Tidy the names in the cart\"\n",
+  "fixtures/shop/.eslintrc.json": "{ \"rules\": { \"no-unused-vars\": \"error\" } }\n",
+  "fixtures/shop/CODING_STANDARDS.md": "# Coding standards\n\n- Money is an integer number of cents, never a fraction.\n- Every exported function has a one-line comment saying what it returns.\n- An amount and its currency travel as two parameters; do not wrap them in a type.\n",
+  "fixtures/shop/CONTRIBUTING.md": "# Contributing\n\n- A change of behaviour comes with a test beside the file it changes.\n- `npm run lint` must pass: unused variables are errors.\n",
+  "fixtures/shop/docs/csv-export.md": "# CSV export of orders\n\n- The file has one line per order: id, date, total.\n- The first line names the columns.\n",
+  "fixtures/shop/src/cart.js": "// Returns the subtotal of the items, in cents.\nexport function subtotal(items) {\n  return items.reduce((sum, item) => sum + item.price * item.count, 0);\n}\n",
+  "fixtures/shop/src/discount.js": "const codes = { WELCOME: { percent: 10, expires: \"2026-12-31\" } };\n\nexport function applyDiscount(total, currency, code, loyaltyLevel) {\n  const found = codes[code];\n  if (!found) throw new Error(\"Unknown discount code\");\n  return total - (total * found.percent) / 100;\n}\n",
+  "fixtures/shop/src/export.js": "// Returns the orders as CSV text.\nexport function ordersToCsv(orders) {\n  return orders.map((o) => [o.id, o.date, o.total].join(\",\")).join(\"\\n\");\n}\n",
+  "fixtures/tracker/TRACKER.md": "# Issue tracker\n\nThe issues of the shop repository are Markdown files, one per issue, in the folder `issues/`\nbeside this document: issue `#12` is `issues/12.md`.\n\nTo fetch an issue, read its file. An issue without a file does not exist. Never change a file here.\n",
+  "fixtures/tracker/issues/12.md": "# #12 Discount codes at checkout\n\n- A code takes its percentage off the subtotal, rounded down to a whole cent.\n- An expired code is refused with the message \"This code has expired\".\n- An unknown code is refused with the message \"Unknown discount code\".\n"
+ },
+ "vars": {
+  "repo": "/tmp/claude-0/s/123476035823/scratchpad/runs/C2/s4-code-review-skill/work/.home/smoke-CodeReview-reported/world/shop",
+  "tracker": "The issues are Markdown files, one per issue: issue #12 is tracker/issues/12.md. To fetch an issue, read its file; one without a file does not exist.",
+  "fixedPoint": "before-rename",
+  "event": "worstNamed",
+  "resolved": "e0b52d116ae80bf5bfa00d10abd1eee2ccd13cab",
+  "changedFiles": [
+   "src/cart.js"
+  ],
+  "commits": "1d97035 Tidy the names in the cart",
+  "diffCommand": "git -C '/tmp/claude-0/s/123476035823/scratchpad/runs/C2/s4-code-review-skill/work/.home/smoke-CodeReview-reported/world/shop' diff 'before-rename...HEAD'",
+  "specSource": "named",
+  "spec": "docs/csv-export.md",
+  "tried": [
+   {
+    "source": "named",
+    "ref": "docs/csv-export.md",
+    "found": true
+   }
+  ],
+  "specNote": "No spec was found: not in the issues the commits refer to, nor under docs/, specs/ or .scratch/.",
+  "namedSpec": "docs/csv-export.md",
+  "mandatory": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "standardsFiles": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "standardsStatus": "reported",
+  "specStatus": "reported",
+  "standardsReport": "### Documented standards\n\nNone.\n\n### Baseline smells\n\nNone.\n",
+  "specReport": "### Missing or partial\n\n- [missing] src/export.js: the first line does not name the columns. Spec: \"The first line names the columns.\"\n\n### Scope creep\n\nNone.\n\n### Implemented wrongly\n\nNone.\n",
+  "standardsCount": 0,
+  "specCount": 1,
+  "standardsWorst": "",
+  "specWorst": "the first line does not name the columns"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "ChooseAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standards",
+    "from": [
+     "AxisReview",
+     "ChooseAxis"
+    ]
+   },
+   {
+    "entered": [
+     "PublishReport"
+    ],
+    "event": "standardsReported",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "PublishReport"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "AxisReview",
+     "ChooseAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewSpec"
+    ],
+    "event": "spec",
+    "from": [
+     "AxisReview",
+     "ChooseAxis"
+    ]
+   },
+   {
+    "entered": [
+     "PublishReport"
+    ],
+    "event": "specReported",
+    "from": [
+     "AxisReview",
+     "ReviewSpec"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "PublishReport"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No spec was found: not in the issues the commits refer to, nor under docs/, specs/ or .scratch/. Where is the spec?"
+  }
+ ],
+ "errors": []
+}

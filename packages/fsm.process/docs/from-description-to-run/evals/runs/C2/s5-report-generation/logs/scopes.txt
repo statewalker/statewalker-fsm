@@ -1,0 +1,37 @@
+process ReportSection
+cell              scope                        readers                                               writers
+file section.md   ReportSection                DraftSection,KeepSection,ReviewSection,ReviseSection  DraftSection,ReviseSection
+var audience      ReportSection (import)       DraftSection,ReviewSection,ReviseSection              -
+var bullets       ReportSection (import)       DraftSection,ReviewSection,ReviseSection              -
+var change        ReportSection (import)       DraftSection,ReviewSection,ReviseSection              -
+var currentText   local DraftSection (import)  DraftSection                                          -
+var fixes         ReportSection                CheckRounds,ReviseSection                             DraftSection,ReviseSection
+var heading       ReportSection (import)       DraftSection,ReviewSection,ReviseSection              -
+var id            local KeepSection (import)   KeepSection                                           -
+var notes         ReportSection                KeepSection,ReviseSection                             ReviewSection
+var question      ReportSection (import)       DraftSection,ReviewSection,ReviseSection              -
+var reviewedText  ReportSection                ReviseSection                                         ReviewSection
+var subject       ReportSection (import)       DraftSection,ReviseSection                            -
+imports: parameters subject, audience, id, question, heading, bullets, change, currentText
+exports: shared sections/*.md (by id), notes/*.md (by id); ends failed, accepted, acceptedWithNotes
+ReportSection: shares section.md, audience, bullets, change, fixes, heading, notes, question, reviewedText, subject; reads from outside -; writes up -
+
+process TechnicalReport
+cell                  scope                       readers                                                                               writers
+file body.md          TechnicalReport › Assemble  ComposeReport,JoinSections,WriteFrame                                                 JoinSections
+file conclusion.md    TechnicalReport › Assemble  ComposeReport,WriteFrame                                                              WriteFrame
+file introduction.md  TechnicalReport › Assemble  ComposeReport,WriteFrame                                                              WriteFrame
+file report.md        TechnicalReport             ApproveReport,ComposeReport                                                           ComposeReport
+var audience          TechnicalReport             ProposeOutline,WriteFrame,WriteSections                                               GiveBrief
+var changes           TechnicalReport             ApproveReport,WriteSections                                                           ApproveOutline,ApproveReport
+var comments          TechnicalReport             ApproveOutline,ProposeOutline                                                         ApproveOutline,GiveBrief
+var questionCount     TechnicalReport             ProposeOutline                                                                        GiveBrief
+var questions         TechnicalReport             ProposeOutline,WriteFrame                                                             GiveBrief
+var sections          TechnicalReport             ApproveOutline,ApproveReport,ComposeReport,JoinSections,ProposeOutline,WriteSections  ProposeOutline
+var status            TechnicalReport             -                                                                                     ApproveOutline,ApproveReport,GiveBrief
+var subject           TechnicalReport             ProposeOutline,WriteFrame,WriteSections                                               GiveBrief
+var title             TechnicalReport             ApproveOutline,ComposeReport,ProposeOutline,WriteFrame                                ProposeOutline
+imports: shared notes/*.md, sections/*.md
+exports: ends abandoned, failed, approved
+TechnicalReport: shares report.md, audience, changes, comments, questionCount, questions, sections, status, subject, title; reads from outside -; writes up -
+TechnicalReport › Assemble: shares body.md, conclusion.md, introduction.md; reads from outside report.md, audience, questions, sections, subject, title; writes up report.md

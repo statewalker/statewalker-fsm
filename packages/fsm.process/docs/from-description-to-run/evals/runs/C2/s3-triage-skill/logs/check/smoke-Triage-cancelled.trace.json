@@ -1,0 +1,144 @@
+{
+ "end": "cancelled",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "Configured"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "configured",
+   "from": [
+    "Triage",
+    "Configured"
+   ]
+  },
+  {
+   "entered": [
+    "ReadItem"
+   ],
+   "event": "named",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "RouteItem"
+   ],
+   "event": "read",
+   "from": [
+    "Triage",
+    "ReadItem"
+   ]
+  },
+  {
+   "entered": [
+    "OfferBrief"
+   ],
+   "event": "noBrief",
+   "from": [
+    "Triage",
+    "RouteItem"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmMove"
+   ],
+   "event": "wanted",
+   "from": [
+    "Triage",
+    "OfferBrief"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "cancelled",
+   "from": [
+    "Triage",
+    "ConfirmMove"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "Configured": 1,
+  "Interpret": 1,
+  "ReadItem": 1,
+  "RouteItem": 1,
+  "OfferBrief": 1,
+  "ConfirmMove": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/gh.mjs": "// A small stand-in for the gh CLI: issue/pr list, view, diff, comment, edit, close on tracker.json.\nimport { readFileSync, writeFileSync, appendFileSync } from \"node:fs\";\nconst db = new URL(\"./tracker.json\", import.meta.url), log = new URL(\"./log.jsonl\", import.meta.url);\nconst argv = process.argv.slice(2);\nconst die = (m) => { console.error(m); process.exit(1); };\nconst flags = {}, words = [];\nconst short = { R: \"repo\", b: \"body\", F: \"body-file\", L: \"limit\", s: \"state\", l: \"label\", c: \"comment\" };\nconst boolean = new Set([\"comments\"]);\nfor (let i = 0; i < argv.length; i++) {\n  const m = /^(?:--([\\w-]+)|-(\\w))(?:=(.*))?$/s.exec(argv[i]);\n  if (!m) { words.push(argv[i]); continue; }\n  const name = m[1] ?? short[m[2]] ?? m[2];\n  (flags[name] ??= []).push(boolean.has(name) ? true : (m[3] ?? argv[++i]));\n}\nconst [noun, verb, num] = words;\nif (noun !== \"issue\" && noun !== \"pr\") die(`unknown command \"${noun}\" for \"gh\"`);\nif (flags.repo?.[0] !== \"acme/shop\") die(\"no git remotes found; name the repository with -R acme/shop\");\nconst items = JSON.parse(readFileSync(db, \"utf8\"));\nconst shown = (x) => ({ number: x.number, title: x.title, body: x.body, author: { login: x.author }, authorAssociation: x.association, createdAt: x.createdAt, state: x.state, labels: x.labels.map((name) => ({ name })), comments: x.comments, url: `https://github.com/acme/shop/${noun === \"pr\" ? \"pull\" : \"issues\"}/${x.number}` });\nconst pick = (x) => { const f = flags.json?.[0]?.split(\",\"); return f ? Object.fromEntries(f.map((k) => [k, shown(x)[k]])) : shown(x); };\nif (verb === \"list\") {\n  const st = (flags.state?.[0] ?? \"open\").toUpperCase(), ls = (flags.label ?? []).flatMap((l) => l.split(\",\"));\n  const rows = items.filter((x) => x.kind === noun && (st === \"ALL\" || x.state === st) && ls.every((l) => x.labels.includes(l)));\n  console.log(flags.json ? JSON.stringify(rows.map(pick)) : rows.map((x) => [x.number, x.state, x.title, x.labels.join(\", \"), x.createdAt].join(\"\\t\")).join(\"\\n\"));\n  process.exit(0);\n}\nconst n = Number(String(num ?? \"\").replace(\"#\", \"\"));\nconst x = items.find((i) => i.number === n && (i.kind === noun || noun === \"issue\"));\nif (!x) die(`GraphQL: Could not resolve to an ${noun === \"pr\" ? \"PullRequest\" : \"Issue\"} with the number of ${n}.`);\nif (verb === \"view\") {\n  if (flags.json) console.log(JSON.stringify(pick(x)));\n  else console.log([`title:\\t${x.title}`, `state:\\t${x.state}`, `author:\\t${x.author}`, `labels:\\t${x.labels.join(\", \")}`, `number:\\t${x.number}`, \"--\", x.body, ...(flags.comments ? x.comments.map((c) => `\\n${c.author.login} (${c.createdAt}):\\n${c.body}`) : [])].join(\"\\n\"));\n  process.exit(0);\n}\nif (verb === \"diff\" && noun === \"pr\") { console.log(x.diff); process.exit(0); }\nconst url = shown(x).url;\nconst say = (body) => { x.comments.push({ author: { login: \"maintainer\" }, createdAt: \"2024-06-01T12:00:00Z\", body }); };\nif (verb === \"comment\") { say(flags[\"body-file\"] ? readFileSync(flags[\"body-file\"][0] === \"-\" ? 0 : flags[\"body-file\"][0], \"utf8\") : flags.body?.[0] ?? die(\"flags required: --body or --body-file\")); console.log(`${url}#issuecomment-${n}${x.comments.length}`); }\nelse if (verb === \"edit\") { const l = (k) => (flags[k] ?? []).flatMap((s) => s.split(\",\")); x.labels = [...new Set([...x.labels.filter((v) => !l(\"remove-label\").includes(v)), ...l(\"add-label\")])]; console.log(url); }\nelse if (verb === \"close\") { if (flags.comment) say(flags.comment[0]); x.state = \"CLOSED\"; console.log(`Closed ${noun} #${n}`); }\nelse die(`unknown command \"${verb}\" for \"gh ${noun}\"`);\nwriteFileSync(db, JSON.stringify(items, null, 2));\nappendFileSync(log, JSON.stringify({ op: verb, number: n, labels: x.labels, state: x.state }) + \"\\n\");\n",
+  "fixtures/.server/tracker.json": "[\n  {\n    \"number\": 12,\n    \"kind\": \"issue\",\n    \"title\": \"Export the cart as CSV\",\n    \"author\": \"dana\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-02-03T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [\n      \"enhancement\",\n      \"needs-info\"\n    ],\n    \"body\": \"I want the cart as a CSV file.\",\n    \"comments\": [\n      {\n        \"author\": {\n          \"login\": \"maintainer\"\n        },\n        \"createdAt\": \"2024-02-05T09:00:00Z\",\n        \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- the cart lives in src/cart.js\\n\\n**What we still need from you (@dana):**\\n\\n- Which columns do you need?\"\n      },\n      {\n        \"author\": {\n          \"login\": \"dana\"\n        },\n        \"createdAt\": \"2024-02-09T10:00:00Z\",\n        \"body\": \"Name, quantity and line total.\"\n      }\n    ]\n  },\n  {\n    \"number\": 15,\n    \"kind\": \"issue\",\n    \"title\": \"Dark mode\",\n    \"author\": \"lee\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-02-10T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [\n      \"enhancement\",\n      \"needs-info\"\n    ],\n    \"body\": \"Please add dark mode.\",\n    \"comments\": [\n      {\n        \"author\": {\n          \"login\": \"maintainer\"\n        },\n        \"createdAt\": \"2024-02-11T09:00:00Z\",\n        \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- the shop has one theme\\n\\n**What we still need from you (@lee):**\\n\\n- Which pages?\"\n      }\n    ]\n  },\n  {\n    \"number\": 21,\n    \"kind\": \"issue\",\n    \"title\": \"Empty cart shows NaN\",\n    \"author\": \"ari\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-03-01T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [\n      \"bug\",\n      \"needs-triage\"\n    ],\n    \"body\": \"The total of an empty cart is NaN.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 30,\n    \"kind\": \"issue\",\n    \"title\": \"Free shipping over 50\",\n    \"author\": \"kim\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-03-20T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [\n      \"enhancement\",\n      \"needs-info\",\n      \"ready-for-agent\"\n    ],\n    \"body\": \"Orders over 50 should ship free.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 42,\n    \"kind\": \"issue\",\n    \"title\": \"Discount is applied twice\",\n    \"author\": \"sam\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-04-02T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [],\n    \"body\": \"Steps: add an item of 100, apply the code TEN. Expected 90, the total shows 81.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 43,\n    \"kind\": \"pr\",\n    \"title\": \"Round totals to cents\",\n    \"author\": \"noor\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-04-05T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [],\n    \"body\": \"Rounds the total to two decimals, with a test.\",\n    \"comments\": [],\n    \"diff\": \"diff --git a/src/cart.js b/src/cart.js\\n--- a/src/cart.js\\n+++ b/src/cart.js\\n@@ -9,1 +9,1 @@\\n-  return withCode * factor;\\n+  return Math.round(withCode * factor * 100) / 100;\"\n  },\n  {\n    \"number\": 44,\n    \"kind\": \"pr\",\n    \"title\": \"Refactor the cart\",\n    \"author\": \"maintainer\",\n    \"association\": \"MEMBER\",\n    \"createdAt\": \"2024-04-06T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [],\n    \"body\": \"In progress.\",\n    \"comments\": [],\n    \"diff\": \"diff --git a/src/cart.js b/src/cart.js\"\n  },\n  {\n    \"number\": 50,\n    \"kind\": \"issue\",\n    \"title\": \"Remove an item from the cart\",\n    \"author\": \"ola\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-04-10T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [\n      \"enhancement\",\n      \"needs-triage\"\n    ],\n    \"body\": \"There should be a way to take an item out again.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 51,\n    \"kind\": \"issue\",\n    \"title\": \"Pay with crypto\",\n    \"author\": \"pat\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-04-12T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [\n      \"enhancement\",\n      \"needs-triage\"\n    ],\n    \"body\": \"Accept bitcoin.\",\n    \"comments\": []\n  },\n  {\n    \"number\": 60,\n    \"kind\": \"issue\",\n    \"title\": \"Log checkout errors\",\n    \"author\": \"max\",\n    \"association\": \"NONE\",\n    \"createdAt\": \"2024-04-15T09:00:00Z\",\n    \"state\": \"OPEN\",\n    \"labels\": [\n      \"enhancement\",\n      \"ready-for-agent\"\n    ],\n    \"body\": \"Log each failed checkout.\",\n    \"comments\": []\n  }\n]\n",
+  "fixtures/bin/gh": "#!/usr/bin/env bash\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Writing agent briefs (fake of the linked document)\n\nUnder `## Agent Brief`: **Category**, **Summary**, **Current behavior**, **Desired behavior**, **Acceptance criteria** (a checklist), **Out of scope**. Describe behaviour and interfaces, not line numbers, so the brief stays true as the code moves.\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# The .out-of-scope/ knowledge base (fake of the linked document)\n\nOne Markdown file per rejected concept, named by its slug: a heading, the decision, why, and `## Prior requests` listing issue numbers. Add a new request for a known concept to its file. Rejected enhancements only: never bugs or features that exist.\n",
+  "fixtures/repos/shop/.out-of-scope/crypto-payments.md": "# Crypto payments\n\nWe do not accept cryptocurrencies: refunds cannot follow our accounting rules.\n\n## Prior requests\n\n- #7\n",
+  "fixtures/repos/shop/GLOSSARY.md": "# Glossary\n\n- **Cart**: the items a customer means to buy.\n- **Line item**: one product and its quantity in a cart.\n- **Discount code**: a code that lowers the total once.\n",
+  "fixtures/repos/shop/docs/adr/0001-prices.md": "# ADR 1: prices are plain numbers\n\nTotals are computed in `src/cart.js` and formatted at the edge.\n",
+  "fixtures/repos/shop/docs/agents/issue-tracker.md": "# Issue tracker\n\n- GitHub, repository `acme/shop`: use `gh … -R acme/shop`.\n- External pull requests are a request surface. External means `authorAssociation` is not OWNER, MEMBER or COLLABORATOR.\n- Issues and pull requests share one number sequence: try `gh pr view <n>`, then `gh issue view <n>`.\n",
+  "fixtures/repos/shop/package.json": "{ \"name\": \"shop\", \"private\": true, \"type\": \"module\", \"scripts\": { \"test\": \"node --test\" } }\n",
+  "fixtures/repos/shop/src/cart.js": "const codes = { TEN: 0.9 };\nexport const cart = () => ({ items: [], code: undefined });\nexport const add = (c, item) => ({ ...c, items: [...c.items, item] });\nexport const drop = (c, sku) => ({ ...c, items: c.items.filter((i) => i.sku !== sku) });\nexport function total(c) {\n  const sum = c.items.reduce((a, i) => a + i.price * (i.quantity ?? 1), 0);\n  const factor = codes[c.code] ?? 1;\n  const withCode = sum * factor;\n  return withCode * factor;\n}\n",
+  "fixtures/repos/shop/test/cart.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { add, cart, total } from \"../src/cart.js\";\ntest(\"total adds the items\", () => assert.equal(total(add(cart(), { sku: \"a\", price: 100 })), 100));\n"
+ },
+ "vars": {
+  "request": "Let's look at #42",
+  "repo": "/tmp/claude-0/s/123476035823/scratchpad/runs/C2/s3-triage-skill/work/.home/smoke-Triage-cancelled/world/repos/shop",
+  "briefGuide": "/tmp/claude-0/s/123476035823/scratchpad/runs/C2/s3-triage-skill/work/.home/smoke-Triage-cancelled/world/docs/AGENT-BRIEF.md",
+  "outOfScopeGuide": "/tmp/claude-0/s/123476035823/scratchpad/runs/C2/s3-triage-skill/work/.home/smoke-Triage-cancelled/world/docs/OUT-OF-SCOPE.md",
+  "labels": {
+   "bug": "bug",
+   "enhancement": "enhancement",
+   "needs-triage": "needs-triage",
+   "needs-info": "needs-info",
+   "ready-for-agent": "ready-for-agent",
+   "ready-for-human": "ready-for-human",
+   "wontfix": "wontfix"
+  },
+  "trackerConfig": "docs/agents/issue-tracker.md",
+  "event": "read",
+  "mode": "override",
+  "item": "#42",
+  "outcome": "ready-for-agent",
+  "direction": "",
+  "target": "ready-for-agent",
+  "kind": "issue",
+  "title": "Discount is applied twice",
+  "reporter": "sam",
+  "stateRoles": [],
+  "category": "bug",
+  "priorNotes": false,
+  "replied": false,
+  "priorSummary": "",
+  "current": "unlabeled",
+  "brief": true
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "#42 \"Discount is applied twice\" goes to ready-for-agent without a grilling session. Do you want an agent brief written?"
+  },
+  {
+   "instance": "root",
+   "id": "confirm",
+   "message": "This transition looks unusual: unlabeled to ready-for-agent.\n\nAbout to act on #42 \"Discount is applied twice\":\n- state: unlabeled becomes ready-for-agent (label ready-for-agent); every other state role is removed\n- category: as chosen below\n- comment: an agent brief\n- close: no",
+   "default": {
+    "category": "bug"
+   }
+  }
+ ],
+ "errors": []
+}

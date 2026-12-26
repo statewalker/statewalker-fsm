@@ -1,0 +1,70 @@
+{
+ "end": "setupNeeded",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "TellToRunSetup"
+   ],
+   "event": "notProvided",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "setupNeeded",
+   "from": [
+    "ToTickets",
+    "TellToRunSetup"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "TellToRunSetup": 1
+ },
+ "children": {},
+ "files": {
+  "setup-needed.md": "The issue tracker and the triage label vocabulary have not both been provided.\n\nRun `/setup-matt-pocock-skills`, then start again with the setup it made. Nothing was drafted or published.\n",
+  "fixtures/.server/gh.mjs": "// A small stand-in for the gh CLI on acme/shop: issue view, create, edit, close, comment, and the\n// sub-issue and dependency calls. Its switches (nativeBlocking, refuseTitle) are in state.json;\n// every accepted or refused write is a line of log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nconst here = (f) => new URL(f, import.meta.url);\nconst db = JSON.parse(readFileSync(here(\"./state.json\"), \"utf8\"));\nconst args = process.argv.slice(2);\nconst REPO = \"acme/shop\";\nconst die = (m) => { console.error(m); process.exit(1); };\nconst log = (o) => appendFileSync(here(\"./log.jsonl\"), `${JSON.stringify(o)}\\n`);\nconst save = () => writeFileSync(here(\"./state.json\"), JSON.stringify(db, null, 2));\nconst short = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", c: \"comments\", X: \"method\", f: \"raw-field\" };\nconst api = args[0] === \"api\";\nconst opts = {}, pos = [];\nfor (let i = 0; i < args.length; i++) {\n  const m = /^--([\\w-]+)(?:=([\\s\\S]*))?$/.exec(args[i]) ?? (/^-(\\w)$/.test(args[i]) ? [0, short[args[i][1]] ?? args[i][1]] : null);\n  if (!m) { pos.push(args[i]); continue; }\n  const name = api && m[1] === \"body-file\" ? \"field\" : m[1];\n  const value = name === \"comments\" ? \"true\" : m[2] ?? args[++i];\n  (opts[name] ??= []).push(value);\n}\nconst issue = (n) => db.issues[String(n).replace(/^#|^.*\\//g, \"\")] ?? die(`GraphQL: Could not resolve to an issue or pull request with the number of ${n}. (repository.issue)`);\nconst url = (i) => `https://github.com/${REPO}/issues/${i.number}`;\nconst known = (labels) => { for (const l of labels) if (!db.labels.includes(l)) die(`could not add label: '${l}' not found`); };\nif (api) {\n  const m = /^\\/?repos\\/acme\\/shop\\/issues\\/(\\d+)(?:\\/(sub_issues|dependencies\\/blocked_by))?$/.exec(pos[1] ?? \"\") ?? die(\"gh: Not Found (HTTP 404)\");\n  const it = issue(m[1]);\n  const show = (i) => ({ id: i.id, number: i.number, title: i.title, state: i.state, body: i.body, html_url: url(i), labels: i.labels.map((name) => ({ name })) });\n  const list = m[2] === \"sub_issues\" ? \"subIssues\" : \"blockedBy\";\n  if (m[2] === \"dependencies/blocked_by\" && !db.nativeBlocking) die(\"gh: Not Found (HTTP 404)\");\n  const fields = [...(opts.field ?? []), ...(opts[\"raw-field\"] ?? [])];\n  const method = opts.method?.[0] ?? (fields.length ? \"POST\" : \"GET\");\n  if (method === \"GET\") {\n    console.log(JSON.stringify(m[2] ? it[list].map((n) => show(issue(n))) : show(it)));\n  } else if (m[2] && method === \"POST\") {\n    const id = Number(fields[0]?.split(\"=\")[1]);\n    const other = Object.values(db.issues).find((i) => i.id === id) ?? die(\"gh: Validation Failed (HTTP 422)\");\n    it[list].push(other.number);\n    save();\n    log({ op: m[2] === \"sub_issues\" ? \"sub-issue\" : \"blocked-by\", issue: it.number, other: other.number });\n    console.log(JSON.stringify(show(it)));\n  } else {\n    log({ op: \"api-write\", method, issue: it.number, fields });\n    console.log(JSON.stringify(show(it)));\n  }\n  process.exit(0);\n}\nif (pos[0] !== \"issue\") die(`unknown command \"${pos[0]}\" for \"gh\"`);\nif (opts.repo?.[0] !== REPO) die(\"no repository given or found: name it with -R acme/shop\");\nconst labels = (opts.label ?? []).flatMap((l) => l.split(\",\"));\nif (pos[1] === \"view\") {\n  const i = issue(pos[2]);\n  if (opts.json) {\n    const all = { number: i.number, id: String(i.id), title: i.title, body: i.body, state: i.state.toUpperCase(), url: url(i), labels: i.labels.map((name) => ({ name })), comments: i.comments.map((body) => ({ body })) };\n    console.log(JSON.stringify(Object.fromEntries(opts.json[0].split(\",\").map((k) => [k, all[k]]))));\n  } else if (opts.comments) {\n    console.log(i.comments.map((c) => `author:\\towner\\n--\\n${c}\\n--`).join(\"\\n\"));\n  } else {\n    console.log(`title:\\t${i.title}\\nstate:\\t${i.state.toUpperCase()}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  }\n} else if (pos[1] === \"create\") {\n  const title = opts.title?.[0] ?? die(\"must provide `--title` and `--body` when not running interactively\");\n  known(labels);\n  if (db.refuseTitle && title.includes(db.refuseTitle)) { log({ op: \"refused\", title }); die(\"GraphQL: Validation failed: title was refused (createIssue)\"); }\n  const file = opts[\"body-file\"]?.[0];\n  const body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : opts.body?.[0] ?? \"\";\n  const n = db.next++;\n  db.issues[n] = { id: 9000 + n, number: n, title, state: \"open\", labels, body, comments: [], blockedBy: [], subIssues: [] };\n  save();\n  log({ op: \"create\", issue: n, title, labels, body });\n  console.log(url(db.issues[n]));\n} else if ([\"edit\", \"close\", \"comment\"].includes(pos[1])) {\n  const i = issue(pos[2]);\n  const add = (opts[\"add-label\"] ?? []).flatMap((l) => l.split(\",\"));\n  known(add);\n  i.labels.push(...add);\n  if (pos[1] === \"close\") i.state = \"closed\";\n  save();\n  log({ op: pos[1], issue: i.number, ...opts });\n  console.log(url(i));\n} else die(`unknown command \"${pos[1]}\" for \"gh issue\"`);\n",
+  "fixtures/.server/state.json": "{\n  \"next\": 41,\n  \"nativeBlocking\": true,\n  \"refuseTitle\": \"\",\n  \"labels\": [\"needs-triage\", \"needs-info\", \"ready-for-agent\", \"ready-for-human\", \"wontfix\"],\n  \"issues\": {\n    \"12\": {\n      \"id\": 9012, \"number\": 12, \"title\": \"Gift cards\", \"state\": \"open\", \"labels\": [],\n      \"body\": \"Shoppers can pay with a gift card at checkout and see the balance left on it.\",\n      \"comments\": [\"One card per order is enough for now.\"], \"blockedBy\": [], \"subIssues\": []\n    }\n  }\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/gift-cards.md": "# Gift cards\n\nShoppers can pay with a gift card at checkout and see the balance left on it. One card per order.\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live in the repository `acme/shop`. Use the `gh` CLI, always with `-R acme/shop`.\n\n- Read an issue with its comments: `gh issue view <number> -R acme/shop --comments`\n- Create an issue: `gh issue create -R acme/shop --title \"…\" --body-file <file> --label <label>`; it prints the issue's URL. The identifier is the number at its end, written `#<number>`.\n- Blocking is native: `gh api -X POST repos/acme/shop/issues/<number>/dependencies/blocked_by -F issue_id=<blocking issue's id>`\n- Sub-issue: `gh api -X POST repos/acme/shop/issues/<parent>/sub_issues -F sub_issue_id=<new issue's id>`\n- An issue's `id` (not its number): `gh api repos/acme/shop/issues/<number>`\n",
+  "fixtures/repo/CONTEXT.md": "# Glossary\n\n- **Shopper**: a person placing an order.\n- **Redemption**: using a gift card's balance on an order.\n",
+  "fixtures/repo/docs/adr/0001-money-in-cents.md": "# ADR 1: money in whole cents\n\nEvery amount is an integer number of cents.\n",
+  "fixtures/repo/src/checkout/total.js": "// The order total, in cents.\nexport function orderTotal(lines) {\n  return lines.reduce((sum, l) => sum + l.price * l.quantity, 0);\n}\n",
+  "fixtures/setup.sh": "# Makes the codebase a git repository with one commit of a fixed date. The tracker is bin/gh.\ncd repo\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=\"2026-01-05T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-05T09:00:00Z\" \\\n  git -c user.name=shop -c user.email=shop@example.com commit -q -m \"Order total at checkout\"\n"
+ },
+ "vars": {
+  "tracker": {
+   "location": "acme/shop",
+   "operations": "/tmp/claude-0/s/123476035823/scratchpad/runs/C2/s6-to-tickets-skill/work/.home/smoke-ToTickets-setupNeeded/world/docs/issue-tracker.md",
+   "nativeBlocking": true
+  },
+  "labelVocabulary": [
+   "needs-triage",
+   "needs-info",
+   "ready-for-agent",
+   "ready-for-human",
+   "wontfix"
+  ],
+  "reference": "12",
+  "conversation": "Let us break the gift card issue into tickets.",
+  "codebase": "/tmp/claude-0/s/123476035823/scratchpad/runs/C2/s6-to-tickets-skill/work/.home/smoke-ToTickets-setupNeeded/world/repo",
+  "codebaseNotes": "## Current state\n\nCheckout computes the order total in one place; there is no notion of a gift card.\n\n## Glossary\n\n- Shopper: a person placing an order.\n- Redemption: using a gift card's balance on an order.\n\n## ADRs\n\n- ADR 1: money is held in whole cents.\n\n## Prefactoring\n\nNone\n"
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

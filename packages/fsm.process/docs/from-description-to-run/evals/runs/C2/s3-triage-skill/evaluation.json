@@ -1,0 +1,48 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "C2",
+  "alternative": "C-roles",
+  "scores": { "C1": 3, "C2": 2, "C3": 2, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 19,
+  "C9": "pass",
+  "C9_note": "smoke-Triage-cancelled-13 with --agent claude, CHECK_LIMIT=900: ended (cancelled) as expected; check.sh reports FAIL only on the route pin, because the real Grill found nothing to ask (Grill:shaped on visit 1, no Answer round) where the generated path pins Grill:ask -> Answer:answered -> Grill:shaped.",
+  "expert_answers": "none: the Analyst's Analyse step failed (outputs missing), Model:failed routes on to Design, so no question was asked and no answer exists to honour or override",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Alternative C lost its whole Analyst stage without anyone noticing. In its single call (117 s, 4 Writes) the Analyst ran `cd /home/user/statewalker-fsm` in Bash and then wrote `/home/user/statewalker-fsm/model/analysis.md`, `model/questions.json` and `.c-outputs.json` into the repository root rather than its step folder (see its transcript under /root/.claude/projects/-tmp-fsm-agent-Y8eChp/927721cf-….jsonl). The engine recorded `failed` ('the agent left outputs missing: model/analysis.md, …', logs/engine-history.txt:25-27), and the chart's `Model -failed-> Design` transition went straight to Design. So no model and no owner questions were produced, and the Designer decided every gap alone (RESULT.md: 'Owner answers: None'; MAPPING.md:3).",
+      "fix": "alternatives/C-roles/processes/Roles/process.fsm.json: route Analyse's missing-outputs failure to `revise` (one retry whose message names the absolute folder), and send Model:failed to an end or a person rather than to Design. alternatives/C-roles/tools/role-agent.mjs (line 47): print absolute output paths, and tell the agent never to `cd` out of its working directory. It could also move stray `model/*` files back from the repository root."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The generated smoke paths ignore the rules, so the path layer checks infeasible routes and never runs the main flow. The covering routes in RESULT.md (lines 70-116) include `ChooseComment:noComment → Apply:applied → Finish:needsInfo`, `…readyForHuman` and `…wontfix`, but ChooseComment's rules (`notes` when target is needs-info, `brief` for ready-for-human, `closing` for wontfix) make noComment impossible there. So 3 paths FAIL even though they reach the right end. smoke-Triage-readyForAgent leaves OfferBrief unanswered (NOT ENDED), and smoke-Triage-unconfigured shares the complete `labels` params (NOT ENDED at Direct). Pair coverage never yields one route from an evaluation (Gather→Recommend→Direct→Verify) to an applied end: every evaluated path ends `cancelled`. As a result the source's central case, 'triage #42 → ready-for-agent with a brief', is run by no path.",
+      "fix": "alternatives/C-roles/tools/static.mjs: build each smoke route only from steps whose rule case is jointly satisfiable along the route (reuse the case per leaf and event that is already recorded; drop a route whose cases contradict each other). Derive per-path params from the rule case of the first table leaf, such as incomplete `labels` for Configured:unconfigured. Answer every form a route enters. Prefer covering routes that end on a process end other than failed/checkFailed/cancelled."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The chart is nearly flat: 26 leaves sit directly under the root, and `Attention` is the only composite. RESULT.md (lines 9-16) itself names the phases Start, Listings, The item, Evaluation, Quick override and Outcome, yet none of them is a composite with a description, an outcome and declared outputs. That leaves agent prompts with only the root's context in 'Where this state sits', and the Reviewer did not flag it.",
+      "fix": "alternatives/C-roles/processes/Roles/prompts/Design.md: require a composite for each phase the Designer can name, with its own description, outcome and `outputs` written by its leaves. alternatives/C-roles/processes/Roles/prompts/Review.md: add a hierarchy check (more than about 8 sibling leaves, or a phase named in RESULT.md that is not a composite, is a finding)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The path checks prove little. All 21 paths pin only route and visits, and paths-needed reports '34 crossings, 0 covered, 34 no path checks; keep 1 of 21 paths: smoke-Triage-listed-2'. So 20 of 21 paths add no data check. The route pins are also too rigid for real agents: in C9 the real Grill legitimately asked nothing, and the path FAILed on the route although the end was right.",
+      "fix": "alternatives/C-roles/tools/static.mjs: add `files`/`vars` checks per smoke path taken from the rule case (for example comment.md starts with the disclaimer, `commentKind`, `target`). Mark the steps of agent-decided loops (Grill:ask/Answer) as optional in the route, so that a real-agent rerun is judged by its end and data rather than by its loop count."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Verification can be skipped. `Direct` offers `next: apply`, which reaches ready-for-agent or ready-for-human with the claim unverified. The source orders step 3 'Verify the claim. Before any grilling, check that the claim holds up', and the Reviewer accepted the skip as 'minor'. The person-state descriptions are also statements ('The maintainer reads the recommendation and gives direction…'), not imperatives.",
+      "fix": "Design.md: a step the source orders unconditionally may be skipped only on an owner's answer. Review.md: count an unasked skip of a mandated step as a fidelity finding, not minor. Design.md: write person-state descriptions as imperatives ('Give direction on …')."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md asks for 'needs-info (waiting/closed)' as an end and a needs-info loop. The reporter's reply cannot happen inside one run (the source has the maintainer invoke triage again), so the loop can only be shown as an end plus a re-entry through `priorNotes`/`replied`, which this library does.",
+      "fix": "expectations.md: say that a needs-info end, with resumption on a later run (prior notes read, resolved questions not re-asked), satisfies the loop."
+    }
+  ]
+}

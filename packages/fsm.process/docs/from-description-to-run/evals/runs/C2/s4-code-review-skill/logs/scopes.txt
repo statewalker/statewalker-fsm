@@ -1,0 +1,43 @@
+process AxisReview
+cell                scope                           readers                                   writers
+file report.md      AxisReview                      PublishReport,ReviewSpec,ReviewStandards  ReviewSpec,ReviewStandards
+var axis            AxisReview (import)             ChooseAxis,PublishReport                  -
+var commits         AxisReview (import)             ReviewSpec,ReviewStandards                -
+var diffCommand     AxisReview (import)             ReviewSpec,ReviewStandards                -
+var repo            AxisReview (import)             ReviewSpec,ReviewStandards                -
+var spec            local ReviewSpec (import)       ReviewSpec                                -
+var standardsFiles  local ReviewStandards (import)  ReviewStandards                           -
+imports: parameters axis, repo, diffCommand, commits, standardsFiles, spec
+exports: shared reviews/*.md (by axis); ends published, unreported
+AxisReview: shares report.md, axis, commits, diffCommand, repo; reads from outside -; writes up -
+
+process CodeReview
+cell                 scope                    readers                                              writers
+file review.md       local Aggregate          -                                                    Aggregate
+var changedFiles     local PinFixedPoint      -                                                    PinFixedPoint
+var commits          CodeReview               FindSpec,ReviewBothAxes                              PinFixedPoint
+var diffCommand      CodeReview               ReviewBothAxes                                       PinFixedPoint
+var fixedPoint       CodeReview (import)      CheckFixedPoint,FindSpec,PinFixedPoint               AskFixedPoint
+var mandatory        local FindStandards      -                                                    FindStandards
+var message          CodeReview               -                                                    CheckTracker,PinFixedPoint
+var namedSpec        CodeReview               FindSpec                                             AskSpec
+var repo             CodeReview (import)      FindSpec,FindStandards,PinFixedPoint,ReviewBothAxes  -
+var resolved         local PinFixedPoint      -                                                    PinFixedPoint
+var spec             CodeReview               ReviewBothAxes                                       AskSpec,FindSpec
+var specCount        CodeReview               Aggregate,NameWorstIssues                            ReviewBothAxes
+var specNote         CodeReview               AskSpec                                              FindSpec
+var specPath         local FindSpec (import)  FindSpec                                             -
+var specReport       CodeReview               Aggregate,NameWorstIssues                            ReviewBothAxes
+var specSource       CodeReview               ReviewBothAxes                                       AskSpec,FindSpec
+var specStatus       CodeReview               Aggregate,NameWorstIssues                            ReviewBothAxes
+var specWorst        CodeReview               Aggregate                                            NameWorstIssues
+var standardsCount   CodeReview               Aggregate,NameWorstIssues                            ReviewBothAxes
+var standardsFiles   CodeReview               ReviewBothAxes                                       FindStandards
+var standardsReport  CodeReview               Aggregate,NameWorstIssues                            ReviewBothAxes
+var standardsStatus  CodeReview               Aggregate,NameWorstIssues                            ReviewBothAxes
+var standardsWorst   CodeReview               Aggregate                                            NameWorstIssues
+var tracker          CodeReview (import)      CheckTracker,FindSpec                                -
+var tried            local FindSpec           -                                                    FindSpec
+imports: parameters repo, tracker, fixedPoint, specPath; shared reviews/spec.md, reviews/standards.md
+exports: ends trackerMissing, cancelled, badRef, emptyDiff, checkFailed, failed, childFailed, reported
+CodeReview: shares commits, diffCommand, fixedPoint, message, namedSpec, repo, spec, specCount, specNote, specReport, specSource, specStatus, specWorst, standardsCount, standardsFiles, standardsReport, standardsStatus, standardsWorst, tracker; reads from outside -; writes up -
