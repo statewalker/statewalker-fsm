@@ -1,0 +1,768 @@
+{
+  "key": "Onboarding",
+  "description": "Bring a new hire from the signed offer to the end of their first week: prepare everything before the start date, then have a buddy meet them and ask how the week went.",
+  "outcome": "status names how the onboarding ended: completed when the survey is in, with the follow-up conversation held when the rating asked for one; incomplete when a first-week step was declined; else the cause of the cancellation before day one. When the preboarding itself failed, the run ends on childFailed with no status.",
+  "roles": [
+    "hiring manager",
+    "IT",
+    "Facilities",
+    "Payroll",
+    "People Ops",
+    "welcome writer",
+    "Head of People",
+    "buddy",
+    "new hire"
+  ],
+  "constants": {
+    "beforeDayOne": [
+      "arrival",
+      "offer"
+    ],
+    "followUpRating": 2
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "status",
+        "description": "How the onboarding ended: completed, offerWithdrawn, cancelledByHead, stepDeclined, noBuddy, surveyDeclined or followUpDeclined.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "newHire",
+        "description": "The new hire's name.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "team",
+        "description": "The team the new hire joins.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "buddy",
+        "description": "The buddy's name; empty while there is none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "weekEndAt",
+        "description": "The Friday of the first week, as a date and time.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Preboard"
+    ],
+    [
+      "Preboard",
+      "dayOne",
+      "FirstWeek"
+    ],
+    [
+      "Preboard",
+      "withdrawn",
+      "Cancel"
+    ],
+    [
+      "Preboard",
+      "headCancelled",
+      "Cancel"
+    ],
+    [
+      "Preboard",
+      "stepDeclined",
+      "Cancel"
+    ],
+    [
+      "Preboard",
+      "childFailed",
+      ""
+    ],
+    [
+      "Cancel",
+      "cancelled",
+      ""
+    ],
+    [
+      "FirstWeek",
+      "completed",
+      ""
+    ],
+    [
+      "FirstWeek",
+      "incomplete",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Preboard",
+      "description": "Run what comes before day one as two children side by side: the arrival is prepared, and the offer is watched, since its withdrawal at any point before day one cancels the onboarding.",
+      "outcome": "Day one has come, with newHire, team, buddy and weekEndAt handed over; or status names what cancelled the onboarding before it.",
+      "spawns": [
+        "Preboarding"
+      ],
+      "spawn": {
+        "forEach": "constants.beforeDayOne",
+        "key": "item",
+        "process": "Preboarding",
+        "parameters": {
+          "track": "item",
+          "offer": "params.offer",
+          "contractFile": "params.contractFile",
+          "dayMs": "params.dayMs"
+        }
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "buddy",
+            "description": "The buddy the manager named; empty when none.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "weekEndAt",
+            "description": "The Friday of the first week.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "status",
+            "description": "What cancelled the onboarding.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "dayOne",
+          "when": "children.exists(c, c.end == \"dayOne\")",
+          "description": "The preboarding reached day one.",
+          "set": {
+            "newHire": "\"handover.json\" in shared ? parse(shared[\"handover.json\"]).newHire : dyn(\"\")",
+            "team": "\"handover.json\" in shared ? parse(shared[\"handover.json\"]).team : dyn(\"\")",
+            "buddy": "\"handover.json\" in shared ? parse(shared[\"handover.json\"]).buddy : dyn(\"\")",
+            "weekEndAt": "\"dates.json\" in shared ? parse(shared[\"dates.json\"]).weekEndAt : dyn(\"\")"
+          }
+        },
+        {
+          "event": "headCancelled",
+          "when": "children.exists(c, c.end == \"headCancelled\")",
+          "description": "The preboarding ended on the Head of People's cancellation.",
+          "set": {
+            "status": "\"cancelledByHead\""
+          }
+        },
+        {
+          "event": "withdrawn",
+          "when": "children.exists(c, c.end == \"withdrawn\")",
+          "description": "The watch on the offer ended on its withdrawal.",
+          "set": {
+            "status": "\"offerWithdrawn\""
+          }
+        },
+        {
+          "event": "stepDeclined",
+          "when": "children.exists(c, c.key != \"offer\" && c.status == \"done\")",
+          "description": "The preboarding ended on a declined step.",
+          "set": {
+            "status": "\"stepDeclined\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Cancel",
+      "description": "Close the onboarding as cancelled, whichever step before day one cancelled it.",
+      "outcome": "The onboarding is cancelled; status names the cause.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "What cancelled the onboarding."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "cancelled",
+          "when": "true",
+          "description": "The onboarding is cancelled for the cause in status."
+        }
+      ]
+    },
+    {
+      "key": "FirstWeek",
+      "description": "The new hire's first week: a buddy meets them on day one, and at its end they say how it went, followed by a conversation when the rating is low.",
+      "outcome": "status is completed: the buddy met the new hire, the survey is in, and the follow-up conversation was held when the rating asked for one; or status names the step that was declined, and the onboarding is incomplete.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHire",
+            "description": "The new hire's name."
+          },
+          {
+            "name": "team",
+            "description": "The team the new hire joins."
+          },
+          {
+            "name": "buddy",
+            "description": "The buddy the manager named; empty when none."
+          },
+          {
+            "name": "weekEndAt",
+            "description": "The Friday of the first week."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "How the onboarding ended: completed, noBuddy, surveyDeclined or followUpDeclined.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "rating",
+            "description": "The new hire's rating of the first week, 1 to 5.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "surveyComment",
+            "description": "The new hire's comment on the first week.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "BuddyNamed"
+        ],
+        [
+          "BuddyNamed",
+          "named",
+          "MeetNewHire"
+        ],
+        [
+          "BuddyNamed",
+          "noBuddy",
+          "AssignBuddy"
+        ],
+        [
+          "AssignBuddy",
+          "assigned",
+          "MeetNewHire"
+        ],
+        [
+          "AssignBuddy",
+          "incomplete",
+          ""
+        ],
+        [
+          "MeetNewHire",
+          "met",
+          "AwaitWeekEnd"
+        ],
+        [
+          "MeetNewHire",
+          "buddyDeclined",
+          "AssignBuddy"
+        ],
+        [
+          "AwaitWeekEnd",
+          "weekEnded",
+          "Survey"
+        ],
+        [
+          "Survey",
+          "lowRating",
+          "FollowUp"
+        ],
+        [
+          "Survey",
+          "completed",
+          ""
+        ],
+        [
+          "Survey",
+          "incomplete",
+          ""
+        ],
+        [
+          "FollowUp",
+          "completed",
+          ""
+        ],
+        [
+          "FollowUp",
+          "incomplete",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "BuddyNamed",
+          "description": "Look whether the manager named a buddy in the request.",
+          "outcome": "The route is chosen by buddy: a name goes to the meeting, an empty one to People Ops.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "buddy",
+                "description": "The buddy the manager named; empty when none."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "named",
+              "when": "vars.buddy != \"\"",
+              "description": "The request names a buddy."
+            },
+            {
+              "event": "noBuddy",
+              "when": "true",
+              "description": "The request names no buddy."
+            }
+          ]
+        },
+        {
+          "key": "AssignBuddy",
+          "description": "People Ops assigns a buddy from the new hire's team.",
+          "outcome": "buddy holds the name of the buddy People Ops assigned.",
+          "roles": [
+            "People Ops"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name."
+              },
+              {
+                "name": "team",
+                "description": "The new hire's team."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "buddy",
+                "description": "The buddy's name.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "status",
+                "description": "Why the onboarding stopped.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "assignBuddy": {
+              "kind": "questions",
+              "message": "${vars.newHire} has no buddy. Assign one from the team ${vars.team}.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "People Ops"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "buddy": {
+                    "type": "string",
+                    "title": "Buddy",
+                    "description": "The name of someone in the team ${vars.team}.",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "buddy"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "assigned",
+              "when": "forms.assignBuddy.status == \"answered\" && trim(forms.assignBuddy.value.buddy) != \"\"",
+              "description": "People Ops assigned a buddy.",
+              "message": "Give the buddy's name.",
+              "set": {
+                "buddy": "trim(forms.assignBuddy.value.buddy)"
+              }
+            },
+            {
+              "event": "incomplete",
+              "when": "forms.assignBuddy.status == \"declined\"",
+              "description": "People Ops declined to assign a buddy.",
+              "set": {
+                "status": "\"noBuddy\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "MeetNewHire",
+          "description": "On day one, the buddy meets the new hire.",
+          "outcome": "The buddy confirmed having met the new hire.",
+          "roles": [
+            "buddy"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name."
+              },
+              {
+                "name": "team",
+                "description": "The new hire's team."
+              },
+              {
+                "name": "buddy",
+                "description": "The buddy's name."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "buddy",
+                "description": "Emptied when the buddy declines.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "meeting": {
+              "kind": "questions",
+              "message": "${vars.buddy}, you are the buddy of ${vars.newHire} (team ${vars.team}), who starts today. Meet them, then confirm it here.${state.reason.startsWith(\"The new hire still\") ? \"\\n\\n\" + state.reason : \"\"}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "buddy"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "met": {
+                    "type": "boolean",
+                    "title": "I met the new hire"
+                  }
+                },
+                "required": [
+                  "met"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "met",
+              "when": "forms.meeting.status == \"answered\" && forms.meeting.value.met",
+              "description": "The buddy met the new hire.",
+              "message": "The new hire still has to be met: confirm once you have, or decline so that People Ops assigns someone else."
+            },
+            {
+              "event": "buddyDeclined",
+              "when": "forms.meeting.status == \"declined\"",
+              "description": "The buddy declined to meet the new hire.",
+              "reason": "vars.buddy + \" declined to be the buddy.\"",
+              "set": {
+                "buddy": "\"\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "AwaitWeekEnd",
+          "description": "Wait for the end of the first week.",
+          "outcome": "The time in weekEndAt has come.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "weekEndAt",
+                "description": "The Friday of the first week."
+              }
+            ]
+          },
+          "at": {
+            "weekEndAt": "weekEnded"
+          },
+          "events": [
+            {
+              "event": "weekEnded",
+              "when": "!(\"dates.json\" in shared)",
+              "description": "The clock reached the end of the first week."
+            }
+          ]
+        },
+        {
+          "key": "Survey",
+          "description": "The new hire answers a short survey about the first week: a rating from 1 to 5, a comment.",
+          "outcome": "rating and surveyComment hold the answers; a rating at or below followUpRating (2) opens a follow-up, a higher one completes the onboarding.",
+          "roles": [
+            "new hire"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "rating",
+                "description": "The rating, 1 to 5.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "creates": true
+              },
+              {
+                "name": "surveyComment",
+                "description": "The comment.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "creates": true
+              },
+              {
+                "name": "status",
+                "description": "How the onboarding ended.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "survey": {
+              "kind": "questions",
+              "message": "${vars.newHire}, how was your first week?${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "new hire"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rating": {
+                    "type": "integer",
+                    "title": "Rating",
+                    "description": "From 1 (poor) to 5 (excellent).",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "comment": {
+                    "type": "string",
+                    "title": "Comment",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "rating",
+                  "comment"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "lowRating",
+              "when": "forms.survey.status == \"answered\" && trim(forms.survey.value.comment) != \"\" && forms.survey.value.rating <= constants.followUpRating",
+              "description": "The new hire rated the week at the follow-up threshold at most.",
+              "message": "Give a rating with a comment in words.",
+              "set": {
+                "rating": "forms.survey.value.rating",
+                "surveyComment": "forms.survey.value.comment"
+              }
+            },
+            {
+              "event": "completed",
+              "when": "forms.survey.status == \"answered\" && trim(forms.survey.value.comment) != \"\"",
+              "description": "The new hire rated the week above the follow-up threshold.",
+              "set": {
+                "rating": "forms.survey.value.rating",
+                "surveyComment": "forms.survey.value.comment",
+                "status": "\"completed\""
+              }
+            },
+            {
+              "event": "incomplete",
+              "when": "forms.survey.status == \"declined\"",
+              "description": "The new hire declined the survey.",
+              "set": {
+                "status": "\"surveyDeclined\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "FollowUp",
+          "description": "People Ops holds a follow-up conversation with the new hire about the low rating.",
+          "outcome": "People Ops confirmed that the conversation was held; status is completed.",
+          "roles": [
+            "People Ops",
+            "new hire"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "newHire",
+                "description": "The new hire's name."
+              },
+              {
+                "name": "rating",
+                "description": "The rating."
+              },
+              {
+                "name": "surveyComment",
+                "description": "The comment."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "status",
+                "description": "How the onboarding ended.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "followUp": {
+              "kind": "questions",
+              "message": "${vars.newHire} rated the first week ${vars.rating} of 5: \"${vars.surveyComment}\". Hold a follow-up conversation, then confirm it here.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "People Ops"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "held": {
+                    "type": "boolean",
+                    "title": "The conversation was held"
+                  }
+                },
+                "required": [
+                  "held"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "completed",
+              "when": "forms.followUp.status == \"answered\" && forms.followUp.value.held",
+              "description": "People Ops held the follow-up conversation.",
+              "message": "The onboarding is complete only once the conversation is held: confirm it then.",
+              "set": {
+                "status": "\"completed\""
+              }
+            },
+            {
+              "event": "incomplete",
+              "when": "forms.followUp.status == \"declined\"",
+              "description": "People Ops declined the follow-up conversation.",
+              "set": {
+                "status": "\"followUpDeclined\""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

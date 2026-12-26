@@ -1,0 +1,58 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "B3",
+  "alternative": "B-hybrid",
+  "scores": { "C1": 3, "C2": 3, "C3": 2, "C4": 2, "C5": 2, "C6": 2, "C7": 3, "C8": 2 },
+  "total": 19,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The path generator (`check.sh --static --paths`, scripts/static.mjs) produced 0 paths for this library after 425 s: every end, branch and loop is 'not generated' because it cannot simulate a forEach child whose route is chosen by its spawn parameter ('Preparation/Route: the simulated data takes startDate, not payroll (the route's earlier inputs decide it)'). Coverage, which the brief says is made by code, came entirely from the design session's 21 trial paths; fixtures/smoke-params.json gives no smoke run either.",
+      "fix": "In .claude/skills/fsm-process-from-description/scripts/static.mjs (path generation), give each spawned child its own forEach item as `params.<key>` when simulating a child, so a router on a spawn parameter reaches every branch; stop the search after a time budget (e.g. 60 s) and print which join blocked it, instead of searching for 7 minutes."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Timed waits (`at`) cannot pass the static check as reference/waits.md describes them, so the session added to each of the five waits a rule that sends the timer's event at once when the date file is missing (e.g. Preparation/AwaitDeadline: `escalated when !(\"tracks/startDate.json\" in shared)`). These rules are dead on every route and, if ever true, skip the wait instead of failing. FRICTION: 'a timed wait on a table leaf (`at`) cannot pass the static check as `waits.md` describes it: its event gets `NO CASE` unless a rule sends it, and the waiting itself is reported as `GAP`. I gave each wait a guard rule on the shared file holding its date.'",
+      "fix": "In scripts/cases.mjs and scripts/static.mjs, count an event named in a state's `at`/`after` as produced by the timer (no NO CASE, no GAP for the waiting leaf); then drop the guard-rule advice from reference/waits.md, or say plainly that no rule is needed."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Every path uses a fixed past start date (2026-02-02), so each deadline is due at once: in the 'happy' path full-run and in the C9 run the escalation form opens to the Head of People ('these teams have not confirmed: IT, Facilities, Payroll', logs/check/full-run.txt, root.1.4 ends in HeadDecision) and is withdrawn only when the teams confirm. No path shows the teams confirming before the deadline with no escalation, which is the source's ordinary case, and the welcome email's 'three working days before' wait is never seen waiting.",
+      "fix": "In reference/testing.md, for clock deadlines computed from a date the person gives, tell the session to use `\"$NOW+<ms>\"`-relative dates (or a day-length parameter like `dayMs`) so the happy path's deadlines lie in the future, and to keep one path where the deadline passes; the static check could warn when the happy path's trace opens an escalation form."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A table leaf's `spawn` takes one process, so the three teams became one `Preparation` process with a `Route` on `params.track` rather than three child kinds (expectations: 'three different children… Not one child type per item'). FRICTION: '`tables.md` does not say that a table leaf's `spawn` takes one process only; \"one child process per kind\" (`children.md`) needs handler code. I used one process with a router.'",
+      "fix": "reference/tables.md: state that `spawn.process` is one process, and give the router pattern (or the handler-code alternative from children.md) for 'different child per item'; better, let `spawn.process` be an expression of the item (engine)."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "check.sh's branch layer reports decision branches inside spawned children as untaken ('BRANCH Preboarding/Route:arrival: no path takes this decision branch', same for Preparation/Route:it|facilities|payroll|startDate and ContractAttached:attached|missing), although every path's trace takes them in root.1, root.1.1…root.1.4 (e.g. logs/check/withdrawal-after-decline.txt). The static check's DATA READ BEFORE WRITE warnings on Preboarding/Prepare for tracks/facilities.json and tracks/startDate.json are likewise false: the spawned children write them before the join reads them.",
+      "fix": "In scripts/layers.mjs (branch and paths-needed coverage) read the child instances' routes in each trace; in scripts/dataflow.mjs count a spawned child's shared writes as written before the spawning state's join rules."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Dates cannot be computed in a rule and CEL has no timestamp formatting, so the three date states (PlanDates, PlanDeadline, PlanRetry) compute dates in one-line `write` contents of ~700 characters (Preboarding/process.fsm.json:627) and read them back. FRICTION: 'dates cannot be computed in a rule (`timestamp(` is reported `IMPURE` even on a stored date), and CEL has no `string(timestamp)`.'",
+      "fix": "Treat `timestamp(<stored string>)` as pure in the IMPURE check, and add a date-format and an add-working-days helper to the table expression library."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "AMBIGUOUS only appears when all paths run in one folder; the session split paths over copies to save time and missed three ambiguous paths until the end. FRICTION: 'paths split over several folders cannot be compared with each other, so `AMBIGUOUS` only shows when all run in one folder.'",
+      "fix": "reference/testing.md: say that AMBIGUOUS needs one check.sh over every path; check.sh already runs paths in parallel (CHECK_JOBS), so splitting by hand is never needed."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "Expectations ask for 'three different children… Not one child type per item' while the engine's table spawn takes one process; and they do not say how first-week declines should end (the session invented `incomplete`).",
+      "fix": "In scenarios/s8-onboarding/expectations.md, accept one process with a router per track when each track has its own route and outcome, and say that a declined first-week form may end `cancelled` (or that a new end costs a C3 point)."
+    }
+  ]
+}
