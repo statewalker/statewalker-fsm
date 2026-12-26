@@ -2,7 +2,7 @@ Write the **charts** of the process library from the model, then validate them. 
 
 Read `model/model.json` (states, ends, loops, Cast, data, outside systems, the owner's answers), `model/events.json` (each state's events, senders and targets) and `source.md`. With `read_data`, read `fsmCli` and `skillDir`. Your models, read with Bash (`cat`, `ls`): `<skillDir>/example/processes/*/process.fsm.json` and `process.json` (composite, forms, decision, bounded agent check, wait, children per item), and `$(dirname <fsmCli>)/../examples/processes/` (`Trip`: two kinds of children).
 
-On a later visit, `out/logs/check/summary.txt` and the reason below say which paths failed on the chart: fix those routes, and keep what passed.
+On a later visit, `out/logs/check/summary.txt` and the reason below say which paths failed on the chart: fix those routes, and keep what passed. A reason starting `Check: texts only` (every path passed; the lint named texts) asks for texts alone: reword the events, outcomes and descriptions it names, and change no key, transition, data or parameter, since the code and the paths are kept as they are.
 
 ## Files
 
@@ -16,6 +16,8 @@ On a later visit, `out/logs/check/summary.txt` and the reason below say which pa
 - Transitions `[from, event, to]` sit in the parent, in the source's order: `["", "*", "First"]` enters (every composite needs one); `[child, event, ""]` leaves the parent, whose parent then sees the same event.
 - A **composite** (`transitions`, `states`, no `events`) groups one goal's stages; inner paths reaching one outcome end in one pass-through leaf sending the parent's exit.
 - A **leaf** declares `events` (`{ "name": "the fact" }`) from `model/events.json`, worded as there.
+- **Texts name parameters, not their values**: an event, outcome or description that a parameter decides names the parameter (`"The check found the amount above financeThreshold."`), never its default (`"above 1000 euros"`), which is false once a caller passes another value. The check refuses a text naming a parameter's default without the parameter.
+- **One fact per event**: no `or`, no `and` before a second verb; an event sent by a check, decision, handler, join or clock is worded from it (`"The check found …"`), never as a role's act. The check runs the skill's mapping lint over every chart's texts.
 - Every state has an imperative `description` and an `outcome` (from the model): a fact a trigger can check in a file or variable.
 - Data: `inputs` and `outputs`, each `{ "files": [{ "path", "required"? }], "variables": [{ "name", "required"? }] }`. Paths never start with `/`. A leaf with a handler or prompt declares an output. `"required": false` marks an output some exit does not write (a form's answer, a decision's route) and an input only a later visit has.
 - `roles`: a state's Cast roles; the root lists every role.
@@ -42,4 +44,4 @@ On a later visit, `out/logs/check/summary.txt` and the reason below say which pa
 
 Run `node <fsmCli> validate out/processes > out/logs/validate.txt 2>&1` and read it. Fix every line but the missing triggers (`P1`) and prompts (`A3`), which the next stage writes, and validate again.
 
-Done when `out/logs/validate.txt` holds the validator's output reporting only `P1` and `A3` (once code exists: only code errors), and `processes` names every process folder.
+Done when every event and outcome text passes the lint above, `out/logs/validate.txt` holds the validator's output reporting only `P1` and `A3` (once code exists: only code errors), and `processes` names every process folder.

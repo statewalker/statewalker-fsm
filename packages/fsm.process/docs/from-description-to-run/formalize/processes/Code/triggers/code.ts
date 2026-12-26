@@ -3,6 +3,7 @@ import { observe } from "@statewalker/fsm.process/triggers";
 
 const REVISE = "revise";
 const CHECK_FAILED = "checkFailed";
+const VALIDATE_LOG = "out/logs/validate.txt";
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const json = (v: unknown): any => {
   const t = text(v).trim();
@@ -36,7 +37,11 @@ function codeProblems(validate: string, written: unknown): string[] {
   }
   const files = list(written);
   if (!files.length) problems.push("written lists no file");
-  for (const p of files) if (!/^out\/processes\/[^/]+\/(triggers|handlers|prompts|scripted)\//.test(String(p))) problems.push(`written names ${p}, outside out/processes/<Name>/{triggers,handlers,prompts,scripted}/`);
+  // The validator's log is a declared output the prompt asks for: written may name it beside the code.
+  for (const p of files)
+    if (String(p) !== VALIDATE_LOG && !/^out\/processes\/[^/]+\/(triggers|handlers|prompts|scripted)\//.test(String(p)))
+      problems.push(`written names ${p}, outside out/processes/<Name>/{triggers,handlers,prompts,scripted}/ and ${VALIDATE_LOG}`);
+  if (!files.some((p) => String(p) !== VALIDATE_LOG)) problems.push("written names no code file");
   return problems;
 }
 export const WriteCode = observe({ watch: ["file:/out/logs/validate.txt", "var:written", "var:tries"] }, (d) =>

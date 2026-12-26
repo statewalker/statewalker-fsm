@@ -117,19 +117,27 @@ export async function Events(call: Call) {
 }
 
 // A one-process chart; the validator's output as it reads before code (P1, A3) or after it (valid:).
+// Under "A request of more than 1000 hours …" the first visit words an event with the parameter's default (the
+// text check refuses it) and a revise names the parameter. A "texts only" reason rewords the description alone.
+const HOURS = "A request of more than 1000 hours needs a second look.";
 export async function Chart(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
+  const source = (await read(call, "/source.md")) ?? "";
   const states = list(model.states?.states);
   const reason = reasonOf(call);
+  const hours = source.split("\n").includes(HOURS);
+  const reworded = /^Check: texts only/.test(reason ?? "");
+  const hoursEvent = reason ? "The check found the request within hoursLimit." : "The check found the request within 1000 hours.";
   const chart = {
     key: "Leave",
-    description: `Take a request through its states.${reason ? " (revised)" : ""}`,
+    description: `Take a request through its states.${reworded ? " (reworded)" : reason ? " (revised)" : ""}`,
     outcome: "The request ends as one of the model's ends.",
     transitions: [["", "*", states[0]?.id ?? "Start"]],
-    states: states.map((s) => ({ key: s.id, description: s.description, outcome: s.outcome })),
+    states: states.map((s, i) => ({ key: s.id, description: s.description, outcome: s.outcome, ...(hours && i === 0 ? { events: { withinLimit: hoursEvent } } : {}) })),
   };
+  const properties = hours ? { hoursLimit: { type: "number", default: 1000 } } : {};
   await put(call, "/out/processes/Leave/process.fsm.json", pretty(chart));
-  await put(call, "/out/processes/Leave/process.json", pretty({ name: "Leave", version: 1, description: chart.description, parameters: { type: "object", properties: {} } }));
+  await put(call, "/out/processes/Leave/process.json", pretty({ name: "Leave", version: 1, description: chart.description, parameters: { type: "object", properties } }));
   const code = (await read(call, "/out/processes/Leave/triggers/leave.ts")) !== undefined;
   const validate = code
     ? "valid: Leave\n"
@@ -152,11 +160,16 @@ export async function Verify(call: Call) {
   const ends = list(model.states?.ends).map((e) => String(e.name));
   const failing =
     /The calendar may be offline/.test(source) ? (["chart", "paths", "code"][round - 1] ?? "code") : /Check the coverage note twice/.test(source) && round === 1 ? "code" : "none";
+  // "Every note names its author.": every path passes on round 1, a lint line names a chart text (texts only).
+  const texts = /Every note names its author\./.test(source) && round === 1;
   const lines = ["validate: ok; build: ok", ...ends.map((e) => `PASS       ${e} (${e})`)];
   if (failing !== "none") lines.push(`FAIL       ${ends[0]}-sendback (expected ${ends[0]}, got failed)`);
-  await put(call, "/out/logs/check/summary.txt", `${lines.slice(1).join("\n")}\n`);
-  const verdict =
-    failing === "none"
+  if (texts) lines.push('processes/Leave/process.fsm.json: Review.approved "The team lead read the note and approved the request." joins two facts ("and approved"): one event per fact');
+  // As check.sh prints it before MAPPING.md exists: the lint's MAPPING.md lines first (Report replaces them).
+  await put(call, "/out/logs/check/summary.txt", `MAPPING.md: missing or empty\n${lines.slice(1).join("\n")}\n`);
+  const verdict = texts
+    ? { round, fault: "chart", failing: [], reason: "Reword Review.approved in Leave's chart as one fact." }
+    : failing === "none"
       ? { round, fault: "none", failing: [], reason: "" }
       : { round, fault: failing, failing: [{ path: `${ends[0]}-sendback`, line: lines[lines.length - 1], cause: `the ${failing} is at fault` }], reason: `Fix the ${failing} for the send-back path.` };
   await put(call, "/model/verify.json", pretty(verdict));
@@ -167,7 +180,9 @@ export async function Verify(call: Call) {
 export async function Report(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const answers = list(await readJson(call, "/model/answers.json"));
-  const summary = (await read(call, "/out/logs/check/summary.txt")) ?? "";
+  // The summary made current: the check's MAPPING.md lines replaced by the lint's, as the prompt's command does.
+  const summary = ["MAPPING.md: ok", ...((await read(call, "/out/logs/check/summary.txt")) ?? "").split("\n").filter((l) => l && !/^MAPPING\.md/.test(l))].join("\n");
+  await put(call, "/out/logs/check/summary.txt", `${summary}\n`);
   const ends = list(model.states?.ends);
   const loops = list(model.states?.loops);
   const mapping = [

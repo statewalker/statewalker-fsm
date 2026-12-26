@@ -26,12 +26,17 @@ The source is `DESIGN.md` beside this file: Formalize turns a written process in
 | "Answers are appended to `model/answers.json`, and the run goes back to Analyse" | `Formalize/Record` | code (`rounds`): each answer with `kind` (`fact`, `assume`) and `by` (`expert`, `owner agent`); an id the expert left out as `assume` |
 | "Events. For each state, its events as observable facts" (`observedOn`, `measure`) | `Formalize/Events` | agent work, checked (the event lint of `scripts/mapping.mjs`, ported), bounded |
 | "Chart. Write `out/processes/<Name>/process.fsm.json`" | `Formalize/Chart` | agent work with Bash (validate), checked, bounded |
+| (evaluation fz2/s1, finding 1 and 4) the chart's texts pass the skill's event lint before Build, and a text names a parameter, never its default ("1000 euros" while `financeThreshold` defaults to 1000) | `Formalize/ChartTexts`: its handler collects every chart's state keys, event texts, outcomes and parameter defaults into `out/logs/chart-texts.json`, its trigger runs `scripts/mapping.mjs`'s lints ported (one fact per event, an engine sender not worded as a role, an engine failure with no domain wording) and the default lint; `reword` back to `Chart`, one counter (`triesChart`) with Chart's validate check (path `chart-lint`, its `route` and `files`) | code: a trigger cannot read a file at a computed path |
 | "Build, two children in parallel" | `Formalize/Build`, children `Code`, `Paths` | parallel children, a join |
 | "Code: triggers, handlers, prompts and scripted stand-ins" | `Code/WriteCode` | agent work with Bash, checked, bounded |
 | "Paths: `out/paths/*.json` and `out/fixtures/`" | `Paths/WritePaths`, `Paths/CheckPaths` | agent work, then a code check (`pathProblems`): it reads files at computed paths |
 | (engine) the build children's files back into the root's `out/` | `Formalize/Assemble` | code (`codeFiles`, `pathFiles`) |
 | "Verify. Run `checkScript out`" | `Formalize/Verify` | agent work with Bash, its verdict checked in code |
 | "A failing path goes back to the stage at fault … At most three rounds" | `Verify` `toChart`, `toCode`, `toPaths`, `roundsOut` | routes (`verifyRounds`, `redo`) |
+| (evaluation fz2/s1, finding 1) only lint lines with every path passing: the chart's texts are fixed in place, the code and the paths kept | `Verify` `toChart` with `textOnly`, `Chart` rewords, `ChartTexts` `kept` → `Verify` without `Build` (path `texts-only`, its `children` and `visits`) | a route (`textOnly`) |
+| (evaluation fz2/s1, finding 2) `WriteCode.md` asks for `out/logs/validate.txt` among the files written | `WriteCode`'s check accepts it in `written`; `Build` gives a later round no log, so the child writes it afresh | code |
+| (evaluation fz2/s1, finding 3) a question round reruns only the analyses its answers touch | `Analyse`: by id prefix (`cast:`, `data:`, `outside:`, `states:`), a `gap:` by the item it names (state, role, data, system, inventory item), else its type; `States` whenever another runs; the others keep their shared results; a `redoStates` stays States alone (path `rerun-touched`, its `children`) | code (`kindsTouched`) |
+| (evaluation fz2/s1, finding 5; cost) Verify and Report read only what they need; the exported summary is current | `Verify` declares only `fsmCli`, `checkScript` and reads the summary and the failing paths' traces; `Report` reads `model/model.json`, `model/events.json`, `model/answers.json` (each answer with its `question`), `out/logs/chart-texts.json` and the summary, lints `MAPPING.md` and puts the lint's `MAPPING.md: ok` in the summary in place of the check's `MAPPING.md` lines (its check refuses a stale summary; path `formalized`, its `files`) | agent work, checked |
 | "Report. Write `out/MAPPING.md` … then copy `out/` to `target`" | `Formalize/Report` | agent work with Bash (lint, export), checked, bounded |
 | (engine) the two success ends | `Formalize/Outcome` | a decision on `verified` |
 
@@ -40,14 +45,14 @@ The source is `DESIGN.md` beside this file: Formalize turns a written process in
 | row | route |
 | --- | --- |
 | the source cannot be read | `Intake` `failed` (path `missing-source`, its `route`) |
-| a stage's output fails its check | `revise` back to the stage, the reason as `facts.reason` ("Check: …"); `checkFailed` on the third (`Inventory`, `Owner`, `Events`, `Chart`, `Verify`, `Report`, and in the children `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `CheckPaths`); path `inventory-bound` |
+| a stage's output fails its check | `revise` back to the stage, the reason as `facts.reason` ("Check: …"); `checkFailed` on the third (`Inventory`, `Owner`, `Events`, `Chart` with `ChartTexts` (`reword`), `Verify`, `Report`, and in the children `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `CheckPaths`); path `inventory-bound` |
 | a child ends on its check's bound | its `Stopped` writes `failures/<kind>.md`; the join sends `checkFailed` naming the child and reason (paths `cast-bound`, `paths-bound`, their `files`) |
 | an agent fails or runs out of time | `failed`, `timedOut` ends (a child's: `TimedOut`, then `childFailed`); path `child-fails` |
 | questions open, fewer than two rounds | `Gaps` `ask` → `Answerer` → `Owner` or `OwnerForm` → `Record` `recorded` → back to `Analyse` (loop, bounded at two rounds; path `two-rounds`, its `visits`) |
 | a role a step names has no state | `Gaps` `redoStates` → `Analyse` (States alone) → `Gaps`, within the three analysis rounds (path `idle-role`); after them `Gaps` `checkFailed` |
 | the owner's form names no open question | `OwnerForm` `unusable` back to `OwnerForm` with a note (path `person-declines`, its `forms`) |
 | the expert declines the form | `OwnerForm` `declined` → `Record`: no answers, every open question recorded as `assume` with the formalizer's recommended choice, `by` `expert` (path `person-declines`, its `route`) |
-| Verify finds a fault | `toChart` (then both build children), `toCode`, `toPaths` (only that child), at most three rounds (path `verify-sendback`, its `children`), then `roundsOut` → `Report` → `unverified` (path `unverified`) |
+| Verify finds a fault | `toChart` (then both build children; for lint lines alone, `textOnly`: `ChartTexts` `kept` back to `Verify`), `toCode`, `toPaths` (only that child), at most three rounds (path `verify-sendback`, its `children`), then `roundsOut` → `Report` → `unverified` (path `unverified`) |
 | success | `Outcome` `formalized` after `verified` (path `formalized`) |
 
 States carry `holds: { label, facts }` (DESIGN "States are facts"): the analysis children write it, the States check requires a label on every state and no two states in sequence with the same `holds`; events carry `observedOn` and, for a clock or a measure, `measure: { of, threshold }`.
@@ -59,7 +64,7 @@ States carry `holds: { label, facts }` (DESIGN "States are facts"): the analysis
 | caller (starts the run: `Formalize`) | (none: gives `source`, `target`, `fsmCli`, `checkScript`, `skillDir`, `ownerNotes`, `answerer`) | |
 | formalizer | `Intake`, `Inventory`, `Analyse`, `Events`, `Chart`, `Build`, `Verify`, `Report`, `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `WritePaths` | `copied` (`Intake`), `written` (`WritePaths`) |
 | owner | `Owner`, `OwnerForm` | `answered` (`OwnerForm`), `declined` (`OwnerForm`) |
-| (check, decision, clock) | `Inventory`, `Owner`, `OwnerForm`, `Events`, `Chart`, `Verify`, `Report`, `Gaps`, `Answerer`, `Outcome`, `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `WritePaths`, `CheckPaths` | `listed`, `revise`, `checkFailed`, `answered` (`Owner`), `unusable`, `drawn`, `verified`, `toChart`, `toCode`, `toPaths`, `roundsOut`, `reported`, `ask`, `settled`, `redoStates`, `checkFailed` (`Gaps`), `byAgent`, `byPerson`, `formalized`, `unverified` |
+| (check, decision, clock) | `Inventory`, `Owner`, `OwnerForm`, `Events`, `Chart`, `ChartTexts`, `Verify`, `Report`, `Gaps`, `Answerer`, `Outcome`, `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `WritePaths`, `CheckPaths` | `listed`, `revise`, `checkFailed`, `answered` (`Owner`), `unusable`, `drawn`, `checked`, `kept`, `reword`, `verified`, `toChart`, `toCode`, `toPaths`, `roundsOut`, `reported`, `ask`, `settled`, `redoStates`, `checkFailed` (`Gaps`), `byAgent`, `byPerson`, `formalized`, `unverified` |
 | (handler, join) | `NumberLines`, `Record`, `Assemble`, `Analyse`, `Build`, `Prepare`, `Publish`, `Stopped`, `TimedOut` | `numbered`, `recorded`, `assembled`, `analysed`, `built`, `childFailed`, `prepared`, `published`, `checkFailed` (`Stopped`) |
 | (engine) | every agent state, `TimedOut` | `failed`, `timedOut` |
 
@@ -75,4 +80,5 @@ States carry `holds: { label, facts }` (DESIGN "States are facts"): the analysis
 - The build children's files cross as a `{ path: content }` map down and a shared `build/<kind>.json` up; `Assemble` writes them back.
 - The Clarify form's answer is one string field holding JSON text of `[{ id, answer, kind }]`: the engine's answer schemas are flat.
 - The build children's rewritten outputs are optional: a state's first visit must change every required output (`checkOutputs`), and a later round is given the previous files.
-- `CheckPaths` is a code leaf: the Paths check reads files at computed paths.
+- `CheckPaths` is a code leaf: the Paths check reads files at computed paths. So is `ChartTexts`, for the chart's texts.
+- Models by stage (`agent.model`): `claude-haiku-5-5` for `Intake`; `claude-sonnet-5-6` for `Inventory`, `ListRoles`, `ListData`, `ListSystems`, `Events`, `Verify`, `Report`; the default for `ListStates`, `Chart`, `WriteCode`, `WritePaths`, `Owner` (DESIGN.md, "Models by stage").

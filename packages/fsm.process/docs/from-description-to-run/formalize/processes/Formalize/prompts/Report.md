@@ -1,6 +1,6 @@
 Write the work folder's **report**, lint it, and **export** the work folder.
 
-Read `source.md`, `model/model.json` (inventory, Cast, data, outside systems, states, ends, loops), `model/events.json`, `model/questions.json` (questions left open), `model/answers.json` (the answers, by round, each with `kind` and `by`), `model/verify.json` and `out/logs/check/summary.txt`, and the charts in `out/processes/`. With `read_data`, read `target`, `checkScript`, `skillDir` and `verified`. Your model, read with `cat`: `<skillDir>/example/MAPPING.md`.
+Read only these: `model/model.json` (inventory with the source's quotes, Cast, data, outside systems, states, ends, loops), `model/events.json`, `model/answers.json` (the answers, by round, each with its `question`, `kind` and `by`), `out/logs/chart-texts.json` (every state key, event key and text, and outcome of the charts), `out/logs/check/summary.txt` and, when `verified` is not true, `model/verify.json`. Do not open the code, the charts or the paths: these files hold all the report needs, and the lint below names any key you missed. With `read_data`, read `target`, `checkScript`, `skillDir` and `verified`. Your model, read with `cat`: `<skillDir>/example/MAPPING.md`.
 
 ## `out/MAPPING.md`
 
@@ -12,11 +12,17 @@ Read `source.md`, `model/model.json` (inventory, Cast, data, outside systems, st
 
 Lint it: `bash "<checkScript>" --mapping out > out/logs/mapping.txt 2>&1`, fix each line it prints, and run it again until it prints `MAPPING.md: ok`.
 
+Then make the summary current: the check ran before `MAPPING.md` existed, so its `MAPPING.md …` lines are stale. Rewrite `out/logs/check/summary.txt` with those lines replaced by `out/logs/mapping.txt`'s (`MAPPING.md: ok`), every other line kept:
+
+```sh
+{ cat out/logs/mapping.txt; grep -v '^MAPPING\.md' out/logs/check/summary.txt; } > out/logs/check/summary.new && mv out/logs/check/summary.new out/logs/check/summary.txt
+```
+
 ## `out/RESULT.md`
 
-- The check's summary (`out/logs/check/summary.txt`, quoted), and whether every path passed (`verified`); when not, the failing paths and their causes from `model/verify.json`.
+- The check's summary (`out/logs/check/summary.txt` as rewritten above, quoted), and whether every path passed (`verified`); when not, the failing paths and their causes from `model/verify.json`.
 - Each path and the end it reaches.
-- `## Questions`: a table `| id | question | answer | kind | answered by |`, one row per answer of `model/answers.json` (question text from `model/questions.json` or the model), `kind` `fact` or `assume`, `answered by` `expert` when `by` is `expert`, else `owner agent`; then each question left open. Every `assume` is an assumption of the result: give its reason.
+- `## Questions`: a table `| id | question | answer | kind | answered by |`, one row per answer of `model/answers.json` (its `question`), `kind` `fact` or `assume`, `answered by` `expert` when `by` is `expert`, else `owner agent`; then each question left open. Every `assume` is an assumption of the result: give its reason.
 - Each outside resource and its fake; each ambiguity of the source and the decision taken.
 - What is untested (a route no path takes, a state no real agent ran), and the next step: a run with the real agent (`check.sh <work> claude real-<path>`).
 
@@ -28,4 +34,4 @@ mkdir -p "<target>" && cp -R out/. "<target>/" && rm -rf "<target>/.home"
 
 Return the variable `exportedTo`: the target path, as given.
 
-Done when `out/MAPPING.md` and `out/RESULT.md` exist, every end and loop of the model is named in `MAPPING.md`, `out/logs/mapping.txt` holds `MAPPING.md: ok`, and `<target>` holds the work folder.
+Done when `out/MAPPING.md` and `out/RESULT.md` exist, every end and loop of the model is named in `MAPPING.md`, `out/logs/mapping.txt` holds `MAPPING.md: ok`, `out/logs/check/summary.txt` holds it in place of the check's `MAPPING.md` lines, and `<target>` holds the work folder.

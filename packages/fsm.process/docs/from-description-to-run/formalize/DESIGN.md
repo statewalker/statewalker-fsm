@@ -80,6 +80,8 @@ Every agent stage is followed by its **check**, a code trigger over the stage's 
 
    The join waits for all four. A child that fails ends the run `childFailed`.
 
+   After a round of questions, only the analyses the answers touch run again: a child's own question by its id's prefix (`cast:`, `data:`, `outside:`, `states:`), a gap (`gap:<type>:<item>`) by the item it names (a state, a role, a parameter, variable or file, a system, an inventory item by its kind), else by its type. States runs again whenever another does, since it reads their parts; the other kinds keep their results. A redo of States (step 4) runs States alone.
+
 4. **Gaps** (code). Merge the four files into `model/model.json` and detect what is missing. Each gap becomes a question, added to those the children asked:
    - a state with no role, or a role with no state that no step names (a role a `step`, `decision` or `wait` item names but no state has is the States child's omission: States runs again with that reason, a round of its own within the rounds of step 5; the question's default keeps the role, never drops it);
    - a decision with fewer than two ways out, or with no condition it reads;
@@ -111,19 +113,19 @@ Every agent stage is followed by its **check**, a code trigger over the stage's 
 
 7. **Chart.** Write `out/processes/<Name>/process.fsm.json` and `process.json` from the model: one process per composite (a per-item step, a reused group), transitions in the source's order, loops with their bounds, every end. Run `fsmCli validate out/processes` and keep its output in `out/logs/validate.txt`.
 
-   **Check:** the output reports only P1 and A3, the missing triggers and prompts the next stage writes.
+   **Check:** the output reports only P1 and A3, the missing triggers and prompts the next stage writes. Then the charts' texts pass the event lint of the skill's `scripts/mapping.mjs`, ported to code (a code step collects the texts, since a trigger cannot read a file at a computed path): one fact per event, an event sent by a check, decision, handler, join or clock never worded as a role's act, an engine failure with no domain wording; and no event or outcome text names a parameter's default value ("above 1000 euros" while `financeThreshold` defaults to 1000): texts name the parameter. A failing text goes back to Chart on the same counter.
 
 8. **Build**, two children in parallel:
-   - **Code**: triggers, handlers, prompts and scripted stand-ins for every state, under `out/processes/`. Done when `fsmCli validate` prints `valid:` with no warnings; its output goes to `out/logs/validate.txt`.
+   - **Code**: triggers, handlers, prompts and scripted stand-ins for every state, under `out/processes/`. Done when `fsmCli validate` prints `valid:` with no warnings; its output goes to `out/logs/validate.txt`, which the files written may name beside the code.
    - **Paths**: `out/paths/*.json` and `out/fixtures/`, giving every end a path; every loop a path that loops twice, one reaching its bound (when it has one) and one leaving normally after a round; every loop through a person a repeat path (the same question twice, the work back unchanged, the reviewer's next form checked); and every person's decline on some path. Done when each end and loop of the model has a path naming it.
 
-9. **Verify.** Run `checkScript out` and keep its summary in `out/logs/check/summary.txt`. A failing path goes back to the stage at fault: a wrong route or end to **Chart**, a code error to **Build**'s Code child, a wrong check to its Paths child. At most three rounds.
+9. **Verify.** Run `checkScript out` and keep its summary in `out/logs/check/summary.txt`; read only the summary and the failing paths' traces. A failing path goes back to the stage at fault: a wrong route or end to **Chart**, a code error to **Build**'s Code child, a wrong check to its Paths child. When every path passed and only lint lines remain (texts), the work goes back to Chart to reword them in place, and the code and the paths are kept: the run comes back to Verify without Build. At most three rounds.
 
    **Check:** every path prints PASS, with no `AMBIGUOUS` line and no lint line. After the third round the run goes on to Report and ends `unverified`.
 
-10. **Report.** Write `out/MAPPING.md` (stage rows with the source's quotes, `Cast`, `Goals`) and `out/RESULT.md` from the model and the check's summary, then copy `out/` to `target`.
+10. **Report.** Write `out/MAPPING.md` (stage rows with the source's quotes, `Cast`, `Goals`) and `out/RESULT.md` from the model, the events, the answers (each with its question's text), the charts' keys and texts collected for Chart's check, and the check's summary, never the code; lint `MAPPING.md` and put the lint's line in the summary in place of the check's `MAPPING.md` lines (written before `MAPPING.md` existed); then copy `out/` to `target`.
 
-    **Check:** both files exist, and every end and loop of the model is named in `MAPPING.md`.
+    **Check:** both files exist, every end and loop of the model is named in `MAPPING.md`, the lint printed `MAPPING.md: ok`, and the summary holds it, none of its earlier `MAPPING.md` lines.
 
 ## Ends
 
@@ -146,6 +148,20 @@ Each agent stage's prompt holds only the rules that stage needs, taken from the 
 | Paths | testing.md; each branch file's Paths section |
 
 Agent stages declare `Read`, `Write` and `read_data`, and `Bash` where they run `fsmCli` or `checkScript`.
+
+## Models by stage
+
+Each agent stage names its model (`agent.model`), the cheapest that does its work well; cost per stage is measured in each run's `logs/metrics.json`, by model.
+
+| stage | model | reason |
+|---|---|---|
+| Intake | `claude-haiku-5-5` | it copies two files with `cp` and compares them: no judgment |
+| Inventory, Cast, Data, Outside, Events | `claude-sonnet-5-6` | listing and classifying against the source, each checked in code and sent back with a reason |
+| Verify | `claude-sonnet-5-6` | it runs `check.sh` and names the stage at fault from the traces; the routing is code |
+| Report | `claude-sonnet-5-6` | it writes tables from JSON, linted by the skill's script until clean |
+| States, Chart, Code, Paths, Owner | the default | they design: the states and their facts, the chart, the code, the paths that must pass; Owner answers for the owner |
+
+The scripted stand-ins ignore the model, so the paths do not depend on it.
 
 ## How it is tested
 

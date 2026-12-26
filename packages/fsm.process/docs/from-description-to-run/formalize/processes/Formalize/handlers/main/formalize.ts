@@ -46,9 +46,9 @@ const PARENT = {
   Analyse: {
     process: "Formalize",
     state: "Analyse",
-    description: "Start the four analyses (Cast, Data, Outside, States) at once and wait for all of them.",
+    description: "Start the analyses (Cast, Data, Outside, States) at once, on a later round only those the new answers touch, and wait for them.",
     outcome:
-      "shared model/cast.json, model/data.json, model/outside.json and model/states.json hold this round's analyses, each passing its check; or one ended on its check's bound, reason naming it.",
+      "shared model/cast.json, model/data.json, model/outside.json and model/states.json hold the analyses, those run this round passing their check; or one ended on its check's bound, reason naming it.",
   },
   Build: {
     process: "Formalize",
@@ -79,8 +79,44 @@ function contextOf(state: keyof typeof PARENT, process: string, all: string[], r
   };
 }
 
+// Which analyses an answer touches: a child's own question by its id's prefix (cast:, data:, outside:, states:); a
+// gap (gap:<type>:<item>) by the item it names (a state, a role, a parameter, variable or file, a system, an inventory
+// item by its kind), else by its type. An answer naming none of them touches all four.
+const GAP_KINDS: Record<string, string> = {
+  "no-role": "states", "idle-role": "cast", "one-way": "states", "no-condition": "states", unbounded: "states",
+  "unreached-end": "states", "dead-end": "states", unproduced: "data", "unowned-write": "outside", "no-decline": "states", conflict: "states",
+};
+const ITEM_KINDS: Record<string, string> = { actor: "cast", system: "outside", artifact: "data" };
+async function kindOfItem(ctx: Ctx, item: string): Promise<string | undefined> {
+  const shared = async (kind: string) => parse((await ctx.shared.read(`model/${kind}.json`))?.content) ?? {};
+  const states = await shared("states");
+  if (list(states.states).some((s) => String(s?.id) === item) || list(states.ends).some((e) => String(e?.name) === item)) return "states";
+  if (list((await shared("cast")).roles).some((r) => String(r?.name) === item)) return "cast";
+  const data = await shared("data");
+  if ([...list(data.parameters), ...list(data.variables), ...list(data.files)].some((x) => String(x?.name ?? x?.path) === item)) return "data";
+  if (list((await shared("outside")).systems).some((x) => String(x?.name) === item)) return "outside";
+  const inv = parse(await ctx.files.read("model/inventory.json")) ?? {};
+  const it = list(inv.items).find((i) => String(i?.id) === item);
+  return it ? (ITEM_KINDS[it.kind] ?? "states") : undefined;
+}
+async function kindsTouched(ctx: Ctx, ids: string[]): Promise<Set<string>> {
+  const kinds = new Set<string>();
+  for (const id of ids) {
+    const [prefix, type, ...rest] = id.split(":");
+    if (ANALYSES.some(([k]) => k === prefix)) kinds.add(prefix);
+    else if (prefix === "gap") {
+      const kind = (await kindOfItem(ctx, rest.join(":"))) ?? (await kindOfItem(ctx, rest[0] ?? "")) ?? GAP_KINDS[type ?? ""];
+      if (kind) kinds.add(kind);
+      else return new Set(ANALYSES.map(([k]) => k));
+    } else return new Set(ANALYSES.map(([k]) => k));
+  }
+  if (kinds.size) kinds.add("states"); // States reads the other parts: it runs again whenever another does
+  return kinds;
+}
+
 // The four analyses at once: one child per kind, under a key per kind and round (the state's visit).
-// On a later round each child is given its own last result and the answers that came since.
+// On a later round only the kinds the new answers touch run again (States always with them), each given its own last
+// result and the answers since; the other kinds keep their shared results. A redo of States runs States alone.
 export async function Analyse(ctx: Ctx) {
   const answersText = (await ctx.files.read("model/answers.json")) ?? "[]";
   const parameters = {
@@ -95,9 +131,10 @@ export async function Analyse(ctx: Ctx) {
   const fresh = rounds ? list(parse(answersText)).filter((a) => a?.round === rounds).map((a) => String(a?.id)) : [];
   const reason = redo || (fresh.length ? `The owner answered ${fresh.join(", ")} since round ${rounds}.` : `Round ${ctx.visit} runs again with no new answer.`);
   const all = ANALYSES.map(([, p]) => p as string);
+  const rerun = redo ? new Set(["states"]) : ctx.visit > 1 && fresh.length ? await kindsTouched(ctx, fresh) : new Set(ANALYSES.map(([k]) => k as string));
   const keys: string[] = [];
   for (const [kind, process] of ANALYSES) {
-    if (redo && process !== "States") continue;
+    if (!rerun.has(kind)) continue;
     const last = ctx.visit > 1 ? (await ctx.shared.read(`model/${kind}.json`))?.content : undefined;
     const previous = last !== undefined ? { result: parse(last) ?? last, reason } : undefined;
     keys.push(`${kind}-r${ctx.visit}`);
@@ -339,13 +376,13 @@ export async function Record(ctx: Ctx) {
     const given = ctx.variables.ownerDeclined ? [] : list(ctx.variables.formAnswers);
     added = open.map((q) => {
       const a = given.find((g) => String(g?.id) === String(q.id));
-      if (a) return { id: String(q.id), answer: String(a.answer), kind: kindOf(a), round: ctx.visit, by: "expert" };
+      if (a) return { id: String(q.id), question: String(q.question ?? ""), answer: String(a.answer), kind: kindOf(a), round: ctx.visit, by: "expert" };
       const choice = q.recommended ?? list(q.options)[0] ?? "the formalizer's own reading of the source";
-      return { id: String(q.id), answer: `assume: ${choice}`, kind: "assume", reason: ctx.variables.ownerDeclined ? "the expert declined the form" : "the expert gave no answer", round: ctx.visit, by: "expert" };
+      return { id: String(q.id), question: String(q.question ?? ""), answer: `assume: ${choice}`, kind: "assume", reason: ctx.variables.ownerDeclined ? "the expert declined the form" : "the expert gave no answer", round: ctx.visit, by: "expert" };
     });
   } else {
     added = list(parse(await ctx.files.read("model/round-answers.json"))?.answers).map((a) => ({
-      id: String(a.id), answer: String(a.answer), kind: kindOf(a), ...(a.reason ? { reason: String(a.reason) } : {}), round: ctx.visit, by: "owner agent",
+      id: String(a.id), question: String(open.find((q) => String(q.id) === String(a.id))?.question ?? ""), answer: String(a.answer), kind: kindOf(a), ...(a.reason ? { reason: String(a.reason) } : {}), round: ctx.visit, by: "owner agent",
     }));
   }
   // A merged question's answer is also the answer of each question merged into it.
@@ -356,6 +393,33 @@ export async function Record(ctx: Ctx) {
   const old = list(parse(await ctx.files.read("model/answers.json"))).filter((a) => a?.round !== ctx.visit); // a reload re-runs the visit
   await ctx.files.write("model/answers.json", pretty([...old, ...added]));
   ctx.variables.rounds = ctx.visit;
+}
+
+// The texts of the charts for the chart's text check (ChartTexts' trigger cannot read a file at a computed path):
+// every state key, every leaf's event texts and every state's outcome, and the parameters with a default, per process
+// of processes. Report reads it too: the charts' keys without the charts.
+export async function ChartTexts(ctx: Ctx) {
+  const states: { proc: string; state: string }[] = [];
+  const events: { proc: string; state: string; event: string; text: string }[] = [];
+  const outcomes: { proc: string; state: string; text: string }[] = [];
+  const parameters: { proc: string; name: string; default: unknown }[] = [];
+  const unreadable: string[] = [];
+  for (const proc of list(ctx.variables.processes).map(String)) {
+    const chart = parse(await ctx.files.read(`out/processes/${proc}/process.fsm.json`));
+    if (!chart) { unreadable.push(`out/processes/${proc}/process.fsm.json`); continue; }
+    const walk = (st: any) => {
+      states.push({ proc, state: String(st?.key) });
+      if (st?.outcome) outcomes.push({ proc, state: String(st.key), text: String(st.outcome) });
+      for (const [event, v] of Object.entries(st?.events ?? {}))
+        events.push({ proc, state: String(st.key), event, text: typeof v === "string" ? v : String((v as any)?.description ?? "") });
+      list(st?.states).forEach(walk);
+    };
+    walk(chart);
+    const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
+    for (const [name, schema] of Object.entries(manifest?.parameters?.properties ?? {}))
+      if ((schema as any)?.default !== undefined) parameters.push({ proc, name, default: (schema as any).default });
+  }
+  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, unreadable }));
 }
 
 // The Code and Paths children at once (only those Verify sent back to): each gets the files it works from as a map.
@@ -371,7 +435,8 @@ export async function Build(ctx: Ctx) {
     await add(`out/processes/${n}/process.fsm.json`);
     await add(`out/processes/${n}/process.json`);
   }
-  for (const p of [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)]) await add(String(p));
+  // Logs stay behind: the Code child writes out/logs/validate.txt afresh (a first visit must change every required output).
+  for (const p of [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)]) if (!String(p).startsWith("out/logs/")) await add(String(p));
   const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
   const processOf = (kind: string) => (kind === "code" ? "Code" : "Paths");
   const all = redo.map(processOf);

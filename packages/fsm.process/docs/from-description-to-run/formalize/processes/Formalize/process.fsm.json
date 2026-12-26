@@ -176,7 +176,7 @@
     [
       "Chart",
       "drawn",
-      "Build"
+      "ChartTexts"
     ],
     [
       "Chart",
@@ -196,6 +196,26 @@
     [
       "Chart",
       "timedOut",
+      ""
+    ],
+    [
+      "ChartTexts",
+      "checked",
+      "Build"
+    ],
+    [
+      "ChartTexts",
+      "kept",
+      "Verify"
+    ],
+    [
+      "ChartTexts",
+      "reword",
+      "Chart"
+    ],
+    [
+      "ChartTexts",
+      "checkFailed",
       ""
     ],
     [
@@ -309,6 +329,7 @@
       "description": "Copy the source, and the owner's notes when given, into the run's files unchanged.",
       "outcome": "source.md holds the source's text unchanged; owner-notes.md holds the notes' text when ownerNotes is given.",
       "agent": {
+        "model": "claude-haiku-5-5",
         "tools": [
           "read_data",
           "Read",
@@ -374,6 +395,7 @@
       "description": "List every element the source names, each with the exact words it comes from.",
       "outcome": "model/inventory.json lists items {id, kind, text, quote}, every quote found in source.md, and gives every non-blank line its items or the reason it is ignored.",
       "agent": {
+        "model": "claude-sonnet-5-6",
         "tools": [
           "read_data",
           "Read",
@@ -408,8 +430,8 @@
       "roles": [
         "formalizer"
       ],
-      "description": "Start the four analyses (Cast, Data, Outside, States) at once and wait for all of them.",
-      "outcome": "shared model/cast.json, model/data.json, model/outside.json and model/states.json hold this round's analyses, each passing its check; or one ended on its check's bound, reason naming it.",
+      "description": "Start the analyses (Cast, Data, Outside, States) at once, on a later round only those the new answers touch, and wait for them.",
+      "outcome": "shared model/cast.json, model/data.json, model/outside.json and model/states.json hold the analyses, those run this round passing their check; or one ended on its check's bound, reason naming it.",
       "spawns": [
         "Cast",
         "Data",
@@ -452,7 +474,7 @@
         ]
       },
       "events": {
-        "analysed": "The join found the four analyses published.",
+        "analysed": "The join found the analyses of the round published.",
         "checkFailed": "The join found an analysis ended on its check's bound."
       }
     },
@@ -703,6 +725,7 @@
       "description": "Give each state of the model its events as observable facts, each with its sender.",
       "outcome": "model/events.json lists {state, event, fact, sender, to}: one fact per event, every state with a way out, every end reached by some event.",
       "agent": {
+        "model": "claude-sonnet-5-6",
         "tools": [
           "read_data",
           "Read",
@@ -739,7 +762,7 @@
       ],
       "timeout": "45m",
       "description": "Write the charts and manifests of the library from the model and validate them.",
-      "outcome": "out/processes/<Name>/process.fsm.json and process.json exist for every name in processes; out/logs/validate.txt is the validator's output, reporting nothing but missing triggers and prompts (P1, A3), or code errors once code exists.",
+      "outcome": "out/processes/<Name>/process.fsm.json and process.json exist for every name in processes; out/logs/validate.txt is the validator output, reporting nothing but missing triggers and prompts (P1, A3), or code errors once code exists; on a texts-only visit (textOnly) only texts changed.",
       "agent": {
         "tools": [
           "read_data",
@@ -770,6 +793,10 @@
           },
           {
             "name": "skillDir"
+          },
+          {
+            "name": "textOnly",
+            "required": false
           }
         ]
       },
@@ -793,8 +820,59 @@
         ]
       },
       "events": {
-        "drawn": "The formalizer's chart passed the check.",
+        "drawn": "The formalizer's chart passed the validator's check.",
         "revise": "The check found the chart failing its check.",
+        "checkFailed": "The check found the chart failing a third time."
+      }
+    },
+    {
+      "key": "ChartTexts",
+      "description": "Collect the charts' event and outcome texts and lint them as the skill's mapping lint does: one fact per event, engine senders not worded as a role, no parameter default named in a text.",
+      "outcome": "out/logs/chart-texts.json lists every state, event text, outcome and parameter default of the charts; no text joins two facts, words an engine event as a role's act or names a parameter's default value; redo names both build children for a new chart, or textOnly is cleared for a texts-only fix.",
+      "inputs": {
+        "files": [
+          {
+            "path": "model/model.json"
+          },
+          {
+            "path": "model/events.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "processes"
+          },
+          {
+            "name": "textOnly",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/logs/chart-texts.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "redo",
+            "required": false
+          },
+          {
+            "name": "textOnly",
+            "required": false
+          },
+          {
+            "name": "triesChart",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "checked": "The check found the chart texts passing for a new chart.",
+        "kept": "The check found the reworded texts passing, the build kept as it was.",
+        "reword": "The check found a chart text failing the lint.",
         "checkFailed": "The check found the chart failing a third time."
       }
     },
@@ -892,6 +970,7 @@
       "description": "Run the check over out/ and name the stage at fault for each failing path.",
       "outcome": "out/logs/check/summary.txt is the check's summary; model/verify.json names fault (none, chart, code or paths) and the failing paths; verified is true when every path passed with no AMBIGUOUS and no lint line.",
       "agent": {
+        "model": "claude-sonnet-5-6",
         "tools": [
           "read_data",
           "Read",
@@ -900,14 +979,6 @@
         ]
       },
       "inputs": {
-        "files": [
-          {
-            "path": "source.md"
-          },
-          {
-            "path": "model/model.json"
-          }
-        ],
         "variables": [
           {
             "name": "fsmCli"
@@ -929,7 +1000,7 @@
       },
       "events": {
         "verified": "The check found every path passing.",
-        "toChart": "The check found a path failing on the chart.",
+        "toChart": "The check found the chart at fault.",
         "toCode": "The check found a path failing on the code.",
         "toPaths": "The check found a path failing on its own checks.",
         "roundsOut": "The check found paths still failing after the third round.",
@@ -944,8 +1015,9 @@
       ],
       "timeout": "20m",
       "description": "Write MAPPING.md and RESULT.md, lint the mapping, and export out/ to target.",
-      "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md names the paths run and their ends, the assumptions, the questions and their answers, and what is untested; out/logs/mapping.txt holds MAPPING.md: ok; exportedTo is target.",
+      "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md names the paths run and their ends, the assumptions, the questions and their answers, and what is untested; out/logs/mapping.txt holds MAPPING.md: ok, and out/logs/check/summary.txt holds it in place of the check's MAPPING.md lines; exportedTo is target.",
       "agent": {
+        "model": "claude-sonnet-5-6",
         "tools": [
           "read_data",
           "Read",
@@ -955,9 +1027,6 @@
       },
       "inputs": {
         "files": [
-          {
-            "path": "source.md"
-          },
           {
             "path": "model/model.json"
           },
@@ -969,13 +1038,14 @@
             "required": false
           },
           {
-            "path": "model/questions.json"
+            "path": "out/logs/chart-texts.json"
           },
           {
             "path": "out/logs/check/summary.txt"
           },
           {
-            "path": "model/verify.json"
+            "path": "model/verify.json",
+            "required": false
           }
         ],
         "variables": [
@@ -1004,6 +1074,9 @@
           },
           {
             "path": "out/logs/mapping.txt"
+          },
+          {
+            "path": "out/logs/check/summary.txt"
           }
         ],
         "variables": [

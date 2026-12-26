@@ -43,6 +43,6 @@ Fakes of outside systems live in `out/fixtures/` (written by the Paths stage): a
 
 Run `node <fsmCli> validate out/processes > out/logs/validate.txt 2>&1` and fix every error and warning until it prints `valid:` with none.
 
-Return the variable `written`: every file you wrote, as paths from your folder (`out/processes/<Name>/triggers/<name>.ts`, …).
+Return the variable `written`: every file you wrote, as paths from your folder (`out/processes/<Name>/triggers/<name>.ts`, …, and `out/logs/validate.txt`); nothing else: the charts, paths and fixtures are other stages' files.
 
 Done when `out/logs/validate.txt` prints `valid:` with no error or warning line, and each fact of an agent state's outcome is asked by its prompt, produced by its stand-in and checked by its trigger.

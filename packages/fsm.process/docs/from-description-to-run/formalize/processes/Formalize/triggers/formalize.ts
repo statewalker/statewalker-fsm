@@ -285,6 +285,9 @@ function chartProblems(validate: string, processes: unknown, codeExists: boolean
   return problems;
 }
 
+// The chart's check has two halves: the validator's output here, its texts in ChartTexts (a trigger cannot read a
+// file at a computed path, so a handler collects the charts' texts first). One counter (triesChart) for both, reset
+// only once the texts pass too.
 export const Chart = observe({ watch: ["file:/out/logs/validate.txt", "var:processes", "var:codeFiles", "var:triesChart"] }, (d) => {
   const r = bounded(
     chartProblems(text(d.get("file:/out/logs/validate.txt")), d.get("var:processes"), list(d.get("var:codeFiles")).length > 0),
@@ -292,8 +295,71 @@ export const Chart = observe({ watch: ["file:/out/logs/validate.txt", "var:proce
     "triesChart",
     "drawn",
   );
-  return r.event === "drawn" ? { ...r, assign: { ...r.assign, redo: ["code", "paths"] } } : r; // a new chart: both children again
+  return r.event === "drawn" ? "drawn" : r;
 });
+
+// The event-text lints of the skill's scripts/mapping.mjs, ported (a trigger cannot spawn the script): one fact per
+// event; an event sent by (check), (decision), (handler), (join) or (clock) not worded as a role's act; an engine
+// failure with no domain wording. Added: an event or outcome text names a parameter, never its default value ("above
+// 1000 euros" while financeThreshold defaults to 1000 is false once a caller passes 500).
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function defaultSpellings(v: unknown): string[] {
+  if (typeof v === "number" && Number.isFinite(v) && Math.abs(v) >= 10) {
+    const plain = String(v);
+    const grouped = plain.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return [...new Set([plain, grouped, grouped.replace(/,/g, " "), grouped.replace(/,/g, ".")])];
+  }
+  // A string default only when it holds a digit ("30 days", "v2.1"): words ("main", "agent") read as plain prose.
+  if (typeof v === "string" && norm(v).length >= 2 && /\d/.test(v)) return [norm(v)];
+  return [];
+}
+function namesDefault(t: string, param: { name: string; default: unknown }): string | undefined {
+  if (new RegExp(`\\b${escapeRe(param.name)}\\b`).test(t)) return undefined; // the parameter is named: its value may stand beside it
+  return defaultSpellings(param.default).find((v) => new RegExp(`(^|[^A-Za-z0-9.,])${escapeRe(v)}(?![A-Za-z0-9]|[.,]\\d)`, "i").test(t));
+}
+function chartTextProblems(texts: any, model: any, events: any): string[] {
+  if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
+  const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
+  const names = roleNames(list(model?.cast?.roles));
+  const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
+  const params = [
+    ...list(texts.parameters),
+    ...list(model?.data?.parameters).filter((p) => p?.default !== undefined).map((p) => ({ name: String(p.name), default: p.default })),
+  ].filter((p) => p?.name);
+  for (const ev of list(texts.events)) {
+    const where = `processes/${ev.proc}/process.fsm.json: ${ev.state}.${ev.event}`;
+    const t = String(ev.text ?? "");
+    const m = unquoted(t).match(TWO_FACTS);
+    if (m) problems.push(`${where} "${t}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
+    const sender = senderOf.get(`${ev.state}.${ev.event}`);
+    if (sender && ENGINE_SENDERS.includes(sender) && roleSubject(t, names)) problems.push(`${where} "${t}": sent by ${sender}, so its subject is not a role ("The check found …")`);
+    if (ENGINE_EVENTS.includes(String(ev.event)) && roleSubject(t, names)) problems.push(`${where} "${t}": an engine failure carries no domain wording`);
+  }
+  for (const x of [...list(texts.events).map((e) => ({ ...e, what: `${e.state}.${e.event}` })), ...list(texts.outcomes).map((o) => ({ ...o, what: `${o.state}'s outcome` }))])
+    for (const p of params) {
+      const v = namesDefault(String(x.text ?? ""), p);
+      if (v) problems.push(`processes/${x.proc}/process.fsm.json: ${x.what} "${String(x.text).slice(0, 120)}" names ${v}, the default of parameter ${p.name}: name the parameter, not its value`);
+    }
+  return problems;
+}
+
+// After the texts pass: a new chart goes to both build children; a fix of texts only (Verify found nothing but lint
+// lines) keeps the code and the paths and goes back to Verify.
+export const ChartTexts = observe(
+  { watch: ["file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "var:triesChart", "var:textOnly"] },
+  (d) => {
+    const r = bounded(
+      chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json"))),
+      d.get("var:triesChart"),
+      "triesChart",
+      "checked",
+    );
+    if (r.event === REVISE) return { ...r, event: "reword" };
+    if (r.event !== "checked") return r;
+    if (d.get("var:textOnly") === true) return { event: "kept", assign: { ...r.assign, textOnly: false } };
+    return { ...r, assign: { ...r.assign, redo: ["code", "paths"] } }; // a new chart: both children again
+  },
+);
 
 export const Build = observe({ watch: ["job:*", "var:buildPending", "shared:/failures/code.md", "shared:/failures/paths.md"] }, (d) =>
   join(d, d.get("var:buildPending"), "built"),
@@ -319,6 +385,13 @@ export const Verify = observe(
   (d) => {
     const { pass, bad, lint } = summaryOf(text(d.get("file:/out/logs/check/summary.txt")));
     if (pass.length && !bad.length && !lint.length) return { event: "verified", assign: { verified: true, triesVerify: 0 } };
+    // Every path passed and only description lines remain: Chart rewords in place; the code and the paths are kept.
+    if (pass.length && !bad.length) {
+      const rounds = Number(d.get("var:verifyRounds") ?? 0) + 1;
+      const reason = `Check: texts only, every path passed: ${lint.slice(0, 4).join("; ")}. Change only the texts these lines name (events, outcomes, descriptions): no key, transition or data, so the code and the paths are kept.`;
+      if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
+      return { event: "toChart", facts: { reason }, assign: { verifyRounds: rounds, textOnly: true, triesVerify: 0 } };
+    }
     const verdict = json(d.get("file:/model/verify.json"));
     const problems: string[] = [];
     if (!verdict || !FAULTS.includes(verdict.fault))
@@ -331,8 +404,13 @@ export const Verify = observe(
   },
 );
 
-function reportProblems(mapping: string, result: string, lint: string, model: any, answers: any, exportedTo: unknown, target: unknown): string[] {
+function reportProblems(mapping: string, result: string, lint: string, summary: string, model: any, answers: any, exportedTo: unknown, target: unknown): string[] {
   const problems: string[] = [];
+  // The exported summary is current: the check's MAPPING.md lines (written before MAPPING.md existed) replaced by the lint's.
+  const stale = summary.split("\n").filter((l) => /^MAPPING\.md/.test(l) && !/^MAPPING\.md: ok/.test(l));
+  if (stale.length) problems.push(`out/logs/check/summary.txt still holds the check's MAPPING.md lines ("${stale[0].slice(0, 80)}"): replace them with out/logs/mapping.txt's`);
+  else if (!/^MAPPING\.md: ok/m.test(summary)) problems.push("out/logs/check/summary.txt does not hold the lint's MAPPING.md: ok");
+  if (/^MAPPING\.md(: missing| lacks)/m.test(result)) problems.push("RESULT.md quotes the summary from before MAPPING.md: quote the current out/logs/check/summary.txt");
   if (!mapping.trim()) problems.push("out/MAPPING.md is empty");
   if (!result.trim()) problems.push("out/RESULT.md is empty");
   for (const e of list(model?.states?.ends)) if (!mapping.includes(`\`${e?.name}\``)) problems.push(`MAPPING.md does not name the end \`${e?.name}\``);
@@ -348,7 +426,7 @@ function reportProblems(mapping: string, result: string, lint: string, model: an
 
 export const Report = observe(
   {
-    watch: ["file:/out/MAPPING.md", "file:/out/RESULT.md", "file:/out/logs/mapping.txt", "file:/model/model.json", "file:/model/answers.json", "var:exportedTo", "var:target", "var:triesReport"],
+    watch: ["file:/out/MAPPING.md", "file:/out/RESULT.md", "file:/out/logs/mapping.txt", "file:/out/logs/check/summary.txt", "file:/model/model.json", "file:/model/answers.json", "var:exportedTo", "var:target", "var:triesReport"],
   },
   (d) =>
     bounded(
@@ -356,6 +434,7 @@ export const Report = observe(
         text(d.get("file:/out/MAPPING.md")),
         text(d.get("file:/out/RESULT.md")),
         text(d.get("file:/out/logs/mapping.txt")),
+        text(d.get("file:/out/logs/check/summary.txt")),
         json(d.get("file:/model/model.json")),
         json(d.get("file:/model/answers.json")),
         d.get("var:exportedTo"),
