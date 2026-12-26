@@ -86,6 +86,20 @@ function claudePrompt(cwd) {
   ].join("\n");
 }
 
+/** The session's cumulative cost at its last logged call (calls.jsonl), 0 when none. */
+function previousSessionCost(session) {
+  const file = join(runDir, "calls.jsonl");
+  if (!existsSync(file)) return 0;
+  let last = 0;
+  for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    try {
+      const c = JSON.parse(line);
+      if (c.session === session) last = c.sessionCostUsd ?? c.costUsd ?? last;
+    } catch {}
+  }
+  return last;
+}
+
 function runClaude() {
   const keep = prompt.includes("<!-- session: keep -->");
   const cwd = keep && target ? target : dir;
@@ -155,7 +169,9 @@ function runClaude() {
       if (!result) return reject(new Error(`claude ended (${code}) without a result: ${stderr.trim().slice(-500)}`));
       const u = result.usage ?? {};
       Object.assign(record, {
-        costUsd: result.total_cost_usd,
+        // a resumed session reports its cumulative total: the call's own cost is the rise since the session's last call
+        sessionCostUsd: result.total_cost_usd,
+        costUsd: Math.max(0, (result.total_cost_usd ?? 0) - (record.resumed ? previousSessionCost(record.session) : 0)),
         inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheReadTokens: u.cache_read_input_tokens, cacheWriteTokens: u.cache_creation_input_tokens,
         turns: result.num_turns, models: Object.keys(result.modelUsage ?? {}),
       });
