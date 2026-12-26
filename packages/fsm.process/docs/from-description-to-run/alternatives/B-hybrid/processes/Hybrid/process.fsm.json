@@ -1,0 +1,882 @@
+{
+  "key": "Hybrid",
+  "roles": [
+    "caller",
+    "shell",
+    "designer",
+    "owner",
+    "reviewer"
+  ],
+  "description": "Turn the source into a checked process library in the target folder: copy it in, let one design session follow the skill, check the library by code, have a fresh reviewer verify it, send findings back to the same session while rounds last, and report.",
+  "outcome": "target holds the work folder the design session wrote, and its RESULT.md ends with the shell's section: the check's summary, the reviewer's verdict and findings, the findings the session contested, the rounds taken, and whether the library is verified; or the source could not be read.",
+  "agent": {
+    "tier": "edge",
+    "effort": "low"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "source",
+        "description": "The source's host path."
+      },
+      {
+        "name": "target",
+        "description": "The work folder's host path: the design session writes there, and its files stay there whatever happens to a turn."
+      },
+      {
+        "name": "fsmCli",
+        "description": "The engine's CLI script (node <fsmCli> validate ...)."
+      },
+      {
+        "name": "checkScript",
+        "description": "The skill's scripts/check.sh."
+      },
+      {
+        "name": "skillDir",
+        "description": "The skill's folder."
+      }
+    ]
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "source.md",
+        "description": "The source's text, copied unchanged."
+      },
+      {
+        "path": "check/summary.txt",
+        "description": "The code check's summary of the work folder: hard refusals, then advice."
+      }
+    ],
+    "variables": [
+      {
+        "name": "event",
+        "description": "The event an agent state claims (each agent state's own output)."
+      },
+      {
+        "name": "rounds",
+        "description": "How many times the work was sent back to the design session."
+      },
+      {
+        "name": "questionRounds",
+        "description": "How many times the design session asked the owner."
+      },
+      {
+        "name": "designEnd",
+        "description": "How the design session's last turn ended: done, asking, timedOut or failed."
+      },
+      {
+        "name": "questions",
+        "description": "The design session's open questions to the owner."
+      },
+      {
+        "name": "ownerAnswers",
+        "description": "The owner's answers, or the owner's decline, for the design session."
+      },
+      {
+        "name": "findings",
+        "description": "The findings sent back to the design session: the check's hard refusals or the reviewer's findings."
+      },
+      {
+        "name": "contested",
+        "description": "The findings the design session contested, each with its reason."
+      },
+      {
+        "name": "hard",
+        "description": "The number of hard refusals in the last check."
+      },
+      {
+        "name": "verdict",
+        "description": "The reviewer's last verdict: pass or revise."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Intake"
+    ],
+    [
+      "Intake",
+      "copied",
+      "Design"
+    ],
+    [
+      "Intake",
+      "missing",
+      ""
+    ],
+    [
+      "Intake",
+      "failed",
+      ""
+    ],
+    [
+      "Intake",
+      "timedOut",
+      ""
+    ],
+    [
+      "Design",
+      "done",
+      "Check"
+    ],
+    [
+      "Design",
+      "asking",
+      "Ask"
+    ],
+    [
+      "Design",
+      "revise",
+      "Design"
+    ],
+    [
+      "Design",
+      "askedOut",
+      "Check"
+    ],
+    [
+      "Design",
+      "failed",
+      "DesignFailed"
+    ],
+    [
+      "Design",
+      "timedOut",
+      "DesignTimedOut"
+    ],
+    [
+      "DesignFailed",
+      "recorded",
+      "Check"
+    ],
+    [
+      "DesignTimedOut",
+      "recorded",
+      "Check"
+    ],
+    [
+      "Ask",
+      "answered",
+      "Design"
+    ],
+    [
+      "Ask",
+      "declined",
+      "Design"
+    ],
+    [
+      "Check",
+      "refused",
+      "Design"
+    ],
+    [
+      "Check",
+      "checked",
+      "Verify"
+    ],
+    [
+      "Check",
+      "refusedOut",
+      "Report"
+    ],
+    [
+      "Check",
+      "partial",
+      "Report"
+    ],
+    [
+      "Check",
+      "failed",
+      "Report"
+    ],
+    [
+      "Check",
+      "timedOut",
+      "Report"
+    ],
+    [
+      "Verify",
+      "passed",
+      "Report"
+    ],
+    [
+      "Verify",
+      "sentBack",
+      "Design"
+    ],
+    [
+      "Verify",
+      "roundsOut",
+      "Report"
+    ],
+    [
+      "Verify",
+      "revise",
+      "Verify"
+    ],
+    [
+      "Verify",
+      "checkFailed",
+      "Report"
+    ],
+    [
+      "Verify",
+      "failed",
+      "Report"
+    ],
+    [
+      "Verify",
+      "timedOut",
+      "Report"
+    ],
+    [
+      "Report",
+      "reported",
+      "Outcome"
+    ],
+    [
+      "Report",
+      "revise",
+      "Report"
+    ],
+    [
+      "Report",
+      "failed",
+      "Outcome"
+    ],
+    [
+      "Report",
+      "timedOut",
+      "Outcome"
+    ],
+    [
+      "Outcome",
+      "formalized",
+      ""
+    ],
+    [
+      "Outcome",
+      "unverified",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Intake",
+      "roles": [
+        "shell"
+      ],
+      "timeout": "5m",
+      "description": "Create the work folder and copy the source into the run's files unchanged.",
+      "outcome": "target exists; source.md holds the source's text unchanged; or the source could not be read.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "creates": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "copied",
+                "missing"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "copied",
+          "description": "The shell copied the source into source.md.",
+          "when": "outputs.event == \"copied\" && trim(files[\"source.md\"]) != \"\"",
+          "set": {
+            "rounds": "0",
+            "questionRounds": "0",
+            "designEnd": "\"none\"",
+            "hard": "0",
+            "verdict": "\"none\""
+          }
+        },
+        {
+          "event": "missing",
+          "description": "The shell found no readable source.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Design",
+      "roles": [
+        "designer"
+      ],
+      "timeout": "60m",
+      "at": {
+        "designDeadline": "timedOut"
+      },
+      "description": "Follow the skill on the source in the work folder, in one session kept across turns: map it, chart it, write the tables, prompts and stand-ins, prove the routes and rules with the layers, and report; on a later turn, answer the owner's answers or the findings sent back.",
+      "outcome": "target holds MAPPING.md, processes/ and RESULT.md as the session left them; event is done, with disputes naming each finding it contests and why, or asking, with openQuestions naming what only the owner can settle.",
+      "agent": {
+        "tier": "big",
+        "effort": "high",
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Glob",
+          "Grep"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "check/summary.txt",
+            "required": false,
+            "description": "The last code check's summary, when the work came back from the check or the reviewer."
+          }
+        ],
+        "variables": [
+          {
+            "name": "designDeadline",
+            "required": false
+          },
+          {
+            "name": "rounds"
+          },
+          {
+            "name": "questionRounds"
+          },
+          {
+            "name": "findings",
+            "required": false,
+            "description": "The findings sent back: warnings the session fixes or contests (hard refusals it fixes)."
+          },
+          {
+            "name": "ownerAnswers",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "done",
+                "asking"
+              ]
+            },
+            "description": "done when the work folder is as good as the session can make it; asking when it needs the owner first."
+          },
+          {
+            "name": "summary",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Two or three sentences: what the turn did."
+          },
+          {
+            "name": "disputes",
+            "required": false,
+            "description": "Each finding the session disputes, as '<finding>: <reason>'."
+          },
+          {
+            "name": "openQuestions",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "When asking: each question, with the default the session would take."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "asking",
+          "description": "The designer asked the owner, with questions, while question rounds last.",
+          "when": "outputs.event == \"asking\" && has(outputs.openQuestions) && type(outputs.openQuestions) == list && size(outputs.openQuestions) > 0 && int(vars.questionRounds) < 2",
+          "set": {
+            "designEnd": "\"asking\"",
+            "questions": "outputs.openQuestions"
+          }
+        },
+        {
+          "event": "askedOut",
+          "description": "The check found the designer asking with no question round left.",
+          "when": "outputs.event == \"asking\" && int(vars.questionRounds) >= 2",
+          "set": {
+            "designEnd": "\"done\"",
+            "contested": "[]"
+          }
+        },
+        {
+          "event": "done",
+          "description": "The designer ended its turn with the work folder written.",
+          "when": "outputs.event == \"done\"",
+          "set": {
+            "designEnd": "\"done\"",
+            "contested": "has(outputs.disputes) ? outputs.disputes : []"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "DesignFailed",
+      "description": "Record that the design turn failed, keeping what the session wrote, so the check and the report still run.",
+      "outcome": "designEnd is failed.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "designEnd"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "recorded",
+          "description": "The decision recorded the failed turn.",
+          "when": "true",
+          "set": {
+            "designEnd": "\"failed\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "DesignTimedOut",
+      "description": "Record that the design session ran out of time, keeping what it wrote, so the check and the report still run.",
+      "outcome": "designEnd is timedOut.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "designEnd"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "recorded",
+          "description": "The decision recorded the timeout.",
+          "when": "true",
+          "set": {
+            "designEnd": "\"timedOut\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Ask",
+      "roles": [
+        "owner"
+      ],
+      "description": "Show the owner the design session's questions and take the answers.",
+      "outcome": "ownerAnswers holds the owner's answers, or says the owner declined and the session takes its defaults; questionRounds counts this round.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "questions"
+          },
+          {
+            "name": "questionRounds"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "ownerAnswers"
+          },
+          {
+            "name": "questionRounds"
+          }
+        ]
+      },
+      "asks": {
+        "owner": {
+          "message": "The designer turning your process into an FSM library asks:\n\n${join(vars.questions, \"\\n\")}\n\nAnswer each by its number; say which you leave to the designer's default.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answers": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One answer per question, by its number."
+              }
+            },
+            "required": [
+              "answers"
+            ]
+          },
+          "kind": "questions"
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "description": "The owner answered the questions.",
+          "when": "forms.owner.status == \"answered\"",
+          "set": {
+            "ownerAnswers": "forms.owner.value.answers",
+            "questionRounds": "int(vars.questionRounds) + 1"
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The owner declined the questions.",
+          "when": "forms.owner.status in [\"declined\", \"expired\"]",
+          "set": {
+            "ownerAnswers": "\"The owner declined to answer (\" + forms.owner.reason + \"): take each question's default and list it as an assumption in RESULT.md.\"",
+            "questionRounds": "int(vars.questionRounds) + 1"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Check",
+      "roles": [
+        "shell"
+      ],
+      "timeout": "30m",
+      "description": "Check the work folder by code: the files that must exist and parse, validate --strict, the layers (routes, rules, data-flow crossings), the mapping lint, the data flow on every route, and one smoke run generated from a covering route.",
+      "outcome": "check/summary.txt lists the hard refusals (a validate error, a file that does not parse, a missing MAPPING.md, RESULT.md or processes/) and then the advice; hard counts the refusals and hardLines lists them.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "rounds"
+          },
+          {
+            "name": "designEnd"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "check/summary.txt",
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "checked"
+              ]
+            }
+          },
+          {
+            "name": "hardCount",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "hardLines",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "partial",
+          "description": "The check ran on a design turn that did not end done.",
+          "when": "outputs.event == \"checked\" && has(outputs.hardCount) && has(outputs.hardLines) && vars.designEnd != \"done\"",
+          "set": {
+            "hard": "outputs.hardCount"
+          }
+        },
+        {
+          "event": "refused",
+          "description": "The check found hard refusals while send-back rounds last.",
+          "when": "outputs.event == \"checked\" && has(outputs.hardCount) && has(outputs.hardLines) && outputs.hardCount > 0 && int(vars.rounds) < int(params.maxRounds)",
+          "set": {
+            "hard": "outputs.hardCount",
+            "rounds": "int(vars.rounds) + 1",
+            "findings": "outputs.hardLines"
+          },
+          "reason": "\"Check: \" + string(outputs.hardCount) + \" hard refusal(s); fix each (they cannot be contested): see findings and check/summary.txt.\""
+        },
+        {
+          "event": "refusedOut",
+          "description": "The check found hard refusals with no send-back round left.",
+          "when": "outputs.event == \"checked\" && has(outputs.hardCount) && has(outputs.hardLines) && outputs.hardCount > 0",
+          "set": {
+            "hard": "outputs.hardCount"
+          }
+        },
+        {
+          "event": "checked",
+          "description": "The check found no hard refusal.",
+          "when": "outputs.event == \"checked\" && has(outputs.hardCount) && has(outputs.hardLines)",
+          "set": {
+            "hard": "0"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Verify",
+      "roles": [
+        "reviewer"
+      ],
+      "timeout": "25m",
+      "description": "Review the work folder as the evaluator would, against the source and the check's summary, in a fresh session; weigh each finding the design session contested.",
+      "outcome": "event is pass, or revise with findings: each a defect of the library against the source or the rubric, naming its criterion, its file and its fix; a contested finding the reviewer still holds is repeated with why.",
+      "agent": {
+        "tier": "normal",
+        "effort": "medium",
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash",
+          "Glob",
+          "Grep"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "check/summary.txt"
+          }
+        ],
+        "variables": [
+          {
+            "name": "rounds"
+          },
+          {
+            "name": "contested",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "revise"
+              ]
+            }
+          },
+          {
+            "name": "reviewFindings",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Each finding as '<criterion> <file>: <defect>. Fix: <fix>'; empty on pass."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "passed",
+          "description": "The reviewer passed the library.",
+          "when": "outputs.event == \"pass\"",
+          "set": {
+            "verdict": "\"pass\""
+          }
+        },
+        {
+          "event": "sentBack",
+          "description": "The check found the reviewer's findings with a send-back round left.",
+          "when": "outputs.event == \"revise\" && has(outputs.reviewFindings) && type(outputs.reviewFindings) == list && size(outputs.reviewFindings) > 0 && int(vars.rounds) < int(params.maxRounds)",
+          "set": {
+            "verdict": "\"revise\"",
+            "rounds": "int(vars.rounds) + 1",
+            "findings": "outputs.reviewFindings"
+          },
+          "reason": "\"Review: \" + string(size(outputs.reviewFindings)) + \" finding(s); fix each you agree with, contest the others with a reason.\""
+        },
+        {
+          "event": "roundsOut",
+          "description": "The check found the reviewer's findings with no send-back round left.",
+          "when": "outputs.event == \"revise\" && has(outputs.reviewFindings) && type(outputs.reviewFindings) == list && size(outputs.reviewFindings) > 0",
+          "set": {
+            "verdict": "\"revise\"",
+            "findings": "outputs.reviewFindings"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Report",
+      "roles": [
+        "shell"
+      ],
+      "timeout": "10m",
+      "description": "Append the shell's section to the work folder's RESULT.md (writing a stub when the session left none): the check's summary, the verdict and findings, the contested findings, the rounds, the sequence diagram when missing, and whether the library is verified.",
+      "outcome": "report.md holds the shell's section as appended to target's RESULT.md: rounds, how the design turns ended, the hard refusals, the verdict, the open findings, the contested findings, and Verified: yes or no with why.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "check/summary.txt",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "rounds"
+          },
+          {
+            "name": "questionRounds"
+          },
+          {
+            "name": "designEnd"
+          },
+          {
+            "name": "hard"
+          },
+          {
+            "name": "verdict"
+          },
+          {
+            "name": "findings",
+            "required": false
+          },
+          {
+            "name": "contested",
+            "required": false
+          },
+          {
+            "name": "ownerAnswers",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reported"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reported",
+          "description": "The shell appended its section to RESULT.md.",
+          "when": "outputs.event == \"reported\" && containsLoose(files[\"report.md\"], \"Verified:\")"
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "Outcome",
+      "description": "End by whether the library is verified.",
+      "outcome": "The end follows the reviewer's verdict and the design's last turn: formalized when the reviewer passed a design that ended done with no hard refusal, unverified otherwise.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict"
+          },
+          {
+            "name": "designEnd"
+          },
+          {
+            "name": "hard"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "formalized",
+          "description": "The decision read a passed review of a finished design.",
+          "when": "vars.verdict == \"pass\" && vars.designEnd == \"done\" && int(vars.hard) == 0"
+        },
+        {
+          "event": "unverified",
+          "description": "The decision read the library as not verified.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
