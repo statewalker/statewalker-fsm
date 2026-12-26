@@ -1,7 +1,7 @@
 // Detail's triggers: the phase's check (its events' lint over its slice of the model, its contract against the plan,
 // the harness's validator output against its residue), bounded like every agent stage.
 import { observe } from "@statewalker/fsm.process/triggers";
-import { eventProblems, chartProblems, ENGINE_EVENTS } from "../lib/checks.ts";
+import { eventProblems, chartProblems, DATA_SCOPE, ENGINE_EVENTS } from "../lib/checks.ts";
 
 const ENGINE_EXITS = [...ENGINE_EVENTS, "checkFailed"];
 const exitsOf = (c: any): string[] => [...new Set(list(c?.transitions).filter((t) => t?.[2] === "" && t?.[0] !== "").map((t) => String(t[1])))];
@@ -69,7 +69,9 @@ export const WritePhase = observe(
     const problems = [
       ...phaseProblems(frag, context),
       ...eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/events.json")), keysOf(json(d.get("file:/phase.json")))).map((p) => p.replace(/^model\/events\.json/, "events.json")),
-      ...chartProblems(text(d.get("file:/logs/validate.txt")), [harness, ...children], local).map((p) => p.replace(/out\/logs\/validate\.txt/g, "logs/validate.txt").replace(/out\/logs\/residue\.json/g, "residue.json").replace(/validate out\/processes after writing it/, "run node tools/harness.mjs <fsmCli> after writing it")),
+      // v1.2: a data-scope warning is advisory, and the harness's root is no composite of the library: the merged
+      // library's Validate routes them (Merge declares the crossing cells, Plan regroups a phase).
+      ...chartProblems(text(d.get("file:/logs/validate.txt")), [harness, ...children], local).filter((p) => !p.startsWith(`advisory: ${DATA_SCOPE}`)).map((p) => p.replace(/out\/logs\/validate\.txt/g, "logs/validate.txt").replace(/out\/logs\/residue\.json/g, "residue.json").replace(/validate out\/processes after writing it/, "run node tools/harness.mjs <fsmCli> after writing it")),
       ...(list(d.get("var:written")).length ? [] : ["written lists no file"]),
     ];
     return bounded(problems, d.get("var:tries"), "listed");

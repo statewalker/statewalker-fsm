@@ -4,7 +4,11 @@
 // functions (evaluateEntry, evaluateTable) over simulated data, and at each leaf picks the smallest input that takes the
 // route's event: a form's answer from its schema (enums, the rules' literals, bounds ±1, "x"), a decline when the event
 // needs one; an agent's outputs from its output schema (the event it must claim plus schema-minimal values) and the
-// files its rules read; a spawn's children walked the same way to the end its join needs. The answers go to a path file
+// files its rules read; a spawn's children walked the same way to the end its join needs. Where schema-minimal values
+// fail (a cross-field rule: a list sized as an input, items matching it), the library's own samples follow, in file
+// order: its stand-in rows for the state, filled from the route's inputs as lib/standins.ts fills them (their files
+// too), and its hand paths' answers for a form; generated (gen-*) rows and paths are never samples. Only when none of
+// these takes the event, a best-effort attempt builds outputs (or a form's answer) from the rule (`constructed`). The answers go to a path file
 // and the outputs to stand-in rows (scripted/standins.json, played by lib/standins.ts), written into a copy of the work
 // folder (<work>/.home/_smoke), where check.sh runs that one path once. A leaf whose events come from trigger code has no
 // table to solve: the smoke run is then not generated, and says where.
@@ -25,6 +29,7 @@ const BRANCH = 10; // inputs tried a step before the search backtracks past it
 const BUDGET = 4000; // steps of one search
 
 class SmokeError extends Error {}
+const FILES = Symbol("files"); // a sample's own files (a stand-in row's), carried beside its outputs
 
 const clone = (x) => (x === undefined ? undefined : structuredClone(x));
 const parseLit = (s) => JSON.parse(s);
@@ -85,11 +90,123 @@ function filled(schema = {}, n, hint) {
   if (t === "string") return typeof hint === "string" ? hint : `x${arguments[3] ?? ""}`;
   return candidates(schema, hint === undefined ? [] : [hint])[0];
 }
-/** Objects for a schema, each once: the base (required fields), then one field at a time through its values, then pairs. */
-function* objects(schema, hintFor, params, samples = [], now = Date.now()) {
+/** A stand-in row's strings filled as lib/standins.ts fills them: {{inputs.<name>…}}, {{reason}}, {{visit}}; a string
+ * that is one {{…}} alone takes the value as it is (a list, a number). */
+function fillTemplate(v, scope) {
+  const lookup = (p) => p.split(".").reduce((x, k) => (x && typeof x === "object" ? x[k] : undefined), scope);
+  if (typeof v === "string") {
+    const whole = /^\{\{\s*([\w.]+)\s*\}\}$/.exec(v);
+    if (whole) return clone(lookup(whole[1]));
+    return v.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, p) => {
+      const x = lookup(p);
+      return x === undefined ? "" : typeof x === "string" ? x : JSON.stringify(x);
+    });
+  }
+  if (Array.isArray(v)) return v.map((x) => fillTemplate(x, scope));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillTemplate(x, scope)]));
+  return v;
+}
+
+/** A best-effort attempt after the samples: outputs built from the leaf's rule text and the inputs. A list compared in
+ * size with a variable (`size(outputs.sections) == size(vars.questions)`) gets that length; an item field named for a
+ * list variable (`question` for `questions`), or compared by the rule when the list's size follows a variable, takes
+ * that variable's items in order; a number field counts 1..n; a nested list takes the sizes the rule bounds it by (`size(s.points) >= 2`); a
+ * field the rule compares with a variable (`outputs.x == vars.y`), or named as one, copies it. One object per size
+ * tried, the rule's bounds first. */
+function* constructed(schema = {}, text = "", vars = {}, hintFor = () => [], acc = "outputs.") {
+  const props = schema.properties ?? {};
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const typeOf = (sc) => sc?.type ?? (sc?.enum ? typeof sc.enum[0] : sc?.properties ? "object" : undefined);
+  const plural = (p) => [`${p}s`, `${p}es`, p.replace(/y$/, "ies")];
+  const lengthOf = (k) => {
+    const o = `size\\(${esc(acc + k)}\\)`;
+    for (const re of [new RegExp(`${o}\\s*==\\s*size\\(vars\\.(\\w+)\\)`), new RegExp(`size\\(vars\\.(\\w+)\\)\\s*==\\s*${o}`)]) {
+      const m = re.exec(text);
+      if (m && Array.isArray(vars[m[1]])) return { n: vars[m[1]].length, from: m[1] };
+    }
+    const m = new RegExp(`${o}\\s*==\\s*(\\d+)`).exec(text);
+    return m ? { n: Number(m[1]) } : undefined;
+  };
+  const sizesOf = (p) => {
+    const out = [];
+    for (const m of text.matchAll(new RegExp(`size\\([\\w.]*\\b${esc(p)}\\)\\s*(>=|<=|>|<|==)\\s*(\\d+)`, "g"))) {
+      const b = Number(m[2]);
+      out.push(m[1] === ">" ? b + 1 : m[1] === "<" ? b - 1 : b);
+    }
+    return [...new Set([...out, 1, 2, 3])].filter((x) => x >= 0);
+  };
+  const copied = (k) => {
+    const m = new RegExp(`${esc(acc + k)}\\s*==\\s*vars\\.(\\w+)\\b|vars\\.(\\w+)\\s*==\\s*${esc(acc + k)}\\b`).exec(text);
+    if (m) return (m[1] ?? m[2]) in vars ? { v: clone(vars[m[1] ?? m[2]]) } : undefined;
+    // a variable of the field's name, when it holds something (a revision's title)
+    const v = vars[k];
+    return v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length) ? undefined : { v: clone(v) };
+  };
+  const sourceFor = (p, from) => {
+    for (const q of plural(p)) if (Array.isArray(vars[q])) return vars[q];
+    // or the list the length follows, for the field the rule compares with something (`normalize(s.question) == …`)
+    if (from && new RegExp(`\\.${esc(p)}\\b\\)*\\s*==|==\\s*[\\w(]*\\w+\\.${esc(p)}\\b`).test(text) && Array.isArray(vars[from]) && vars[from].every((x) => typeof x !== "object")) return vars[from];
+    return undefined;
+  };
+  // the value of `sc` at item `i` of a list (`from`: the variable its length follows), sizes picked by `t`
+  const value = (sc, name, i, t, from, hint) => {
+    const ty = typeOf(sc);
+    if (sc?.const !== undefined) return sc.const;
+    if (sc?.enum) return hint !== undefined && sc.enum.includes(hint) ? hint : sc.enum[0];
+    if (ty === "integer" || ty === "number") return typeof hint === "number" ? hint : Math.max(sc?.minimum ?? 1, i + 1);
+    if (ty === "boolean") return typeof hint === "boolean" ? hint : true;
+    if (ty === "string") {
+      const src = sourceFor(name, from);
+      if (src && i < src.length && typeof src[i] === "string") return src[i];
+      // a field the rule splits into a list (`sections.split(",")`): one item, a number (the commonest listed thing)
+      if (i === 0 && new RegExp(`${esc(acc + name)}\\.split\\(`).test(text)) return "1";
+      return typeof hint === "string" && hint.trim() ? hint : `${name} ${i + 1}`;
+    }
+    if (ty === "array") {
+      const sizes = sizesOf(name);
+      const n = sizes[Math.min(t, sizes.length - 1)];
+      return Array.from({ length: Math.max(n, sc?.minItems ?? 0) }, (_, j) => value(sc?.items ?? { type: "string" }, singular(name), j, t, undefined));
+    }
+    if (ty === "object") return Object.fromEntries(Object.entries(sc.properties ?? {}).map(([k, v]) => [k, value(v, k, i, t, from, undefined)]));
+    return `${name} ${i + 1}`;
+  };
+  const singular = (p) => p.replace(/ies$/, "y").replace(/s$/, "");
+  for (let t = 0; t < 4; t++) {
+    const o = {};
+    for (const [k, sc] of Object.entries(props)) {
+      const hint = hintFor(k)[0];
+      if (k === "event") {
+        o[k] = hint ?? candidates(sc)[0];
+        continue;
+      }
+      if (typeOf(sc) === "array") {
+        const len = lengthOf(k);
+        if (!len && Array.isArray(copied(k)?.v)) {
+          o[k] = copied(k).v;
+          continue;
+        }
+        const sizes = sizesOf(k);
+        const n = len?.n ?? sizes[Math.min(t, sizes.length - 1)];
+        o[k] = Array.from({ length: Math.max(n, sc.minItems ?? 0) }, (_, i) => value(sc.items ?? { type: "string" }, singular(k), i, t, len?.from));
+        continue;
+      }
+      const c = copied(k);
+      o[k] = c && typeof c.v === typeOf(sc) ? c.v : value(sc, k, 0, t, undefined, hint);
+    }
+    yield o;
+  }
+}
+/** Objects for a schema, each once: the base (required fields), then one field at a time through its values, then
+ * pairs; the samples after the generated values; `more` (a constructive attempt) last. */
+function* objects(schema, hintFor, params, samples = [], now = Date.now(), more = []) {
   const seen = new Set();
-  for (const o of objectsRaw(schema, hintFor, params, samples, now)) {
-    const k = JSON.stringify(o);
+  const all = function* () {
+    yield* objectsRaw(schema, hintFor, params, samples, now);
+    yield* more;
+  };
+  for (const o of all()) {
+    // two samples of one output with other files are two samples
+    const k = JSON.stringify(o) + (o?.[FILES] ? JSON.stringify(o[FILES]) : "");
     if (seen.has(k)) continue;
     seen.add(k);
     yield o;
@@ -111,7 +228,12 @@ function* objectsRaw(schema, hintFor, params, samples = [], now = Date.now()) {
     yield o;
   }
   // the library's own samples (stand-in rows, path answers) after the generated values, before the wider search
-  for (const x of samples) if (x && typeof x === "object") yield clone(x);
+  for (const x of samples)
+    if (x && typeof x === "object") {
+      const c = clone(x);
+      if (x[FILES]) Object.defineProperty(c, FILES, { value: x[FILES] });
+      yield c;
+    }
   // a time field (`pagedAt`, epoch milliseconds) gets now first: timers count from the run's clock
   const timeLike = (k, v) => (v?.type === "integer" || v?.type === "number") && (/(At|Time|Ms)$/.test(k) || /epoch/i.test(v?.description ?? ""));
   const fields = Object.keys(props).map((k) => ({ k, vals: [...(timeLike(k, props[k]) ? [now] : []), ...candidates(props[k], hintFor(k), params)], req: (schema.required ?? []).includes(k) }));
@@ -370,21 +492,37 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
         const files = Object.fromEntries((s.outputs?.files ?? []).filter((f) => f.required !== false).map((f) => [f.path.replace(/^\/+/, ""), fileContent(text, f.path.replace(/^\/+/, ""))]));
         for (const m of text.matchAll(/files\["([^"]+)"\]/g)) if (!(m[1] in data.files)) files[m[1]] ??= fileContent(text, m[1]);
         const hintFor = (k) => (k === "event" ? (claim ? [claim] : []) : hintsOf(text, `outputs.${k}`));
-        const samples = (standins[proc]?.[key] ?? []).map((r) => r.outputs).filter(Boolean);
-        for (const o of objects(schema, hintFor, data.vars, samples, now)) {
+        // the library's stand-in rows for the state, in file order, filled as the player fills them from the inputs
+        // the route leaves (a row's {{inputs.questions.0}} is this run's first question), its files with them
+        const scope = { inputs: { ...data.vars }, reason: state.reason, visit: visits[key], ask: [] };
+        const samples = [];
+        for (const r of standins[proc]?.[key] ?? []) {
+          if (!r?.outputs || r.fail) continue;
+          const o = fillTemplate(r.outputs, scope);
+          if (r.files) Object.defineProperty(o, FILES, { value: Object.fromEntries(Object.entries(r.files).map(([p, t]) => [p.replace(/^\/+/, ""), String(fillTemplate(t, scope))])) });
+          samples.push(o);
+        }
+        // then, only when none of those takes the event, outputs built from the rule (a cross-field check no sample
+        // meets): never more options at a step some generated or sample output already solves (the search's size)
+        const built = function* () {
+          if (!found) yield* constructed(schema, text, data.vars, hintFor);
+        };
+        for (const o of objects(schema, hintFor, data.vars, samples, now, built())) {
+          const own = o[FILES];
+          const fs = own ? { ...files, ...own } : files;
           if (claim && "event" in schema.properties) o.event = claim;
-          const out = evaluateTable(table, { ...base, vars: { ...data.vars, ...o }, files: { ...data.files, ...files } });
+          const out = evaluateTable(table, { ...base, vars: { ...data.vars, ...o }, files: { ...data.files, ...fs } });
           if (!wants(out)) continue;
           (rows[proc] ??= {})[key] ??= [];
-          rows[proc][key].push({ attempt: visits[key], ...(Object.keys(files).length ? { files } : {}), outputs: o });
+          rows[proc][key].push({ attempt: visits[key], ...(Object.keys(fs).length ? { files: fs } : {}), outputs: o });
           Object.assign(data.vars, o);
-          Object.assign(data.files, files);
+          Object.assign(data.files, fs);
           after(out);
           found++;
           yield {};
           if (found >= BRANCH) return;
         }
-        if (!found) throw new SmokeError(`${proc}/${key}: no schema-minimal output of its agent takes ${ev}`);
+        if (!found) throw new SmokeError(`${proc}/${key}: no output of its agent takes ${ev} (schema-minimal, its stand-in rows, built from its rule)`);
       } else if (Object.keys(s.asks ?? {}).length) {
         const ids = Object.keys(s.asks);
         // a decline first when the event's rule reads one, else answers
@@ -393,8 +531,24 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
         for (const id of ids) {
           const schema = askSchema(s.asks[id], engine);
           const tries = declines ? [{ status: "declined", value: {}, reason: "Not now." }] : [];
-          if (!declines) for (const v of objects(schema, (k) => hintsOf(text, `forms.${id}.value.${k}`), data.vars, pathAnswers[id] ?? [], now)) tries.push({ status: "answered", value: v, reason: "" });
-          for (const f of tries) {
+          // the generated answers, then the library's path answers (samples), then answers built from the event's rule
+          const own = String(rule?.when ?? "");
+          const tried = new Set();
+          if (!declines) for (const v of objects(schema, (k) => hintsOf(text, `forms.${id}.value.${k}`), data.vars, pathAnswers[id] ?? [], now)) {
+            tries.push({ status: "answered", value: v, reason: "" });
+            tried.add(JSON.stringify(v));
+          }
+          // built from the event's rule, tried only when no answer above takes the event (below)
+          const built = declines ? [] : constructed(schema, own, data.vars, (k) => hintsOf(own, `forms.${id}.value.${k}`), `forms.${id}.value.`);
+          const late = function* () {
+            if (found) return;
+            for (const v of built) if (!tried.has(JSON.stringify(v))) yield { status: "answered", value: v, reason: "" };
+          };
+          const all = function* () {
+            yield* tries;
+            yield* late();
+          };
+          for (const f of all()) {
             const out = evaluateTable(table, { ...base, forms: { [id]: f } });
             if (!wants(out)) continue;
             answers.push(f.status === "declined" ? { request: id, decline: f.reason } : { request: id, value: f.value });

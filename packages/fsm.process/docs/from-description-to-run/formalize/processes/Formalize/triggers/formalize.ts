@@ -2,7 +2,7 @@
 // a failed check sends the work back with facts.reason ("Check: …"), and the third failure ends the run on checkFailed.
 import { observe } from "@statewalker/fsm.process/triggers";
 import { planProblems, faultsByPhase, phasesOf } from "../lib/merge.ts";
-import { eventProblems, chartProblems, roleNames, roleSubject, unquoted, TWO_FACTS, ENGINE_SENDERS, ENGINE_EVENTS } from "../lib/checks.ts";
+import { eventProblems, chartProblems, roleNames, roleSubject, unquoted, TWO_FACTS, ENGINE_SENDERS, ENGINE_EVENTS, DATA_SCOPE } from "../lib/checks.ts";
 
 type Request = { status: string; answer?: { value?: any; reason?: string } };
 type Job = { status: string; outcome?: { status?: string; event?: string } };
@@ -36,19 +36,23 @@ const brief = (problems: string[]) => (problems.length > 8 ? [...problems.slice(
 // cases' writer's (Paths writes cases.json). Warnings send nothing back.
 const STATIC_LINE = /^(ERROR|warn)\s+(VALID|REACH|RULE|DATA)\s+(\S.*)$/;
 const NEEDS_CASE = /^(ERROR|warn)\s+RULE\s+NO CASE\s.*(give a case in processes\/cases\.json|unproved)/;
-function layerFaults(output: string, withValid = true): { design: string[]; cases: string[]; warnings: string[] } {
+// v1.2: a data-scope warning the strict validator makes an error (`ERROR VALID D5 (strict)`) is advisory (scope).
+const SCOPE_STRICT = /^ERROR\s+VALID\s+[DX]\d+ \(strict\)/;
+function layerFaults(output: string, withValid = true): { design: string[]; cases: string[]; warnings: string[]; scope: string[] } {
   const design: string[] = [];
   const cases: string[] = [];
   const warnings: string[] = [];
+  const scope: string[] = [];
   for (const l of output.split("\n")) {
     const m = STATIC_LINE.exec(l);
     if (!m) continue;
     const line = l.replace(/\s{2,}/g, " ").trim();
-    if (NEEDS_CASE.test(l)) cases.push(line);
+    if (SCOPE_STRICT.test(l)) scope.push(line);
+    else if (NEEDS_CASE.test(l)) cases.push(line);
     else if (m[1] === "ERROR" && (withValid || m[2] !== "VALID")) design.push(line);
     else if (m[1] !== "ERROR") warnings.push(line);
   }
-  return { design, cases, warnings };
+  return { design, cases, warnings, scope };
 }
 
 // The bounded check every agent stage shares: one counter per checked state, reset when the state succeeds.
@@ -550,7 +554,7 @@ export const Merge = observe({ watch: ["file:/out/logs/merge.json", "file:/model
 const departureId = (r: any) => `gap:departure:${r?.process}/${r?.state}`;
 export const Validate = observe(
   {
-    watch: ["file:/out/logs/validate.txt", "file:/out/logs/layers.txt", "file:/out/logs/residue.json", "file:/out/logs/chart-texts.json", "file:/out/logs/contested.json", "file:/model/model.json", "file:/model/events.json", "file:/model/plan.json", "file:/model/answers.json", "var:processes", "var:stateToPhase", "var:triesDesign", "var:triesValidate", "var:gapRounds", "var:departuresAsked", "var:advisories"],
+    watch: ["file:/out/logs/validate.txt", "file:/out/logs/layers.txt", "file:/out/logs/residue.json", "file:/out/logs/chart-texts.json", "file:/out/logs/contested.json", "file:/model/model.json", "file:/model/events.json", "file:/model/plan.json", "file:/model/answers.json", "var:processes", "var:stateToPhase", "var:triesDesign", "var:triesValidate", "var:gapRounds", "var:departuresAsked", "var:advisories", "var:planFaults"],
   },
   (d) => {
     const validate = text(d.get("file:/out/logs/validate.txt"));
@@ -558,7 +562,8 @@ export const Validate = observe(
     // v1 final (layered verification): layers 1 and 2 on the merged library, once the validator passes (the layers
     // need a chart the engine normalizes).
     const layers = text(d.get("file:/out/logs/layers.txt"));
-    const valid = /^valid:/m.test(validate) && !/^(error|warning)/m.test(validate);
+    // v1.2: data-scope warnings are advisory, so the static check runs whenever the validator found no error.
+    const valid = !/^error/m.test(validate) && (/^valid:/m.test(validate) || /^warning /m.test(validate));
     if (valid && !/^static: /m.test(layers)) return bounded(["out/logs/layers.txt holds no static: line: run the static check (check.sh --static out) into it"], d.get("var:triesValidate"), "triesValidate", "valid");
     const residue = json(d.get("file:/out/logs/residue.json"));
     const problems = [
@@ -567,12 +572,60 @@ export const Validate = observe(
       ...eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), (json(d.get("file:/out/logs/chart-texts.json"))?.states ?? []).map((s: any) => String(s?.state))),
       ...(valid ? layerFaults(layers, false).design.map((l) => `static: ${l}`) : []),
     ];
-    const phases = phasesOf(json(d.get("file:/model/plan.json"))).map((p) => p.id);
-    const { keep, recorded } = triage(problems, json(d.get("file:/out/logs/contested.json"))?.contested, Number(d.get("var:triesDesign") ?? 0) + 1 >= 3, "Validate");
-    if (keep.length) return noting(sendBack(keep, phases, (d.get("var:stateToPhase") as any) ?? {}, d.get("var:triesDesign"), "Check"), recorded, d.get("var:advisories"));
-    return noting(validated(d, phases), recorded, d.get("var:advisories"));
+    const plan = json(d.get("file:/model/plan.json"));
+    const phases = phasesOf(plan).map((p) => p.id);
+    const scope = scopeRouting(problems.filter(isScopeWarning), plan, list(d.get("var:planFaults")).map(String));
+    const { keep, recorded } = triage(problems.filter((p) => !isScopeWarning(p)), json(d.get("file:/out/logs/contested.json"))?.contested, Number(d.get("var:triesDesign") ?? 0) + 1 >= 3, "Validate");
+    const all = [...recorded, ...scope.recorded];
+    // A phase the plan grouped wrong (D5 on the phase itself) goes to Plan, once per warning; the phases are then all
+    // detailed again from the new plan.
+    if (scope.toPlan.length) return noting(planBack([...scope.toPlan, ...keep, ...scope.along], phases, scope.toPlan, d), all, d.get("var:advisories"));
+    // The other data-scope warnings ride along when the design goes back anyway (a fix attempt), else are recorded.
+    if (keep.length) return noting(sendBack([...keep, ...scope.along], phases, (d.get("var:stateToPhase") as any) ?? {}, d.get("var:triesDesign"), "Check"), all, d.get("var:advisories"));
+    const left = scope.along.map((p) => ({ stage: "Validate", check: p.slice(ADVISORY.length, 400), reason: "a data-scope warning (validate --strict): advisory, left for the owner" }));
+    return noting(validated(d, phases), [...all, ...left], d.get("var:advisories"));
   },
 );
+
+// v1.2 (v1/s4: D1 on the root and D5 on a phase, sent to every phase's Detail for three rounds, which could fix
+// neither): validate --strict's data-scope warnings are advisory (checks.ts marks them), routed by what they name.
+// - D1 on the root or a whole phase: Merge declares every variable two or more states share at their common parent
+//   (merge.ts declareSharedCells), so one still standing is beyond it (a file, a read only code makes): recorded.
+// - D5 on a whole phase: the plan grouped states that share nothing into it: back to Plan, once per warning; the same
+//   warning after Plan's attempt is recorded.
+// - Any other (a composite inside a phase, a child's interface): along with a send-back that happens anyway, else
+//   recorded. None ever sends the design back on its own.
+const isScopeWarning = (p: string) => p.startsWith(`${ADVISORY}${DATA_SCOPE}`);
+const SCOPE_LINE = /^warning ([DX]\d+) (\S+) (\S+):/;
+function scopeRouting(lines: string[], plan: any, planFaults: string[]) {
+  const root = String(plan?.process ?? "");
+  const phases = phasesOf(plan).map((p) => p.id);
+  const toPlan: string[] = [];
+  const along: string[] = [];
+  const recorded: { stage: string; check: string; reason: string }[] = [];
+  for (const p of lines) {
+    const m = SCOPE_LINE.exec(p.slice(ADVISORY.length + DATA_SCOPE.length));
+    const [rule, proc, path] = m ? [m[1], m[2], m[3]] : ["", "", ""];
+    const phaseLevel = proc === root && phases.length > 1 && phases.some((id) => path === `${root}/${id}`);
+    const check = p.slice(ADVISORY.length, 400);
+    if (rule === "D1" && proc === root && (path === root || phaseLevel))
+      recorded.push({ stage: "Merge", check, reason: "Merge declares every variable its states share at their common parent; this cell it could not declare (a file, or a read only code makes): advisory" });
+    else if (rule === "D5" && phaseLevel) {
+      if (planFaults.includes(scopeKey(p))) recorded.push({ stage: "Plan", check, reason: "still standing after Plan regrouped the phases once: advisory" });
+      else toPlan.push(p);
+    } else along.push(p);
+  }
+  return { toPlan, along, recorded };
+}
+const scopeKey = (p: string) => (SCOPE_LINE.exec(p.slice(ADVISORY.length + DATA_SCOPE.length)) ?? []).slice(1, 4).join(" ");
+// Back to Plan (counted in triesDesign, as a send-back to Detail is): every phase is detailed again from the new plan.
+function planBack(problems: string[], phases: string[], toPlan: string[], d: { get(k: string): unknown }) {
+  const n = Number(d.get("var:triesDesign") ?? 0) + 1;
+  const reason = `Check (plan): ${brief(problems).join("; ")}. A phase groups states that share no data, or that share less than crosses the phase: regroup the phases by what their states share (move the states that share nothing into the phase that uses their data, or merge the phase into a neighbour), and keep the rest of the plan.`;
+  if (n >= 3) return { event: CHECK_FAILED, facts: { reason } };
+  const planFaults = [...new Set([...list(d.get("var:planFaults")).map(String), ...toPlan.map(scopeKey)])];
+  return { event: "toPlan", facts: { reason }, assign: { triesDesign: n, planFaults, detailRedo: phases, detailReasons: Object.fromEntries(phases.map((id) => [id, `Plan changed the phases: ${brief(problems).join("; ")}.`])) } };
+}
 // Validate once its problems are cleared: the departures for the owner, then on to the paths (or the gap review).
 function validated(d: { get(k: string): unknown }, phases: string[]) {
   const residue = json(d.get("file:/out/logs/residue.json"));
@@ -587,6 +640,13 @@ function validated(d: { get(k: string): unknown }, phases: string[]) {
     // seams has no interaction between phases to miss, so the library goes to Make without a gap review.
     const plan = json(d.get("file:/model/plan.json"));
     if (list(plan?.workflows).length <= 1 && phases.length === 1 && !list(plan?.seams).length)
+      return { event: "single", assign: { gapRounds: 1, redo: [], triesValidate: 0, triesDesign: 0 } };
+    // v1.2 (v1/s5: GapReview cost $0.56 and changed nothing): one phase whose other workflows are children it spawns
+    // has no seam but a spawn's parameters (every seam a data seam to or from a child workflow): nothing between
+    // phases to miss either.
+    const children = new Set(list(plan?.workflows).filter((w) => w?.becomes === "child").map((w) => String(w?.key ?? w?.name ?? "")));
+    const spawnOnly = list(plan?.workflows).every((w) => w?.becomes === "root" || w?.becomes === "child") && list(plan?.seams).every((s) => s?.kind === "data" && (children.has(String(s?.from)) || children.has(String(s?.to))));
+    if (phases.length === 1 && children.size && spawnOnly)
       return { event: "single", assign: { gapRounds: 1, redo: [], triesValidate: 0, triesDesign: 0 } };
     return { event: "valid", assign: { triesValidate: 0 } };
   }
@@ -663,13 +723,13 @@ function proveSendBack(d: any, fault: string, lines: string[], reason: string, e
   return { event: ROUTE_BY_FAULT[fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[fault], lastSendBack: send, ...extra } };
 }
 
-// The static check ran once this round (check.sh --static --smoke out): Check only makes sure its output is there.
+// The static check ran once this round (check.sh --static --paths out, v1.2): Check only makes sure its output is there.
 export const Check = observe(
   { watch: ["file:/out/logs/check/summary.txt", "file:/out/logs/check/exit.txt", "var:triesCheck"] },
   (d) =>
     bounded(
       [
-        ...(/^static: /m.test(text(d.get("file:/out/logs/check/summary.txt"))) ? [] : ["out/logs/check/summary.txt holds no static: line: copy out/logs/check/static.txt there (check.sh --static --smoke out writes it)"]),
+        ...(/^static: /m.test(text(d.get("file:/out/logs/check/summary.txt"))) ? [] : ["out/logs/check/summary.txt holds no static: line: copy out/logs/check/static.txt there (check.sh --static --paths out writes it)"]),
         ...(text(d.get("file:/out/logs/check/exit.txt")).trim() ? [] : ["out/logs/check/exit.txt is missing: write the check's exit status"]),
       ],
       d.get("var:triesCheck"),
@@ -692,12 +752,20 @@ export const MeasureFailed = observe({ watch: ["var:stageFailures", "var:verifie
 // advisory; the smoke path failing (the walker's input not taking the route the engine runs) is the chart's too, sent
 // with its line. Warnings go to RESULT.md.
 const SMOKE_BAD = /^smoke: (FAIL|NOT ENDED|REFUSED|AMBIGUOUS)\b.*$/m;
+// check.sh --static --paths (static.mjs): `  PASS paths/gen-<end>.json  <what> (...)`, `  FAIL …: <line>`, `  not generated <what> (<reason>)`.
+const PATH_FAIL = /^\s+FAIL\s+paths\/\S+\.json\b/;
+const PATH_NOT_MADE = /^\s+not generated\s/;
 export const Verify = observe(
   { watch: ["file:/out/logs/check/summary.txt", "var:verifyRounds", "var:libraryDigest", "var:lastSendBack", "var:stateToPhase", "var:casesAsked", "var:pathFiles", "var:advisories"] },
   (d) => {
     const summary = text(d.get("file:/out/logs/check/summary.txt"));
     if (/^STAGE FAILED|^CHECK TIMED OUT/m.test(summary)) return { event: "roundsOut", facts: { reason: "Check: the check did not finish." }, assign: { verified: false } };
-    const { design, cases } = layerFaults(summary);
+    const { design, cases, scope } = layerFaults(summary);
+    // v1.2: data-scope warnings (VALID D/X, strict) are advisory: recorded below, never sent back from here.
+    // --static --paths: a generated path that fails (one per reachable end, decision branch and person loop) is the
+    // chart's, as the smoke path's is; one the generator could not make is recorded.
+    const pathsFailed = summary.split("\n").filter((l) => PATH_FAIL.test(l)).map((l) => `paths: ${l.trim()}`);
+    const notMade = summary.split("\n").filter((l) => PATH_NOT_MADE.test(l) || /^paths: not generated/.test(l)).map((l) => l.trim());
     // A rule its hand cases were given for (cases.json assembled) and that still has no input making it hold is the
     // chart's (or the case's) error; one the check calls unproved (a warning) is recorded below.
     const assembled = list(d.get("var:pathFiles")).includes("out/processes/cases.json");
@@ -705,7 +773,7 @@ export const Verify = observe(
     const caseKey = (l: string) => /NO CASE (\S+): (\w+):/.exec(l)?.slice(1, 3).join(":") ?? l;
     const stillErrors = assembled ? cases.filter((l) => l.startsWith("ERROR") && asked.includes(caseKey(l))) : [];
     const smoke = SMOKE_BAD.exec(summary)?.[0];
-    const faults = [...design, ...stillErrors, ...(smoke ? [smoke] : [])];
+    const faults = [...design, ...stillErrors, ...(smoke ? [smoke] : []), ...pathsFailed];
     if (faults.length) {
       const stateToPhase = (d.get("var:stateToPhase") as Record<string, string>) ?? {};
       const phases = [...new Set(Object.values(stateToPhase).map(String))];
@@ -718,7 +786,11 @@ export const Verify = observe(
       return proveSendBack(d, "paths", fresh, `Check (static): ${brief(fresh).join("; ")}. Write in out/processes/cases.json a case for each rule named, with the inputs that make it hold and the event it sends.`, { casesAsked: [...new Set([...asked, ...fresh.map(caseKey)])] });
     // A rule still unproved after its hand cases: recorded for RESULT.md, not sent back again.
     const old = list(d.get("var:advisories"));
-    const left = cases.filter((l) => !old.some((o: any) => o?.check === l)).map((l) => ({ stage: "Verify", check: l, reason: "the static check could not prove it, even with the hand cases" }));
+    const left = [
+      ...cases.map((l) => ({ stage: "Verify", check: l, reason: "the static check could not prove it, even with the hand cases" })),
+      ...scope.map((l) => ({ stage: "Verify", check: l, reason: "a data-scope warning (validate --strict): advisory, left for the owner" })),
+      ...notMade.map((l) => ({ stage: "Verify", check: l, reason: "the path generator could not make this path: its route is proved statically only" })),
+    ].filter((a) => !old.some((o: any) => o?.check === a.check));
     return { event: "verified", assign: { verified: true, ...(left.length ? { advisories: [...old, ...left] } : {}) } };
   },
 );
@@ -731,7 +803,7 @@ function reportProblems(mapping: string, result: string, lint: string, summary: 
   else for (const f of failed) if (!result.split(/^## Stage failures/m)[1]?.split(/^## /m)[0]?.includes(String(f?.stage))) problems.push(`RESULT.md's ## Stage failures does not name ${f?.stage}`);
   // v1.1 (v1/s1: RESULT.md quoted the layers Validate ran, not the final check's): the static check's count line and
   // smoke line are the final summary's, and every error line it holds is named.
-  for (const l of summary.split("\n").filter((l) => /^(static|smoke): /.test(l) || /^ERROR\s/.test(l)))
+  for (const l of summary.split("\n").filter((l) => /^(static|smoke|paths): /.test(l) || /^ERROR\s/.test(l)))
     if (!norm(result).includes(norm(l).slice(0, 160))) problems.push(`RESULT.md's ## Verification does not quote the final check's line "${norm(l).slice(0, 120)}" (out/logs/check/summary.txt)`);
   // v1.1: the advisory checks no stage settled, each listed for the owner.
   if (list(advisories).length && !/^## Contested checks/m.test(result)) problems.push(`RESULT.md has no ## Contested checks section: list each of advisories (${list(advisories).length}) with its stage, check and reason`);

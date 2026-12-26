@@ -15,7 +15,7 @@ The library in `out/processes/` was checked **statically** (`check.sh --static`)
       "expect": "reask" } ] }
 ```
 
-A leaf by its key (or `<Process>/<Leaf>`); `vars`, `files` (path to text), `forms` (`status`, `value`), `outputs` (an agent state's returned variables), `children` (`[{ "status": "done", "end": "<event>" }]`), `visit`; `expect` an event, `reask` (a form asked again), `revise` (an agent sent back) or `WAIT`. For each listed rule: one case that makes it hold, expecting its event, with inputs the source allows; and, when it can fail on a mismatch, one that does not.
+A leaf by its key (or `<Process>/<Leaf>`); `vars`, `files` (path to text), `forms` (`status`, `value`), `outputs` (an agent state's returned variables), `children` (`[{ "status": "done", "end": "<event>" }]`), `visit`; `expect` an event, `reask` (a form asked again), `revise` (an agent sent back) or `WAIT`. For each listed rule: one case that makes it hold, expecting its event, with inputs the source allows; and, when it can fail on a mismatch, one that does not. `_params` sets a process's start parameters for its cases only: set one there only when a case needs a value other than its default (a parameter that changes routes, the `NEEDED` lines of the check, gets its own case with it set). Never override a parameter to make the main route pass: the generated paths (`check.sh --static --paths`) run with the defaults.
 
 Then run the static check on your folder, once: `FSM_CLI=<fsmCli> bash <skillDir>/scripts/check.sh --static out` (a few seconds, no run). Each rule you gave a case should no longer be reported; fix a case the check refuses (`CASE FAILS`). Never write path files, fixtures or stand-in rows: nothing runs them.
 

@@ -599,7 +599,7 @@ export async function Merge(ctx: Ctx) {
   // v1.1: the advisory checks each phase contests (its fragment's contested.json), for Validate's triage.
   const contested = Object.entries(fragments).flatMap(([id, f]) => list(parse(f?.files?.["contested.json"])?.contested).map((c: any) => ({ phase: id, check: norm(c?.check), reason: norm(c?.reason) })));
   if (contested.length || (await ctx.files.read("out/logs/contested.json")) !== undefined) await ctx.files.write("out/logs/contested.json", pretty({ contested }));
-  await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, stateToPhase: merged.stateToPhase, notes: merged.notes, phases: phasesOf(plan).map((p) => ({ id: p.id, round: fragments[p.id]?.round ?? null })) }));
+  await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, stateToPhase: merged.stateToPhase, notes: merged.notes, declaredCells: merged.declaredCells ?? [], phases: phasesOf(plan).map((p) => ({ id: p.id, round: fragments[p.id]?.round ?? null })) }));
   await chartTexts(ctx);
   // v1.1 (static verification): the library's digest, which Verify compares two send-backs by.
   ctx.variables.libraryDigest = await libraryDigest(ctx, []);
@@ -837,7 +837,7 @@ async function stageFailed(ctx: Ctx, stage: string) {
   await ctx.files.write("out/logs/check/summary.txt", `${line}\n${summary}`);
   // The files Report reads that a stage failing before them never wrote, written empty (no library, no coverage).
   const empty: Record<string, unknown> = { "model/events.json": { events: [] }, "out/logs/chart-texts.json": { events: [], leaves: [], parameters: [] }, "out/logs/residue.json": { states: [] } };
-  if (stage === "Measure") Object.assign(empty, { "out/logs/coverage.json": { static: null, line: "", smoke: "", errors: 0, warnings: 0, events: 0, agentStates: [] }, "out/logs/size.json": { processes: {}, tableLeaves: 0, rules: 0 } });
+  if (stage === "Measure") Object.assign(empty, { "out/logs/coverage.json": { static: null, line: "", smoke: "", paths: "", errors: 0, warnings: 0, events: 0, agentStates: [] }, "out/logs/size.json": { processes: {}, tableLeaves: 0, rules: 0 } });
   for (const [p, v] of Object.entries(empty)) if ((await ctx.files.read(p)) === undefined) await ctx.files.write(p, pretty(v));
   ctx.variables.stageFailures = [...list(ctx.variables.stageFailures), { stage, reason: reason.slice(0, 600) }];
   ctx.variables.verified = false;
@@ -898,6 +898,8 @@ export async function Measure(ctx: Ctx) {
       static: line ? { reached: /(\d+\/\d+) states reached/.exec(line)?.[1] ?? "", ends: count(/(\d+) ends witnessed/), cases: count(/(\d+) cases/), reads: count(/(\d+) reads checked/) } : null,
       line,
       smoke: /^smoke: .*$/m.exec(summary)?.[0] ?? "",
+      // v1.2: check.sh --static --paths' line (the generated paths, one per reachable end, branch and person loop).
+      paths: /^paths: .*$/m.exec(summary)?.[0] ?? "",
       errors: count(/(\d+) error\(s\)/),
       warnings: count(/(\d+) warning\(s\)/),
       events: [...declared].length,
