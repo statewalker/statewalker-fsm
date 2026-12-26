@@ -1,0 +1,143 @@
+{
+  "states": [
+    {
+      "id": "GiveBrief",
+      "process": "report writing",
+      "from": ["I2", "I4"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Give the subject, the audience and up to eight questions the report must answer.",
+      "holds": { "label": "requested", "facts": ["no brief.json exists"] },
+      "outcome": "brief.json holds a subject, an audience and one to eight questions, when the requester did not decline.",
+      "next": [
+        { "when": "the brief is given", "to": "ProposeOutline" },
+        { "when": "declined", "to": "abandoned" }
+      ]
+    },
+    {
+      "id": "ProposeOutline",
+      "process": "report writing",
+      "from": ["I9", "I14"],
+      "kind": "agent",
+      "role": "assistant",
+      "description": "Propose the outline from the brief or, when it was sent back, revise it to meet the requester's comments; the outline becomes proposed.",
+      "holds": { "label": "briefed", "facts": ["brief.json holds a subject, an audience and one to eight questions", "when the outline was sent back, outline-verdict.json holds the requester's comments"] },
+      "outcome": "outline.json holds a title and exactly one section per question of brief.json, each with a heading and two or three bullet points; when the outline was sent back, it meets each comment of outline-verdict.json.",
+      "next": [
+        { "when": "the outline passed its check", "to": "ApproveOutline" },
+        { "when": "the check failed, at most three tries in all", "to": "ProposeOutline" }
+      ]
+    },
+    {
+      "id": "ApproveOutline",
+      "process": "report writing",
+      "from": ["I12", "I39"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Approve the outline, send it back with comments, or cancel the report; the outline becomes approved or sent back.",
+      "holds": { "label": "outlined", "facts": ["outline.json holds a title and one section per question, each with a heading and two or three bullet points"] },
+      "outcome": "outline-verdict.json holds a verdict that is approve, sendBack or cancel, and at least one comment when it is sendBack.",
+      "next": [
+        { "when": "approved", "to": "WriteSections" },
+        { "when": "sent back with comments", "to": "ProposeOutline" },
+        { "when": "declined", "to": "abandoned" }
+      ]
+    },
+    {
+      "id": "WriteSections",
+      "process": "report writing",
+      "from": ["I28"],
+      "kind": "perItem",
+      "role": "writer",
+      "description": "Run section writing for every section at the same time, each with its own writer (after a change request, only for the sections it names), and wait until every one is accepted.",
+      "holds": { "label": "outlineApproved", "facts": ["outline-verdict.json holds the verdict approve", "when changes were asked, report-verdict.json names the sections to change and what to change in each"] },
+      "outcome": "Every section of outline.json has an accepted text in sections/<section>.md; sections/<section>.notes.json holds the reviewer's remaining notes when some remained; when changes were asked, the files of the sections not named are unchanged.",
+      "next": [
+        { "when": "every section is accepted", "to": "WriteFrame" }
+      ]
+    },
+    {
+      "id": "WriteSection",
+      "process": "section writing",
+      "from": ["I19", "I24"],
+      "kind": "agent",
+      "role": "writer",
+      "description": "Draft the section or, when the reviewer listed fixes, revise it to meet them; the section becomes drafted.",
+      "holds": { "label": "toWrite", "facts": ["outline.json holds the section's heading and two or three bullet points", "when the reviewer asked for fixes, sections/<section>.notes.json lists them", "when the requester asked for changes to the section, report-verdict.json holds them"] },
+      "outcome": "sections/<section>.md holds the section's heading and text that covers each of its bullet points for the audience of brief.json; when fixes or changes were asked, it meets each one.",
+      "next": [
+        { "when": "the section passed its check", "to": "ReviewSection" },
+        { "when": "the check failed, at most three tries in all", "to": "WriteSection" }
+      ]
+    },
+    {
+      "id": "ReviewSection",
+      "process": "section writing",
+      "from": ["I21", "I22"],
+      "kind": "agent",
+      "role": "reviewer",
+      "description": "Check the section against its bullet points and the audience, and accept it or list what to fix; after two rounds of fixes it is accepted as it is, the remaining notes kept beside it.",
+      "holds": { "label": "drafted", "facts": ["sections/<section>.md holds the section's heading and text"] },
+      "outcome": "sections/<section>.notes.json holds a verdict that is accept or fix, with no notes when it is accept and at least one note when it is fix, each naming the bullet point or audience need it concerns.",
+      "next": [
+        { "when": "the verdict is accept", "to": "sectionAccepted" },
+        { "when": "the verdict is fix and fewer than two rounds of fixes were made", "to": "WriteSection" },
+        { "when": "the verdict is fix and two rounds of fixes were made", "to": "sectionAccepted" },
+        { "when": "the check failed, at most three tries in all", "to": "ReviewSection" }
+      ]
+    },
+    {
+      "id": "WriteFrame",
+      "process": "report writing",
+      "from": ["I30"],
+      "kind": "agent",
+      "role": "assistant",
+      "description": "Write the introduction and the conclusion of the report from its accepted sections.",
+      "holds": { "label": "sectionsAccepted", "facts": ["every section of outline.json has an accepted text in sections/<section>.md", "sections/<section>.notes.json holds the reviewer's remaining notes when some remained"] },
+      "outcome": "introduction.md holds an introduction and conclusion.md a conclusion, both written for the audience of brief.json and consistent with the current sections.",
+      "next": [
+        { "when": "the introduction and the conclusion passed their check", "to": "AssembleReport" },
+        { "when": "the check failed, at most three tries in all", "to": "WriteFrame" }
+      ]
+    },
+    {
+      "id": "AssembleReport",
+      "process": "report writing",
+      "from": ["I29", "I32"],
+      "kind": "code",
+      "description": "Join the title, the introduction, the sections in outline order and the conclusion, and list the remaining reviewer notes in an appendix; the report becomes assembled.",
+      "holds": { "label": "framed", "facts": ["introduction.md holds an introduction", "conclusion.md holds a conclusion"] },
+      "outcome": "report.md holds the title, the introduction, every section in the order of outline.json and the conclusion; when reviewer notes remained, its appendix lists each one under its section.",
+      "next": [
+        { "when": "the report is assembled", "to": "ApproveReport" }
+      ]
+    },
+    {
+      "id": "ApproveReport",
+      "process": "report writing",
+      "from": ["I34", "I39"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Approve the report, ask for changes to named sections, or cancel the report; the named sections become to write again.",
+      "holds": { "label": "assembled", "facts": ["report.md holds the title, the introduction, every section in outline order and the conclusion", "when reviewer notes remained, the appendix of report.md lists them"] },
+      "outcome": "report-verdict.json holds a verdict that is approve, change or cancel, and, when it is change, at least one section of outline.json with what to change in it.",
+      "next": [
+        { "when": "approved", "to": "approved" },
+        { "when": "changes asked to named sections", "to": "WriteSections" },
+        { "when": "declined", "to": "abandoned" }
+      ]
+    }
+  ],
+  "ends": [
+    { "name": "approved", "from": ["I37"], "requires": "report.md holds the assembled report and report-verdict.json holds the verdict approve" },
+    { "name": "abandoned", "from": ["I38"], "requires": "status names the state at which the requester cancelled" },
+    { "name": "sectionAccepted", "from": ["I22", "I26"], "requires": "sections/<section>.md holds the section's text, and sections/<section>.notes.json holds the verdict accept, or the remaining notes after two rounds of fixes" }
+  ],
+  "loops": [
+    { "from": "ApproveOutline", "back": "ProposeOutline", "bound": null, "item": "I15" },
+    { "from": "ReviewSection", "back": "WriteSection", "bound": 3, "item": "I25" },
+    { "from": "ApproveReport", "back": "WriteSections", "bound": null, "item": "I35" }
+  ],
+  "conflicts": [],
+  "questions": []
+}

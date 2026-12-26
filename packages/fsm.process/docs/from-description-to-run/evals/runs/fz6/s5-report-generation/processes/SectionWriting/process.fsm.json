@@ -1,0 +1,128 @@
+{
+  "key": "SectionWriting",
+  "description": "Write one section of the report for its audience, with a reviewer's checks.",
+  "outcome": "The section's accepted text is in the shared data with any remaining reviewer notes.",
+  "roles": ["writer", "reviewer"],
+  "transitions": [
+    ["", "*", "WriteSection"],
+    ["WriteSection", "written", "ReviewSection"],
+    ["WriteSection", "revise", "WriteSection"],
+    ["WriteSection", "checkFailed", ""],
+    ["WriteSection", "failed", ""],
+    ["WriteSection", "timedOut", ""],
+    ["ReviewSection", "accepted", "Publish"],
+    ["ReviewSection", "fixesListed", "WriteSection"],
+    ["ReviewSection", "acceptedAsIs", "Publish"],
+    ["ReviewSection", "revise", "ReviewSection"],
+    ["ReviewSection", "checkFailed", ""],
+    ["ReviewSection", "failed", ""],
+    ["ReviewSection", "timedOut", ""],
+    ["Publish", "sectionAccepted", ""]
+  ],
+  "states": [
+    {
+      "key": "WriteSection",
+      "description": "Draft the section, meeting the listed fixes when the reviewer asked for them.",
+      "outcome": "section.md holds the section's heading with text covering each of its bullet points for the audience.",
+      "roles": ["writer"],
+      "inputs": {
+        "files": [{ "path": "section.notes.json", "required": false, "description": "The reviewer's verdict with the fixes listed." }],
+        "variables": [
+          { "name": "section", "description": "The section's heading with its bullet points." },
+          { "name": "title", "description": "The report's title." },
+          { "name": "audience", "description": "The report's audience." },
+          { "name": "change", "description": "What the requester asked to change." },
+          { "name": "previous", "description": "The section's text accepted before." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "20m",
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section in Markdown, under its heading." }],
+        "variables": [{ "name": "event", "description": "written when the section is written." }]
+      },
+      "events": [
+        {
+          "event": "written",
+          "description": "The writer's section passed the check.",
+          "when": "outputs.event == \"written\" && hasHeading(files[\"section.md\"], params.section.heading)",
+          "message": "section.md needs a Markdown heading with the section's exact heading."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ReviewSection",
+      "description": "Check the section against its bullet points for the audience, listing what to fix when it falls short.",
+      "outcome": "section.notes.json holds a verdict, with the fixes needed when the section falls short.",
+      "roles": ["reviewer"],
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The drafted section." }],
+        "variables": [
+          { "name": "section", "description": "The section's heading with its bullet points." },
+          { "name": "audience", "description": "The report's audience." },
+          { "name": "change", "description": "What the requester asked to change." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "20m",
+      "outputs": {
+        "files": [{ "path": "section.notes.json", "description": "{ verdict: accept | fix, notes: [string] }." }],
+        "variables": [
+          { "name": "event", "description": "accepted when the section is good; fixesListed when it needs fixes." }
+        ]
+      },
+      "events": [
+        {
+          "event": "accepted",
+          "description": "The reviewer accepted the section.",
+          "when": "outputs.event == \"accepted\" && parse(files[\"section.notes.json\"]).verdict == \"accept\" && size(parse(files[\"section.notes.json\"]).notes) == 0",
+          "message": "For accepted, section.notes.json needs: verdict \"accept\"; an empty notes list."
+        },
+        {
+          "event": "fixesListed",
+          "description": "The reviewer listed what to fix.",
+          "when": "outputs.event == \"fixesListed\" && parse(files[\"section.notes.json\"]).verdict == \"fix\" && size(parse(files[\"section.notes.json\"]).notes) > 0 && (has(vars.fixRound) ? int(vars.fixRound) : 0) < params.maxFixRounds",
+          "message": "For fixesListed, section.notes.json needs: verdict \"fix\"; at least one note.",
+          "set": { "fixRound": "(has(vars.fixRound) ? int(vars.fixRound) : 0) + 1" }
+        },
+        {
+          "event": "acceptedAsIs",
+          "description": "The check found fixes listed after the last round of fixes.",
+          "when": "outputs.event == \"fixesListed\" && parse(files[\"section.notes.json\"]).verdict == \"fix\" && size(parse(files[\"section.notes.json\"]).notes) > 0 && (has(vars.fixRound) ? int(vars.fixRound) : 0) >= params.maxFixRounds"
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Publish",
+      "description": "Hand the accepted section back to the report with any remaining reviewer notes.",
+      "outcome": "The shared data holds the section's text with its remaining notes.",
+      "inputs": {
+        "files": [
+          { "path": "section.md", "description": "The accepted section." },
+          { "path": "section.notes.json", "description": "The reviewer's last verdict." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + slug(params.section.heading) + \".md\"",
+          "content": "files[\"section.md\"]",
+          "shared": true
+        },
+        {
+          "path": "\"sections/\" + slug(params.section.heading) + \".notes.md\"",
+          "content": "parse(files[\"section.notes.json\"]).verdict == \"fix\" ? join(parse(files[\"section.notes.json\"]).notes.map(n, \"- \" + n), \"\\n\") : \"\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "sectionAccepted",
+          "description": "The accepted section was published to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
