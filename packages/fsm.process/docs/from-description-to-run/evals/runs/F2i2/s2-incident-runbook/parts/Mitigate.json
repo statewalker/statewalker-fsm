@@ -1,0 +1,190 @@
+{
+  "key": "Mitigate",
+  "description": "Have the mitigation recorded and the service confirmed back.",
+  "outcome": "mitigationNotes says what the engineer did; the service is confirmed back, by the incident commander for SEV1, by the engineer for SEV2 and SEV3.",
+  "roles": ["on-call engineer", "backup engineer", "incident commander"],
+  "inputs": { "variables": [{ "name": "engineer" }, { "name": "severity" }] },
+  "outputs": {
+    "variables": [
+      { "name": "mitigationNotes", "required": false },
+      { "name": "status", "required": false }
+    ]
+  },
+  "cells": {
+    "variables": [
+      { "name": "notBack", "description": "Why the service was found not back; absent until a confirmation is refused." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Record"],
+    ["Record", "recorded", "Confirmer"],
+    ["Record", "escalated", ""],
+    ["Confirmer", "commanderNeeded", "CommanderConfirm"],
+    ["Confirmer", "engineerEnough", "EngineerConfirm"],
+    ["CommanderConfirm", "confirmed", ""],
+    ["CommanderConfirm", "notBack", "Record"],
+    ["CommanderConfirm", "escalated", ""],
+    ["EngineerConfirm", "confirmed", ""],
+    ["EngineerConfirm", "notBack", "Record"],
+    ["EngineerConfirm", "escalated", ""]
+  ],
+  "states": [
+    {
+      "key": "Record",
+      "description": "Have the engineer record what they did to mitigate the incident.",
+      "outcome": "mitigationNotes holds the engineer's account of the mitigation, or status is cancelled.",
+      "roles": ["on-call engineer", "backup engineer"],
+      "inputs": {
+        "variables": [
+          { "name": "engineer" },
+          { "name": "notBack", "required": false },
+          { "name": "mitigationNotes", "required": false }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "mitigationNotes", "required": false },
+          { "name": "status", "required": false }
+        ]
+      },
+      "asks": {
+        "record": {
+          "kind": "questions",
+          "message": "For the ${vars.engineer}: mitigate the incident, then record what you did.${has(vars.notBack) ? \"\\n\\nThe service was found not back: \" + vars.notBack : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "notes": {
+                "type": "string",
+                "title": "Mitigation notes",
+                "description": "What you did to mitigate the incident.",
+                "minLength": 1
+              }
+            },
+            "required": ["notes"]
+          },
+          "defaults": { "notes": "has(vars.mitigationNotes) ? vars.mitigationNotes : \"\"" },
+          "addressee": { "kinds": ["person"], "roles": ["on-call engineer", "backup engineer"] }
+        }
+      },
+      "events": [
+        {
+          "event": "recorded",
+          "description": "The engineer recorded the mitigation.",
+          "when": "forms.record.status == \"answered\" && trim(forms.record.value.notes) != \"\"",
+          "message": "Say what you did to mitigate the incident: the notes held only spaces.",
+          "set": { "mitigationNotes": "trim(forms.record.value.notes)" }
+        },
+        {
+          "event": "escalated",
+          "description": "The engineer declined to record the mitigation.",
+          "when": "forms.record.status == \"declined\"",
+          "set": { "status": "\"cancelled\"" }
+        }
+      ]
+    },
+    {
+      "key": "Confirmer",
+      "description": "Route by severity: the incident commander confirms SEV1, the engineer SEV2 and SEV3.",
+      "outcome": "The confirmation goes to the incident commander when severity is SEV1, to the engineer otherwise.",
+      "inputs": { "variables": [{ "name": "severity" }] },
+      "events": [
+        {
+          "event": "commanderNeeded",
+          "description": "The severity read SEV1.",
+          "when": "vars.severity == \"SEV1\""
+        },
+        {
+          "event": "engineerEnough",
+          "description": "The severity read below SEV1.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "CommanderConfirm",
+      "description": "Have the incident commander confirm that the service is back.",
+      "outcome": "The incident commander approved the confirmation, or notBack says why the service is not back, or status is unconfirmed.",
+      "roles": ["incident commander"],
+      "inputs": { "variables": [{ "name": "severity" }, { "name": "mitigationNotes" }] },
+      "outputs": {
+        "variables": [
+          { "name": "notBack", "required": false },
+          { "name": "status", "required": false }
+        ]
+      },
+      "asks": {
+        "commander": {
+          "kind": "approval",
+          "message": "${vars.severity} incident: is the service back? Approve to confirm it; reject if it is not, saying why in the comment.\n\nWhat the engineer did:\n\n${vars.mitigationNotes}",
+          "addressee": { "kinds": ["person"], "roles": ["incident commander"] },
+          "deadline": "15m"
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The incident commander confirmed the service back.",
+          "when": "forms.commander.status == \"answered\" && forms.commander.value.decision == \"approve\""
+        },
+        {
+          "event": "notBack",
+          "description": "The incident commander found the service not back.",
+          "when": "forms.commander.status == \"answered\" && forms.commander.value.decision == \"reject\"",
+          "set": {
+            "notBack": "has(forms.commander.value.comment) && trim(forms.commander.value.comment) != \"\" ? trim(forms.commander.value.comment) : \"The incident commander gave no reason.\""
+          }
+        },
+        {
+          "event": "escalated",
+          "description": "The incident commander did not answer the request for confirmation.",
+          "when": "forms.commander.status in [\"declined\", \"expired\"]",
+          "set": { "status": "\"unconfirmed\"" }
+        }
+      ]
+    },
+    {
+      "key": "EngineerConfirm",
+      "description": "Have the engineer confirm that the service is back.",
+      "outcome": "The engineer approved the confirmation, or notBack says why the service is not back, or status is cancelled.",
+      "roles": ["on-call engineer", "backup engineer"],
+      "inputs": {
+        "variables": [{ "name": "engineer" }, { "name": "severity" }, { "name": "mitigationNotes" }]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "notBack", "required": false },
+          { "name": "status", "required": false }
+        ]
+      },
+      "asks": {
+        "engineerConfirm": {
+          "kind": "approval",
+          "message": "For the ${vars.engineer}, ${vars.severity} incident: is the service back? Approve to confirm it; reject if it is not, saying why in the comment.\n\nWhat you did:\n\n${vars.mitigationNotes}",
+          "addressee": { "kinds": ["person"], "roles": ["on-call engineer", "backup engineer"] }
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The engineer confirmed the service back.",
+          "when": "forms.engineerConfirm.status == \"answered\" && forms.engineerConfirm.value.decision == \"approve\""
+        },
+        {
+          "event": "notBack",
+          "description": "The engineer found the service not back.",
+          "when": "forms.engineerConfirm.status == \"answered\" && forms.engineerConfirm.value.decision == \"reject\"",
+          "set": {
+            "notBack": "has(forms.engineerConfirm.value.comment) && trim(forms.engineerConfirm.value.comment) != \"\" ? trim(forms.engineerConfirm.value.comment) : \"The engineer gave no reason.\""
+          }
+        },
+        {
+          "event": "escalated",
+          "description": "The engineer did not answer the request for confirmation.",
+          "when": "forms.engineerConfirm.status in [\"declined\", \"expired\"]",
+          "set": { "status": "\"cancelled\"" }
+        }
+      ]
+    }
+  ]
+}

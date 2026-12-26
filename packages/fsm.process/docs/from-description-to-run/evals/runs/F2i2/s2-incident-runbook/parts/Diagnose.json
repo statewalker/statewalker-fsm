@@ -1,0 +1,29 @@
+{
+  "key": "Diagnose",
+  "description": "Diagnose the incident from its alert.",
+  "outcome": "diagnosis.md names the probable cause, the affected services and the severity; severity is SEV1, SEV2 or SEV3, the same as in the file.",
+  "roles": ["assistant"],
+  "agent": { "tools": ["read_data", "Read", "Write"] },
+  "inputs": {
+    "variables": [
+      { "name": "alert", "description": "The alert's text, as monitoring raised it." },
+      { "name": "feedback", "description": "Why the engineer found the last diagnosis wrong.", "required": false }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "diagnosis.md", "description": "The diagnosis: ## Probable cause, ## Affected services, ## Severity.", "required": false }],
+    "variables": [
+      { "name": "event", "description": "diagnosed once diagnosis.md is written." },
+      { "name": "severity", "description": "SEV1, SEV2 or SEV3.", "required": false, "schema": { "type": "string", "enum": ["SEV1", "SEV2", "SEV3"] } }
+    ]
+  },
+  "events": [
+    {
+      "event": "diagnosed",
+      "description": "The assistant's diagnosis passed the check.",
+      "when": "outputs.event == \"diagnosed\" && hasHeading(files[\"diagnosis.md\"], \"Probable cause\") && hasHeading(files[\"diagnosis.md\"], \"Affected services\") && hasHeading(files[\"diagnosis.md\"], \"Severity\") && outputs.severity in [\"SEV1\", \"SEV2\", \"SEV3\"] && files[\"diagnosis.md\"].contains(outputs.severity)",
+      "message": "Check: write diagnosis.md with the sections ## Probable cause, ## Affected services and ## Severity; return severity as SEV1, SEV2 or SEV3, the same word as in the file."
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

@@ -1,0 +1,87 @@
+{
+  "version": 2,
+  "key": "agent.Diagnose.1",
+  "kind": "agent",
+  "input": {
+    "state": "Diagnose",
+    "visit": 1,
+    "turn": 1
+  },
+  "digest": "sha256:5e7e680399aeadbef6d9f72511f55c04bfd7e0052798f9e2a7865ba74255ec03",
+  "recovery": "fail",
+  "by": {
+    "state": "Diagnose",
+    "visit": 1
+  },
+  "status": "done",
+  "attempts": [
+    {
+      "startedAt": 1798312333076,
+      "endedAt": 1798312342447
+    }
+  ],
+  "outcome": {
+    "call": {
+      "call": 1,
+      "adapter": "claude",
+      "model": "claude-sonnet-5-6",
+      "tier": "normal",
+      "effort": "medium",
+      "prompt": "# Incident › Diagnose\n\nDiagnose the incident from its alert.\n\nExpected outcome: diagnosis.md names the probable cause, the affected services and the severity; severity is SEV1, SEV2 or SEV3, the same as in the file.\n\nEvery path below is relative to the folder of files you are given.\n\n## Where this state sits\n\n- Process Incident — Take a monitoring alert through paging, diagnosis, the engineer's decision, mitigation and the postmortem. Expected outcome: The incident is resolved (the service confirmed back, postmortem.md drafted for SEV1 and SEV2, or postmortemStatus missing), closed as a false alarm, or escalated; status names the cause.\n\n## Inputs\n\n- variable `alert` = \"[CRITICAL] 14:02 UTC checkout-api: 5xx rate 92% for 6 minutes (threshold 5%). payments-api: upstream timeouts from checkout-api. postgres-main: 500/500 connections in use. All customers get an error page at payment. No order has completed since 13:56 UTC.\" — The alert's text, as monitoring raised it.\n- variable `feedback` = null — Why the engineer found the last diagnosis wrong.\n\n## Outputs\n\n- `diagnosis.md` (optional) — The diagnosis: ## Probable cause, ## Affected services, ## Severity.\n- variable `event`, returned in your result's outputs — diagnosed once diagnosis.md is written.\n- variable `severity`, returned in your result's outputs — SEV1, SEV2 or SEV3.\n\nChange no other file: other changes are not kept.\n\n## Instructions\n\nRead the `alert` variable. When `feedback` is given, the engineer found the last diagnosis wrong: read the current `diagnosis.md` first and answer the feedback in the new one.\n\nWrite `diagnosis.md` in Markdown on every round, with these three sections:\n\n- `## Probable cause`: the most probable cause, from what the alert says; mark what you assume as an assumption.\n- `## Affected services`: the services the alert shows affected, one per line.\n- `## Severity`: one of `SEV1`, `SEV2`, `SEV3` (SEV1 the gravest), with a sentence saying why.\n\nYou have only the alert, no access to the systems: say so where the evidence stops.\n\nReturn the variables `severity`, the bare word written in the file (`SEV1`, `SEV2` or `SEV3`), and `event`: `diagnosed`.\n",
+      "events": [
+        {
+          "type": "tool",
+          "name": "read_data",
+          "input": {}
+        },
+        {
+          "type": "tool",
+          "name": "Write",
+          "input": {
+            "file_path": "/tmp/fsm-agent-umdJ4F/diagnosis.md",
+            "content": "# Diagnosis\n\nThis is based on the alert text only. I had no access to logs, metrics, deploy history or the database.\n\n## Probable cause\n\n**`postgres-main` has no free connections (500/500), so `checkout-api` probably cannot complete requests and returns 5xx.**\n\nWhat the alert shows:\n- `postgres-main` has 500 of 500 connections in use.\n- `checkout-api` had a 92% 5xx rate for 6 minutes at 14:02 UTC, so it began at about 13:56. No order has completed since 13:56.\n- `payments-api` reports upstream timeouts involving `checkout-api`.\n\nAssumptions, not confirmed:\n- `checkout-api` depends on `postgres-main`, and its errors come from failing to get a connection.\n- The `payments-api` timeouts are a knock-on effect of `checkout-api` being slow or failing. The alert's wording does not settle the direction of this dependency.\n- What filled the connections is unknown. Candidates, none of which the alert gives evidence for:\n  - a connection leak or pool setting change, for example from a recent deploy;\n  - long-running queries or lock contention holding connections open;\n  - a traffic surge or retry storm.\n\nThe alert does not show when the connections filled up, so it is also possible that exhaustion is a symptom of another fault that makes requests hang.\n\nChecks that would confirm or rule this out:\n1. `pg_stat_activity` on `postgres-main`: connections by client and state (especially `idle in transaction`), oldest queries and lock waits.\n2. `checkout-api` logs: connection acquisition errors or timeouts.\n3. Deploys and config changes to `checkout-api`, `payments-api` and `postgres-main` shortly before 13:56.\n4. Request and retry volume around 13:56.\n\n## Affected services\n\n- checkout-api\n- payments-api\n- postgres-main\n\n## Severity\n\nSEV1: all customers get an error page at payment and no order has completed since 13:56 UTC, which is a total loss of checkout.\n"
+          }
+        },
+        {
+          "type": "tool",
+          "name": "submit_outputs",
+          "input": {
+            "event": "diagnosed",
+            "severity": "SEV1"
+          }
+        },
+        {
+          "type": "tool",
+          "name": "StructuredOutput",
+          "input": {
+            "event": "diagnosed",
+            "severity": "SEV1"
+          }
+        }
+      ],
+      "outputs": {
+        "event": "diagnosed",
+        "severity": "SEV1"
+      },
+      "usage": {
+        "inputTokens": 6,
+        "outputTokens": 1180,
+        "cacheReadTokens": 12774,
+        "cacheWriteTokens": 7673,
+        "costUsd": 0.0437814,
+        "claude-sonnet-5-6/inputTokens": 6,
+        "claude-sonnet-5-6/outputTokens": 1180,
+        "claude-sonnet-5-6/cacheReadTokens": 12774,
+        "claude-sonnet-5-6/cacheWriteTokens": 7673,
+        "claude-sonnet-5-6/costUsd": 0.0437814
+      }
+    },
+    "files": [
+      {
+        "path": "diagnosis.md",
+        "content": "# Diagnosis\n\nThis is based on the alert text only. I had no access to logs, metrics, deploy history or the database.\n\n## Probable cause\n\n**`postgres-main` has no free connections (500/500), so `checkout-api` probably cannot complete requests and returns 5xx.**\n\nWhat the alert shows:\n- `postgres-main` has 500 of 500 connections in use.\n- `checkout-api` had a 92% 5xx rate for 6 minutes at 14:02 UTC, so it began at about 13:56. No order has completed since 13:56.\n- `payments-api` reports upstream timeouts involving `checkout-api`.\n\nAssumptions, not confirmed:\n- `checkout-api` depends on `postgres-main`, and its errors come from failing to get a connection.\n- The `payments-api` timeouts are a knock-on effect of `checkout-api` being slow or failing. The alert's wording does not settle the direction of this dependency.\n- What filled the connections is unknown. Candidates, none of which the alert gives evidence for:\n  - a connection leak or pool setting change, for example from a recent deploy;\n  - long-running queries or lock contention holding connections open;\n  - a traffic surge or retry storm.\n\nThe alert does not show when the connections filled up, so it is also possible that exhaustion is a symptom of another fault that makes requests hang.\n\nChecks that would confirm or rule this out:\n1. `pg_stat_activity` on `postgres-main`: connections by client and state (especially `idle in transaction`), oldest queries and lock waits.\n2. `checkout-api` logs: connection acquisition errors or timeouts.\n3. Deploys and config changes to `checkout-api`, `payments-api` and `postgres-main` shortly before 13:56.\n4. Request and retry volume around 13:56.\n\n## Affected services\n\n- checkout-api\n- payments-api\n- postgres-main\n\n## Severity\n\nSEV1: all customers get an error page at payment and no order has completed since 13:56 UTC, which is a total loss of checkout.\n"
+      }
+    ]
+  },
+  "applied": true
+}

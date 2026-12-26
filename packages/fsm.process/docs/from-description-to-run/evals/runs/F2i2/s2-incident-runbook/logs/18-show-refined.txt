@@ -1,0 +1,18 @@
+Incident  params: alert, maxRediagnoses; ends: escalated, falseAlarm, resolved
+  Incident/OnCall  reads: param:alert; writes: var:engineer; outcomes: acknowledged, unacknowledged
+  Incident/Backup  reads: param:alert; writes: var:engineer, var:status; outcomes: acknowledged, escalated
+  Incident/Diagnose  reads: param:alert, var:feedback; writes: file:/diagnosis.md, var:severity; outcomes: checkFailed, diagnosed, failed
+  Incident/NoDiagnosis  writes: var:status; outcomes: escalated
+  Incident/Choose  reads: file:/diagnosis.md, var:engineer, var:limitNote; writes: var:feedback, var:status; outcomes: escalated, falseAlarm, mitigate, wrongDiagnosis
+  Incident/Rounds  reads: param:maxRediagnoses; writes: var:limitNote; outcomes: limit, rediagnose
+  Incident/Record  reads: var:engineer, var:notBack; writes: var:mitigationNotes, var:status; outcomes: escalated, recorded
+  Incident/Confirmer  reads: var:severity; outcomes: commanderNeeded, engineerEnough
+  Incident/CommanderConfirm  reads: var:mitigationNotes, var:severity; writes: var:notBack, var:status; outcomes: confirmed, escalated, notBack
+  Incident/EngineerConfirm  reads: var:engineer, var:mitigationNotes, var:severity; writes: var:notBack, var:status; outcomes: confirmed, escalated, notBack
+  Incident/Severity  reads: var:severity; writes: var:postmortemStatus; outcomes: noPostmortem, postmortemDue
+  Incident/Postmortem  reads: file:/diagnosis.md, param:alert, var:mitigationNotes; writes: file:/postmortem.md, var:postmortemStatus; outcomes: checkFailed, drafted, failed
+  Incident/Close  writes: var:status; outcomes: resolved
+  Incident/Decide [group Choose,Rounds]  reads: file:/diagnosis.md, param:maxRediagnoses, var:engineer; writes: var:feedback, var:status; outcomes: escalated, falseAlarm, mitigate, rediagnose
+  Incident/Mitigate [group Record,Confirmer,CommanderConfirm,EngineerConfirm]  reads: var:engineer, var:severity; writes: var:mitigationNotes, var:status; outcomes: confirmed, escalated
+  Incident/Page [group OnCall,Backup]  reads: param:alert; writes: var:engineer, var:status; outcomes: acknowledged, escalated
+stubs: none

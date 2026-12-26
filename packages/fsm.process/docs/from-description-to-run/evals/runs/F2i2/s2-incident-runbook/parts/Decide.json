@@ -1,0 +1,65 @@
+{
+  "key": "Decide",
+  "description": "Have the engineer who acknowledged choose what the diagnosis calls for.",
+  "outcome": "The choice is mitigate, false alarm or, while rounds are left, rediagnose; feedback says why the diagnosis is wrong.",
+  "roles": ["on-call engineer", "backup engineer"],
+  "cells": {
+    "variables": [{ "name": "limitNote", "description": "Tells the engineer that no rediagnosis is left." }]
+  },
+  "inputs": { "files": [{ "path": "diagnosis.md" }], "variables": [{ "name": "engineer" }, { "name": "maxRediagnoses" }] },
+  "outputs": { "variables": [{ "name": "feedback", "required": false }, { "name": "status", "required": false }] },
+  "transitions": [
+    ["", "*", "Choose"],
+    ["Choose", "mitigate", ""],
+    ["Choose", "falseAlarm", ""],
+    ["Choose", "escalated", ""],
+    ["Choose", "wrongDiagnosis", "Rounds"],
+    ["Rounds", "rediagnose", ""],
+    ["Rounds", "limit", "Choose"]
+  ],
+  "states": [
+    {
+      "key": "Choose",
+      "description": "Ask the engineer who acknowledged to read the diagnosis and choose.",
+      "outcome": "The choice is mitigate, false alarm or rediagnose; feedback holds the reason for a rediagnose.",
+      "roles": ["on-call engineer", "backup engineer"],
+      "inputs": {
+        "files": [{ "path": "diagnosis.md" }],
+        "variables": [{ "name": "engineer" }, { "name": "limitNote", "required": false }]
+      },
+      "outputs": { "variables": [{ "name": "feedback", "required": false }, { "name": "status", "required": false }] },
+      "asks": {
+        "decide": {
+          "kind": "questions",
+          "addressee": { "roles": ["on-call engineer", "backup engineer"] },
+          "message": "For the ${vars.engineer}, who acknowledged the page. Read the diagnosis and choose: mitigate (you fix it now), falseAlarm (close the incident) or rediagnose (the diagnosis is wrong; say why).${has(vars.limitNote) ? \"\\n\\n\" + vars.limitNote : \"\"}\n\n${files[\"diagnosis.md\"]}",
+          "schema": {
+            "type": "object",
+            "required": ["decision"],
+            "properties": {
+              "decision": { "type": "string", "title": "Decision", "enum": ["mitigate", "falseAlarm", "rediagnose"] },
+              "reason": { "type": "string", "title": "Why the diagnosis is wrong", "description": "Needed for rediagnose." }
+            }
+          }
+        }
+      },
+      "events": [
+        { "event": "mitigate", "description": "The engineer chose to fix the incident now.", "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"mitigate\"" },
+        { "event": "falseAlarm", "description": "The engineer called the alert a false alarm.", "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"falseAlarm\"", "set": { "status": "\"falseAlarm\"" } },
+        { "event": "wrongDiagnosis", "description": "The engineer found the diagnosis wrong.", "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"rediagnose\" && has(forms.decide.value.reason) && trim(forms.decide.value.reason) != \"\"", "message": "Say why the diagnosis is wrong.", "set": { "feedback": "trim(forms.decide.value.reason)" } },
+        { "event": "escalated", "description": "The engineer declined to decide.", "when": "forms.decide.status == \"declined\"", "set": { "status": "\"cancelled\"" } }
+      ]
+    },
+    {
+      "key": "Rounds",
+      "description": "Allow another diagnosis while rounds are left.",
+      "outcome": "The number of rediagnoses asked is at most maxRediagnoses, or limitNote says none is left.",
+      "inputs": { "variables": [{ "name": "maxRediagnoses" }] },
+      "outputs": { "variables": [{ "name": "limitNote", "required": false }] },
+      "events": [
+        { "event": "rediagnose", "description": "The count of rediagnoses read within the limit.", "when": "state.visit <= params.maxRediagnoses" },
+        { "event": "limit", "description": "The count of rediagnoses read above the limit.", "when": "true", "set": { "limitNote": "\"No rediagnosis is left: choose mitigate or falseAlarm.\"" } }
+      ]
+    }
+  ]
+}

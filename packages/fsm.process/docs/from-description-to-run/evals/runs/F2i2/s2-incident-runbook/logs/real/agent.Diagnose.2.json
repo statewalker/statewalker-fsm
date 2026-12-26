@@ -1,0 +1,94 @@
+{
+  "version": 2,
+  "key": "agent.Diagnose.2",
+  "kind": "agent",
+  "input": {
+    "state": "Diagnose",
+    "visit": 2,
+    "turn": 1
+  },
+  "digest": "sha256:b8061cf9a5fccb97514a5c070e9ce8c78f79588fd35e5422f6cc23a29bbb2f89",
+  "recovery": "fail",
+  "by": {
+    "state": "Diagnose",
+    "visit": 2
+  },
+  "status": "done",
+  "attempts": [
+    {
+      "startedAt": 1798312342468,
+      "endedAt": 1798312350195
+    }
+  ],
+  "outcome": {
+    "call": {
+      "call": 1,
+      "adapter": "claude",
+      "model": "claude-sonnet-5-6",
+      "tier": "normal",
+      "effort": "medium",
+      "prompt": "# Incident › Diagnose\n\nDiagnose the incident from its alert.\n\nExpected outcome: diagnosis.md names the probable cause, the affected services and the severity; severity is SEV1, SEV2 or SEV3, the same as in the file.\n\nEvery path below is relative to the folder of files you are given.\n\n## Where this state sits\n\n- Process Incident — Take a monitoring alert through paging, diagnosis, the engineer's decision, mitigation and the postmortem. Expected outcome: The incident is resolved (the service confirmed back, postmortem.md drafted for SEV1 and SEV2, or postmortemStatus missing), closed as a false alarm, or escalated; status names the cause.\n\n## Inputs\n\n- variable `alert` = \"[CRITICAL] 14:02 UTC checkout-api: 5xx rate 92% for 6 minutes (threshold 5%). payments-api: upstream timeouts from checkout-api. postgres-main: 500/500 connections in use. All customers get an error page at payment. No order has completed since 13:56 UTC.\" — The alert's text, as monitoring raised it.\n- variable `feedback` = \"The connections are held by the nightly job report-builder, started late at 13:55 UTC: name report-builder as the cause. It is a full outage of payment, so SEV1.\" — Why the engineer found the last diagnosis wrong.\n\n## Outputs\n\n- `diagnosis.md` (optional) — The diagnosis: ## Probable cause, ## Affected services, ## Severity.\n- variable `event`, returned in your result's outputs — diagnosed once diagnosis.md is written.\n- variable `severity`, returned in your result's outputs — SEV1, SEV2 or SEV3.\n\nChange no other file: other changes are not kept.\n\n## Instructions\n\nRead the `alert` variable. When `feedback` is given, the engineer found the last diagnosis wrong: read the current `diagnosis.md` first and answer the feedback in the new one.\n\nWrite `diagnosis.md` in Markdown on every round, with these three sections:\n\n- `## Probable cause`: the most probable cause, from what the alert says; mark what you assume as an assumption.\n- `## Affected services`: the services the alert shows affected, one per line.\n- `## Severity`: one of `SEV1`, `SEV2`, `SEV3` (SEV1 the gravest), with a sentence saying why.\n\nYou have only the alert, no access to the systems: say so where the evidence stops.\n\nReturn the variables `severity`, the bare word written in the file (`SEV1`, `SEV2` or `SEV3`), and `event`: `diagnosed`.\n",
+      "events": [
+        {
+          "type": "tool",
+          "name": "read_data",
+          "input": {}
+        },
+        {
+          "type": "tool",
+          "name": "Read",
+          "input": {
+            "file_path": "/tmp/fsm-agent-BoWffm/diagnosis.md"
+          }
+        },
+        {
+          "type": "tool",
+          "name": "Write",
+          "input": {
+            "file_path": "/tmp/fsm-agent-BoWffm/diagnosis.md",
+            "content": "# Diagnosis\n\nThis is based on the alert text and the engineer's feedback. I had no access to logs, metrics, job history or the database.\n\n## Probable cause\n\n**The nightly job `report-builder`, started late at 13:55 UTC, is holding the connections on `postgres-main` (500/500), so checkout cannot complete.**\n\nFrom the engineer (not visible in the alert, and not checked by me):\n- `report-builder` holds the connections.\n- It started late, at 13:55 UTC.\n\nFrom the alert, consistent with this:\n- `postgres-main` has 500 of 500 connections in use.\n- No order has completed since 13:56 UTC, about one minute after the job started.\n- `checkout-api` had a 92% 5xx rate for 6 minutes at 14:02 UTC.\n- `payments-api` reports upstream timeouts involving `checkout-api`.\n\nAssumptions, not confirmed:\n- `checkout-api` returns 5xx because it cannot get a connection from `postgres-main`.\n- The `payments-api` timeouts are a knock-on effect of `checkout-api` failing.\n- Why the job took so many connections, and why it started late, is unknown.\n\nTo confirm, check `pg_stat_activity` on `postgres-main` for connections by client. `report-builder` should account for most of them.\n\n## Affected services\n\n- checkout-api\n- payments-api\n- postgres-main\n\n## Severity\n\nSEV1: it is a full outage of payment, with all customers getting an error page and no order completed since 13:56 UTC.\n"
+          }
+        },
+        {
+          "type": "tool",
+          "name": "submit_outputs",
+          "input": {
+            "event": "diagnosed",
+            "severity": "SEV1"
+          }
+        },
+        {
+          "type": "tool",
+          "name": "StructuredOutput",
+          "input": {
+            "event": "diagnosed",
+            "severity": "SEV1"
+          }
+        }
+      ],
+      "outputs": {
+        "event": "diagnosed",
+        "severity": "SEV1"
+      },
+      "usage": {
+        "inputTokens": 8,
+        "outputTokens": 922,
+        "cacheReadTokens": 26046,
+        "cacheWriteTokens": 4337,
+        "costUsd": 0.0291886,
+        "claude-sonnet-5-6/inputTokens": 8,
+        "claude-sonnet-5-6/outputTokens": 922,
+        "claude-sonnet-5-6/cacheReadTokens": 26046,
+        "claude-sonnet-5-6/cacheWriteTokens": 4337,
+        "claude-sonnet-5-6/costUsd": 0.0291886
+      }
+    },
+    "files": [
+      {
+        "path": "diagnosis.md",
+        "content": "# Diagnosis\n\nThis is based on the alert text and the engineer's feedback. I had no access to logs, metrics, job history or the database.\n\n## Probable cause\n\n**The nightly job `report-builder`, started late at 13:55 UTC, is holding the connections on `postgres-main` (500/500), so checkout cannot complete.**\n\nFrom the engineer (not visible in the alert, and not checked by me):\n- `report-builder` holds the connections.\n- It started late, at 13:55 UTC.\n\nFrom the alert, consistent with this:\n- `postgres-main` has 500 of 500 connections in use.\n- No order has completed since 13:56 UTC, about one minute after the job started.\n- `checkout-api` had a 92% 5xx rate for 6 minutes at 14:02 UTC.\n- `payments-api` reports upstream timeouts involving `checkout-api`.\n\nAssumptions, not confirmed:\n- `checkout-api` returns 5xx because it cannot get a connection from `postgres-main`.\n- The `payments-api` timeouts are a knock-on effect of `checkout-api` failing.\n- Why the job took so many connections, and why it started late, is unknown.\n\nTo confirm, check `pg_stat_activity` on `postgres-main` for connections by client. `report-builder` should account for most of them.\n\n## Affected services\n\n- checkout-api\n- payments-api\n- postgres-main\n\n## Severity\n\nSEV1: it is a full outage of payment, with all customers getting an error page and no order completed since 13:56 UTC.\n"
+      }
+    ]
+  },
+  "applied": true
+}
