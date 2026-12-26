@@ -253,7 +253,7 @@ async function main() {
     if (p.reason) console.log(`paths: not generated (${p.reason})`);
     else {
       const pass = p.made.filter((m) => m.status === "PASS").length;
-      const cov = new Set(p.made.flatMap((m) => m.file.route));
+      const cov = new Set(p.covered ?? p.made.flatMap((m) => m.file.route)); // a branch taken two ways (declined, answered) counts each
       console.log(`paths: ${p.made.length} generated for ${p.root} (${pass} pass, ${p.made.length - pass} fail), ${p.notMade.length} not generated; ends ${p.ends.filter((e) => p.made.some((m) => m.end === e)).length}/${p.ends.length}, decision branches ${p.branches.filter((b) => cov.has(b)).length}/${p.branches.length}${p.standinFiles.length ? `; rows merged into ${p.standinFiles.length} standins.json` : ""}`);
       for (const m of p.made) console.log(`  ${(m.status ?? "WRITTEN").padEnd(4)} paths/${m.name}.json  ${m.what} (${m.end}, ${m.file.route.length} steps, ${m.answers.length} answers)${m.status === "FAIL" ? `: ${m.line}` : ""}`);
       for (const n of p.notMade) console.log(`  not generated ${n.what} (${n.reason})`);

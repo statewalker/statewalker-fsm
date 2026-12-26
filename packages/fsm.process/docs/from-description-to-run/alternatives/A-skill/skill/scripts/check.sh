@@ -86,12 +86,12 @@ if [ "${CHECK_LAYERS:-1}" != 0 ]; then
   # v21: the shared generator (scripts/shared, the shared skill's check.sh --static --paths) writes paths/gen-*.json, one
   # per end, person loop and decision branch it can build; static.mjs adds the smoke path and paths/walk-<end>.json for
   # the ends it leaves out. All are code-generated; none is written by the session.
-  if [ "$agent" = scripted ] && [ "${CHECK_GEN:-1}" != 0 ]; then
+  if [ "$agent" = scripted ] && [ $# -eq 0 ] && [ "${CHECK_GEN:-1}" != 0 ]; then
     for f in "$work"/paths/gen-*.json; do [ -f "$f" ] && grep -q '"generated"' "$f" && rm -f "$f"; done
     FSM_CLI="$src_cli" bash "$here/shared/check.sh" --static --paths "$work" > "$logs/shared-static.txt" 2>&1
-    grep -E "^static:|^  (PASS|FAIL|NOT|not generated)" "$logs/shared-static.txt" | sed 's/^/  shared /' | head -40
+    grep -E "^static:|^(ERROR|error|warn)|^  (PASS|FAIL|NOT|not generated)" "$logs/shared-static.txt" | sed 's/^/  shared /' | head -60   # its error lines too (A2 s7: the one real fault was only there)
   fi
-  FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/static.mjs" "$work" --out "$logs" $([ "$agent" != scripted ] && echo --no-smoke)
+  FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/static.mjs" "$work" --out "$logs" $([ "$agent" != scripted ] || [ $# -gt 0 ] && echo --no-smoke)   # regenerated only by a full scripted check (A2 s4)
 fi
 { echo '```mermaid'; node "$cli" sequence "$work/processes" 2>&1; echo '```'; } > "$logs/sequence.md"
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done

@@ -1,4 +1,4 @@
-# Proving the library (v20: static first, one smoke run)
+# Proving the library (v22: static first, then generated paths)
 
 Transitions are deterministic, so a route need not be run to be known: what must be shown is that every state is reachable by a sequence of events from the start, and that each leaf's table really sends every event its transitions need, the same event from the same input. `check.sh <work>` proves both without a run, then runs one generated path to show the pieces fit. Write no path files by hand.
 
@@ -14,7 +14,7 @@ Transitions are deterministic, so a route need not be run to be known: what must
 8. **Generated paths per end** (v21, all by code, so every end the source names is run, not only proved): the shared generator (`scripts/shared/`, the shared skill's `check.sh --static --paths`) writes `paths/gen-<end>[-<n>].json`, one per reachable end, person loop and decision branch it can build from the form schemas; `static.mjs` then writes `paths/walk-<end>.json` for each domain end of the root that neither the smoke nor a `gen-` path reaches, from the route `proof.md` walked (stand-in rows for agent states). Both are regenerated on every run while they hold `"generated": true`.
 9. **The runs**: every path file except `real-*`, each on a fresh home, then the sequence diagram (`logs/check/sequence.md`).
 
-`check.sh --static <work>` does 1–7 with no build and no run (seconds). Output lines: `validate: ok; build: ok`, `routes: ok (…)`, `cases: ok (…)`, `dataflow: ok`, `proof: …`, `smoke: …`, then `PASS smoke (<end>)`, `FAIL`, `NOT ENDED` or `REFUSED` with the reason.
+The shared checker's whole output is `logs/check/shared-static.txt` (its ERROR lines are also printed). `check.sh --static <work>` does 1–7 with no build and no run (seconds). Output lines: `validate: ok; build: ok`, `routes: ok (…)`, `cases: ok (…)`, `dataflow: ok`, `proof: …`, `smoke: …`, then `PASS smoke (<end>)`, `FAIL`, `NOT ENDED` or `REFUSED` with the reason.
 
 ## When a generated path goes elsewhere
 

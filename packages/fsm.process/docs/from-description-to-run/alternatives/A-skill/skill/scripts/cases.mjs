@@ -212,7 +212,9 @@ function slotsOf(leaf, params, mat) {
   const redundant = [];
   for (const s of slots.values()) {
     if (s.kind !== "formValue") continue;
-    const en = leaf.asks?.[s.keys[0]]?.schema?.properties?.[s.keys[1]]?.enum;
+    const ask = leaf.asks?.[s.keys[0]];
+    // an approval's decision and a choice's choice are enums the engine fixes (A1 s8: an approval tried with "")
+    const en = ask?.schema?.properties?.[s.keys[1]]?.enum ?? (ask?.kind === "approval" && s.keys[1] === "decision" ? ["approve", "reject"] : ask?.kind === "choice" && s.keys[1] === "choice" ? (ask.options ?? []).map((o) => o.value) : undefined);
     if (!en) continue;
     const re = new RegExp(`forms\\.${s.keys[0]}\\.value\\.${s.keys[1]}\\s*==\\s*("(?:[^"\\\\]|\\\\.)*")`, "g"); // == only: a != outside the enum always holds (redundant, below)
     for (const m of text.matchAll(re)) if (!en.includes(litVal(m[1]))) outside.push(`forms.${s.keys[0]}.value.${s.keys[1]} == ${m[1]}, outside its enum (${en.join(", ")})`);
@@ -480,7 +482,7 @@ export function casesOf(work, loaded, routes) {
           if (settled && joinSettled && declined) {
             decline.n++;
             decline.example ??= show(data);
-          } else if (settled && joinSettled && ev === "WAIT") {
+          } else if (settled && joinSettled && ev === "WAIT" && !(leaf.after || leaf.at || leaf.timeout)) { // a timer's state waits for its clock (A1 s8)
             gap.n++;
             gap.example ??= show(data);
           }

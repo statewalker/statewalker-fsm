@@ -5,7 +5,7 @@ A child process is a sibling folder, spawned by a parent table leaf (tables.md, 
 ## Engine rules
 
 - **A child gives its parent only how it ended** (`children[i].end`); results come back through the run's shared data (a child's `write` with `"shared": true`, read by the parent as `shared["<path>"]` or composed by a `write`).
-- **A failed child fails its parent** unless the parent leaf routes `childFailed`. A child of forms and tables only, with no agent, cannot fail. A child ending on `failed` has failed: to end with a result the parent reads, route `failed` to a leaf sending the child's own event. A child ending on `timedOut` or `checkFailed` has not failed: the join's failure rule (`children.exists(c, c.end != "published")`) catches it.
+- **A failed child fails its parent** unless the parent leaf routes `childFailed`. A child of forms and tables only, with no agent, cannot fail. A child ending on `failed` has failed: to end with a result the parent reads, route `failed` to a leaf sending the child's own event. A child ending on `timedOut` or `checkFailed` has not failed: the join's failure rule (`children.all(c, c.status == "done") && children.exists(c, c.end != "published")`: it waits for every child, else the first failure cancels the others mid-work, A2 s5) catches it.
 - `spawns: ["Child"]` lists what a state may start; its running children are cancelled when it exits. A spawn repeating a key starts nothing, so a later visit keys by round (`"key": "\"s-\" + item.id + \"-v\" + string(state.visit)"`) and `skipIf` skips the items already done.
 
 ## Fan-out and join

@@ -1,6 +1,6 @@
 # People: forms, approvals, choices, notices
 
-A person's step is a leaf with an `asks` entry and a table reading `forms.<id>` (tables.md, "Form leaf"; `example/processes/Proposal` `Approve`, an approval sending work back). Forms are per visit; one sent back for editing reopens with `defaults` from the last answer. A form asking to review, approve or act on earlier work shows it in its `message` (`${files["proposal.md"]}`, `${vars.x}`).
+A person's step is a leaf with an `asks` entry and a table reading `forms.<id>` (tables.md, "Form leaf"; `example/processes/Proposal` `Approve`, an approval sending work back). Forms are per visit; one sent back for editing reopens with `defaults` from the last answer (`"defaults": { "item": "has(vars.request) ? dyn(vars.request.item) : dyn(null)" }`: on the first visit the variable is absent). A form asking to review, approve or act on earlier work shows it in its `message` (`${files["proposal.md"]}`, `${vars.x}`).
 
 | kind | answer `value` |
 | --- | --- |

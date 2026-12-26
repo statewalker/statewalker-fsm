@@ -29,6 +29,7 @@ Rows decide only from inputs the real agent also gets (`when` on input variables
 - **Which checks send back** (`rounds`): those whose output a person, an outside system or a later step reads; the others end on `checkFailed` at once (`"rounds": { "max": 1, "onExhausted": "checkFailed" }`), listed in `RESULT.md`.
 - **No person in it**: always bounded (`rounds`, or a counter for a loop through several states, chart.md). `checkFailed` routes to the source's end for that failure, else out to the root (`""` in each composite on the way). Once the source's goal is met, `checkFailed`, `failed` and declines go to the success end, a variable naming the part not done.
 - **An agent reviewer**: its verdict is an output with an enum schema; the writer's rule on the event sending new work to it clears the reviewer's outputs (`"set": { "verdict": "null" }`) so a silent reviewer fails rather than repeats. Rounds the source sets ("two rounds of fixes") count real fix requests only.
+- **Feedback that binds later work too** ("about 200 words a section" said at the outline): a variable every later agent state that it binds reads as an input (or an ancestor's input), named in each prompt.
 - **A person's feedback driving a revision**: a variable the form's rule `set`s, an input of the agent state beside the previous draft, and the send-back rule's `reason`.
 
 ## The real agent (step 5b)
