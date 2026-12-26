@@ -11,6 +11,7 @@ Judge against this rubric:
 - **C4 primitives**: people are `asks`; data decisions are tables; per-item or simultaneous work is spawned children whose results reach the parent; agent work has a prompt, a stand-in and the tools it needs; waits are timers; composites only where states share cells; each agent state's `agent.tier`/`agent.effort` fits its work (small/low extraction and checks, normal/medium writing and judging, big/high design and code across files).
 - **C5 goals and events**: descriptions are imperatives, outcomes checkable facts, each event one fact; each composite's outcome is produced by its children; each owner answer in RESULT.md is honoured by the chart.
 - **C6 rules**: rules read declared inputs; every loop with no person in it is bounded.
+- **Outside systems**: each one an agent reads or writes (a tracker, a repository, a CLI) has a fake in `fixtures/` (`fixtures/bin/<tool>` for a command) that the stand-ins and a real run can use; a rule about the order of work ("most urgent first", "dependencies first") is an order a route or a spawn follows, not a line in a report.
 - **RESULT.md**: the questions and their answers, each ambiguity and the decision taken, each departure, the fakes, `## Sequence`.
 
 `contested`, when given, holds findings of the last round the design session disputes, each with its reason: weigh each, drop it when the reason holds, and repeat it with why when it does not.
