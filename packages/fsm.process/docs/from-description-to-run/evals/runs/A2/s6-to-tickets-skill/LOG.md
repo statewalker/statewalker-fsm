@@ -24,5 +24,32 @@ Times are from `date` calls; `~` marks a time placed between two of them. `S` is
 | 17:54:53 | check 4 (`logs/08-check.txt`), after `_params` and a case for the refusing project | `check.sh W` | proof 8/8; `walk-sourceNotFound` NOT ENDED |
 | ~17:55:20 | check 5 (`logs/09-check.txt`), after reordering cases | same | the same |
 | ~17:55:40 | dry run 2 (`logs/10-check-dry-real.txt`), with the checks on the fake's log | `check.sh W scripted real-issue` | FAIL only on the `fixtures/` checks, as agents.md expects |
-| 17:55:45 | real run (`logs/11-check-claude.txt`), in the background | `check.sh W claude real-issue` | see below |
+| 17:55:45 | real run (`logs/11-check-claude.txt`), in the background | `check.sh W claude real-issue` | PASS (published), done before 17:58:04 |
+| ~17:56:00 | wrote `paths/broken-reference.json`, started this log | Write | |
+| 17:58:04 | read the real run's files and the fake's log | `cat`, `grep` | 4 issues, 3 blocking links, 4 sub-issues, #1 untouched |
+| 17:58:46 | check 6 (`logs/12-check.txt`) | `check.sh W` | `broken-reference` FAIL (my check on an absent file was written wrongly), `walk-sourceNotFound` NOT ENDED |
+| ~17:58:55 | fixed that check to `"!source.md"`; read how `cases.mjs` picks its base values | Edit, `sed -n` | from the first path files and traces by name |
+| 17:59:22 | check 7 (`logs/13-check.txt`) | same | every path PASS, but the generated smoke now ends `partlyPublished` |
+| ~17:59:35 | took `paths/smoke.json` over: local files, one re-ask, one round of changes | Write | |
+| 17:59:59 | check 8 (`logs/14-check.txt`) | same | every path PASS; proof 8/8; one finding, contested |
+| ~18:00:30 | wrote `RESULT.md`, finished this log | Write | |
+| 18:00:39 | mapping lint again (`logs/15-check-mapping.txt`) | `check.sh --mapping W` | `MAPPING.md: ok` |
 
+## Friction
+
+1. FRICTION: my Grep for `roles` covered all of `packages/fsm.process/docs`, which the task forbids, and showed single lines of earlier runs (A1 s1, s2, s3 and one line of A1 s6's `RESULT.md`, on role names) and of `evals/iterations.md` (a remark that earlier s6 runs split the one agent into three roles). I opened none of those files. The chart keeps one agent role because `agents.md` says so; the evaluator should still know I saw the lines. The cause: `chart.md` asks for `roles` on states without showing its shape.
+2. FRICTION: `check.sh` rewrites `processes/<Name>/scripted/standins.json`, adding rows matched on `path` with values such as `"x"` ahead of the session's own. Neither `SKILL.md` nor `testing.md` says so. I found it by accident, left the rows, and noted them in `RESULT.md`.
+3. FRICTION: `chart.md` says a file two states use goes in the nearest common parent's `cells`. With `"required": false` on its readers, `validate --strict` fails with D2 ("only Fetch uses it"), since the engine does not count optional file inputs as reads. I removed `source.md` and `codebase.md` from the root's `cells`.
+4. FRICTION: the generators cannot handle start parameters that `shapes.md` says must have no default. The shared generator varies one parameter at a time, so a check needing two (`tracker`, `readyLabel`) blocks almost every path. The walker fixes all parameters at the first step, so a later decision on `reference` needs its value in a case of `CheckSetup`. I found this in `static.mjs`, not in the docs, and added such cases.
+5. FRICTION: the generated paths depend on the other files in `paths/` and on earlier traces, `real-*` ones included: with no change to the chart, checks 2, 3 and 7 gave different sets, and the smoke moved from `published` to `partlyPublished`, which the generator takes for a success. I took the smoke over.
+6. FRICTION: `testing.md` says to take a failing generated path over by editing it. For `gen-*` the shared generator removes every such file first, and for `walk-<end>` `static.mjs` writes the file again (both from reading the code). I used a path of another name and steered the walk through cases.
+7. FRICTION: `testing.md` puts an agent's outputs under `"outputs"` in `cases.json`; the shared layer ignores that key and reports `CASE FAILS`. Contested.
+8. FRICTION: the task says skill v20, `SKILL.md` says v21, and `testing.md`'s title says v20. I followed the files as they are.
+9. FRICTION: `check.sh` cannot run twice at once on a work folder (one build folder, one stand-ins file), and does not say so. I ran the checks one after the other.
+10. FRICTION: the skill has no word on files a source wants in the user's project: `agents.md` calls them "outputs at the same relative paths", but per-item files written by children can only go to the run's shared data. Recorded as a departure.
+
+## Totals
+
+- validate attempts: 2 (`logs/01`, `logs/02`), besides the one inside each check.
+- check.sh attempts: 13: 2 `--mapping`, 8 full, 2 scripted runs of the real path, 1 real run.
+- wall time: 17:45:42 to 18:00:39, about 15 minutes.
