@@ -1,0 +1,68 @@
+{
+  "scenario": "s4-code-review-skill",
+  "iteration": "B1",
+  "alternative": "B-hybrid",
+  "scores": { "C1": 3, "C2": 0, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 20,
+  "C9": "pass",
+  "C9note": "Run with a frozen copy of the scripts whose trace.mjs:282 had \"started\" added to the live job statuses (the known issue); evaluator-written paths/real-discount.json (the route the session's RESULT.md 'Next step' names) ended reported in about 40 s with 5 real agent calls (Pin on claude-haiku-5-5, the rest on claude-sonnet-5-6), two children, no send-back.",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "routes.mjs names a leaf inside a composite as 'SpecSource/FindSpec' (its covering routes and 'unproved' lines), but trace.mjs reads a route item 'X/Y' as instance X, state Y, so any path that takes a route straight from the layers fails on its own check: the library's only path, paths/smoke.json, FAILs with 'SpecSource/FindSpec: no state of that name in the library;route SpecSource/FindSpec:found: not found' although the run ended reported on exactly that route (logs/check/smoke.txt).",
+      "fix": "In .claude/skills/fsm-process-from-description/scripts/trace.mjs (the name check near line 135 and the route walk near line 149), treat a prefix that is a composite of the process (not root/root.N) as part of the state path and match its last segment; or make routes.mjs print leaf keys. One spelling for a state in every script, and a test in scripts/test with a composite on the route."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "trace.mjs:282 counts only pending/blocked/running agent jobs as live, but the engine writes status \"started\" for a running agent job, so a real-agent run is cut as 'NOT ENDED … waits on nothing' seconds in. C9 passed here only with the evaluator's one-word patch.",
+      "fix": "Add \"started\" to the live statuses in scripts/trace.mjs:282 (better: treat every job status other than done/failed/cancelled as live) and add a real-agent-shaped job file to scripts/test."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "reference/tables.md:26 writes \"spawn … (and `spawns`)\" and reference/children.md:22 advises 'one child process per kind (spawns: [\"Legal\", \"Budget\"])', but a table's spawn takes one process. FRICTION: \"`reference/tables.md` writes \"`spawn` … (and `spawns`)\" as if a leaf could start two kinds of children, and `reference/children.md` advises one process per kind; a table's `spawn` takes one process. Used one child process routed by a parameter.\"",
+      "fix": "In reference/tables.md:26 say that `spawns` only declares the processes a leaf may start and a table's `spawn` starts one process; in reference/children.md:22 give both ways for 'different steps at once': one child process routed by a parameter (forEach over the kinds) from a table, or two processes only from code (as in examples/processes/Trip)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "cases.mjs evaluates a stand-in row with the parameters and the row alone, so a `set` reading a variable an earlier state wrote reports SET FAILS, and parameters given in `_params` are never absent in the first leaf's cases (NO CASE for the absent branch). FRICTION: \"`cases.mjs` plays a stand-in row with the parameters and the row alone, so a `set` reading a variable an earlier state wrote reports `SET FAILS`. Gave `point` under `_params` in `cases.json`.\" and \"parameters given in `_params` are never absent in the first leaf's cases, so its \"absent\" branch reports `NO CASE`.\"",
+      "fix": "In scripts/cases.mjs, seed each leaf's cases with the variables the covering routes' earlier states write (routes.mjs knows them), and still generate the absent case for an optional parameter that `_params` gives; until then, say the `_params` workaround in reference/testing.md."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The scope analysis (D2) counts neither a file read only in a spawn's `parameters` nor an input file marked required:false, so it called spec.md (FindSpec → Reviews) unshared. FRICTION: \"the scope analysis counts neither a file read only in a `spawn`'s `parameters` nor an input file marked `\"required\": false`, so D2 called a file crossing two states unshared.\"",
+      "fix": "In the validator's scope analysis, count reads in spawn.parameters and spawn.forEach and inputs declared required:false as reads."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "A spawned child's agent is shown its spawning state's inputs: the Standards child's prompt ('Where this state sits') lists `specSource` = \"commits: #12\" and `spec.md` (the parent's file), though the source wants the two axes in separate contexts ('so they don't pollute each other's context').",
+      "fix": "Show a child's agents only the spawning state's description and outcome plus the parameters it received, not every input of the spawning leaf (or let the leaf mark inputs as forEach-only)."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md does not say how to treat 'The issue tracker should have been provided to you. If not, tell the user to run /setup-matt-pocock-skills.' The session made it a stopping end (`unconfigured`), a defensible reading recorded in RESULT.md, but another reading (warn and go on without issue lookup) is as plausible.",
+      "fix": "State in expectations.md whether a missing tracker is an end, a notice with the review going on, or either."
+    }
+  ],
+  "expertAnswers": "none: 0 question rounds (logs/shell/metrics.json questionRounds 0; no r<n>-form.md)",
+  "hybridChanges": [
+    {
+      "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/bin/smoke.mjs",
+      "change": "Line 193 strips only the root ('route.map((p) => p.slice(root.length + 1))'), leaving 'SpecSource/FindSpec:found', which check.sh reads as an instance id: the smoke path fails on any library with a composite. Keep only the leaf key (p.split('/').at(-1) before the ':'), and add 'children' counts and a check that the root's main output file exists, so the smoke path pins its outcome."
+    },
+    {
+      "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/bin/smoke.mjs (and processes/Hybrid/prompts/Design.md step 2)",
+      "change": "Generate one path per non-failure end of the root (each end's first covering route), not one smoke path, or let the design session keep the scripted paths it already ran: this session ran six paths covering every expected end, all PASS, then deleted them because Design.md says 'Write no paths/*.json'; C2 scored 0 for that alone."
+    },
+    {
+      "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/processes/Hybrid/prompts/Check.md (and Verify.md)",
+      "change": "Run the smoke path once with --agent claude when the library has agent states (here 5 agent calls took about 40 s; RESULT.md says 'the real agent (step 5b): not run'), and make a smoke FAIL whose mismatches are only 'no state of that name' a refusal of the shell's own generator, reported as such, rather than advice the Verify agent waves through."
+    }
+  ]
+}
