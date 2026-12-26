@@ -9,7 +9,13 @@ import {
   type RequestAddressee,
   startParameters,
 } from "../definitions/index.ts";
-import type { AgentBinding, AgentStates, SpawnOrigin } from "./agent-states.ts";
+import {
+  type AgentBinding,
+  type AgentStates,
+  SPAWN_INPUT_MAX_CHARS,
+  type SpawnInputs,
+  type SpawnOrigin,
+} from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import { ChildrenSummaries, type ChildStatus } from "./children-summary.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
@@ -266,6 +272,8 @@ export type InstanceSnapshot = InstanceState & {
   parent?: { instance: string; state: string; visit: number };
   /** A child instance's item. */
   item?: unknown;
+  /** A child's snapshot of its spawning state's declared inputs (its agents' context). */
+  spawnInputs?: SpawnInputs;
 };
 
 export type ResumeOptions = {
@@ -487,6 +495,8 @@ type Member = {
   instance: Instance;
   parent?: ParentRef;
   item?: unknown;
+  /** The spawning state's declared inputs at spawn time (the child's agents' context). */
+  spawnInputs?: SpawnInputs;
   /** `waiting`: spawned, waiting its turn; `running`: entered its states; `ended`. */
   status: "waiting" | "running" | "ended";
   /** How it ended. */
@@ -841,6 +851,7 @@ export function createEngine(options: EngineOptions): Engine {
       variables: Record<string, unknown>,
       parent?: ParentRef,
       item?: unknown,
+      spawnInputs?: SpawnInputs,
     ): Member => {
       const process = closure.get(hash) as LoadedProcess;
       let settleChild: (end: ChildEnd) => void = () => {};
@@ -850,6 +861,7 @@ export function createEngine(options: EngineOptions): Engine {
         process,
         ...(parent ? { parent } : {}),
         ...(item !== undefined ? { item } : {}),
+        ...(spawnInputs ? { spawnInputs } : {}),
         status: "waiting",
         finished: new Promise<ChildEnd>((resolve) => {
           settleChild = resolve;
@@ -896,6 +908,53 @@ export function createEngine(options: EngineOptions): Engine {
         path,
         ...(config.description ? { description: config.description } : {}),
         ...(config.outcome ? { outcome: config.outcome } : {}),
+        ...(member.spawnInputs ? { inputs: structuredClone(member.spawnInputs) } : {}),
+      };
+    };
+
+    /**
+     * The inputs `parent`'s state `state` and its ancestors declare (outermost first, each name or
+     * path once), with the variables' values now: what a child spawned there keeps. Names in
+     * `skip` (the child's parameters) are left out; undefined when nothing is left.
+     */
+    const spawnInputsOf = (
+      parent: Member,
+      state: string,
+      skip: Set<string>,
+    ): SpawnInputs | undefined => {
+      const { chart } = parent.process.bundle;
+      const path = statePathOf(chart, state) ?? [chart.key, state];
+      const names = new Set<string>();
+      const paths = new Set<string>();
+      const declared: Array<{ name: string; description?: string }> = [];
+      const files: NonNullable<SpawnInputs["files"]> = [];
+      for (const level of stateChainOf(chart, path) as ProcessState[]) {
+        for (const v of level.inputs?.variables ?? []) {
+          if (names.has(v.name) || skip.has(v.name)) continue;
+          names.add(v.name);
+          declared.push({ name: v.name, ...(v.description ? { description: v.description } : {}) });
+        }
+        for (const f of level.inputs?.files ?? []) {
+          if (paths.has(f.path)) continue;
+          paths.add(f.path);
+          files.push({ path: f.path, ...(f.description ? { description: f.description } : {}) });
+        }
+      }
+      const values = parent.instance.variableValues(declared.map((v) => v.name));
+      const variables = declared.map(({ name, description }) => {
+        const full = JSON.stringify(values[name] ?? null) ?? "null";
+        const cut = full.length > SPAWN_INPUT_MAX_CHARS;
+        return {
+          name,
+          json: cut ? full.slice(0, SPAWN_INPUT_MAX_CHARS) : full,
+          ...(cut ? { cut: full.length } : {}),
+          ...(description ? { description } : {}),
+        };
+      });
+      if (!variables.length && !files.length) return undefined;
+      return {
+        ...(variables.length ? { variables } : {}),
+        ...(files.length ? { files } : {}),
       };
     };
 
@@ -1241,7 +1300,10 @@ export function createEngine(options: EngineOptions): Engine {
         ...parameters,
         ...(childItem !== undefined ? { item: childItem } : {}),
       });
-      createMember(id, hash, variables, parentRef, childItem);
+      // The spawning state's declared inputs, now: its agents' read-only context (not its data).
+      // Its own parameters (and item) win over the parent's values of the same name.
+      const spawnInputs = spawnInputsOf(parent, ref.state, new Set(Object.keys(variables)));
+      createMember(id, hash, variables, parentRef, childItem, spawnInputs);
       group.members.push(id);
       await bus.emit("instance.started", {
         run,
@@ -1252,6 +1314,7 @@ export function createEngine(options: EngineOptions): Engine {
         actor: options.owner,
         parent: parentRef,
         ...(childItem !== undefined ? { item: structuredClone(childItem) } : {}),
+        ...(spawnInputs ? { spawnInputs: structuredClone(spawnInputs) } : {}),
       });
       // Its spawning visit ended meanwhile: it never starts.
       if (!group.open) return;
@@ -1386,6 +1449,7 @@ export function createEngine(options: EngineOptions): Engine {
         ...m.instance.state(),
         ...(m.parent ? { parent: m.parent } : {}),
         ...(m.item !== undefined ? { item: structuredClone(m.item) } : {}),
+        ...(m.spawnInputs ? { spawnInputs: structuredClone(m.spawnInputs) } : {}),
       };
     /** The run's instances in spawn order (the root first), whatever order they loaded in. */
     const snapshot = (): InstanceSnapshot[] =>
@@ -1881,7 +1945,14 @@ export function createEngine(options: EngineOptions): Engine {
         const member =
           s.instance === ROOT_INSTANCE
             ? root
-            : createMember(s.instance, s.hash, structuredClone(s.variables), s.parent, s.item);
+            : createMember(
+                s.instance,
+                s.hash,
+                structuredClone(s.variables),
+                s.parent,
+                s.item,
+                s.spawnInputs && structuredClone(s.spawnInputs),
+              );
         if (s.parent) {
           const number = Number(s.instance.slice(s.parent.instance.length + 1));
           childCounts.set(

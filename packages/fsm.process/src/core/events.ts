@@ -1,6 +1,6 @@
 // The events of the engine's bus. Each is emitted, and awaited, as it happens: a listener (the
 // history writer) has handled it before the run moves on.
-import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
+import type { AgentBinding, AgentCallRecord, SpawnInputs } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
 import type { CleanupRecord, TransitionRecord } from "./exit-records.ts";
 import type { FormChangeKind } from "./forms.ts";
@@ -24,6 +24,8 @@ export type EngineEvents = {
     parent?: { instance: string; state: string; visit: number };
     /** A child's item. */
     item?: unknown;
+    /** A child's: its spawning state's declared inputs at spawn time (its agents' context). */
+    spawnInputs?: SpawnInputs;
     /** The root's: the pinned closure, the definition hashes of every process the run can reach. */
     pinned?: string[];
     /** The root's, in a continuation: the run it continues. */

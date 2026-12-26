@@ -90,7 +90,26 @@ export type SpawnOrigin = {
   path: string[];
   description?: string;
   outcome?: string;
+  /**
+   * The inputs the spawning state and its ancestors declare in the parent, as the parent's agent at
+   * that state sees them: a snapshot of their values taken at spawn time (read-only context).
+   */
+  inputs?: SpawnInputs;
 };
+
+/**
+ * The spawning state's declared inputs (its own and its ancestors', outermost first) as a child
+ * keeps them: each variable's value at spawn time as JSON text (cut past
+ * {@link SPAWN_INPUT_MAX_CHARS}: `cut` is the full length), and each file by path only (the child
+ * runs in its own data folder). Names the child receives as parameters are left out.
+ */
+export type SpawnInputs = {
+  variables?: Array<{ name: string; json: string; cut?: number; description?: string }>;
+  files?: Array<{ path: string; description?: string }>;
+};
+
+/** The longest JSON text of a spawning state's input value a child keeps. */
+export const SPAWN_INPUT_MAX_CHARS = 2000;
 
 export type AgentVisit = {
   run: string;

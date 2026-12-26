@@ -1791,6 +1791,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       variables: structuredClone(entry.variables),
       ...(entry.parent ? { parent: entry.parent } : {}),
       ...(entry.item !== undefined ? { item: structuredClone(entry.item) } : {}),
+      ...(entry.spawnInputs ? { spawnInputs: structuredClone(entry.spawnInputs) } : {}),
       stamp: entry.stamp,
     };
   }

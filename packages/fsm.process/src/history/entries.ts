@@ -10,6 +10,7 @@ import type {
   InputRequest,
   InstanceSnapshot,
   OutputsBaseline,
+  SpawnInputs,
   TransitionRecord,
   TriggerRecord,
 } from "../core/index.ts";
@@ -38,6 +39,8 @@ export type StartEntry = Base & {
   parent?: { instance: string; state: string; visit: number };
   /** A child instance's item. */
   item?: unknown;
+  /** A child's: its spawning state's declared inputs at spawn time (its agents' context). */
+  spawnInputs?: SpawnInputs;
 };
 
 /** A committed event: the active path before and after it. */

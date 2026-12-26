@@ -623,6 +623,15 @@ export class Instance {
     for (const visit of visits) void this.runVisit(visit);
   }
 
+  /** Copies of the values of the variables `names` now (absent ones left out). */
+  variableValues(names: string[]): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const name of names) {
+      if (name in this.options.variables) out[name] = structuredClone(this.options.variables[name]);
+    }
+    return out;
+  }
+
   /** The instance as a snapshot holds it. */
   state(): InstanceState {
     const stateData = this.data.list();

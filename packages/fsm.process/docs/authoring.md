@@ -286,8 +286,17 @@ composite above the state, outermost first, with its description and outcome. Th
 composite (or the root) declares are inherited: the prompt shows their values and whether their
 files are there, under that composite's line, unless the state declares them itself (then they
 are in its own Inputs). A spawned child's prompt starts with where it comes from: the parent's
-process and the state that spawned it, each with its description and outcome. So a parent's data
-and purpose reach every agent call inside it, with no `context` parameter passed by hand.
+process and the state that spawned it, each with its description and outcome. Under the "Started
+by" line come the inputs the spawning state and its ancestors declare in the parent, the same set
+the parent's own agent at that state sees, with their values as they were when the child was
+spawned (kept with the child, so a restart shows the same values): `  - variable \`subject\` =
+"tides" — What the report is about.`. A name the child receives as a parameter, or that its own
+state or an ancestor there declares, is left out (its own value wins); a value whose JSON passes
+2,000 characters is cut, with a note; the parent's declared files are named, marked as the
+parent's, but not given (the child runs in its own data folder). This is read-only context, not
+data: the child's triggers and tables still see only its parameters, so pass by parameter what
+the child must act on. So a parent's data and purpose reach every agent call inside it, with no
+`context` parameter passed by hand.
 Ancestors that say nothing are left out; a call's `inputs` (what a scripted stand-in reads) stay
 the state's own.
 
