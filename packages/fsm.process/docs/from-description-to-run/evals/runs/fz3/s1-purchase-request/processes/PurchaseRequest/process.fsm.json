@@ -1,0 +1,407 @@
+{
+  "key": "PurchaseRequest",
+  "roles": ["requester", "manager", "finance team"],
+  "description": "Take a request to buy something for work through its approvals to an order.",
+  "outcome": "ordered: orderNumber holds the number of the order placed for the approved request; or rejected: rejectedBy names the role that rejected the request or declined its form.",
+  "transitions": [
+    ["", "*", "FillRequest"],
+    ["FillRequest", "submitted", "ManagerReview"],
+    ["FillRequest", "incomplete", "FillRequest"],
+    ["FillRequest", "declined", "Rejected"],
+    ["ManagerReview", "approved", "CheckAmount"],
+    ["ManagerReview", "rejected", "Rejected"],
+    ["ManagerReview", "sendBack", "AnswerQuestion"],
+    ["ManagerReview", "questionMissing", "ManagerReview"],
+    ["ManagerReview", "declined", "Rejected"],
+    ["AnswerQuestion", "resubmitted", "ManagerReview"],
+    ["AnswerQuestion", "incomplete", "AnswerQuestion"],
+    ["AnswerQuestion", "declined", "Rejected"],
+    ["CheckAmount", "financeRequired", "FinanceReview"],
+    ["CheckAmount", "financeNotRequired", "Order"],
+    ["FinanceReview", "approved", "Order"],
+    ["FinanceReview", "rejected", "Rejected"],
+    ["FinanceReview", "declined", "Rejected"],
+    ["Order", "ordered", ""],
+    ["Order", "numberMissing", "Order"],
+    ["Order", "declined", "Rejected"],
+    ["Rejected", "rejected", ""]
+  ],
+  "states": [
+    {
+      "key": "FillRequest",
+      "roles": ["requester"],
+      "description": "Ask the requester to fill in what to buy, why, and how much it costs in euros.",
+      "outcome": "request states what to buy, why, and the amount in euros.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          }
+        ]
+      },
+      "events": {
+        "submitted": "The requester submitted the request.",
+        "incomplete": "The check found a blank field in the request.",
+        "declined": "The requester declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "request",
+            "required": false,
+            "description": "What to buy (item), why (reason) and the cost in euros (amountEur)."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          },
+          {
+            "name": "rejectedBy",
+            "required": false,
+            "description": "The role that rejected the request or declined its form: requester, manager or finance team."
+          }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "addressee": {
+            "roles": ["requester"]
+          },
+          "message": "What do you want to buy, why, and how much does it cost in euros?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "title": "What to buy",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "title": "Why it is needed",
+                "minLength": 1
+              },
+              "amountEur": {
+                "type": "number",
+                "title": "Cost in euros",
+                "minimum": 0
+              }
+            },
+            "required": ["item", "reason", "amountEur"]
+          }
+        }
+      }
+    },
+    {
+      "key": "ManagerReview",
+      "roles": ["manager"],
+      "description": "Ask the manager to review the submitted request: approve it, reject it, or send it back with a question.",
+      "outcome": "managerDecision is approve, reject or sendBack; when it is sendBack, managerQuestion holds the manager's question.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What to buy (item), why (reason) and the cost in euros (amountEur)."
+          },
+          {
+            "name": "managerQuestion",
+            "required": false,
+            "description": "The question the edited request answers, on a later review."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          }
+        ]
+      },
+      "events": {
+        "approved": "The manager approved the request.",
+        "rejected": "The manager rejected the request.",
+        "sendBack": "The manager sent the request back with a question.",
+        "questionMissing": "The check found no question in the manager's send-back.",
+        "declined": "The manager declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "managerDecision",
+            "required": false,
+            "description": "approve, reject or sendBack."
+          },
+          {
+            "name": "managerQuestion",
+            "required": false,
+            "description": "The manager's question to the requester."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          },
+          {
+            "name": "rejectedBy",
+            "required": false,
+            "description": "The role that rejected the request or declined its form: requester, manager or finance team."
+          }
+        ]
+      },
+      "asks": {
+        "review": {
+          "kind": "questions",
+          "addressee": {
+            "roles": ["manager"]
+          },
+          "message": "Approve this purchase request, reject it, or send it back with a question.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "title": "Decision",
+                "enum": ["approve", "reject", "sendBack"]
+              },
+              "question": {
+                "type": "string",
+                "title": "Question to the requester (needed to send the request back)"
+              }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    },
+    {
+      "key": "AnswerQuestion",
+      "roles": ["requester"],
+      "description": "Ask the requester to answer the manager's question by editing the request.",
+      "outcome": "request holds the requester's edit made in answer to managerQuestion; it still states what to buy, why, and the amount in euros.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What to buy (item), why (reason) and the cost in euros (amountEur)."
+          },
+          {
+            "name": "managerQuestion",
+            "description": "The question to answer."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          }
+        ]
+      },
+      "events": {
+        "resubmitted": "The requester resubmitted the edited request.",
+        "incomplete": "The check found a blank field in the edited request.",
+        "declined": "The requester declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "request",
+            "required": false,
+            "description": "What to buy (item), why (reason) and the cost in euros (amountEur)."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          },
+          {
+            "name": "rejectedBy",
+            "required": false,
+            "description": "The role that rejected the request or declined its form: requester, manager or finance team."
+          }
+        ]
+      },
+      "asks": {
+        "edit": {
+          "kind": "questions",
+          "addressee": {
+            "roles": ["requester"]
+          },
+          "message": "Your manager sent the request back with a question. Edit the request to answer it.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "title": "What to buy",
+                "minLength": 1
+              },
+              "reason": {
+                "type": "string",
+                "title": "Why it is needed",
+                "minLength": 1
+              },
+              "amountEur": {
+                "type": "number",
+                "title": "Cost in euros",
+                "minimum": 0
+              }
+            },
+            "required": ["item", "reason", "amountEur"]
+          }
+        }
+      }
+    },
+    {
+      "key": "CheckAmount",
+      "description": "Route the request the manager approved on its amount against financeThresholdEur.",
+      "outcome": "The request's amount is known to be above financeThresholdEur, which needs the finance team's approval, or not above it, which does not.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What to buy (item), why (reason) and the cost in euros (amountEur)."
+          },
+          {
+            "name": "financeThresholdEur",
+            "description": "The amount in euros above which the finance team must also approve."
+          }
+        ]
+      },
+      "events": {
+        "financeRequired": "The decision read the amount above financeThresholdEur.",
+        "financeNotRequired": "The decision read the amount not above financeThresholdEur."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false,
+            "description": "The branch taken: finance or order."
+          }
+        ]
+      }
+    },
+    {
+      "key": "FinanceReview",
+      "roles": ["finance team"],
+      "description": "Ask the finance team to approve or reject the request the manager approved, its amount being above financeThresholdEur; it cannot be sent back.",
+      "outcome": "financeDecision is approve or reject.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What to buy (item), why (reason) and the cost in euros (amountEur)."
+          }
+        ]
+      },
+      "events": {
+        "approved": "The finance team approved the request.",
+        "rejected": "The finance team rejected the request.",
+        "declined": "The finance team declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "financeDecision",
+            "required": false,
+            "description": "approve or reject."
+          },
+          {
+            "name": "rejectedBy",
+            "required": false,
+            "description": "The role that rejected the request or declined its form: requester, manager or finance team."
+          }
+        ]
+      },
+      "asks": {
+        "finance": {
+          "kind": "approval",
+          "addressee": {
+            "roles": ["finance team"]
+          },
+          "message": "The manager approved this purchase request. Approve it for finance?"
+        }
+      }
+    },
+    {
+      "key": "Order",
+      "roles": ["requester"],
+      "description": "Ask the requester to order what the approved request names and record the order number.",
+      "outcome": "orderNumber holds the number of the order placed for the request, which has every approval its amount needs.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What to buy (item), why (reason) and the cost in euros (amountEur)."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          }
+        ]
+      },
+      "events": {
+        "ordered": "The requester recorded the order number.",
+        "numberMissing": "The check found the order number blank.",
+        "declined": "The requester declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "orderNumber",
+            "required": false,
+            "description": "The number of the order placed."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "What the last answer lacked, shown when the form opens again; empty once it is usable."
+          },
+          {
+            "name": "rejectedBy",
+            "required": false,
+            "description": "The role that rejected the request or declined its form: requester, manager or finance team."
+          }
+        ]
+      },
+      "asks": {
+        "order": {
+          "kind": "questions",
+          "addressee": {
+            "roles": ["requester"]
+          },
+          "message": "The request is approved. Place the order and record its number.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "orderNumber": {
+                "type": "string",
+                "title": "Order number",
+                "minLength": 1
+              }
+            },
+            "required": ["orderNumber"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Rejected",
+      "description": "Close the request as rejected.",
+      "outcome": "rejectedBy names the role that rejected the request or declined its form.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "rejectedBy",
+            "description": "The role that rejected the request or declined its form."
+          }
+        ]
+      },
+      "events": {
+        "rejected": "The check found the role that ended the request in rejectedBy."
+      }
+    }
+  ]
+}

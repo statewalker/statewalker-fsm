@@ -1,0 +1,100 @@
+{
+  "states": [
+    {
+      "id": "FillRequest",
+      "process": "purchase approval and ordering",
+      "from": ["I3"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Fill in what to buy, why, and how much it costs in euros.",
+      "holds": { "label": "started", "facts": ["the request does not yet state what to buy, why and its cost"] },
+      "outcome": "the request states what to buy, why, and the amount in euros.",
+      "next": [
+        { "when": "submitted", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "ManagerReview",
+      "process": "purchase approval and ordering",
+      "from": ["I6", "I7"],
+      "kind": "person",
+      "role": "manager",
+      "description": "Review the request: approve it, reject it, or send it back with a question.",
+      "holds": { "label": "submitted", "facts": ["the request states what to buy, why, and the amount in euros"] },
+      "outcome": "the manager's verdict is approve, reject or sendBack; when it is sendBack, the manager's question is recorded.",
+      "next": [
+        { "when": "approved", "to": "CheckAmount" },
+        { "when": "sent back", "to": "AnswerQuestion" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "AnswerQuestion",
+      "process": "purchase approval and ordering",
+      "from": ["I9"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Answer the manager's question by editing the request.",
+      "holds": { "label": "sentBack", "facts": ["the manager's verdict is sendBack", "the manager's question is recorded"] },
+      "outcome": "the request is edited to answer the manager's question and still states what to buy, why, and the amount in euros.",
+      "next": [
+        { "when": "resubmitted", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "CheckAmount",
+      "process": "purchase approval and ordering",
+      "from": ["I11"],
+      "kind": "decision",
+      "description": "Route the request on its amount.",
+      "holds": { "label": "managerApproved", "facts": ["the manager's verdict is approve"] },
+      "outcome": "amount is compared with 1000 euros: above 1000 needs the finance team's approval, 1000 or less does not.",
+      "reads": ["amount"],
+      "next": [
+        { "when": "amount is above 1000", "to": "FinanceReview" },
+        { "when": "amount is 1000 or less", "to": "Order" }
+      ]
+    },
+    {
+      "id": "FinanceReview",
+      "process": "purchase approval and ordering",
+      "from": ["I14"],
+      "kind": "person",
+      "role": "finance team",
+      "description": "Approve or reject the request; do not send it back.",
+      "holds": { "label": "awaitingFinance", "facts": ["the manager's verdict is approve", "amount is above 1000"] },
+      "outcome": "the finance team's verdict is approve or reject.",
+      "next": [
+        { "when": "approved", "to": "Order" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "Order",
+      "process": "purchase approval and ordering",
+      "from": ["I16", "I18"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Order the approved request and record the order number.",
+      "holds": { "label": "approved", "facts": ["the manager's verdict is approve", "when amount is above 1000, the finance team's verdict is approve"] },
+      "outcome": "the order number is recorded on the request.",
+      "next": [
+        { "when": "ordered", "to": "ordered" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    }
+  ],
+  "ends": [
+    { "name": "ordered", "from": ["I21"], "requires": "the order number is recorded on the request" },
+    { "name": "rejected", "from": ["I22"], "requires": "the request names the role that rejected or declined it" }
+  ],
+  "loops": [
+    { "from": "ManagerReview", "back": "AnswerQuestion", "bound": null, "item": "I10" }
+  ],
+  "conflicts": [],
+  "questions": []
+}
