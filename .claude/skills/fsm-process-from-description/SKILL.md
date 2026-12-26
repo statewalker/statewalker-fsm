@@ -12,6 +12,8 @@ Work folder (default `./fsm-work`): `MAPPING.md` (source → chart, kept current
 ```sh
 FSM="node <repo>/packages/fsm.process/scripts/cli.mjs"
 $FSM validate <work>/processes
+<skill>/scripts/check.sh --static <work>             # the default verification, no run: validate --strict, reachability
+                                                     # with witnesses, triggers, data flow (--witness, --smoke: one generated path)
 <skill>/scripts/check.sh <work>                      # validate, build, the layers (routes, rules), every path
 <skill>/scripts/check.sh --routes|--cases|--paths-needed <work>   # one layer alone
 <skill>/scripts/check.sh <work> claude real-<path>   # one path with the real agent
@@ -52,7 +54,7 @@ Each passes `validate` and fails the run.
 2. **Draw the chart.** Every state has an imperative `description` and an `outcome`: a fact a trigger can check in a file or variable, holding every fact the source asks of what the state makes (those only later steps use too), never "X is known" or how the work went; a decision's names the value and threshold it reads. Outside resources are parameters; outside actions are agent work or outputs. Done when `$FSM validate` reports only P1 and A3.
 3. **Check the goals.** `Goals` in `MAPPING.md`: a bullet per fact of the root's and each composite's outcome, naming the child producing it and, for the root, each end it holds at, backticked (`` `expired` ``, engine ends too), and per action the source assigns ("findings become new issues"), naming state and role. Re-read every outcome and event: each outcome true on every route in (a fact some routes skip says "when …"); each event's one sender in the `Cast`: its **initiator** (in a review only the reviewer sends `approved`), or `(check)`, `(decision)`, `(handler)`, `(join)`, `(clock)` (`` `done` (`Close`) ``: in that state only). Rows name a path's check as ``path `<name>` `<check>` `` (``paths `a`, `b` ``; a `files` check then its file names), checked once `paths/` holds path files. Done when every fact has a child, every child serves a fact, `check.sh --mapping <work>` prints `MAPPING.md: ok`, each row saying a prompt carries a sentence holds against that prompt, and the re-read changes nothing.
 4. **Write the code.** Done when `$FSM validate` prints `valid:` with no warnings, and each fact of an agent state's outcome is asked by its prompt, produced by its stand-in and checked by its trigger.
-5. **Run every path** (testing.md). Done when `check.sh <work>` prints `routes: ok` and `cases: ok`, then PASS for every path, no `AMBIGUOUS` and no lint line.
+5. **Verify statically** (testing.md). Done when `check.sh --static <work>` prints `static: ok` and every warning it prints is fixed or explained in `RESULT.md`. End-to-end paths are optional: at most one smoke run is generated (`check.sh --static --smoke <work>`, no agent writes it); write a path only for what the static check cannot prove (testing.md, "Paths to write"), then `check.sh <work>` prints PASS for each, no `AMBIGUOUS` and no lint line.
    - **5b. Real agent** (agents.md, end; none: "none: no agent states" in `RESULT.md`). Done when its dry run is done, then that path ends as expected and its files meet the outcomes, or `RESULT.md` says where and why it went another way.
 6. **Report** in `RESULT.md`: `logs/check/summary.txt`, `logs/check/summary-claude-<path>.txt`, the number of validate runs (step 2's counts as one) and of check runs, each outside resource and its fake, each ambiguity and your decision.
 

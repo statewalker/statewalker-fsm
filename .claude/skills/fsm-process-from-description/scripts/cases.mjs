@@ -23,7 +23,10 @@ import { fileURLToPath } from "node:url";
 import { findingLine, loadLibrary, routesOf } from "./routes.mjs";
 
 const CAP = Number(process.env.CASE_CAP ?? 3000);
-const IMPURE = [/\bnow\b/, /timestamp\(/, /state\.enteredAt/, /random/i, /\bget(Seconds|Hours|Date|FullYear)\b/];
+const IMPURE = [/(?<![.\w])now\b/, /timestamp\(/, /state\.enteredAt/, /random/i, /\bget(Seconds|Hours|Date|FullYear)\b/];
+// v1.1 (fz8/s3: "apply-now" read as the clock): string literals are dropped before the IMPURE test, so a name only
+// counts where the expression reads it.
+const withoutLiterals = (e) => String(e ?? "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
 const ENGINE = new Set(["failed", "timedOut", "childFailed"]); // events the engine sends itself (a failed child: childFailed)
 const ABSENT = Symbol("absent");
 const LIT = String.raw`("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)`;
@@ -388,7 +391,7 @@ export function casesOf(work, loaded, routes) {
       if (!table) continue;
       totals.leaves++;
       const exprs = leaf.table.flatMap((x) => [x.when, ...Object.values(x.set ?? {}), x.reason ?? ""]);
-      for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(e)))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
+      for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(withoutLiterals(e))))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
       const outEvents = (parent?.transitions ?? []).filter((t) => t[0] === leaf.key && !ENGINE.has(t[1])).map((t) => t[1]);
       const ruleEvents = [...new Set(leaf.table.map((x) => x.event))];
       const { slots, outside, redundant } = slotsOf(leaf, params, mat);
