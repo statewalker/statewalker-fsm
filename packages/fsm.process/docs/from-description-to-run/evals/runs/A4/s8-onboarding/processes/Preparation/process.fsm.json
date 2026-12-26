@@ -1,0 +1,562 @@
+{
+  "key": "Preparation",
+  "description": "Carry one strand of the preparation before the start date until its team confirms, or watch the confirmation deadline and escalate.",
+  "outcome": "When a team confirmed, preparation/<kind>.txt in the shared data holds its confirmation; for the deadline, preparation/deadline.txt holds the start date in force, unless the Head of People cancelled.",
+  "roles": ["hiring manager", "People Ops", "IT", "Facilities", "Payroll", "Head of People"],
+  "cells": {
+    "variables": [
+      {
+        "name": "confirmation",
+        "description": "What the team confirmed: the asset tag, the desk number, the registered contract."
+      }
+    ]
+  },
+  "constants": {
+    "otherLaptop": { "Mac": "Linux", "Linux": "Mac" },
+    "teams": [
+      { "kind": "it", "label": "IT" },
+      { "kind": "facilities", "label": "Facilities" },
+      { "kind": "payroll", "label": "Payroll" }
+    ],
+    "daysToFiveWorkingDaysBefore": [6, 7, 7, 7, 7, 7, 5],
+    "daysToNextWorkingDay": [1, 1, 1, 1, 1, 3, 2]
+  },
+  "transitions": [
+    ["", "*", "ChooseStrand"],
+    ["ChooseStrand", "it", "Laptop"],
+    ["ChooseStrand", "facilities", "PrepareDesk"],
+    ["ChooseStrand", "payroll", "CheckContract"],
+    ["ChooseStrand", "deadline", "Deadline"],
+    ["Laptop", "itConfirmed", "Publish"],
+    ["PrepareDesk", "deskConfirmed", "Publish"],
+    ["PrepareDesk", "notYet", "PrepareDesk"],
+    ["CheckContract", "attached", "RegisterContract"],
+    ["CheckContract", "notAttached", "AskContract"],
+    ["AskContract", "provided", "RegisterContract"],
+    ["AskContract", "notYet", "AskContract"],
+    ["RegisterContract", "contractRegistered", "Publish"],
+    ["RegisterContract", "notYet", "RegisterContract"],
+    ["Publish", "confirmed", ""],
+    ["Deadline", "cancelled", ""]
+  ],
+  "states": [
+    {
+      "key": "ChooseStrand",
+      "description": "Take the strand this child was started for.",
+      "outcome": "The strand named by kind is entered.",
+      "inputs": { "variables": [{ "name": "kind", "description": "The strand." }] },
+      "events": [
+        { "event": "it", "description": "The strand is IT's.", "when": "vars.kind == \"it\"" },
+        {
+          "event": "facilities",
+          "description": "The strand is that of Facilities.",
+          "when": "vars.kind == \"facilities\""
+        },
+        {
+          "event": "payroll",
+          "description": "The strand is that of Payroll.",
+          "when": "vars.kind == \"payroll\""
+        },
+        {
+          "event": "deadline",
+          "description": "The strand is the watch on the deadline.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Laptop",
+      "description": "IT orders the laptop and creates the accounts, asking the manager when the chosen model is out of stock.",
+      "outcome": "confirmation holds the laptop's asset tag; the email, chat and code hosting accounts exist.",
+      "roles": ["IT", "hiring manager"],
+      "cells": {
+        "variables": [
+          { "name": "retryAt", "description": "When IT tries the order again (epoch milliseconds)." },
+          { "name": "laptop", "description": "The laptop model to order." }
+        ]
+      },
+      "outputs": {
+        "variables": [{ "name": "confirmation", "description": "The laptop's asset tag." }]
+      },
+      "transitions": [
+        ["", "*", "OrderLaptop"],
+        ["OrderLaptop", "itConfirmed", ""],
+        ["OrderLaptop", "outOfStock", "ChooseLaptop"],
+        ["OrderLaptop", "notYet", "OrderLaptop"],
+        ["ChooseLaptop", "otherModel", "OrderLaptop"],
+        ["ChooseLaptop", "wait", "PlanRetry"],
+        ["PlanRetry", "planned", "WaitForStock"],
+        ["WaitForStock", "nextWorkingDay", "OrderLaptop"]
+      ],
+      "states": [
+        {
+          "key": "OrderLaptop",
+          "description": "Order the chosen laptop and create the new hire's email, chat and code hosting accounts.",
+          "outcome": "When IT confirmed, confirmation holds the asset tag and the three accounts are created.",
+          "roles": ["IT"],
+          "inputs": {
+            "variables": [
+              { "name": "name", "description": "The new hire's name." },
+              { "name": "role", "description": "The new hire's role." },
+              { "name": "team", "description": "The new hire's team." },
+              { "name": "startDate", "description": "The start date." },
+              { "name": "laptop", "description": "The laptop model to order." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "confirmation", "required": false, "description": "The laptop's asset tag." }
+            ]
+          },
+          "asks": {
+            "laptop": {
+              "kind": "questions",
+              "message": "IT: order a ${vars.laptop} laptop for ${vars.name} (${vars.role}, ${vars.team}), who starts on ${vars.startDate}, and create the email, chat and code hosting accounts. Confirm with the laptop's asset tag, or say that the ${vars.laptop} laptop is out of stock.",
+              "addressee": { "kinds": ["person"], "roles": ["IT"] },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "result": {
+                    "type": "string",
+                    "title": "Laptop",
+                    "enum": ["ordered", "out-of-stock"]
+                  },
+                  "assetTag": {
+                    "type": "string",
+                    "title": "Asset tag",
+                    "description": "The asset tag of the laptop ordered."
+                  },
+                  "accountsCreated": {
+                    "type": "boolean",
+                    "title": "Email, chat and code hosting accounts created"
+                  }
+                },
+                "required": ["result"]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "itConfirmed",
+              "description": "IT confirmed with the asset tag.",
+              "when": "forms.laptop.status == \"answered\" && forms.laptop.value.result == \"ordered\" && has(forms.laptop.value.assetTag) && trim(forms.laptop.value.assetTag) != \"\" && has(forms.laptop.value.accountsCreated) && forms.laptop.value.accountsCreated == true",
+              "message": "To confirm, give the laptop's asset tag and tick that the email, chat and code hosting accounts are created.",
+              "set": { "confirmation": "trim(forms.laptop.value.assetTag)" }
+            },
+            {
+              "event": "outOfStock",
+              "description": "IT found the chosen laptop out of stock.",
+              "when": "forms.laptop.status == \"answered\" && forms.laptop.value.result == \"out-of-stock\""
+            },
+            {
+              "event": "notYet",
+              "description": "IT declined to confirm for now.",
+              "when": "forms.laptop.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "ChooseLaptop",
+          "description": "The hiring manager picks the other laptop model or chooses to wait for the one out of stock.",
+          "outcome": "laptop names the model to order next.",
+          "roles": ["hiring manager"],
+          "inputs": {
+            "variables": [
+              { "name": "name", "description": "The new hire's name." },
+              { "name": "laptop", "description": "The model out of stock." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "laptop", "required": false, "description": "The laptop model to order." }
+            ]
+          },
+          "asks": {
+            "model": {
+              "kind": "choice",
+              "message": "The ${vars.laptop} laptop for ${vars.name} is out of stock. Take the other model (${constants.otherLaptop[vars.laptop]}), or wait? Waiting means IT tries again the next working day; declining this form counts as waiting.",
+              "addressee": { "kinds": ["person"], "roles": ["hiring manager"] },
+              "options": [
+                { "value": "other", "label": "Take the other model" },
+                { "value": "wait", "label": "Wait for the chosen model" }
+              ]
+            }
+          },
+          "events": [
+            {
+              "event": "otherModel",
+              "description": "The hiring manager picked the other model.",
+              "when": "forms.model.status == \"answered\" && forms.model.value.choice == \"other\"",
+              "set": { "laptop": "constants.otherLaptop[vars.laptop]" }
+            },
+            {
+              "event": "wait",
+              "description": "The hiring manager left the order waiting for the chosen model.",
+              "when": "forms.model.status == \"declined\" || (forms.model.status == \"answered\" && forms.model.value.choice == \"wait\")"
+            }
+          ]
+        },
+        {
+          "key": "PlanRetry",
+          "description": "Compute the start of the next working day, from the moment this state is entered.",
+          "outcome": "retryAt holds the start of the next working day.",
+          "outputs": {
+            "variables": [
+              {
+                "name": "retryAt",
+                "required": false,
+                "description": "When IT tries the order again (epoch milliseconds)."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "planned",
+              "description": "The next working day is computed.",
+              "when": "true",
+              "set": {
+                "retryAt": "(state.enteredAt / 86400000 + int(constants.daysToNextWorkingDay[(state.enteredAt / 86400000 + 4) % 7])) * 86400000"
+              }
+            }
+          ]
+        },
+        {
+          "key": "WaitForStock",
+          "description": "Wait until the next working day before IT tries the order again.",
+          "outcome": "The time in retryAt has come.",
+          "inputs": {
+            "variables": [{ "name": "retryAt", "description": "When IT tries again." }]
+          },
+          "at": { "retryAt": "nextWorkingDay" },
+          "events": [
+            {
+              "event": "nextWorkingDay",
+              "description": "The next working day has begun.",
+              "when": "false"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "PrepareDesk",
+      "description": "Prepare the new hire's badge and desk.",
+      "outcome": "When Facilities confirmed, confirmation holds the desk number and the badge is ready.",
+      "roles": ["Facilities"],
+      "inputs": {
+        "variables": [
+          { "name": "name", "description": "The new hire's name." },
+          { "name": "team", "description": "The new hire's team." },
+          { "name": "startDate", "description": "The start date." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "confirmation", "required": false, "description": "The desk number." }
+        ]
+      },
+      "asks": {
+        "desk": {
+          "kind": "questions",
+          "message": "Facilities: prepare the badge and the desk for ${vars.name} (${vars.team}), who starts on ${vars.startDate}. Confirm with the desk number.",
+          "addressee": { "kinds": ["person"], "roles": ["Facilities"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deskNumber": { "type": "string", "title": "Desk number", "minLength": 1 },
+              "badgeReady": { "type": "boolean", "title": "The badge is ready" }
+            },
+            "required": ["deskNumber", "badgeReady"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "deskConfirmed",
+          "description": "Facilities confirmed with the desk number.",
+          "when": "forms.desk.status == \"answered\" && trim(forms.desk.value.deskNumber) != \"\" && forms.desk.value.badgeReady == true",
+          "message": "Confirm once the badge is ready, with a desk number that is not blank.",
+          "set": { "confirmation": "trim(forms.desk.value.deskNumber)" }
+        },
+        {
+          "event": "notYet",
+          "description": "Facilities declined to confirm for now.",
+          "when": "forms.desk.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "CheckContract",
+      "description": "Check whether the signed contract file is attached to the request.",
+      "outcome": "contract is known to name a file, or to be empty.",
+      "inputs": {
+        "variables": [{ "name": "contract", "description": "Where the signed contract file is." }]
+      },
+      "events": [
+        {
+          "event": "attached",
+          "description": "The request names the signed contract file.",
+          "when": "vars.contract != \"\""
+        },
+        {
+          "event": "notAttached",
+          "description": "The request lacks the signed contract file.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "AskContract",
+      "description": "Payroll asks People Ops for the signed contract file.",
+      "outcome": "When People Ops provided it, contract says where the signed contract file is.",
+      "roles": ["Payroll", "People Ops"],
+      "inputs": {
+        "variables": [{ "name": "name", "description": "The new hire's name." }]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "required": false,
+            "description": "Where the signed contract file is."
+          }
+        ]
+      },
+      "asks": {
+        "contractFile": {
+          "kind": "questions",
+          "message": "People Ops: Payroll needs the signed contract file of ${vars.name}, which was not attached to the onboarding request. Where is it?",
+          "addressee": { "kinds": ["person"], "roles": ["People Ops"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string",
+                "title": "Signed contract",
+                "description": "A link to the signed contract file, or its path.",
+                "minLength": 1
+              }
+            },
+            "required": ["contract"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "provided",
+          "description": "People Ops provided the signed contract file.",
+          "when": "forms.contractFile.status == \"answered\" && trim(forms.contractFile.value.contract) != \"\"",
+          "message": "Say where the signed contract file is: the answer was blank.",
+          "set": { "contract": "trim(forms.contractFile.value.contract)" }
+        },
+        {
+          "event": "notYet",
+          "description": "People Ops declined to provide the file for now.",
+          "when": "forms.contractFile.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "RegisterContract",
+      "description": "Register the new hire's signed contract.",
+      "outcome": "When Payroll confirmed, confirmation names the contract registered.",
+      "roles": ["Payroll"],
+      "inputs": {
+        "variables": [
+          { "name": "name", "description": "The new hire's name." },
+          { "name": "startDate", "description": "The start date." },
+          { "name": "contract", "description": "Where the signed contract file is." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "confirmation", "required": false, "description": "The contract registered." }
+        ]
+      },
+      "asks": {
+        "registration": {
+          "kind": "choice",
+          "message": "Payroll: register the contract of ${vars.name}, who starts on ${vars.startDate}. The signed contract file: ${vars.contract}",
+          "addressee": { "kinds": ["person"], "roles": ["Payroll"] },
+          "options": [{ "value": "registered", "label": "The contract is registered" }]
+        }
+      },
+      "events": [
+        {
+          "event": "contractRegistered",
+          "description": "Payroll confirmed the contract's registration.",
+          "when": "forms.registration.status == \"answered\"",
+          "set": { "confirmation": "vars.contract" }
+        },
+        {
+          "event": "notYet",
+          "description": "Payroll declined to confirm for now.",
+          "when": "forms.registration.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the team's confirmation to the run's shared data.",
+      "outcome": "preparation/<kind>.txt holds the confirmation.",
+      "inputs": {
+        "variables": [
+          { "name": "kind", "description": "The strand." },
+          { "name": "confirmation", "description": "What the team confirmed." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"preparation/\" + params.kind + \".txt\"",
+          "content": "vars.confirmation",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler published the team's confirmation.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Deadline",
+      "description": "Watch the confirmation deadline, five working days before the start date, and escalate to the Head of People when it passes.",
+      "outcome": "preparation/deadline.txt holds the start date in force, unless the Head of People cancelled the onboarding.",
+      "roles": ["People Ops", "Head of People"],
+      "cells": {
+        "variables": [
+          {
+            "name": "deadlineAt",
+            "description": "Five working days before the start date (epoch milliseconds)."
+          },
+          { "name": "startDate", "description": "The start date in force, YYYY-MM-DD." }
+        ]
+      },
+      "transitions": [
+        ["", "*", "PlanDeadline"],
+        ["PlanDeadline", "planned", "WaitDeadline"],
+        ["WaitDeadline", "deadlinePassed", "Escalate"],
+        ["Escalate", "moved", "PlanDeadline"],
+        ["Escalate", "undecided", "Escalate"],
+        ["Escalate", "cancelled", ""]
+      ],
+      "states": [
+        {
+          "key": "PlanDeadline",
+          "description": "Compute the day five working days before the start date in force.",
+          "outcome": "deadlineAt holds the start of that day; preparation/deadline.txt holds the start date in force.",
+          "inputs": {
+            "variables": [
+              { "name": "kind", "description": "The strand." },
+              { "name": "startDate", "description": "The start date in force." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "deadlineAt",
+                "required": false,
+                "description": "Five working days before the start date (epoch milliseconds)."
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"preparation/\" + params.kind + \".txt\"",
+              "content": "vars.startDate",
+              "shared": true
+            }
+          ],
+          "events": [
+            {
+              "event": "planned",
+              "description": "The confirmation deadline is computed.",
+              "when": "true",
+              "set": {
+                "deadlineAt": "((timestamp(vars.startDate + \"T00:00:00Z\") - timestamp(\"1970-01-01T00:00:00Z\")).getHours() - 24 * int(constants.daysToFiveWorkingDaysBefore[timestamp(vars.startDate + \"T00:00:00Z\").getDayOfWeek()])) * 3600000"
+              }
+            }
+          ]
+        },
+        {
+          "key": "WaitDeadline",
+          "description": "Wait until five working days before the start date.",
+          "outcome": "The time in deadlineAt has come with a team still to confirm.",
+          "inputs": {
+            "variables": [{ "name": "deadlineAt", "description": "The confirmation deadline." }]
+          },
+          "at": { "deadlineAt": "deadlinePassed" },
+          "events": [
+            {
+              "event": "deadlinePassed",
+              "description": "The confirmation deadline has passed.",
+              "when": "false"
+            }
+          ]
+        },
+        {
+          "key": "Escalate",
+          "description": "The Head of People moves the start date or cancels the onboarding.",
+          "outcome": "When the date is moved, startDate holds the new start date.",
+          "roles": ["People Ops", "Head of People"],
+          "inputs": {
+            "variables": [
+              { "name": "name", "description": "The new hire's name." },
+              { "name": "startDate", "description": "The start date in force." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "startDate", "required": false, "description": "The new start date." }
+            ]
+          },
+          "asks": {
+            "escalation": {
+              "kind": "questions",
+              "message": "Head of People: five working days before ${vars.name}'s start date (${vars.startDate}), these teams have not confirmed: ${join(constants.teams.filter(t, !((\"preparation/\" + t.kind + \".txt\") in shared)).map(t, t.label), \", \")}. Move the start date, or cancel the onboarding?",
+              "addressee": { "kinds": ["person"], "roles": ["Head of People"] },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "title": "Decision",
+                    "enum": ["move-start-date", "cancel-onboarding"]
+                  },
+                  "newStartDate": {
+                    "type": "string",
+                    "format": "date",
+                    "title": "New start date",
+                    "description": "Needed to move the date: YYYY-MM-DD."
+                  }
+                },
+                "required": ["decision"]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "moved",
+              "description": "The Head of People moved the start date.",
+              "when": "forms.escalation.status == \"answered\" && forms.escalation.value.decision == \"move-start-date\" && has(forms.escalation.value.newStartDate) && forms.escalation.value.newStartDate.matches(\"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$\")",
+              "message": "To move the start date, give the new one as YYYY-MM-DD.",
+              "set": { "startDate": "forms.escalation.value.newStartDate" }
+            },
+            {
+              "event": "cancelled",
+              "description": "The Head of People cancelled the onboarding.",
+              "when": "forms.escalation.status == \"answered\" && forms.escalation.value.decision == \"cancel-onboarding\""
+            },
+            {
+              "event": "undecided",
+              "description": "The Head of People declined to decide for now.",
+              "when": "forms.escalation.status == \"declined\""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
