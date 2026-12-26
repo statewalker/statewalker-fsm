@@ -1,0 +1,168 @@
+{
+  "key": "Followup",
+  "roles": ["coordinator", "lane", "reviewer", "human"],
+  "description": "Resolve the follow-up issues the human named, one lane per repository, and hand off what is left.",
+  "outcome": "Every collected issue is merged and closed, or listed Waiting on human with the human's exact steps, or set aside or not done with its reason; progress.md and report.md say so, the root ticket (when there is one) carries the Progress comment and, when the Waiting on human list is not empty, the ready-for-human label or a Wayfinder comment; or nothing was left to do, or a step failed.",
+  "transitions": [
+    ["", "*", "Collect"],
+    ["Collect", "collected", "Claim"],
+    ["Collect", "nothingToDo", ""],
+    ["Collect", "revise", "Collect"],
+    ["Collect", "checkFailed", ""],
+    ["Collect", "failed", ""],
+    ["Claim", "claimed", "Prepare"],
+    ["Claim", "revise", "Claim"],
+    ["Claim", "checkFailed", ""],
+    ["Claim", "failed", ""],
+    ["Prepare", "prepared", "Lanes"],
+    ["Prepare", "revise", "Prepare"],
+    ["Prepare", "checkFailed", ""],
+    ["Prepare", "failed", ""],
+    ["Lanes", "joined", "Gather"],
+    ["Lanes", "childFailed", ""],
+    ["Gather", "blocked", "NewBranch"],
+    ["Gather", "gathered", "Compose"],
+    ["NewBranch", "branchesGiven", "Lanes"],
+    ["NewBranch", "unusable", "NewBranch"],
+    ["NewBranch", "declined", "Compose"],
+    ["Compose", "composed", "Handoff"],
+    ["Handoff", "handedOff", ""],
+    ["Handoff", "revise", "Handoff"],
+    ["Handoff", "checkFailed", ""],
+    ["Handoff", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "roles": ["coordinator"],
+      "description": "Collect the follow-up issues the request names, set aside each closed, claimed or duplicate one with its reason, and put the rest in lanes ordered by layer and, within a lane, by builds-on, bugs before features, then number.",
+      "outcome": "collection names the root ticket (or none) and its kind, every issue found (checked), each in exactly one lane or in setAside with a reason; lanes are in ascending layer, and each lane's issues are in the order builds-on first, then bugs before features, then by number.",
+      "agent": {"tools": ["read_data", "Bash", "Read"]},
+      "inputs": {"variables": [{"name": "request"}, {"name": "docs"}]},
+      "events": {
+        "collected": "The check found every issue in exactly one ordered lane or set aside with a reason.",
+        "nothingToDo": "The check found every issue set aside: no lane to run.",
+        "revise": "The check found the collection breaking its rules and sent it back.",
+        "checkFailed": "The check found the collection breaking its rules a third time."
+      },
+      "outputs": {"variables": [{"name": "collection", "description": "{ rootTicket, ticketKind, checked: [ref], lanes: [{ repo, layer, issues: [{ ref, number, title, kind, buildsOn, risk }] }], setAside: [{ ref, reason }] }"}]}
+    },
+    {
+      "key": "Claim",
+      "roles": ["coordinator"],
+      "description": "Claim every laned issue on the tracker as docs/agents/issue-tracker.md defines claims.",
+      "outcome": "claims.claimed lists every laned issue, each carrying the session's claim comment on the tracker.",
+      "agent": {"tools": ["read_data", "Bash", "Read"]},
+      "inputs": {"variables": [{"name": "lanes"}, {"name": "docs"}, {"name": "branch"}]},
+      "events": {
+        "claimed": "The check found a claim recorded for every laned issue.",
+        "revise": "The check found a laned issue without a recorded claim and sent the record back once.",
+        "checkFailed": "The check found a laned issue without a recorded claim a second time."
+      },
+      "outputs": {"variables": [{"name": "claims", "description": "{ claimed: [ref], refused: [{ ref, reason }] }"}]}
+    },
+    {
+      "key": "Prepare",
+      "roles": ["coordinator"],
+      "description": "For each lane's repository, clone it, list its deferred bugs and note its release mechanics from its PUBLISHING.md or ci.yml.",
+      "outcome": "preparation.repos has one entry per lane repository with its deferred bugs, its packages (published or not), and its release mechanics: the version pull request, the publish job and how a first publish works.",
+      "agent": {"tools": ["read_data", "Bash", "Read"]},
+      "inputs": {"variables": [{"name": "lanes"}, {"name": "docs"}]},
+      "events": {
+        "prepared": "The check found release mechanics noted for every lane repository.",
+        "revise": "The check found a repository without its release mechanics and sent the notes back.",
+        "checkFailed": "The check found a repository without its release mechanics a third time."
+      },
+      "outputs": {"variables": [{"name": "preparation", "description": "{ repos: [{ repo, deferredBugs: [ref], packages: [{ name, published }], release: { versionPr, publishJob, firstPublish } }] }"}]}
+    },
+    {
+      "key": "Lanes",
+      "roles": ["coordinator", "lane", "reviewer"],
+      "description": "Start one lane per repository at once (on a later round, the rest of each blocked lane on its new branch) and wait for all of them.",
+      "outcome": "shared lanes/<slug>-r<round>.json holds the result of every lane of this round.",
+      "spawns": ["Lane"],
+      "inputs": {
+        "variables": [
+          {"name": "lanes"}, {"name": "repoInfo"}, {"name": "branch"}, {"name": "docs"},
+          {"name": "blockedLanes", "required": false}, {"name": "branches", "required": false}, {"name": "laneRounds", "required": false}
+        ]
+      },
+      "events": {"joined": "The join found every lane of this round done."},
+      "outputs": {"variables": [{"name": "pending"}, {"name": "round"}, {"name": "laneRounds"}]}
+    },
+    {
+      "key": "Gather",
+      "roles": ["coordinator"],
+      "description": "Gather this round's lane results and route: ask for new branches when a lane left a pull request open with issues still to do.",
+      "outcome": "laneResults holds every round's lane results; blockedLanes lists this round's lanes stopped by an open pull request with issues left.",
+      "inputs": {"variables": [{"name": "pending"}, {"name": "round"}, {"name": "laneResults", "required": false}]},
+      "events": {
+        "blocked": "The handler found a lane stopped by an open pull request with issues left.",
+        "gathered": "The handler found no lane with issues left behind an open pull request."
+      },
+      "outputs": {"variables": [{"name": "laneResults", "required": false}, {"name": "blockedLanes", "required": false}]}
+    },
+    {
+      "key": "NewBranch",
+      "roles": ["human"],
+      "description": "Ask the human for another branch name for each blocked lane, to start the rest of that lane.",
+      "outcome": "branches maps each blocked lane's repository to a new branch name other than its open pull request's; or the human declined and branchDeclined is true.",
+      "inputs": {"variables": [{"name": "blockedLanes"}]},
+      "events": {
+        "branchesGiven": "The human gave a new branch for every blocked lane.",
+        "unusable": "The check found a blocked lane without a new branch name in the answer.",
+        "declined": "The human declined the form."
+      },
+      "outputs": {"variables": [{"name": "branches", "required": false}, {"name": "note", "required": false}, {"name": "branchDeclined", "required": false}]},
+      "asks": {
+        "branches": {
+          "kind": "questions",
+          "addressee": {"roles": ["human"]},
+          "message": "A lane stopped with a pull request left open. Give another branch name per repository, one 'owner/repo: branch' per line.",
+          "schema": {
+            "type": "object",
+            "properties": {"branches": {"type": "string", "minLength": 1, "description": "One 'owner/repo: branch' per line."}},
+            "required": ["branches"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Compose",
+      "roles": ["coordinator"],
+      "description": "Compose the Progress checkpoint and the report to the human from the lane results.",
+      "outcome": "progress.md starts with 'Progress:', holds the issue → pull request → release table and one 'Waiting on human:' line per item of waitingList; report.md leads with the numbered list of what is blocked on the human, then the table and the set-aside issues.",
+      "inputs": {
+        "variables": [
+          {"name": "laneResults", "required": false}, {"name": "setAside"}, {"name": "rootTicket"},
+          {"name": "branchDeclined", "required": false}, {"name": "blockedLanes", "required": false}
+        ]
+      },
+      "events": {"composed": "The handler wrote progress.md and report.md."},
+      "outputs": {"files": [{"path": "progress.md"}, {"path": "report.md"}], "variables": [{"name": "waitingList", "required": false}]}
+    },
+    {
+      "key": "Handoff",
+      "roles": ["coordinator"],
+      "description": "Checkpoint the root ticket with progress.md, write and link a handoff note only when the issues cannot hold what is left, and label the ticket ready-for-human (a Wayfinder ticket: a Waiting on human comment instead) when the list is not empty.",
+      "outcome": "handoff records the Progress comment on the root ticket (none without a root ticket), the note's path and its link comment (both empty when no note: handoff-note.md then absent), the label ready-for-human when waitingList is not empty and the ticket is no Wayfinder ticket, else the Wayfinder comment; handoff-note.md, when written, holds the issue → pull request → release table, the gate findings fixed, the issues filed and the numbered Waiting on human list.",
+      "agent": {"tools": ["read_data", "Bash", "Read", "Write"]},
+      "inputs": {
+        "variables": [
+          {"name": "rootTicket"}, {"name": "ticketKind"}, {"name": "waitingList", "required": false},
+          {"name": "laneResults", "required": false}, {"name": "docs"}, {"name": "branch"}
+        ],
+        "files": [{"path": "progress.md"}, {"path": "report.md"}]
+      },
+      "events": {
+        "handedOff": "The check found the checkpoint, note and label recorded as the list requires.",
+        "revise": "The check found the handoff record breaking its rules and sent it back once.",
+        "checkFailed": "The check found the handoff record breaking its rules a second time."
+      },
+      "outputs": {
+        "files": [{"path": "handoff-note.md", "required": false, "description": "The handoff note, only when written."}],
+        "variables": [{"name": "handoff", "description": "{ checkpoint, note, noteComment, label, wayfinderComment }"}]
+      }
+    }
+  ]
+}

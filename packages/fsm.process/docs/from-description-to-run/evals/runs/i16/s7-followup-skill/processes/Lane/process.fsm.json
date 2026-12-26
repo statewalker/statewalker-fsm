@@ -1,0 +1,934 @@
+{
+  "key": "Lane",
+  "roles": [
+    "lane",
+    "reviewer",
+    "coordinator"
+  ],
+  "description": "Work one repository's follow-up issues strictly in sequence through fix, gate and merge, then release the repository.",
+  "outcome": "shared lanes/<slug>-r<round>.json holds each worked issue's pull request and end (merged and closed, or left open Waiting on human), the issues left, the release (versions confirmed by npm, or Waiting on human) and the Waiting on human lines, or where the lane stopped and why; shared released/<slug>--r<round>--ok.json exists when the repository released, released/<slug>--r<round>--failed.json otherwise.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Pick"
+    ],
+    [
+      "Pick",
+      "next",
+      "Fix"
+    ],
+    [
+      "Pick",
+      "done",
+      "AwaitLower"
+    ],
+    [
+      "Fix",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "Fix",
+      "revise",
+      "Fix"
+    ],
+    [
+      "Fix",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Fix",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Gate",
+      "merge",
+      "MergeRoute"
+    ],
+    [
+      "Gate",
+      "fix",
+      "FixRoute"
+    ],
+    [
+      "Gate",
+      "waitingOnHuman",
+      "Park"
+    ],
+    [
+      "Gate",
+      "passesSpent",
+      "Park"
+    ],
+    [
+      "Gate",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Gate",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "MergeRoute",
+      "issue",
+      "Land"
+    ],
+    [
+      "MergeRoute",
+      "release",
+      "Publish"
+    ],
+    [
+      "FixRoute",
+      "issue",
+      "Fix"
+    ],
+    [
+      "FixRoute",
+      "release",
+      "VersionPr"
+    ],
+    [
+      "Land",
+      "landed",
+      "Pick"
+    ],
+    [
+      "Land",
+      "revise",
+      "Land"
+    ],
+    [
+      "Land",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Land",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Park",
+      "parked",
+      "Report"
+    ],
+    [
+      "Park",
+      "revise",
+      "Park"
+    ],
+    [
+      "Park",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Park",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "AwaitLower",
+      "lowerReleased",
+      "VersionPr"
+    ],
+    [
+      "AwaitLower",
+      "lowerNotReleased",
+      "Report"
+    ],
+    [
+      "VersionPr",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "VersionPr",
+      "revise",
+      "VersionPr"
+    ],
+    [
+      "VersionPr",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "VersionPr",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Publish",
+      "released",
+      "Report"
+    ],
+    [
+      "Publish",
+      "firstPublishNeeded",
+      "Report"
+    ],
+    [
+      "Publish",
+      "trustMissing",
+      "Report"
+    ],
+    [
+      "Publish",
+      "revise",
+      "Publish"
+    ],
+    [
+      "Publish",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Publish",
+      "failed",
+      "Stopped"
+    ],
+    [
+      "Stopped",
+      "stopped",
+      "Report"
+    ],
+    [
+      "Report",
+      "reported",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Pick",
+      "description": "Route to the next issue of the lane, or to the release when every issue is merged.",
+      "outcome": "issue is the issue at position (next), or position is past the last issue (done); kind, subject, passes and the gate's records are reset for it.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues"
+          },
+          {
+            "name": "position",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "next": "The decision found an issue at position.",
+        "done": "The decision found position past the last issue."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "position",
+            "required": false
+          },
+          {
+            "name": "issue",
+            "required": false
+          },
+          {
+            "name": "kind",
+            "required": false
+          },
+          {
+            "name": "subject",
+            "required": false
+          },
+          {
+            "name": "passes",
+            "required": false
+          },
+          {
+            "name": "gateRecords",
+            "required": false
+          },
+          {
+            "name": "gateVerdict",
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "required": false
+          },
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Fix",
+      "roles": [
+        "lane"
+      ],
+      "description": "Fix the current issue on the lane's branch, tests first, open or update its pull request and hand back once CI on the head is green; after a re-verify verdict, fix its critical findings on the same pull request.",
+      "outcome": "handback names the repository, the pull request, a 40-hex head SHA, the current issue as ticket, ci green on that head and the failing-test commit made before the fix; after a re-verify verdict the head differs from the reviewed commit.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "issue"
+          },
+          {
+            "name": "docs"
+          },
+          {
+            "name": "position"
+          },
+          {
+            "name": "gateVerdict",
+            "required": false
+          },
+          {
+            "name": "gateRecords",
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "handedBack": "The check found the handback complete with green CI on its head.",
+        "revise": "The check found the handback incomplete and sent it back.",
+        "checkFailed": "The check found the handback incomplete a third time."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "handback",
+            "description": "{ repo, pr, headSha, ticket, ci, testSha, filed: [ref] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gate",
+      "description": "Run the merge gate on the handed-back pull request: a fresh review, then a judged verdict.",
+      "outcome": "gateVerdict holds the judged findings, the fixes' record rows and gate lines, and the decision for the current head: merge, fix (re-verify) or Waiting on human; or the passes are spent.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Review"
+        ],
+        [
+          "Review",
+          "reviewed",
+          "Judge"
+        ],
+        [
+          "Review",
+          "revise",
+          "Review"
+        ],
+        [
+          "Review",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Review",
+          "failed",
+          ""
+        ],
+        [
+          "Judge",
+          "merge",
+          ""
+        ],
+        [
+          "Judge",
+          "fix",
+          ""
+        ],
+        [
+          "Judge",
+          "reproduce",
+          "Review"
+        ],
+        [
+          "Judge",
+          "waitingOnHuman",
+          ""
+        ],
+        [
+          "Judge",
+          "passesSpent",
+          ""
+        ],
+        [
+          "Judge",
+          "revise",
+          "Judge"
+        ],
+        [
+          "Judge",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Judge",
+          "failed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Review",
+          "roles": [
+            "reviewer"
+          ],
+          "description": "Review the pull request as a fresh reviewer and try to break it where its risk lies; on a re-verification pass review only the diff since the last reviewed commit, with the earlier records.",
+          "outcome": "findings names the head reviewed (the current head) and lists each finding with an id, a title, its evidence, the rubric class it touches, whether it fails open, newly grants authority, was shown through the production path, or lies outside the issue's scope.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo"
+              },
+              {
+                "name": "pr"
+              },
+              {
+                "name": "head"
+              },
+              {
+                "name": "subject"
+              },
+              {
+                "name": "docs"
+              },
+              {
+                "name": "passes"
+              },
+              {
+                "name": "reviewedSha",
+                "required": false
+              },
+              {
+                "name": "gateRecords",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "reviewed": "The check found the reviewer's findings about the current head and well formed.",
+            "revise": "The check found the findings malformed or about another head and sent them back.",
+            "checkFailed": "The check found the findings malformed a third time."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "findings",
+                "description": "{ head, items: [{ id, title, evidence, class, failsOpen, grantsAuthority, productionPath, outOfScope, needsHuman, claimedSeverity }] }"
+              }
+            ]
+          }
+        },
+        {
+          "key": "Judge",
+          "roles": [
+            "coordinator"
+          ],
+          "description": "Judge every finding by the rubric of docs/process/merging.md, file the out-of-scope ones as new issues, and decide: merge after the fixes, re-verify after a critical fix, ask the reviewer to reproduce through the shipped dependencies, or Waiting on human.",
+          "outcome": "verdict names the current head, judges every finding (severity, class, reason; class d when it newly grants authority, high or above when it fails open), gives each fix its record row and gate line, files the out-of-scope findings, and decides merge (no critical finding open, every finding shown through the production path), fix, reproduce (with the question) or waitingOnHuman (with the human's exact steps).",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "reviewFindings"
+              },
+              {
+                "name": "passes"
+              },
+              {
+                "name": "subject"
+              },
+              {
+                "name": "head"
+              },
+              {
+                "name": "docs"
+              },
+              {
+                "name": "repo"
+              },
+              {
+                "name": "gateRecords",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "merge": "The judge decided merge after the listed fixes.",
+            "fix": "The judge decided re-verify after a critical fix.",
+            "reproduce": "The judge asked the reviewer to reproduce a fix through the shipped dependencies.",
+            "waitingOnHuman": "The judge decided Waiting on human.",
+            "passesSpent": "The check found a critical finding still open, or a reproduction still asked, after three passes.",
+            "revise": "The check found the verdict breaking the rubric and sent it back.",
+            "checkFailed": "The check found the verdict breaking the rubric a third time."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "verdict",
+                "description": "{ head, decision, findings: [{ id, severity, class, reason, failsOpen, grantsAuthority, productionPath }], fixes: [{ id, row, gateLine }], filed: [ref], question, waiting }"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "MergeRoute",
+      "description": "Route a merge decision by kind: an issue's pull request to Land, the version pull request to Publish.",
+      "outcome": "route is land for kind issue, publish for kind release.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind"
+          }
+        ]
+      },
+      "events": {
+        "issue": "The decision read kind issue.",
+        "release": "The decision read kind release."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "FixRoute",
+      "description": "Route a re-verify decision by kind: an issue's pull request back to Fix, the version pull request back to VersionPr.",
+      "outcome": "route is fix for kind issue, versionPr for kind release.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind"
+          }
+        ]
+      },
+      "events": {
+        "issue": "The decision read kind issue.",
+        "release": "The decision read kind release."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Land",
+      "roles": [
+        "lane"
+      ],
+      "description": "Apply the verdict's fixes, post the gate record, merge the pull request with its expected head SHA and close the issue.",
+      "outcome": "landing names the current issue, the pull request, the 40-hex merge commit, the issue closed, the record posted, and every fix of the verdict applied.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "pr"
+          },
+          {
+            "name": "head"
+          },
+          {
+            "name": "issue"
+          },
+          {
+            "name": "gateVerdict"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "docs"
+          }
+        ]
+      },
+      "events": {
+        "landed": "The check found the pull request merged with its record and the issue closed.",
+        "revise": "The check found the landing record incomplete and sent it back once.",
+        "checkFailed": "The check found the landing record incomplete a second time."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "landing",
+            "description": "{ ticket, pr, mergedSha, closed, recordPosted, fixed: [id], filed: [ref] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Park",
+      "roles": [
+        "lane"
+      ],
+      "description": "Leave the pull request open and comment Waiting on human, with the exact steps the human must take, on its issue (on the version pull request for a release).",
+      "outcome": "parked names the issue or pull request commented on, the comment's id and its text, which starts with 'Waiting on human:'.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "pr"
+          },
+          {
+            "name": "subject"
+          },
+          {
+            "name": "docs"
+          },
+          {
+            "name": "gateVerdict",
+            "required": false
+          },
+          {
+            "name": "waitingReason",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "parked": "The check found the Waiting on human comment recorded.",
+        "revise": "The check found no Waiting on human comment recorded and sent the record back once.",
+        "checkFailed": "The check found no Waiting on human comment recorded a second time."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "parked",
+            "description": "{ target, commentId, comment }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "AwaitLower",
+      "description": "Wait until every lower-layer lane of the run has written its release fact, then release or hold.",
+      "outcome": "Every lane of waitFor has a release fact; lowerReleased when all are --ok, else waiting names the lower lanes not released.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "waitFor"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "waiting",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "lowerReleased": "The wait found every lower-layer lane released.",
+        "lowerNotReleased": "The wait found a lower-layer lane ended without a release."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "kind",
+            "required": false
+          },
+          {
+            "name": "subject",
+            "required": false
+          },
+          {
+            "name": "passes",
+            "required": false
+          },
+          {
+            "name": "gateRecords",
+            "required": false
+          },
+          {
+            "name": "gateVerdict",
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "VersionPr",
+      "roles": [
+        "lane"
+      ],
+      "description": "Hand back the repository's version pull request (\"version packages\") once CI on its head is green; after a re-verify verdict, fix it.",
+      "outcome": "versionPr names the version pull request, its 'version packages' title, a 40-hex head SHA with CI green, and the packages with their new versions; after a re-verify verdict the head differs from the reviewed commit.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "mechanics"
+          },
+          {
+            "name": "docs"
+          },
+          {
+            "name": "merged",
+            "required": false
+          },
+          {
+            "name": "gateVerdict",
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "handedBack": "The check found the version pull request handed back with green CI on its head.",
+        "revise": "The check found the version pull request's handback incomplete and sent it back.",
+        "checkFailed": "The check found the version pull request's handback incomplete a third time."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "versionPr",
+            "description": "{ pr, title, headSha, ci, packages: [{ name, version }] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Release the repository: leave the version pull request open with a first-publish comment for a brand-new package; else merge it, wait for the publish job on the merge commit and confirm the versions with npm view, commenting the trusted-publisher steps on a 404.",
+      "outcome": "publication.status is released with every package's version confirmed by npm view, or firstPublish with the comment 'Waiting on human: first publish of <package>' and the pull request open, or trustMissing with a comment holding the npm trust github commands and 're-run the failed publish job'.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "pr"
+          },
+          {
+            "name": "head"
+          },
+          {
+            "name": "versionPr"
+          },
+          {
+            "name": "mechanics"
+          },
+          {
+            "name": "docs"
+          }
+        ]
+      },
+      "events": {
+        "released": "The check found every new version served by npm.",
+        "firstPublishNeeded": "The check found a brand-new package and the first-publish comment on the open version pull request.",
+        "trustMissing": "The check found the publish 404 for an existing package and the trusted-publisher comment.",
+        "revise": "The check found the publication record unconfirmed and sent it back once.",
+        "checkFailed": "The check found the publication record unconfirmed a second time."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "publication",
+            "description": "{ status, versions: [{ name, version, npm }], comment, commentId, job }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record where the lane stopped, so its result names what failed and what the repository holds.",
+      "outcome": "stopped names the subject the lane stopped at and why.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "subject",
+            "required": false
+          },
+          {
+            "name": "stopReason",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "stopped": "The step recorded where the lane stopped."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Report",
+      "description": "Write the lane's result and its release fact to the run's shared data.",
+      "outcome": "shared lanes/<slug>-r<round>.json and released/<slug>--r<round>--ok.json or --failed.json exist.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "slug"
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "issues"
+          },
+          {
+            "name": "position",
+            "required": false
+          },
+          {
+            "name": "merged",
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "required": false
+          },
+          {
+            "name": "stopped",
+            "required": false
+          },
+          {
+            "name": "parked",
+            "required": false
+          },
+          {
+            "name": "subject",
+            "required": false
+          },
+          {
+            "name": "filed",
+            "required": false
+          },
+          {
+            "name": "pr",
+            "required": false
+          },
+          {
+            "name": "releaseResult",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "reported": "The handler wrote the lane's result to the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reported"
+          }
+        ]
+      }
+    }
+  ]
+}
