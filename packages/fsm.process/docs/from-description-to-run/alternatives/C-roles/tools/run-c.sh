@@ -14,9 +14,10 @@ W=$S/runs/$tag/$sc; rm -rf "$W"; mkdir -p "$W/expert" "$W/roles"; H=$W/home; SRC
 LIB=${LIB:-$C/processes}; PROC=${PROC:-Roles}
 log() { echo "$(date +%H:%M:%S) $*" >> "$W/driver.log"; }
 if [ -n "${PARAMS_JSON:-}" ]; then sed -e "s#{{SOURCE}}#$SRC#g; s#{{TARGET}}#$WORK#g" "$PARAMS_JSON" > "$W/params.json"
-else printf '{"source":"%s","work":"%s","fsmCli":"%s","skillDir":"%s","cTools":"%s"}\n' "$SRC" "$WORK" "$CLI" "$SKILL" "$C/tools" > "$W/params.json"; fi
+else printf '{"source":"%s","work":"%s","fsmCli":"%s","skillDir":"%s","cTools":"%s"}\n' "$SRC" "$WORK" "$CLI" "$SKILL" "${C_TOOLS:-$C/tools}" > "$W/params.json"; fi
 export C_ROLE_HOME=$W/roles C_ADD_DIRS=$([ -z "${PARAMS_JSON:-}" ] && echo "$WORK:$REPO:$W") FSM_CLI=$CLI SKILL_DIR=$SKILL
-AGENT="node $C/tools/role-agent.mjs {promptFile} {mcpConfigFile} {allowedTools} {ownTools} {outputsSchemaFile} {model} {effort}"
+TOOLS=${C_TOOLS:-$C/tools}
+AGENT="node $TOOLS/role-agent.mjs {promptFile} {mcpConfigFile} {allowedTools} {ownTools} {outputsSchemaFile} {model} {effort}"
 TIERS=(--tier small=claude-haiku-5-5 --tier normal=claude-sonnet-5-6 --tier big=claude-opus-5-6)
 log "cpus $(nproc); build $LIB"; node "$CLI" build "$LIB" --home "$H" > "$W/build.txt" 2>&1 || { log "build failed"; exit 1; }
 log "start $PROC"; node "$CLI" start "$PROC" --params "$(cat "$W/params.json")" --agent "$AGENT" "${TIERS[@]}" --home "$H" > "$W/cli-0.txt" 2>&1
@@ -34,7 +35,7 @@ while grep -aqE "^run [0-9a-f-]+: waiting" "$out" && grep -aq "^┌─ " "$out";
   node "$CLI" answer "$run" "$req" --value "$V" --agent "$AGENT" "${TIERS[@]}" --home "$H" > "$out" 2>&1
 done
 log "ended: $(grep -aoE '^run [0-9a-f-]+: .*' "$out" | tail -1)"
-node "$C/tools/metrics-c.mjs" "$H" "$run" "$W" > "$W/metrics.json"
+node "${C_TOOLS:-$C/tools}/metrics-c.mjs" "$H" "$run" "$W" > "$W/metrics.json"
 P=$E/runs/$tag/$sc; rm -rf "$P"; mkdir -p "$P/logs"
 [ -d "$WORK" ] && (cd "$WORK" && tar --exclude=.home -cf - .) | (cd "$P" && tar -xf -)
 inst=$(find "$H/runs/$run" -maxdepth 3 -type d -name files | head -1); [ -n "$inst" ] && cp -r "$inst" "$P/logs/engine-files" 2>/dev/null

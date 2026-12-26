@@ -11,6 +11,7 @@ The source (`source`) whole; `model/analysis.md`; the check's report `model/chec
 - **Fidelity:** every stage, decision, person, wait, loop and parallel group of the source is in the chart, and nothing is invented; each end the source names is reached; each owner answer in `## Answers` is honoured.
 - **Primitives:** people are forms; data decisions are tables; per-item or simultaneous work is spawned children; agent work is a prompt with stand-in rows and the tools it needs; waits are timers; a child's result reaches its parent; tiers and efforts fit the work.
 - **Goals and events:** descriptions are imperatives, outcomes checkable facts, each event one fact; `MAPPING.md` has the rows, the Cast and the Goals the skill asks for.
+- **Paths:** the check generated one smoke path per covering route (`logs/check/static.txt` lists the routes and a rule case per leaf and event). A smoke path that fails is a finding unless the Designer's reason for it is fair; an end or loop of the source no route reaches is a fidelity finding.
 - **The check's findings:** for each advisory finding, is it real? For each contested one, is the reason fair? A real finding not contested is a finding of yours.
 
 ## Verdict

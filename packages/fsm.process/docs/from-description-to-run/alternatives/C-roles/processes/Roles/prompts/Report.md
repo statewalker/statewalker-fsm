@@ -11,4 +11,4 @@ Write `<work>/RESULT.md` as the skill's step 6 asks, from what you know of the l
 - `## Findings left`: each contested or open finding, with its reason;
 - `## Untested`: what neither the layers nor the smoke paths prove (agent content, real outside systems).
 
-If a finding of the Reviewer is quick to fix, you may fix it in the work folder, then rerun `FSM_CLI=<fsmCli> SKILL_DIR=<skillDir> bash <cTools>/check-c.sh <work> <work>/logs/self-check` once. Keep `MAPPING.md` matching the chart. The check's report, the sequence diagram, the review and the status are appended after you by a script: do not write them. Return `event` `reported`.
+Do not change `processes/`, `fixtures/` or `MAPPING.md`'s rows now: the Reviewer judged the library as it is, and RESULT.md reports that library. A finding left open goes under `## Findings left`. The check's report, the sequence diagram, the review and the status are appended after you by a script: do not write them. Return `event` `reported`.

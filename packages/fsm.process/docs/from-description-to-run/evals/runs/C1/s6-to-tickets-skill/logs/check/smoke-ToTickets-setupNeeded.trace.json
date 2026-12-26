@@ -1,0 +1,244 @@
+{
+ "end": "failed",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "GatherContext"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "GatherContext"
+   ]
+  },
+  {
+   "entered": [
+    "ExploreCodebase"
+   ],
+   "event": "notExplored",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "DraftSlices"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "ExploreCodebase"
+   ]
+  },
+  {
+   "entered": [
+    "QuizUser"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "DraftSlices"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "failed",
+   "from": [
+    "ToTickets",
+    "QuizUser"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "GatherContext": 1,
+  "CheckExplored": 1,
+  "ExploreCodebase": 1,
+  "DraftSlices": 1,
+  "QuizUser": 1
+ },
+ "children": {},
+ "files": {
+  "codebase.md": "# Codebase\n\n## Current state\n\nThe shop has a database, an API and a web layer; there is no wishlist yet.\n\n## Glossary\n\nShopper, product, wishlist.\n\n## ADRs\n\nADR 1: every call goes through the API.\n\n## Prefactoring\n\nThe catalogue finds products in two ways; one lookup would serve the wishlist too.\n",
+  "context.md": "# Context\n\n## Source\n\nWishlist: a shopper saves products and shares the list by link. Rename the product's cost to price everywhere.\n\n## Comments\n\nThe link is read-only.\n",
+  "fixtures/.server/gh.mjs": "// A small GitHub: issues of acme/shop, sub-issues and blocked-by links. Every call is logged to log.jsonl.\n// Switch: .server/refuse-after holds the highest issue number that can still be created.\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nconst at = (n) => new URL(n, import.meta.url);\nconst issues = JSON.parse(readFileSync(at(\"issues.json\"), \"utf8\"));\nconst save = () => writeFileSync(at(\"issues.json\"), JSON.stringify(issues, null, 1));\nconst log = (op, more = {}) => appendFileSync(at(\"log.jsonl\"), `${JSON.stringify({ op, ...more })}\\n`);\nconst die = (m) => { console.error(m); process.exit(1); };\nconst argv = process.argv.slice(2);\nconst flags = {}, words = [];\nconst short = { R: \"repo\", t: \"title\", b: \"body\", l: \"label\", q: \"jq\", F: \"field\", f: \"field\", X: \"method\", s: \"state\", L: \"limit\", c: \"comments\" };\nfor (let i = 0; i < argv.length; i++) {\n  const m = /^--?([\\w-]+)(?:=([\\s\\S]*))?$/.exec(argv[i]);\n  if (!m) { words.push(argv[i]); continue; }\n  const k = short[m[1]] ?? m[1];\n  const v = m[2] ?? (k === \"comments\" ? \"true\" : argv[++i]);\n  (flags[k] ??= []).push(v);\n}\nconst one = (k) => flags[k]?.at(-1);\nconst find = (n) => issues.find((i) => i.number === Number(String(n).replace(/^.*[/#]/, \"\"))) ?? die(`GraphQL: Could not resolve to an issue or pull request with the number of ${n}.`);\nconst url = (i) => `https://github.com/acme/shop/issues/${i.number}`;\nconst pub = (i) => ({ id: i.id, number: i.number, title: i.title, body: i.body, state: i.state, url: url(i), labels: i.labels.map((name) => ({ name })), comments: i.comments });\nconst pick = (o, names) => Object.fromEntries(names.split(\",\").map((n) => [n, o[n]]));\nconst out = (o) => {\n  const q = one(\"jq\");\n  if (!q) return console.log(JSON.stringify(o));\n  const m = /^(\\.\\[\\])?(?: *\\| *)?\\.(\\w+)$/.exec(q) ?? die(`failed to parse jq expression: ${q}`);\n  for (const x of m[1] ? o : [o]) console.log(typeof x[m[2]] === \"string\" ? x[m[2]] : JSON.stringify(x[m[2]]));\n};\nconst labels = () => (flags.label ?? []).flatMap((l) => l.split(\",\")).filter(Boolean);\n\nif (words[0] === \"auth\") { console.log(\"Logged in to github.com\"); process.exit(0); }\nif (words[0] === \"api\") {\n  const m = /^\\/?repos\\/acme\\/shop\\/issues\\/(\\d+)(\\/sub_issues|\\/dependencies\\/blocked_by)?$/.exec(words[1] ?? \"\") ?? die(\"gh: Not Found (HTTP 404)\");\n  const issue = find(m[1]);\n  const list = m[2] === \"/sub_issues\" ? issue.subIssues : issue.blockedBy;\n  const field = Object.fromEntries((flags.field ?? []).map((f) => f.split(\"=\")));\n  if (!m[2]) {\n    if (flags.field || flags.method) { log(\"patch\", { number: issue.number }); die(\"gh: Forbidden (HTTP 403)\"); }\n    out(pub(issue));\n  } else if (flags.field) {\n    const id = Number(field.sub_issue_id ?? field.issue_id);\n    if (!issues.some((i) => i.id === id)) die(\"gh: Validation Failed (HTTP 422)\");\n    if (!list.includes(id)) list.push(id);\n    save();\n    log(m[2] === \"/sub_issues\" ? \"sub-issue\" : \"blocked-by\", { number: issue.number, id });\n    out(pub(issue));\n  } else out(issues.filter((i) => list.includes(i.id)).map(pub));\n  process.exit(0);\n}\nif (words[0] !== \"issue\") die(`unknown command \"${words[0] ?? \"\"}\" for \"gh\"`);\nif (one(\"repo\") !== \"acme/shop\") die(one(\"repo\") ? \"GraphQL: Could not resolve to a Repository.\" : \"no repository named: use -R <owner/name>\");\nconst [, op, n] = words;\nif (op === \"view\") {\n  const i = find(n);\n  log(\"view\", { number: i.number });\n  if (one(\"json\")) out(pick(pub(i), one(\"json\")));\n  else if (flags.comments) for (const c of i.comments) console.log(`author:\\t${c.author}\\n--\\n${c.body}\\n--`);\n  else console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nlabels:\\t${i.labels.join(\", \")}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n} else if (op === \"list\") {\n  const state = (one(\"state\") ?? \"open\").toUpperCase();\n  const found = issues.filter((i) => state === \"ALL\" || i.state === state);\n  if (one(\"json\")) out(found.map((i) => pick(pub(i), one(\"json\"))));\n  else for (const i of found) console.log(`${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.join(\", \")}`);\n} else if (op === \"create\") {\n  const number = Math.max(20, ...issues.map((i) => i.number)) + 1;\n  if (existsSync(at(\"refuse-after\")) && number > Number(readFileSync(at(\"refuse-after\"), \"utf8\"))) die(\"HTTP 503: Service Unavailable\");\n  const body = flags[\"body-file\"] ? readFileSync(one(\"body-file\") === \"-\" ? 0 : one(\"body-file\"), \"utf8\") : one(\"body\");\n  if (!one(\"title\") || body === undefined) die(\"must provide `--title` and `--body` when not running interactively\");\n  const i = { id: 9000 + number, number, state: \"OPEN\", title: one(\"title\"), labels: labels(), blockedBy: [], subIssues: [], body, comments: [] };\n  issues.push(i);\n  save();\n  log(\"create\", { number, title: i.title, labels: i.labels });\n  console.log(url(i));\n} else if (op === \"edit\") {\n  const i = find(n);\n  if (one(\"title\")) i.title = one(\"title\");\n  if (one(\"body\") !== undefined) i.body = one(\"body\");\n  if (flags[\"body-file\"]) i.body = readFileSync(one(\"body-file\"), \"utf8\");\n  if (flags[\"add-label\"]) i.labels.push(...flags[\"add-label\"].flatMap((l) => l.split(\",\")));\n  save();\n  log(\"edit\", { number: i.number });\n  console.log(url(i));\n} else if (op === \"close\" || op === \"delete\") {\n  const i = find(n);\n  if (op === \"close\") i.state = \"CLOSED\"; else issues.splice(issues.indexOf(i), 1);\n  save();\n  log(op, { number: i.number });\n  console.log(`${op} #${i.number}`);\n} else die(`unknown command \"${op ?? \"\"}\" for \"gh issue\"`);\n",
+  "fixtures/.server/issues.json": "[{ \"id\": 9012, \"number\": 12, \"state\": \"OPEN\", \"title\": \"Wishlist\", \"labels\": [\"needs-triage\"], \"blockedBy\": [], \"subIssues\": [],\n   \"body\": \"A shopper saves products to a wishlist and shares it by link.\\nAlong the way, rename the product's cost to price everywhere.\",\n   \"comments\": [{ \"author\": \"mira\", \"body\": \"The link is read-only.\" }] }]\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repos/shop/CONTEXT.md": "# Glossary\n\n- **Shopper**: a person browsing or buying. Not \"user\" or \"customer\".\n- **Product**: an item in the catalogue, with a cost.\n- **Wishlist**: the products a shopper saved for later. Not \"favourites\".\n",
+  "fixtures/repos/shop/docs/adr/0001-api-only.md": "# ADR 1: the web layer reads data only through the API\n\nStatus: accepted. No page queries the database itself.\n",
+  "fixtures/repos/shop/docs/agents/issue-tracker.md": "# Issue tracker: GitHub, project acme/shop\n\nAlways pass `-R acme/shop`.\n\n- Read: `gh issue view <n> -R acme/shop --comments`; list: `gh issue list -R acme/shop --state all --json number,title,body,labels`\n- Create: `gh issue create -R acme/shop --title \"…\" --body \"…\" --label \"…\"` (prints the issue's URL)\n- An issue's database id: `gh api repos/acme/shop/issues/<n> --jq .id`\n- Blocked by (native): `gh api repos/acme/shop/issues/<n>/dependencies/blocked_by -F issue_id=<blocker's id>`\n- Sub-issue: `gh api repos/acme/shop/issues/<parent>/sub_issues -F sub_issue_id=<child's id>`\n- Read links: the same two paths without `-F`\n\nTriage labels: `ready-for-agent` is `agent-ready`.\n",
+  "fixtures/repos/shop/docs/specs/wishlist.md": "# Wishlist\n\nA shopper saves products to a wishlist and shares it by a read-only link.\nAlong the way, rename the product's `cost` to `price` everywhere: the API and the web layer both read it.\n",
+  "fixtures/repos/shop/src/api/products.js": "export const listProducts = (db) => db.all(\"SELECT id, name, cost FROM product\");\nexport const productById = (db, id) => db.get(\"SELECT id, name, cost FROM product WHERE id = ?\", id);\n",
+  "fixtures/repos/shop/src/db/schema.sql": "CREATE TABLE product (id TEXT PRIMARY KEY, name TEXT NOT NULL, cost INTEGER NOT NULL);\n",
+  "fixtures/repos/shop/src/web/catalogue.js": "// Finds a product by scanning the whole list; the product page asks the API for one.\nexport const findProduct = (products, id) => products.find((p) => p.id === id);\nexport const row = (p) => `<li>${p.name}: ${p.cost}</li>`;\n",
+  "fixtures/setup.sh": "# Makes the shop a repository with a fixed commit; the tracker's state lives in .server/.\nexport GIT_AUTHOR_DATE=\"2026-01-05T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-05T09:00:00Z\"\ncd repos/shop\ngit init -q -b main\ngit -c user.name=shop -c user.email=shop@example.com add -A\ngit -c user.name=shop -c user.email=shop@example.com -c commit.gpgsign=false commit -qm \"The shop\"\n"
+ },
+ "vars": {
+  "reference": "#12",
+  "repository": "/tmp/claude-0/s/123476035823/scratchpad/runs/C1/s6-to-tickets-skill/work/.home/smoke-ToTickets-setupNeeded/world/repos/shop",
+  "tracker": {
+   "kind": "github",
+   "project": "acme/shop",
+   "nativeBlocking": true,
+   "doc": "docs/agents/issue-tracker.md"
+  },
+  "triageLabels": {
+   "ready-for-agent": "agent-ready"
+  },
+  "event": "drafted",
+  "sourceIssue": "#12",
+  "featureSlug": "wishlist",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Give the catalogue one product lookup",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Shoppers see the same catalogue; every page finds a product in one way.",
+    "acceptance": [
+     "Every page shows the same products as before"
+    ],
+    "layers": [
+     "API",
+     "tests"
+    ],
+    "refactor": ""
+   },
+   {
+    "number": 2,
+    "title": "Save a product to the wishlist",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A shopper saves a product and sees it on their wishlist.",
+    "acceptance": [
+     "A saved product is on the wishlist after a reload",
+     "Saving twice keeps one entry"
+    ],
+    "layers": [
+     "schema",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "refactor": ""
+   },
+   {
+    "number": 3,
+    "title": "Share a wishlist by link",
+    "kind": "slice",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A shopper sends a link and a friend sees the wishlist.",
+    "acceptance": [
+     "The link opens the wishlist read-only"
+    ],
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "refactor": ""
+   },
+   {
+    "number": 4,
+    "title": "Add price beside cost",
+    "kind": "expand",
+    "blockedBy": [],
+    "delivers": "Price is available everywhere cost is, with the same amount.",
+    "acceptance": [
+     "Price and cost agree for every product"
+    ],
+    "layers": [
+     "schema",
+     "tests"
+    ],
+    "refactor": "cost to price"
+   },
+   {
+    "number": 5,
+    "title": "Move the API to price",
+    "kind": "migrate",
+    "blockedBy": [
+     4
+    ],
+    "delivers": "API clients read price; cost still works.",
+    "acceptance": [
+     "Every API answer carries price"
+    ],
+    "layers": [
+     "API",
+     "tests"
+    ],
+    "refactor": "cost to price"
+   },
+   {
+    "number": 6,
+    "title": "Move the web shop to price",
+    "kind": "migrate",
+    "blockedBy": [
+     4
+    ],
+    "delivers": "Shoppers see amounts read from price.",
+    "acceptance": [
+     "Every page shows the same amounts as before"
+    ],
+    "layers": [
+     "UI",
+     "tests"
+    ],
+    "refactor": "cost to price"
+   },
+   {
+    "number": 7,
+    "title": "Remove cost",
+    "kind": "contract",
+    "blockedBy": [
+     5,
+     6
+    ],
+    "delivers": "Only price remains.",
+    "acceptance": [
+     "Nothing reads cost any more"
+    ],
+    "layers": [
+     "schema",
+     "tests"
+    ],
+    "refactor": "cost to price"
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [],
+ "errors": [
+  {
+   "instance": "root",
+   "state": "QuizUser",
+   "check": "error",
+   "message": "the entry of QuizUser failed: asks.quiz.message: No such key: breakdown.md\n\n>    1 | files[\"breakdown.md\"]\n         ^"
+  }
+ ]
+}

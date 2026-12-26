@@ -1,0 +1,445 @@
+{
+  "key": "WriteSection",
+  "roles": [
+    "writer",
+    "reviewer"
+  ],
+  "description": "One section of the report: its own writer drafts it, a reviewer checks it, and the writer fixes what the reviewer lists, for at most two rounds.",
+  "outcome": "The section's accepted text is sections/<id>.md in the run's shared data, and notes/<id>.md beside it holds the reviewer's remaining notes: none when the reviewer accepted it, those of the last check when it is accepted as it is after two fix rounds.",
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "constants": {
+    "maxFixRounds": 2
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "section.md",
+        "description": "The section's text, in Markdown, without its heading."
+      }
+    ],
+    "variables": [
+      {
+        "name": "notes",
+        "description": "What the reviewer's last check lists to fix; empty when it accepted the section."
+      },
+      {
+        "name": "fixRounds",
+        "description": "Fix rounds made in this pass."
+      },
+      {
+        "name": "checkedText",
+        "description": "The text the reviewer last asked to fix."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "DraftSection"
+    ],
+    [
+      "DraftSection",
+      "drafted",
+      "CheckSection"
+    ],
+    [
+      "DraftSection",
+      "revise",
+      "DraftSection"
+    ],
+    [
+      "DraftSection",
+      "failed",
+      ""
+    ],
+    [
+      "CheckSection",
+      "accepted",
+      "PublishSection"
+    ],
+    [
+      "CheckSection",
+      "fixesListed",
+      "DecideRound"
+    ],
+    [
+      "CheckSection",
+      "revise",
+      "CheckSection"
+    ],
+    [
+      "CheckSection",
+      "failed",
+      ""
+    ],
+    [
+      "DecideRound",
+      "fixNeeded",
+      "ReviseSection"
+    ],
+    [
+      "DecideRound",
+      "roundsSpent",
+      "PublishSection"
+    ],
+    [
+      "ReviseSection",
+      "revised",
+      "CheckSection"
+    ],
+    [
+      "ReviseSection",
+      "revise",
+      "ReviseSection"
+    ],
+    [
+      "ReviseSection",
+      "failed",
+      ""
+    ],
+    [
+      "PublishSection",
+      "accepted",
+      ""
+    ],
+    [
+      "PublishSection",
+      "acceptedAsIs",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "DraftSection",
+      "roles": [
+        "writer"
+      ],
+      "description": "Draft the section from its bullet points for the audience; when the requester asked for a change, rework the current text to it.",
+      "outcome": "section.md holds the section's text, answering its question and saying its bullet points, without the section's own heading; after a change request it is the current text with the requested change made.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "subject",
+            "description": "The report's subject."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "question",
+            "description": "The brief's question the section answers."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "points",
+            "description": "The two or three bullet points of what the section will say."
+          },
+          {
+            "name": "currentText",
+            "description": "The section's current text, when the requester asked to change it; empty on the first pass."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in the section; empty on the first pass."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, in Markdown, without its heading.",
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "drafted when section.md is written."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The writer's draft passed the check.",
+          "when": "outputs.event == \"drafted\" && trim(files[\"section.md\"]) != \"\" && !trim(files[\"section.md\"]).startsWith(\"# \") && !lines(files[\"section.md\"]).exists(l, l.startsWith(\"## \"))",
+          "message": "section.md must hold the section's text, with no title and no ## heading (use ### inside it).",
+          "set": {
+            "fixRounds": "0"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "CheckSection",
+      "roles": [
+        "reviewer"
+      ],
+      "description": "Check the section against its bullet points, the audience and, when there is one, the requester's change: accept it or list what to fix.",
+      "outcome": "Accepted with notes empty, or notes lists each thing to fix in the text as it now is.",
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, in Markdown, without its heading."
+          }
+        ],
+        "variables": [
+          {
+            "name": "subject",
+            "description": "The report's subject."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "question",
+            "description": "The brief's question the section answers."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "points",
+            "description": "The two or three bullet points of what the section will say."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in the section; empty on the first pass."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "accepted when nothing needs fixing; fixesListed when notes lists what to fix."
+          },
+          {
+            "name": "notes",
+            "description": "What to fix, one sentence each; empty when accepted.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "accepted",
+          "description": "The reviewer accepted the section.",
+          "when": "outputs.event == \"accepted\" && size(outputs.notes) == 0",
+          "message": "An accepted section has an empty notes list; when something needs fixing, return fixesListed."
+        },
+        {
+          "event": "fixesListed",
+          "description": "The reviewer listed what to fix.",
+          "when": "outputs.event == \"fixesListed\" && size(outputs.notes) > 0 && outputs.notes.all(n, trim(n) != \"\")",
+          "message": "List in notes each thing to fix, none blank; when nothing needs fixing, return accepted.",
+          "set": {
+            "checkedText": "files[\"section.md\"]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "DecideRound",
+      "description": "Decide from the number of fix rounds made whether the section is fixed again or accepted as it is.",
+      "outcome": "fixRounds is below two and the section is to be fixed; or it is two and the section is accepted as it is.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "fixRounds",
+            "description": "Fix rounds made in this pass."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixNeeded",
+          "description": "The fix rounds made are below two.",
+          "when": "int(vars.fixRounds) < constants.maxFixRounds"
+        },
+        {
+          "event": "roundsSpent",
+          "description": "Two fix rounds are made.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviseSection",
+      "roles": [
+        "writer"
+      ],
+      "description": "Fix in the section what the reviewer listed.",
+      "outcome": "section.md is changed to answer every reviewer note, still without the section's own heading; fixRounds counts the round.",
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, in Markdown, without its heading."
+          }
+        ],
+        "variables": [
+          {
+            "name": "subject",
+            "description": "The report's subject."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "question",
+            "description": "The brief's question the section answers."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "points",
+            "description": "The two or three bullet points of what the section will say."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in the section; empty on the first pass."
+          },
+          {
+            "name": "notes",
+            "description": "What the reviewer lists to fix."
+          },
+          {
+            "name": "checkedText",
+            "description": "The text the reviewer checked."
+          },
+          {
+            "name": "fixRounds",
+            "description": "Fix rounds made in this pass."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, in Markdown, without its heading.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "revised when the fixes are in section.md."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "revised",
+          "description": "The writer's revision passed the check.",
+          "when": "outputs.event == \"revised\" && trim(files[\"section.md\"]) != \"\" && !trim(files[\"section.md\"]).startsWith(\"# \") && !lines(files[\"section.md\"]).exists(l, l.startsWith(\"## \")) && files[\"section.md\"] != vars.checkedText",
+          "message": "section.md must change to answer the reviewer's notes, with no title and no ## heading (use ### inside it).",
+          "set": {
+            "fixRounds": "int(vars.fixRounds) + 1"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "PublishSection",
+      "description": "Keep the section's text and its remaining reviewer notes in the run's shared data, in place of any earlier version.",
+      "outcome": "sections/<id>.md holds the text of section.md, and notes/<id>.md the remaining notes as a list, empty when the reviewer accepted the section.",
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, in Markdown, without its heading."
+          }
+        ],
+        "variables": [
+          {
+            "name": "id",
+            "description": "The section's id: its files are sections/<id>.md and notes/<id>.md."
+          },
+          {
+            "name": "notes",
+            "description": "The remaining notes."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + params.id + \".md\"",
+          "content": "files[\"section.md\"]",
+          "shared": true
+        },
+        {
+          "path": "\"notes/\" + params.id + \".md\"",
+          "content": "join(vars.notes.map(n, \"- \" + trim(n)), \"\\n\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "accepted",
+          "description": "The published section has no remaining notes.",
+          "when": "size(vars.notes) == 0"
+        },
+        {
+          "event": "acceptedAsIs",
+          "description": "The published section keeps its remaining notes.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

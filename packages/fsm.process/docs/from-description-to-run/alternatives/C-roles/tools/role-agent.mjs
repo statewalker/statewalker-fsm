@@ -203,7 +203,7 @@ if (roleMode && code === 0 && !results.at(-1)?.is_error) {
 // one summary for the call: the last result, the cost and turns of every claude run summed
 result = results.at(-1);
 if (result && results.length > 1) {
-  result = { ...result, total_cost_usd: results.reduce((n, r) => n + (r.total_cost_usd ?? 0), 0), num_turns: results.reduce((n, r) => n + (r.num_turns ?? 0), 0),
+  result = { ...result, total_cost_usd: roleMode ? results.at(-1).total_cost_usd : results.reduce((n, r) => n + (r.total_cost_usd ?? 0), 0), num_turns: results.reduce((n, r) => n + (r.num_turns ?? 0), 0),
     usage: Object.fromEntries(["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map((k) => [k, results.reduce((n, r) => n + (r.usage?.[k] ?? 0), 0)])) };
 }
 summary(code);
