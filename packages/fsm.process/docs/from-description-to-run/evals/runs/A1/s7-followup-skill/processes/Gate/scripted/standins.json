@@ -1,0 +1,110 @@
+{
+  "NameRisk": [
+    {
+      "when": { "ticket": "acme/core#3" },
+      "outputs": { "event": "named", "risk": { "classes": ["identity and credentials", "revocation"], "attack": "The change reads tokens again after a reconnect. Try to keep a revoked token working." } }
+    },
+    {
+      "when": { "ticket": "" },
+      "outputs": { "event": "named", "risk": { "classes": ["release path"], "attack": "The version pull request publishes to npm. Check that the versions and the changelog match the merged changes." } }
+    },
+    {
+      "outputs": { "event": "named", "risk": { "classes": ["published APIs"], "attack": "The change alters an exported function. Try inputs the old version accepted." } }
+    }
+  ],
+  "Review": [
+    {
+      "when": { "ticket": "acme/core#3", "pass": 1 },
+      "files": { "review.md": "Reviewed main..{{inputs.headSha}}\n\n## F1\n\nA revoked token is accepted after a reconnect: connect, revoke, reconnect answers 200.\n" },
+      "outputs": {
+        "event": "reviewed",
+        "findings": [{ "id": "F1", "severity": "high", "claim": "A revoked token is accepted after a reconnect.", "grantsAuthority": true, "failsOpen": true }],
+        "reviewed": { "sha": "{{inputs.headSha}}", "from": "main", "productionPath": "yes" }
+      }
+    },
+    {
+      "when": { "ticket": "acme/app#12" },
+      "files": { "review.md": "Reviewed main..{{inputs.headSha}}\n\n## F1\n\nThe old session format can no longer be read: an upgrade signs every user out.\n" },
+      "outputs": {
+        "event": "reviewed",
+        "findings": [{ "id": "F1", "severity": "critical", "claim": "Sessions stored in the old format are lost.", "grantsAuthority": false, "failsOpen": false }],
+        "reviewed": { "sha": "{{inputs.headSha}}", "from": "main", "productionPath": "yes" }
+      }
+    },
+    {
+      "when": { "ticket": "acme/core#9" },
+      "files": { "review.md": "Reviewed main..{{inputs.headSha}}\n\n## F1\n\nBelow the gate: an unknown scope is let through instead of refused.\n\n## F2\n\nOutside the scope: the scopes are not documented.\n" },
+      "outputs": {
+        "event": "reviewed",
+        "findings": [{ "id": "F1", "severity": "low", "claim": "An unknown scope is let through.", "grantsAuthority": false, "failsOpen": true }, { "id": "F2", "severity": "low", "claim": "The scopes are not documented.", "grantsAuthority": false, "failsOpen": false }],
+        "reviewed": { "sha": "{{inputs.headSha}}", "from": "main", "productionPath": "yes" }
+      }
+    },
+    {
+      "when": { "ticket": "acme/app#14", "question": { "absent": true } },
+      "files": { "review.md": "Reviewed main..{{inputs.headSha}}\n\nNothing broke. The only test calls the handler directly.\n" },
+      "outputs": { "event": "reviewed", "findings": [], "reviewed": { "sha": "{{inputs.headSha}}", "from": "main", "productionPath": "no" } }
+    },
+    {
+      "when": { "ticket": "" },
+      "files": { "review.md": "Reviewed main..{{inputs.headSha}}\n\nNothing broke: the versions match the merged changes.\n" },
+      "outputs": { "event": "reviewed", "findings": [], "reviewed": { "sha": "{{inputs.headSha}}", "from": "main", "productionPath": "notApplicable" } }
+    },
+    {
+      "files": { "review.md": "Reviewed main..{{inputs.headSha}}\n\nNothing broke: the fix was seen working through the installed package.\n" },
+      "outputs": { "event": "reviewed", "findings": [], "reviewed": { "sha": "{{inputs.headSha}}", "from": "main", "productionPath": "yes" } }
+    }
+  ],
+  "Judge": [
+    {
+      "when": { "ticket": "acme/core#3", "pass": 1 },
+      "files": { "record.md": "## Gate record\n\n| F1 | critical | d | A revoked token is accepted after a reconnect | fixed |\n\n<!-- gate: pass=1 decision=reverify -->\n" },
+      "outputs": {
+        "event": "reverify",
+        "judged": [{ "id": "F1", "severity": "critical", "class": "d", "reason": "It newly grants authority to a revoked token.", "action": "fix", "row": "| F1 | critical | d | A revoked token is accepted after a reconnect | fixed |" }]
+      }
+    },
+    {
+      "when": { "ticket": "acme/app#12" },
+      "files": { "record.md": "## Gate record\n\n| F1 | critical | c | Sessions stored in the old format are lost | fixed |\n\n<!-- gate: pass={{inputs.pass}} decision=reverify -->\n" },
+      "outputs": {
+        "event": "reverify",
+        "judged": [{ "id": "F1", "severity": "critical", "class": "c", "reason": "The stored session format changes with no migration.", "action": "fix", "row": "| F1 | critical | c | Sessions stored in the old format are lost | fixed |" }]
+      }
+    },
+    {
+      "when": { "ticket": "acme/core#9" },
+      "files": { "record.md": "## Gate record\n\n| F1 | high | d | An unknown scope is let through | fixed |\n| F2 | low | none | The scopes are not documented | filed as acme/core#31 |\n\n<!-- gate: pass=1 decision=merge -->\n" },
+      "outputs": {
+        "event": "mergeAfterFix",
+        "judged": [{ "id": "F1", "severity": "high", "class": "d", "reason": "It fails open, and the fix is one line.", "action": "fix", "row": "| F1 | high | d | An unknown scope is let through | fixed |" }, { "id": "F2", "severity": "low", "class": "none", "reason": "acme/core#31: the scopes are not documented", "action": "file", "row": "| F2 | low | none | The scopes are not documented | filed as acme/core#31 |" }]
+      }
+    },
+    {
+      "when": { "ticket": "acme/app#14", "asked": false },
+      "files": { "record.md": "## Gate record\n\n<!-- gate: pass=1 decision=reproduce -->\n" },
+      "outputs": { "event": "reproduce", "judged": [], "question": "Send the request over HTTP to the started server, with the released client, and show the answer." }
+    },
+    {
+      "when": { "ticket": "acme/none#1" },
+      "files": { "record.md": "## Gate record\n\n<!-- gate: pass=1 decision=wait -->\n" },
+      "outputs": { "event": "waitOnHuman", "judged": [], "steps": "Choose which of the two token formats stays, on the issue." }
+    },
+    {
+      "files": { "record.md": "## Gate record\n\nNo finding left open.\n\n<!-- gate: pass={{inputs.pass}} decision=merge -->\n" },
+      "outputs": { "event": "merge", "judged": [] }
+    }
+  ],
+  "Fix": [
+    {
+      "when": { "ticket": "acme/none#1" },
+      "outputs": { "event": "cannotFix", "fix": { "sha": "", "ci": "none", "ids": [], "problem": "The fix needs a new secret in the deploy environment: add it, then re-run the gate." } }
+    },
+    { "attempt": 1, "outputs": { "event": "fixed", "fix": { "sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", "ci": "green", "ids": ["F1"], "problem": "" } } },
+    { "attempt": 2, "outputs": { "event": "fixed", "fix": { "sha": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", "ci": "green", "ids": ["F1"], "problem": "" } } },
+    { "outputs": { "event": "fixed", "fix": { "sha": "b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3", "ci": "green", "ids": ["F1"], "problem": "" } } }
+  ],
+  "Park": [
+    { "outputs": { "event": "parked", "parked": { "url": "https://github.com/{{inputs.repo}}/pull/{{inputs.pr}}#issuecomment-1", "steps": "Decide how stored sessions migrate, push the change to pull request #{{inputs.pr}} of {{inputs.repo}}, then run the gate again." } } }
+  ]
+}

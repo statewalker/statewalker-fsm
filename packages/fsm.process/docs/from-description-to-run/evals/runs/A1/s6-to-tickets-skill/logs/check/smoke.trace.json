@@ -1,0 +1,221 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "ChooseSource"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "conversationOnly",
+   "from": [
+    "ToTickets",
+    "ChooseSource"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "nothingToExplore",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "WriteTicket"
+   ],
+   "event": "localFiles",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [
+    "WriteTicket"
+   ],
+   "event": "next",
+   "from": [
+    "ToTickets",
+    "WriteTicket"
+   ]
+  },
+  {
+   "entered": [
+    "WriteTicket"
+   ],
+   "event": "next",
+   "from": [
+    "ToTickets",
+    "WriteTicket"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "WriteTicket"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "ChooseSource": 1,
+  "CheckExplored": 1,
+  "Draft": 2,
+  "Quiz": 1,
+  "ChooseTracker": 1,
+  "WriteTicket": 3
+ },
+ "children": {},
+ "files": {
+  ".scratch/loan-export/issues/01-give-the-loan-query-one-place.md": "# 01: Give the Loan query one place\n\n**What to build:** The Loan list works as before, from one query.\n\n**Blocked by:** None (can start immediately)\n\n**Status:** ready-for-agent\n\n- [ ] The Loan list shows the same Loans as before\n",
+  ".scratch/loan-export/issues/02-download-a-member-s-loans-as-csv.md": "# 02: Download a Member's Loans as CSV\n\n**What to build:** A Librarian downloads a Member's Loans, returned ones included, as CSV.\n\n**Blocked by:** 01 Give the Loan query one place\n\n**Status:** ready-for-agent\n\n- [ ] The file has one row per Loan\n- [ ] Dates are in UTC\n",
+  ".scratch/loan-export/issues/03-limit-the-export-to-a-loan-period.md": "# 03: Limit the export to a Loan Period\n\n**What to build:** A Librarian limits the CSV to a Loan Period.\n\n**Blocked by:** 02 Download a Member's Loans as CSV\n\n**Status:** ready-for-agent\n\n- [ ] Only Loans of the Loan Period are in the file\n",
+  "fixtures/.server/gh.mjs": "// Stands in for the gh CLI on one project. State: state.json; each call: log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst save = () => writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\\n`);\nconst log = (op, more = {}) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...more })}\\n`);\nconst die = (text, code = 1) => {\n  log(\"error\", { text });\n  process.stderr.write(`${text}\\n`);\n  process.exit(code);\n};\n\nconst SHORT = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", X: \"method\", q: \"jq\", f: \"raw-field\", s: \"state\", L: \"limit\", H: \"header\", c: \"comments\" };\nconst BOOLEAN = new Set([\"comments\", \"paginate\", \"web\", \"silent\", \"include\"]);\nconst argv = process.argv.slice(2);\nconst isApi = argv[0] === \"api\";\nconst words = [];\nconst flags = {};\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  const m = /^--([a-z-]+)(?:=([\\s\\S]*))?$/.exec(a) ?? /^-([A-Za-z])([\\s\\S]+)?$/.exec(a);\n  if (!m) {\n    words.push(a);\n    continue;\n  }\n  let name = a.startsWith(\"--\") ? m[1] : (SHORT[m[1]] ?? m[1]);\n  if (isApi && a.startsWith(\"-F\")) name = \"field\";\n  const value = m[2] !== undefined ? m[2].replace(/^=/, \"\") : BOOLEAN.has(name) ? true : argv[++i];\n  (flags[name] ??= []).push(value);\n}\nconst flag = (n) => flags[n]?.at(-1);\n\nconst databaseId = (n) => 2900000000 + n * 1000;\nconst byNumber = (n) => {\n  const s = String(n).match(/(\\d+)\\/?$/)?.[1];\n  return state.issues.find((i) => i.number === Number(s)) ?? die(`GraphQL: Could not resolve to an issue or pull request with the number of ${s ?? n}. (repository.issue)`);\n};\nconst url = (i) => `https://github.com/${state.project}/issues/${i.number}`;\nconst rest = (i) => ({\n  id: databaseId(i.number),\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state.toLowerCase(),\n  html_url: url(i),\n  user: { login: i.author },\n  labels: i.labels.map((name) => ({ name })),\n  comments: i.comments.length,\n  issue_dependencies_summary: { blocked_by: i.blockedBy.length },\n  sub_issues_summary: { total: i.subIssues.length },\n});\nconst view = (i) => ({\n  id: `I_${databaseId(i.number)}`,\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state,\n  url: url(i),\n  author: { login: i.author },\n  labels: i.labels.map((name) => ({ name })),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),\n});\n\n// The part of jq used most: paths, [] and |, on one value.\nfunction jq(value, expression) {\n  let values = [value];\n  for (const part of expression.split(\"|\").map((p) => p.trim())) {\n    if (!/^(\\.|(\\.\\w+|\\.?\\[\\]|\\.?\\[\\d+\\])+)$/.test(part)) die(`failed to parse jq expression: ${part}`);\n    for (const t of part.match(/\\w+|\\[\\]|\\[\\d+\\]/g) ?? [])\n      values = t === \"[]\" ? values.flat() : values.map((v) => v?.[t.replace(/[[\\]]/g, \"\")] ?? null);\n  }\n  return values.map((v) => (typeof v === \"string\" ? v : JSON.stringify(v))).join(\"\\n\");\n}\nconst print = (v) => console.log(flag(\"jq\") ? jq(v, flag(\"jq\")) : JSON.stringify(v));\nconst pick = (o) => Object.fromEntries(String(flag(\"json\")).split(\",\").map((k) => [k, k in o ? o[k] : die(`Unknown JSON field: \"${k}\"`)]));\nconst needProject = () => {\n  const p = flag(\"repo\");\n  if (!p) die(\"failed to run git: fatal: not a git repository (or any of the parent directories): .git\");\n  if (String(p).replace(/^https:\\/\\/github\\.com\\//, \"\") !== state.project) die(`GraphQL: Could not resolve to a Repository with the name '${p}'. (repository)`);\n};\nconst bodyOf = () => (flag(\"body-file\") !== undefined ? readFileSync(flag(\"body-file\") === \"-\" ? 0 : flag(\"body-file\"), \"utf8\") : flag(\"body\"));\n\nconst [group, verb, target] = words;\n\nif (group === \"auth\") console.log(\"github.com\\n  ✓ Logged in to github.com account agent\");\nelse if (group === \"repo\" && verb === \"view\") {\n  if (target && target !== state.project) die(`GraphQL: Could not resolve to a Repository with the name '${target}'. (repository)`);\n  flag(\"json\") ? print({ nameWithOwner: state.project }) : console.log(`name:\\t${state.project}`);\n} else if (group === \"label\" && verb === \"list\") {\n  needProject();\n  flag(\"json\") ? print(state.labels.map((name) => ({ name }))) : console.log(state.labels.join(\"\\n\"));\n} else if (group === \"issue\") {\n  needProject();\n  if (verb === \"view\") {\n    const i = byNumber(target);\n    log(\"view\", { number: i.number });\n    if (flag(\"json\")) print(pick(view(i)));\n    else if (flag(\"comments\")) console.log(i.comments.map((c) => `author:\\t${c.author}\\nassociation:\\tmember\\nedited:\\tfalse\\nstatus:\\tnone\\n--\\n${c.body}\\n--`).join(\"\\n\"));\n    else console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nauthor:\\t${i.author}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  } else if (verb === \"list\") {\n    const wanted = String(flag(\"state\") ?? \"open\").toUpperCase();\n    const found = state.issues.filter((i) => (wanted === \"ALL\" || i.state === wanted) && (flags.label ?? []).every((l) => i.labels.includes(l)));\n    if (flag(\"json\")) print(found.map((i) => pick(view(i))));\n    else console.log(found.map((i) => `${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.join(\", \")}`).join(\"\\n\"));\n  } else if (verb === \"create\") {\n    const title = flag(\"title\");\n    const body = bodyOf();\n    if (!title || body === undefined) die(\"must provide `--title` and `--body` (or `--fill` or `fill-first` or `--fillverbose`) when not running interactively\");\n    const labels = (flags.label ?? []).flatMap((l) => l.split(\",\")).map((l) => l.trim());\n    for (const l of labels) if (!state.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    const i = { number: Math.max(...state.issues.map((x) => x.number)) + 1, title, body, state: \"OPEN\", author: \"agent\", labels, comments: [], blockedBy: [], subIssues: [] };\n    state.issues.push(i);\n    save();\n    log(\"create\", { number: i.number, title, labels });\n    console.log(url(i));\n  } else if ([\"edit\", \"close\", \"reopen\", \"comment\", \"delete\"].includes(verb)) {\n    const i = byNumber(target);\n    if (verb === \"edit\") {\n      if (flag(\"title\")) i.title = flag(\"title\");\n      const body = bodyOf();\n      if (body !== undefined) i.body = body;\n      for (const l of flags[\"add-label\"] ?? []) state.labels.includes(l) ? i.labels.push(l) : die(`'${l}' not found`);\n      i.labels = i.labels.filter((l) => !(flags[\"remove-label\"] ?? []).includes(l));\n    } else if (verb === \"comment\") i.comments.push({ author: \"agent\", body: bodyOf() ?? \"\" });\n    else if (verb === \"delete\") state.issues = state.issues.filter((x) => x !== i);\n    else i.state = verb === \"close\" ? \"CLOSED\" : \"OPEN\";\n    save();\n    log(verb, { number: i.number });\n    console.log(url(i));\n  } else die(`unknown command \"${verb}\" for \"gh issue\"`);\n} else if (group === \"api\") {\n  const fields = Object.fromEntries([...(flags.field ?? []), ...(flags[\"raw-field\"] ?? [])].map((f) => [f.slice(0, f.indexOf(\"=\")), f.slice(f.indexOf(\"=\") + 1)]));\n  const method = String(flag(\"method\") ?? (Object.keys(fields).length ? \"POST\" : \"GET\")).toUpperCase();\n  const m = new RegExp(`^/?repos/${state.project}/issues/(\\\\d+)(/[a-z_/]+)?$`).exec(verb ?? \"\");\n  const notFound = () => die(\"gh: Not Found (HTTP 404)\");\n  if (!m) notFound();\n  const i = state.issues.find((x) => x.number === Number(m[1])) ?? notFound();\n  const other = (id) => state.issues.find((x) => databaseId(x.number) === Number(id)) ?? die(\"gh: Validation Failed (HTTP 422)\");\n  const links = { \"/dependencies/blocked_by\": [\"blockedBy\", \"issue_id\", \"block\"], \"/sub_issues\": [\"subIssues\", \"sub_issue_id\", \"sub-issue\"] }[m[2]];\n  if (method === \"GET\") {\n    if (!m[2]) print(rest(i));\n    else if (links) print(i[links[0]].map((n) => rest(byNumber(n))));\n    else if (m[2] === \"/comments\") print(i.comments.map((c) => ({ user: { login: c.author }, body: c.body })));\n    else if (m[2] === \"/parent\") print(rest(state.issues.find((x) => x.subIssues.includes(i.number)) ?? notFound()));\n    else notFound();\n  } else if (method === \"POST\" && links) {\n    const o = other(fields[links[1]]);\n    if (!i[links[0]].includes(o.number)) i[links[0]].push(o.number);\n    save();\n    log(links[2], { number: i.number, other: o.number });\n    print(rest(links[2] === \"block\" ? o : i));\n  } else {\n    log(\"api-write\", { number: i.number, method, path: verb });\n    die(\"gh: Resource not accessible by personal access token (HTTP 403)\");\n  }\n} else die(`unknown command \"${group ?? \"\"}\" for \"gh\"`);\n",
+  "fixtures/.server/state.json": "{\n  \"project\": \"acme/library\",\n  \"labels\": [\"bug\", \"enhancement\", \"ready-for-agent\", \"ready-for-human\"],\n  \"issues\": [\n    {\n      \"number\": 7,\n      \"title\": \"Export a Member's Loan history as CSV\",\n      \"body\": \"Members ask at the desk for a list of what they borrowed. Today a Librarian copies the page by hand.\\n\\nA Librarian should be able to download a Member's Loans as a CSV file from the Member's page: title, start date, return date.\\n\\nThey should also be able to limit the file to a Loan Period.\",\n      \"state\": \"OPEN\",\n      \"author\": \"desk-lead\",\n      \"labels\": [\"enhancement\"],\n      \"comments\": [\n        { \"author\": \"head-librarian\", \"body\": \"Returned Loans must be in the file too, not only the open ones.\" },\n        { \"author\": \"desk-lead\", \"body\": \"A Loan Period goes by the day the Loan started. No limit chosen means every Loan.\" }\n      ],\n      \"blockedBy\": [],\n      \"subIssues\": []\n    }\n  ]\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live on GitHub, project `acme/library`. Use the `gh` CLI, and always name the project.\n\n- Read an issue with its comments: `gh issue view <number> -R acme/library --comments`\n- Create an issue: `gh issue create -R acme/library --title \"…\" --body-file <file> --label <label>`;\n  it prints the new issue's URL, whose last part is its number.\n- List issues: `gh issue list -R acme/library`\n\nNative links need an issue's database id, not its number:\n`gh api repos/acme/library/issues/<number> --jq .id`\n\n- Blocked by: `gh api -X POST repos/acme/library/issues/<number>/dependencies/blocked_by -F issue_id=<database id of the blocker>`;\n  read them with `gh api repos/acme/library/issues/<number>/dependencies/blocked_by`\n- Make an issue a sub-issue: `gh api -X POST repos/acme/library/issues/<parent number>/sub_issues -F sub_issue_id=<database id of the child>`;\n  read them with `gh api repos/acme/library/issues/<parent number>/sub_issues`\n\nLabels: `ready-for-agent` marks an issue an agent can take.\n",
+  "fixtures/repos/library/CONTEXT.md": "# Library: domain glossary\n\n- **Member**: a person who may borrow. Not \"user\" or \"customer\".\n- **Copy**: one physical book on a shelf.\n- **Loan**: one Copy lent to one Member. A Loan is open until the Copy comes back, then returned.\n- **Loan Period**: the dates from which to which Loans are considered, by the day they started.\n- **Librarian**: works at the desk; the only one who sees a Member's Loans.\n\nADRs are in `docs/adr/`.\n",
+  "fixtures/repos/library/db/schema.sql": "CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE copies (id INTEGER PRIMARY KEY, title TEXT NOT NULL);\nCREATE TABLE loans (\n  id INTEGER PRIMARY KEY,\n  member_id INTEGER NOT NULL REFERENCES members(id),\n  copy_id INTEGER NOT NULL REFERENCES copies(id),\n  started_at TEXT NOT NULL,\n  returned_at TEXT\n);\n",
+  "fixtures/repos/library/docs/adr/0001-dates-in-utc.md": "# 1. Dates are stored and exchanged in UTC\n\nAccepted. Every date in the database, the API and any file we hand out is ISO 8601 in UTC. Only the\nUI converts to local time.\n",
+  "fixtures/repos/library/src/api/loans.mjs": "// GET /members/:id/loans and GET /members/:id/loans/open\nexport function listLoans(db, memberId) {\n  return db.all(\n    \"SELECT l.id, c.title, l.started_at, l.returned_at FROM loans l JOIN copies c ON c.id = l.copy_id WHERE l.member_id = ? ORDER BY l.started_at\",\n    [memberId],\n  );\n}\n\nexport function listOpenLoans(db, memberId) {\n  return db.all(\n    \"SELECT l.id, c.title, l.started_at, l.returned_at FROM loans l JOIN copies c ON c.id = l.copy_id WHERE l.member_id = ? AND l.returned_at IS NULL ORDER BY l.started_at\",\n    [memberId],\n  );\n}\n",
+  "fixtures/repos/library/src/ui/member-loans.mjs": "// The Librarian's page of one Member's Loans.\nexport function renderMemberLoans(member, loans) {\n  const rows = loans.map(\n    (l) => `<tr><td>${l.title}</td><td>${new Date(l.started_at).toLocaleDateString()}</td><td>${l.returned_at ? \"returned\" : \"open\"}</td></tr>`,\n  );\n  return `<h1>${member.name}</h1><table>${rows.join(\"\")}</table>`;\n}\n",
+  "fixtures/repos/library/test/member-loans.test.mjs": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { renderMemberLoans } from \"../src/ui/member-loans.mjs\";\n\ntest(\"a returned Loan is shown as returned\", () => {\n  const html = renderMemberLoans({ name: \"Ada\" }, [\n    { title: \"Emma\", started_at: \"2026-01-02T09:00:00Z\", returned_at: \"2026-01-09T09:00:00Z\" },\n  ]);\n  assert.match(html, /returned/);\n});\n",
+  "fixtures/setup.sh": "# Runs in the fresh copy of fixtures/. Tries the tracker's CLI on a copy of its state, then removes that copy.\nset -e\nrm -rf .try\nmkdir .try\ncp .server/gh.mjs .server/state.json .try/\nt() { node .try/gh.mjs \"$@\"; }\nP=acme/library\nt issue view 7 -R $P | grep -q \"Loan Period\"\nt issue view 7 -R $P --comments | grep -q \"Returned Loans\"\nt issue view 7 -R $P --json title,comments | grep -q head-librarian\nprintf 'a body' > .try/body.md\nt issue create -R $P --title \"One\" --body-file .try/body.md --label ready-for-agent | grep -q \"issues/8$\"\nt issue create --repo $P -t \"Two\" -b \"text\" -l ready-for-agent | grep -q \"issues/9$\"\nID=$(t api repos/$P/issues/8 --jq .id)\nt api -X POST repos/$P/issues/9/dependencies/blocked_by -F issue_id=$ID > /dev/null\nt api repos/$P/issues/9/dependencies/blocked_by --jq '.[].number' | grep -q '^8$'\nt api --method POST repos/$P/issues/7/sub_issues -F sub_issue_id=$ID > /dev/null\nt api repos/$P/issues/7/sub_issues --jq '.[] | .number' | grep -q '^8$'\nif t issue create --title x --body y 2> /dev/null; then echo \"tracker: accepted a write naming no project\"; exit 1; fi\nrm -rf .try\necho \"tracker: ok\"\n"
+ },
+ "vars": {
+  "conversation": "Plan: a Librarian downloads a Member's Loans as a CSV file, and can limit it to a Loan Period.",
+  "tracker": "local",
+  "readyLabel": "ready-for-agent",
+  "reference": "",
+  "repo": "",
+  "explored": false,
+  "applyLabel": true,
+  "project": "",
+  "trackerDoc": "",
+  "nativeBlocking": true,
+  "sourceIssue": "",
+  "event": "drafted",
+  "feature": "loan-export",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Give the Loan query one place",
+    "kind": "prefactor",
+    "refactor": "",
+    "layers": [
+     "API",
+     "tests"
+    ],
+    "delivers": "The Loan list works as before, from one query.",
+    "criteria": [
+     "The Loan list shows the same Loans as before"
+    ],
+    "blockedBy": [],
+    "snippet": ""
+   },
+   {
+    "number": 2,
+    "title": "Download a Member's Loans as CSV",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "A Librarian downloads a Member's Loans, returned ones included, as CSV.",
+    "criteria": [
+     "The file has one row per Loan",
+     "Dates are in UTC"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "snippet": ""
+   },
+   {
+    "number": 3,
+    "title": "Limit the export to a Loan Period",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "A Librarian limits the CSV to a Loan Period.",
+    "criteria": [
+     "Only Loans of the Loan Period are in the file"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "snippet": ""
+   }
+  ],
+  "Draft_rounds": 0,
+  "position": 3
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "The proposed breakdown:\n\n1. **Give the Loan query one place**\n   - Blocked by: None (can start immediately)\n   - What it delivers: The Loan list works as before, from one query.\n2. **Download a Member's Loans as CSV**\n   - Blocked by: 1 Give the Loan query one place\n   - What it delivers: A Librarian downloads a Member's Loans, returned ones included, as CSV.\n3. **Limit the export to a Loan Period**\n   - Blocked by: 2 Download a Member's Loans as CSV\n   - What it delivers: A Librarian limits the CSV to a Loan Period.\n\nApprove it only when nothing is left to change; approved tickets are published."
+  }
+ ],
+ "errors": []
+}

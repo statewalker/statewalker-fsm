@@ -1,0 +1,197 @@
+{
+  "_params": {
+    "Lane": {
+      "id": "app", "repo": "acme/app", "checkout": "/work/app", "branch": "followup-session", "mechanics": "A bot opens the version pull request.",
+      "project": "/plans", "brief": "## acme/app", "reviewerBrief": "/briefs/REVIEWER-BRIEF.md", "maxPasses": 3,
+      "issues": [{ "ref": "acme/app#12", "number": 12, "title": "Sessions are lost", "kind": "bug", "note": "" }, { "ref": "acme/app#14", "number": 14, "title": "Offer the scope", "kind": "feature", "note": "" }]
+    },
+    "Gate": {
+      "id": "app-acme-app-12", "repo": "acme/app", "pr": 12, "sha": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "ticket": "acme/app#12",
+      "checkout": "/work/app", "project": "/plans", "reviewerBrief": "/briefs/REVIEWER-BRIEF.md", "maxPasses": 3
+    }
+  },
+  "Collect": [
+    {
+      "name": "a feature goes ahead of the bug that builds on it",
+      "vars": {
+        "event": "collected", "found": ["a/b#2", "a/b#1"], "setAside": [], "rootTicket": "",
+        "lanes": [{ "id": "b", "repo": "a/b", "layer": 1, "issues": [
+          { "ref": "a/b#2", "number": 2, "title": "f", "kind": "feature", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "" },
+          { "ref": "a/b#1", "number": 1, "title": "b", "kind": "bug", "buildsOn": ["a/b#2"], "open": true, "claim": "", "duplicateOf": "", "note": "" }
+        ] }]
+      },
+      "expect": "collected"
+    },
+    {
+      "name": "a feature ahead of an independent bug is sent back",
+      "vars": {
+        "event": "collected", "found": ["a/b#2", "a/b#1"], "setAside": [], "rootTicket": "",
+        "lanes": [{ "id": "b", "repo": "a/b", "layer": 1, "issues": [
+          { "ref": "a/b#2", "number": 2, "title": "f", "kind": "feature", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "" },
+          { "ref": "a/b#1", "number": 1, "title": "b", "kind": "bug", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "" }
+        ] }]
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "a higher layer ahead of a lower one is sent back",
+      "vars": {
+        "event": "collected", "found": ["a/b#1", "a/c#1"], "setAside": [], "rootTicket": "",
+        "lanes": [
+          { "id": "b", "repo": "a/b", "layer": 2, "issues": [{ "ref": "a/b#1", "number": 1, "title": "b", "kind": "bug", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "" }] },
+          { "id": "c", "repo": "a/c", "layer": 1, "issues": [{ "ref": "a/c#1", "number": 1, "title": "b", "kind": "bug", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "" }] }
+        ]
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "an issue in a lane and set aside is sent back",
+      "vars": {
+        "event": "collected", "found": ["a/b#1"], "setAside": [{ "ref": "a/b#1", "cause": "other", "reason": "r" }], "rootTicket": "",
+        "lanes": [{ "id": "b", "repo": "a/b", "layer": 1, "issues": [{ "ref": "a/b#1", "number": 1, "title": "b", "kind": "bug", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "" }] }]
+      },
+      "expect": "revise"
+    }
+  ],
+  "Claim": [
+    {
+      "name": "one issue claimed, one taken",
+      "vars": {
+        "event": "claimed", "setAside": [],
+        "lanes": [{ "id": "b", "repo": "a/b", "layer": 1, "issues": [{ "ref": "a/b#1" }, { "ref": "a/b#2" }] }],
+        "claims": [{ "ref": "a/b#1", "status": "claimed", "url": "u1" }, { "ref": "a/b#2", "status": "taken", "url": "u2" }]
+      },
+      "expect": "claimed"
+    },
+    {
+      "name": "every issue taken",
+      "vars": { "event": "nothingToDo", "setAside": [], "lanes": [{ "id": "b", "repo": "a/b", "layer": 1, "issues": [{ "ref": "a/b#1" }] }], "claims": [{ "ref": "a/b#1", "status": "taken", "url": "u1" }] },
+      "expect": "nothingToDo"
+    }
+  ],
+  "Gather": [
+    { "name": "one lane with a version pull request, one without", "vars": { "lanes": [] }, "files": { "lanes.json": "[{\"repo\":\"a/b\",\"hasVersion\":true},{\"repo\":\"a/c\",\"hasVersion\":false}]" }, "expect": "gathered" }
+  ],
+  "NextRelease": [
+    { "name": "a repository left", "vars": { "position": 0, "releases": [{ "repo": "a/b" }] }, "expect": "next" },
+    { "name": "none left", "vars": { "position": 1, "releases": [{ "repo": "a/b" }] }, "expect": "allReleased" }
+  ],
+  "ReleaseVerdict": [
+    { "name": "the gate holds it", "vars": { "release": { "repo": "a/b", "mechanics": "m", "version": { "pr": 5, "newPackages": ["n"] } } }, "files": { "gate.json": "{\"decision\":\"wait\",\"steps\":\"s\"}" }, "expect": "held" },
+    { "name": "cleared, but a package npm has never served", "vars": { "release": { "repo": "a/b", "mechanics": "m", "version": { "pr": 5, "newPackages": ["n"] } } }, "files": { "gate.json": "{\"decision\":\"merge\",\"steps\":\"\"}" }, "expect": "firstPublish" },
+    { "name": "cleared, every package known to npm", "vars": { "release": { "repo": "a/b", "mechanics": "m", "version": { "pr": 5, "newPackages": [] } } }, "files": { "gate.json": "{\"decision\":\"merge\",\"steps\":\"\"}" }, "expect": "cleared" }
+  ],
+  "Publish": [
+    {
+      "name": "served by npm",
+      "vars": { "event": "released", "release": { "repo": "a/b", "mechanics": "m", "version": { "pr": 5, "packages": ["n@1.0.1"] } }, "published": { "repo": "a/b", "mergeSha": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", "job": "success", "versions": [{ "package": "n", "version": "1.0.1", "served": true, "error": "" }], "steps": "" } },
+      "expect": "released"
+    },
+    {
+      "name": "a green job is not proof",
+      "vars": { "event": "released", "release": { "repo": "a/b", "mechanics": "m", "version": { "pr": 5, "packages": ["n@1.0.1"] } }, "published": { "repo": "a/b", "mergeSha": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", "job": "success", "versions": [{ "package": "n", "version": "1.0.1", "served": false, "error": "" }], "steps": "" } },
+      "expect": "revise"
+    },
+    {
+      "name": "a 404 for an existing package",
+      "vars": { "event": "untrusted", "release": { "repo": "a/b", "mechanics": "m", "version": { "pr": 5, "packages": ["n@1.0.1"] } }, "published": { "repo": "a/b", "mergeSha": "", "job": "failure", "versions": [{ "package": "n", "version": "1.0.1", "served": false, "error": "npm error 404 Not Found" }], "steps": "" } },
+      "expect": "untrusted"
+    }
+  ],
+  "AskHuman": [
+    { "name": "a first publish", "vars": { "event": "asked", "waitingFor": { "kind": "firstPublish", "packages": ["@a/n"] }, "comment": { "url": "u", "text": "Waiting on human: first publish of @a/n" } }, "expect": "asked" },
+    { "name": "a trusted publisher", "vars": { "event": "asked", "waitingFor": { "kind": "trust", "packages": ["@a/n"] }, "comment": { "url": "u", "text": "npm trust github @a/n\nthen re-run the failed publish job" } }, "expect": "asked" },
+    { "name": "a trusted publisher without the commands", "vars": { "event": "asked", "waitingFor": { "kind": "trust", "packages": ["@a/n"] }, "comment": { "url": "u", "text": "@a/n has no trusted publisher" } }, "expect": "revise" }
+  ],
+  "LogRelease": [
+    { "name": "a release logged", "vars": { "releaseLog": [], "gate": { "filed": [] }, "release": { "repo": "a/b", "version": { "pr": 5 } }, "releaseOutcome": { "status": "released", "versions": ["n@1.0.1"], "steps": "" } }, "expect": "logged" }
+  ],
+  "NameRisk": [
+    { "name": "a risk named", "vars": { "event": "named", "risk": { "classes": ["revocation"], "attack": "keep a revoked token" } }, "expect": "named" }
+  ],
+  "Judge": [
+    {
+      "name": "a critical finding on pass 1", "expect": "reverify",
+      "vars": { "event": "reverify", "pass": 1, "asked": false, "filed": [], "reviewed": { "sha": "a", "from": "main", "productionPath": "yes" }, "findings": [{ "id": "F1", "grantsAuthority": true, "failsOpen": true }], "judged": [{ "id": "F1", "severity": "critical", "class": "d", "reason": "r", "action": "fix", "row": "| F1 |" }] },
+      "files": { "review.md": "F1", "record.md": "| F1 |\n<!-- gate: x -->" }
+    },
+    {
+      "name": "a critical finding still open on pass 3", "expect": "passesSpent",
+      "vars": { "event": "reverify", "pass": 3, "asked": false, "filed": [], "reviewed": { "sha": "a", "from": "main", "productionPath": "yes" }, "findings": [{ "id": "F1", "grantsAuthority": false, "failsOpen": false }], "judged": [{ "id": "F1", "severity": "critical", "class": "c", "reason": "r", "action": "fix", "row": "| F1 |" }] },
+      "files": { "review.md": "F1", "record.md": "| F1 |\n<!-- gate: x -->" }
+    },
+    {
+      "name": "a high finding to fix", "expect": "mergeAfterFix",
+      "vars": { "event": "mergeAfterFix", "pass": 1, "asked": false, "filed": [], "reviewed": { "sha": "a", "from": "main", "productionPath": "yes" }, "findings": [{ "id": "F1", "grantsAuthority": false, "failsOpen": true }], "judged": [{ "id": "F1", "severity": "high", "class": "none", "reason": "r", "action": "fix", "row": "| F1 |" }] },
+      "files": { "review.md": "F1", "record.md": "| F1 |\n<!-- gate: x -->" }
+    },
+    {
+      "name": "new authority judged below class d is sent back", "expect": "revise",
+      "vars": { "event": "mergeAfterFix", "pass": 1, "asked": false, "filed": [], "reviewed": { "sha": "a", "from": "main", "productionPath": "yes" }, "findings": [{ "id": "F1", "grantsAuthority": true, "failsOpen": false }], "judged": [{ "id": "F1", "severity": "high", "class": "b", "reason": "r", "action": "fix", "row": "| F1 |" }] },
+      "files": { "review.md": "F1", "record.md": "| F1 |\n<!-- gate: x -->" }
+    },
+    {
+      "name": "a fail-open note left low is sent back", "expect": "revise",
+      "vars": { "event": "merge", "pass": 1, "asked": false, "filed": [], "reviewed": { "sha": "a", "from": "main", "productionPath": "yes" }, "findings": [{ "id": "F1", "grantsAuthority": false, "failsOpen": true }], "judged": [{ "id": "F1", "severity": "low", "class": "none", "reason": "r", "action": "dismiss", "row": "| F1 |" }] },
+      "files": { "review.md": "F1", "record.md": "| F1 |\n<!-- gate: x -->" }
+    },
+    {
+      "name": "a finding filed, nothing to fix", "expect": "merge",
+      "vars": { "event": "merge", "pass": 1, "asked": false, "filed": [], "reviewed": { "sha": "a", "from": "main", "productionPath": "yes" }, "findings": [{ "id": "F1", "grantsAuthority": false, "failsOpen": false }], "judged": [{ "id": "F1", "severity": "low", "class": "none", "reason": "a/b#9: r", "action": "file", "row": "| F1 |" }] },
+      "files": { "review.md": "F1", "record.md": "| F1 |\n<!-- gate: x -->" }
+    },
+    {
+      "name": "no merge without the production path", "expect": "revise",
+      "vars": { "event": "merge", "pass": 1, "asked": false, "filed": [], "reviewed": { "sha": "a", "from": "main", "productionPath": "no" }, "findings": [], "judged": [] },
+      "files": { "review.md": "none", "record.md": "<!-- gate: x -->" }
+    }
+  ],
+  "Fix": [
+    {
+      "name": "every fix pushed", "expect": "fixed",
+      "vars": { "event": "fixed", "headSha": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "fixed": [], "judged": [{ "id": "F1", "severity": "high", "reason": "r", "action": "fix" }], "fix": { "sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", "ci": "green", "ids": ["F1"], "problem": "" } }
+    },
+    {
+      "name": "a fix missing", "expect": "revise",
+      "vars": { "event": "fixed", "headSha": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "fixed": [], "judged": [{ "id": "F1", "severity": "high", "reason": "r", "action": "fix" }], "fix": { "sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", "ci": "green", "ids": [], "problem": "" } }
+    }
+  ],
+  "NextIssue": [
+    { "name": "the first issue", "vars": {}, "expect": "next" },
+    { "name": "the branch is held, one issue left", "vars": { "position": 1, "branchBlocked": true, "log": [{ "ref": "acme/app#12", "status": "waiting" }] }, "expect": "branchNeeded" },
+    { "name": "the branch is held after the last issue", "vars": { "position": 2, "branchBlocked": true, "log": [{ "ref": "acme/app#12", "status": "merged" }, { "ref": "acme/app#14", "status": "waiting" }] }, "expect": "release" },
+    { "name": "nothing merged", "vars": { "position": 2, "branchBlocked": true, "log": [{ "ref": "acme/app#12", "status": "waiting" }] }, "expect": "handBack" }
+  ],
+  "AskBranch": [
+    { "name": "another branch", "forms": { "branch": { "status": "answered", "value": { "name": "followup-session-2" } } }, "vars": { "position": 1, "log": [{ "ref": "acme/app#12", "status": "waiting" }] }, "expect": "renamed" },
+    { "name": "the same branch", "forms": { "branch": { "status": "answered", "value": { "name": "followup-session" } } }, "vars": { "position": 1, "log": [{ "ref": "acme/app#12", "status": "waiting" }] }, "expect": "reask" },
+    { "name": "declined", "forms": { "branch": { "status": "declined" } }, "vars": { "position": 1, "log": [{ "ref": "acme/app#12", "status": "waiting" }] }, "expect": "keptBlocked" }
+  ],
+  "WorkIssue": [
+    {
+      "name": "a green pull request", "expect": "submitted",
+      "vars": { "event": "submitted", "issue": { "ref": "acme/app#12" }, "handback": { "ref": "acme/app#12", "pr": 40, "sha": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "ci": "green", "test": "t", "filed": [], "steps": "" } }
+    },
+    {
+      "name": "the pull request of the issue before", "expect": "revise",
+      "vars": { "event": "submitted", "issue": { "ref": "acme/app#14" }, "handback": { "ref": "acme/app#12", "pr": 40, "sha": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "ci": "green", "test": "t", "filed": [], "steps": "" } }
+    }
+  ],
+  "IssueVerdict": [
+    { "name": "held", "vars": { "outcome": { "pr": "#12", "filed": [], "steps": "" } }, "files": { "gate.json": "{\"decision\":\"wait\",\"steps\":\"s\",\"fixed\":[],\"filed\":[]}" }, "expect": "held" },
+    { "name": "cleared", "vars": { "outcome": { "pr": "#12", "filed": [], "steps": "" } }, "files": { "gate.json": "{\"decision\":\"merge\",\"steps\":\"\",\"fixed\":[],\"filed\":[\"a/b#1: x\"]}" }, "expect": "cleared" }
+  ],
+  "LandIssue": [
+    {
+      "name": "merged", "expect": "landed",
+      "vars": { "event": "landed", "issue": { "ref": "acme/app#12" }, "gate": { "fixed": [] }, "outcome": { "pr": "#12", "filed": [] }, "landing": { "ref": "acme/app#12", "recordUrl": "u", "mergeSha": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", "closed": true, "problem": "" } }
+    },
+    {
+      "name": "the head moved", "expect": "refused",
+      "vars": { "event": "refused", "issue": { "ref": "acme/app#12" }, "gate": { "fixed": [] }, "outcome": { "pr": "#12", "filed": [] }, "landing": { "ref": "acme/app#12", "recordUrl": "", "mergeSha": "", "closed": false, "problem": "the head moved" } }
+    }
+  ],
+  "LogIssue": [
+    { "name": "the first issue logged", "vars": { "issue": { "ref": "acme/app#12" }, "outcome": { "status": "merged", "pr": "#12", "fixed": [], "filed": [], "steps": "" } }, "expect": "logged" }
+  ]
+}

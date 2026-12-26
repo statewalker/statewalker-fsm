@@ -1,0 +1,111 @@
+{
+  "CheckSetup": [
+    { "name": "local files", "vars": { "tracker": "local", "readyLabel": "ready-for-agent" }, "expect": "configured" },
+    { "name": "a real tracker", "vars": { "tracker": "github", "readyLabel": "ready-for-agent", "project": "acme/library" }, "expect": "configured" },
+    { "name": "no label vocabulary", "vars": { "tracker": "local", "readyLabel": "" }, "expect": "unconfigured" },
+    { "name": "no tracker", "vars": { "tracker": "", "readyLabel": "ready-for-agent" }, "expect": "unconfigured" },
+    { "name": "a real tracker without its project", "vars": { "tracker": "github", "readyLabel": "ready-for-agent", "project": "" }, "expect": "unconfigured" }
+  ],
+  "ChooseSource": [
+    { "name": "a reference beside a conversation", "vars": { "reference": "7", "conversation": "Break this up." }, "expect": "referenced" },
+    { "name": "the conversation alone", "vars": { "reference": "", "conversation": "A plan." }, "expect": "conversationOnly" },
+    { "name": "nothing", "vars": { "reference": "", "conversation": " " }, "expect": "noSource" }
+  ],
+  "CheckExplored": [
+    { "name": "a codebase not explored", "vars": { "explored": false, "repo": "/work/library" }, "expect": "unexplored" },
+    { "name": "already explored", "vars": { "explored": true, "repo": "/work/library" }, "expect": "nothingToExplore" },
+    { "name": "no codebase yet", "vars": { "explored": false, "repo": "" }, "expect": "nothingToExplore" }
+  ],
+  "Draft": [
+    {
+      "name": "wide refactor: tickets of one layer are taken",
+      "vars": {
+        "event": "drafted", "feature": "due-date",
+        "tickets": [
+          { "number": 1, "title": "Add", "kind": "expand", "refactor": "r", "layers": ["schema"], "delivers": "d", "criteria": ["c"], "blockedBy": [], "snippet": "" },
+          { "number": 2, "title": "Move", "kind": "migrate", "refactor": "r", "layers": ["API"], "delivers": "d", "criteria": ["c"], "blockedBy": [1], "snippet": "" },
+          { "number": 3, "title": "Remove", "kind": "contract", "refactor": "r", "layers": ["schema"], "delivers": "d", "criteria": ["c"], "blockedBy": [2], "snippet": "" }
+        ]
+      },
+      "expect": "drafted"
+    },
+    {
+      "name": "a contract not blocked by every migrate batch",
+      "vars": {
+        "event": "drafted", "feature": "due-date",
+        "tickets": [
+          { "number": 1, "title": "Add", "kind": "expand", "refactor": "r", "layers": ["schema"], "delivers": "d", "criteria": ["c"], "blockedBy": [], "snippet": "" },
+          { "number": 2, "title": "Move A", "kind": "migrate", "refactor": "r", "layers": ["API"], "delivers": "d", "criteria": ["c"], "blockedBy": [1], "snippet": "" },
+          { "number": 3, "title": "Move B", "kind": "migrate", "refactor": "r", "layers": ["UI"], "delivers": "d", "criteria": ["c"], "blockedBy": [1], "snippet": "" },
+          { "number": 4, "title": "Remove", "kind": "contract", "refactor": "r", "layers": ["schema"], "delivers": "d", "criteria": ["c"], "blockedBy": [2], "snippet": "" }
+        ]
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "a slice of one layer",
+      "vars": { "event": "drafted", "feature": "x", "tickets": [{ "number": 1, "title": "Add", "kind": "slice", "refactor": "", "layers": ["API"], "delivers": "d", "criteria": ["c"], "blockedBy": [], "snippet": "" }] },
+      "expect": "revise"
+    },
+    {
+      "name": "prefactoring after a slice",
+      "vars": {
+        "event": "drafted", "feature": "x",
+        "tickets": [
+          { "number": 1, "title": "Add", "kind": "slice", "refactor": "", "layers": ["API", "UI"], "delivers": "d", "criteria": ["c"], "blockedBy": [], "snippet": "" },
+          { "number": 2, "title": "Tidy", "kind": "prefactor", "refactor": "", "layers": ["API"], "delivers": "d", "criteria": ["c"], "blockedBy": [], "snippet": "" }
+        ]
+      },
+      "expect": "revise"
+    }
+  ],
+  "ChooseTracker": [
+    { "name": "local", "vars": { "tracker": "local" }, "expect": "localFiles" },
+    { "name": "github", "vars": { "tracker": "github" }, "expect": "issueTracker" }
+  ],
+  "Publish": [
+    {
+      "name": "native edges, a parent",
+      "vars": {
+        "nativeBlocking": true, "applyLabel": true, "readyLabel": "ready-for-agent", "sourceIssue": "#7",
+        "tickets": [{ "number": 1, "title": "One", "blockedBy": [] }, { "number": 2, "title": "Two", "blockedBy": [1] }],
+        "event": "published",
+        "published": [
+          { "number": 1, "id": "#8", "blockedBy": [], "edgesAs": "none", "labels": ["ready-for-agent"], "parent": "#7" },
+          { "number": 2, "id": "#9", "blockedBy": ["#8"], "edgesAs": "native", "labels": ["ready-for-agent"], "parent": "#7" }
+        ]
+      },
+      "expect": "published"
+    },
+    {
+      "name": "no native edges, no label",
+      "vars": {
+        "nativeBlocking": false, "applyLabel": false, "readyLabel": "ready-for-agent", "sourceIssue": "",
+        "tickets": [{ "number": 1, "title": "One", "blockedBy": [] }, { "number": 2, "title": "Two", "blockedBy": [1] }],
+        "event": "published",
+        "published": [
+          { "number": 1, "id": "#8", "blockedBy": [], "edgesAs": "none", "labels": [], "parent": "" },
+          { "number": 2, "id": "#9", "blockedBy": ["#8"], "edgesAs": "text", "labels": [], "parent": "" }
+        ]
+      },
+      "expect": "published"
+    },
+    {
+      "name": "an edge missing from the record",
+      "vars": {
+        "nativeBlocking": true, "applyLabel": true, "readyLabel": "ready-for-agent", "sourceIssue": "#7",
+        "tickets": [{ "number": 1, "title": "One", "blockedBy": [] }, { "number": 2, "title": "Two", "blockedBy": [1] }],
+        "event": "published",
+        "published": [
+          { "number": 1, "id": "#8", "blockedBy": [], "edgesAs": "none", "labels": ["ready-for-agent"], "parent": "#7" },
+          { "number": 2, "id": "#9", "blockedBy": [], "edgesAs": "none", "labels": ["ready-for-agent"], "parent": "#7" }
+        ]
+      },
+      "expect": "revise"
+    }
+  ],
+  "WriteTicket": [
+    { "name": "more to write", "vars": { "position": 1, "feature": "f", "tickets": [{ "number": 1, "title": "One" }, { "number": 2, "title": "Two" }] }, "expect": "next" },
+    { "name": "the last one", "vars": { "position": 2, "feature": "f", "tickets": [{ "number": 1, "title": "One" }, { "number": 2, "title": "Two" }] }, "expect": "published" }
+  ]
+}

@@ -1,0 +1,288 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "ChooseSource"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "Fetch"
+   ],
+   "event": "referenced",
+   "from": [
+    "ToTickets",
+    "ChooseSource"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "fetched",
+   "from": [
+    "ToTickets",
+    "Fetch"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "unexplored",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Publish"
+   ],
+   "event": "issueTracker",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "Publish"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "ChooseSource": 1,
+  "Fetch": 1,
+  "CheckExplored": 1,
+  "Explore": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "ChooseTracker": 1,
+  "Publish": 1
+ },
+ "children": {},
+ "files": {
+  "codebase.md": "# Codebase: what issue #7 (Loan history as CSV) touches\n\nPaths are relative to the `library` repo. It holds no `package.json` and no git history.\n\n## Current state\n\n**Schema** (`db/schema.sql`)\n- `members(id, name)`, `copies(id, title)`, `loans(id, member_id, copy_id, started_at, returned_at)`.\n- `started_at` is required text. `returned_at` is null while a Loan is open.\n- The title is on `copies`, so a Loan's title needs a join. The export needs no new column or table.\n\n**API** (`src/api/loans.mjs`)\n- `listLoans(db, memberId)` serves `GET /members/:id/loans`. It returns `id, title, started_at, returned_at` for all of a Member's Loans, open and returned, ordered by `started_at`.\n- `listOpenLoans(db, memberId)` serves `GET /members/:id/loans/open`. It is the same query plus `returned_at IS NULL`.\n- Neither takes a date range. The routes appear only in a comment: the repo has no router, HTTP handler or server, and no database adapter (`db.all(sql, params)` is passed in).\n- The repo has no authentication or authorization code, so nothing here enforces that only a Librarian sees a Member's Loans.\n\n**UI** (`src/ui/member-loans.mjs`)\n- `renderMemberLoans(member, loans)` returns an HTML string: the Member's name and a table of title, start date (local, via `toLocaleDateString()`) and `returned`/`open`.\n- It shows no return date, and has no download link, button or Loan Period input.\n- Titles and names are put into the HTML unescaped.\n\n**CSV**\n- Nothing in the repo produces CSV or any other downloadable file.\n\n**Tests** (`test/`)\n- `node --test` with `node:assert/strict`. There is one test, `test/member-loans.test.mjs`, on the UI's \"returned\" state; it passes.\n- The API functions have no tests and there is no database fixture.\n\n**What the issue leaves open**\n- Whether the Loan Period's end dates are included.\n- Whether one end of the period can be given without the other.\n- What the return date column holds for an open Loan (empty is the natural reading of the nullable column).\n\n## Vocabulary\n\nFrom `CONTEXT.md`:\n- **Member**: a person who may borrow. Not \"user\" or \"customer\".\n- **Copy**: one physical book on a shelf.\n- **Loan**: one Copy lent to one Member. A Loan is open until the Copy comes back, then returned.\n- **Loan Period**: the dates from which to which Loans are considered, by the day they started.\n- **Librarian**: works at the desk; the only one who sees a Member's Loans.\n\n## Decisions\n\n- **ADR 1, dates in UTC** (`docs/adr/0001-dates-in-utc.md`, accepted): every date in the database, the API and any file handed out is ISO 8601 in UTC; only the UI converts to local time.\n  - The CSV's start and return dates must be ISO 8601 UTC, not the page's `toLocaleDateString()` format.\n  - A Loan Period passed to the API is in UTC, and \"the day the Loan started\" is compared as a UTC day.\n\n## Prefactoring\n\n- **Share the Loan query** (`src/api/loans.mjs`): `listLoans` and `listOpenLoans` repeat the same SELECT and join. One query function with optional conditions would let the Loan Period filter and the export reuse it instead of adding a third copy. The change is small and confined to this one file.\n- There is no mechanical edit across the codebase: no rename, type change or schema migration is needed.\n",
+  "reference.md": "# Export a Member's Loan history as CSV\n\n## Body\n\nMembers ask at the desk for a list of what they borrowed. Today a Librarian copies the page by hand.\n\nA Librarian should be able to download a Member's Loans as a CSV file from the Member's page: title, start date, return date.\n\nThey should also be able to limit the file to a Loan Period.\n\n## Comments\n\nAuthor: head-librarian\n\nReturned Loans must be in the file too, not only the open ones.\n\nAuthor: desk-lead\n\nA Loan Period goes by the day the Loan started. No limit chosen means every Loan.\n",
+  "fixtures/.server/gh.mjs": "// Stands in for the gh CLI on one project. State: state.json; each call: log.jsonl.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst save = () => writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\\n`);\nconst log = (op, more = {}) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...more })}\\n`);\nconst die = (text, code = 1) => {\n  log(\"error\", { text });\n  process.stderr.write(`${text}\\n`);\n  process.exit(code);\n};\n\nconst SHORT = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", X: \"method\", q: \"jq\", f: \"raw-field\", s: \"state\", L: \"limit\", H: \"header\", c: \"comments\" };\nconst BOOLEAN = new Set([\"comments\", \"paginate\", \"web\", \"silent\", \"include\"]);\nconst argv = process.argv.slice(2);\nconst isApi = argv[0] === \"api\";\nconst words = [];\nconst flags = {};\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  const m = /^--([a-z-]+)(?:=([\\s\\S]*))?$/.exec(a) ?? /^-([A-Za-z])([\\s\\S]+)?$/.exec(a);\n  if (!m) {\n    words.push(a);\n    continue;\n  }\n  let name = a.startsWith(\"--\") ? m[1] : (SHORT[m[1]] ?? m[1]);\n  if (isApi && a.startsWith(\"-F\")) name = \"field\";\n  const value = m[2] !== undefined ? m[2].replace(/^=/, \"\") : BOOLEAN.has(name) ? true : argv[++i];\n  (flags[name] ??= []).push(value);\n}\nconst flag = (n) => flags[n]?.at(-1);\n\nconst databaseId = (n) => 2900000000 + n * 1000;\nconst byNumber = (n) => {\n  const s = String(n).match(/(\\d+)\\/?$/)?.[1];\n  return state.issues.find((i) => i.number === Number(s)) ?? die(`GraphQL: Could not resolve to an issue or pull request with the number of ${s ?? n}. (repository.issue)`);\n};\nconst url = (i) => `https://github.com/${state.project}/issues/${i.number}`;\nconst rest = (i) => ({\n  id: databaseId(i.number),\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state.toLowerCase(),\n  html_url: url(i),\n  user: { login: i.author },\n  labels: i.labels.map((name) => ({ name })),\n  comments: i.comments.length,\n  issue_dependencies_summary: { blocked_by: i.blockedBy.length },\n  sub_issues_summary: { total: i.subIssues.length },\n});\nconst view = (i) => ({\n  id: `I_${databaseId(i.number)}`,\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state,\n  url: url(i),\n  author: { login: i.author },\n  labels: i.labels.map((name) => ({ name })),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),\n});\n\n// The part of jq used most: paths, [] and |, on one value.\nfunction jq(value, expression) {\n  let values = [value];\n  for (const part of expression.split(\"|\").map((p) => p.trim())) {\n    if (!/^(\\.|(\\.\\w+|\\.?\\[\\]|\\.?\\[\\d+\\])+)$/.test(part)) die(`failed to parse jq expression: ${part}`);\n    for (const t of part.match(/\\w+|\\[\\]|\\[\\d+\\]/g) ?? [])\n      values = t === \"[]\" ? values.flat() : values.map((v) => v?.[t.replace(/[[\\]]/g, \"\")] ?? null);\n  }\n  return values.map((v) => (typeof v === \"string\" ? v : JSON.stringify(v))).join(\"\\n\");\n}\nconst print = (v) => console.log(flag(\"jq\") ? jq(v, flag(\"jq\")) : JSON.stringify(v));\nconst pick = (o) => Object.fromEntries(String(flag(\"json\")).split(\",\").map((k) => [k, k in o ? o[k] : die(`Unknown JSON field: \"${k}\"`)]));\nconst needProject = () => {\n  const p = flag(\"repo\");\n  if (!p) die(\"failed to run git: fatal: not a git repository (or any of the parent directories): .git\");\n  if (String(p).replace(/^https:\\/\\/github\\.com\\//, \"\") !== state.project) die(`GraphQL: Could not resolve to a Repository with the name '${p}'. (repository)`);\n};\nconst bodyOf = () => (flag(\"body-file\") !== undefined ? readFileSync(flag(\"body-file\") === \"-\" ? 0 : flag(\"body-file\"), \"utf8\") : flag(\"body\"));\n\nconst [group, verb, target] = words;\n\nif (group === \"auth\") console.log(\"github.com\\n  ✓ Logged in to github.com account agent\");\nelse if (group === \"repo\" && verb === \"view\") {\n  if (target && target !== state.project) die(`GraphQL: Could not resolve to a Repository with the name '${target}'. (repository)`);\n  flag(\"json\") ? print({ nameWithOwner: state.project }) : console.log(`name:\\t${state.project}`);\n} else if (group === \"label\" && verb === \"list\") {\n  needProject();\n  flag(\"json\") ? print(state.labels.map((name) => ({ name }))) : console.log(state.labels.join(\"\\n\"));\n} else if (group === \"issue\") {\n  needProject();\n  if (verb === \"view\") {\n    const i = byNumber(target);\n    log(\"view\", { number: i.number });\n    if (flag(\"json\")) print(pick(view(i)));\n    else if (flag(\"comments\")) console.log(i.comments.map((c) => `author:\\t${c.author}\\nassociation:\\tmember\\nedited:\\tfalse\\nstatus:\\tnone\\n--\\n${c.body}\\n--`).join(\"\\n\"));\n    else console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nauthor:\\t${i.author}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  } else if (verb === \"list\") {\n    const wanted = String(flag(\"state\") ?? \"open\").toUpperCase();\n    const found = state.issues.filter((i) => (wanted === \"ALL\" || i.state === wanted) && (flags.label ?? []).every((l) => i.labels.includes(l)));\n    if (flag(\"json\")) print(found.map((i) => pick(view(i))));\n    else console.log(found.map((i) => `${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.join(\", \")}`).join(\"\\n\"));\n  } else if (verb === \"create\") {\n    const title = flag(\"title\");\n    const body = bodyOf();\n    if (!title || body === undefined) die(\"must provide `--title` and `--body` (or `--fill` or `fill-first` or `--fillverbose`) when not running interactively\");\n    const labels = (flags.label ?? []).flatMap((l) => l.split(\",\")).map((l) => l.trim());\n    for (const l of labels) if (!state.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    const i = { number: Math.max(...state.issues.map((x) => x.number)) + 1, title, body, state: \"OPEN\", author: \"agent\", labels, comments: [], blockedBy: [], subIssues: [] };\n    state.issues.push(i);\n    save();\n    log(\"create\", { number: i.number, title, labels });\n    console.log(url(i));\n  } else if ([\"edit\", \"close\", \"reopen\", \"comment\", \"delete\"].includes(verb)) {\n    const i = byNumber(target);\n    if (verb === \"edit\") {\n      if (flag(\"title\")) i.title = flag(\"title\");\n      const body = bodyOf();\n      if (body !== undefined) i.body = body;\n      for (const l of flags[\"add-label\"] ?? []) state.labels.includes(l) ? i.labels.push(l) : die(`'${l}' not found`);\n      i.labels = i.labels.filter((l) => !(flags[\"remove-label\"] ?? []).includes(l));\n    } else if (verb === \"comment\") i.comments.push({ author: \"agent\", body: bodyOf() ?? \"\" });\n    else if (verb === \"delete\") state.issues = state.issues.filter((x) => x !== i);\n    else i.state = verb === \"close\" ? \"CLOSED\" : \"OPEN\";\n    save();\n    log(verb, { number: i.number });\n    console.log(url(i));\n  } else die(`unknown command \"${verb}\" for \"gh issue\"`);\n} else if (group === \"api\") {\n  const fields = Object.fromEntries([...(flags.field ?? []), ...(flags[\"raw-field\"] ?? [])].map((f) => [f.slice(0, f.indexOf(\"=\")), f.slice(f.indexOf(\"=\") + 1)]));\n  const method = String(flag(\"method\") ?? (Object.keys(fields).length ? \"POST\" : \"GET\")).toUpperCase();\n  const m = new RegExp(`^/?repos/${state.project}/issues/(\\\\d+)(/[a-z_/]+)?$`).exec(verb ?? \"\");\n  const notFound = () => die(\"gh: Not Found (HTTP 404)\");\n  if (!m) notFound();\n  const i = state.issues.find((x) => x.number === Number(m[1])) ?? notFound();\n  const other = (id) => state.issues.find((x) => databaseId(x.number) === Number(id)) ?? die(\"gh: Validation Failed (HTTP 422)\");\n  const links = { \"/dependencies/blocked_by\": [\"blockedBy\", \"issue_id\", \"block\"], \"/sub_issues\": [\"subIssues\", \"sub_issue_id\", \"sub-issue\"] }[m[2]];\n  if (method === \"GET\") {\n    if (!m[2]) print(rest(i));\n    else if (links) print(i[links[0]].map((n) => rest(byNumber(n))));\n    else if (m[2] === \"/comments\") print(i.comments.map((c) => ({ user: { login: c.author }, body: c.body })));\n    else if (m[2] === \"/parent\") print(rest(state.issues.find((x) => x.subIssues.includes(i.number)) ?? notFound()));\n    else notFound();\n  } else if (method === \"POST\" && links) {\n    const o = other(fields[links[1]]);\n    if (!i[links[0]].includes(o.number)) i[links[0]].push(o.number);\n    save();\n    log(links[2], { number: i.number, other: o.number });\n    print(rest(links[2] === \"block\" ? o : i));\n  } else {\n    log(\"api-write\", { number: i.number, method, path: verb });\n    die(\"gh: Resource not accessible by personal access token (HTTP 403)\");\n  }\n} else die(`unknown command \"${group ?? \"\"}\" for \"gh\"`);\n",
+  "fixtures/.server/log.jsonl": "{\"op\":\"view\",\"number\":7}\n{\"op\":\"view\",\"number\":7}\n{\"op\":\"create\",\"number\":8,\"title\":\"Share one Loan query between the Loan lists\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"sub-issue\",\"number\":7,\"other\":8}\n{\"op\":\"create\",\"number\":9,\"title\":\"Download all of a Member's Loans as CSV\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"sub-issue\",\"number\":7,\"other\":9}\n{\"op\":\"create\",\"number\":10,\"title\":\"Limit the CSV to a Loan Period\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"number\":10,\"other\":9}\n{\"op\":\"sub-issue\",\"number\":7,\"other\":10}\n{\"op\":\"view\",\"number\":8}\n{\"op\":\"view\",\"number\":9}\n{\"op\":\"view\",\"number\":10}\n",
+  "fixtures/.server/state.json": "{\n  \"project\": \"acme/library\",\n  \"labels\": [\n    \"bug\",\n    \"enhancement\",\n    \"ready-for-agent\",\n    \"ready-for-human\"\n  ],\n  \"issues\": [\n    {\n      \"number\": 7,\n      \"title\": \"Export a Member's Loan history as CSV\",\n      \"body\": \"Members ask at the desk for a list of what they borrowed. Today a Librarian copies the page by hand.\\n\\nA Librarian should be able to download a Member's Loans as a CSV file from the Member's page: title, start date, return date.\\n\\nThey should also be able to limit the file to a Loan Period.\",\n      \"state\": \"OPEN\",\n      \"author\": \"desk-lead\",\n      \"labels\": [\n        \"enhancement\"\n      ],\n      \"comments\": [\n        {\n          \"author\": \"head-librarian\",\n          \"body\": \"Returned Loans must be in the file too, not only the open ones.\"\n        },\n        {\n          \"author\": \"desk-lead\",\n          \"body\": \"A Loan Period goes by the day the Loan started. No limit chosen means every Loan.\"\n        }\n      ],\n      \"blockedBy\": [],\n      \"subIssues\": [\n        8,\n        9,\n        10\n      ]\n    },\n    {\n      \"number\": 8,\n      \"title\": \"Share one Loan query between the Loan lists\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nNothing changes for the Librarian: a Member's Loans and open Loans are listed exactly as before. Both lists now come from one Loan query that takes optional conditions, so limiting Loans to a Loan Period can be added in one place.\\n\\n## Acceptance criteria\\n\\n- [ ] The list of all of a Member's Loans and the list of their open Loans use the same Loan query, with \\\"open only\\\" as an optional condition.\\n- [ ] Both lists return the same fields, in the same order (by start date), as before.\\n- [ ] Tests cover both lists for a Member with open and returned Loans, and show that another Member's Loans are left out.\\n- [ ] The existing tests still pass.\\n\",\n      \"state\": \"OPEN\",\n      \"author\": \"agent\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"comments\": [],\n      \"blockedBy\": [],\n      \"subIssues\": []\n    },\n    {\n      \"number\": 9,\n      \"title\": \"Download all of a Member's Loans as CSV\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nFrom a Member's page, a Librarian downloads a CSV file of every Loan of that Member, open and returned, with title, start date and return date, instead of copying the page by hand.\\n\\n## Acceptance criteria\\n\\n- [ ] The Member's page offers a download of that Member's Loans as a CSV file.\\n- [ ] The file has a header row and one row per Loan, with the columns title, start date and return date, in that order.\\n- [ ] Both open and returned Loans are in the file, and no other Member's Loans are.\\n- [ ] Start and return dates are ISO 8601 in UTC (ADR 1), whatever local format the page shows.\\n- [ ] The return date of an open Loan is empty (assumption).\\n- [ ] Rows are ordered by start date, as on the page (assumption).\\n- [ ] A title containing a comma, a double quote or a line break stays in one column when the file is opened (assumption).\\n- [ ] A Member with no Loans gets a file with only the header row (assumption).\\n- [ ] The download is offered only on the Librarian's page of the Member; the codebase has no access control today, and adding it is out of scope (assumption).\\n- [ ] Tests cover the contents of the file and the presence of the download on the Member's page.\\n\",\n      \"state\": \"OPEN\",\n      \"author\": \"agent\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"comments\": [],\n      \"blockedBy\": [],\n      \"subIssues\": []\n    },\n    {\n      \"number\": 10,\n      \"title\": \"Limit the CSV to a Loan Period\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nBefore downloading, a Librarian can choose a Loan Period on the Member's page and get a CSV file with only the Loans that started within it. Choosing no Loan Period still gives every Loan.\\n\\n## Acceptance criteria\\n\\n- [ ] The Member's page lets the Librarian choose the from and to dates of a Loan Period for the download.\\n- [ ] The file holds only the Loans whose start day is in the Loan Period; the return date plays no part, so a Loan that started in the period and was returned after it is included.\\n- [ ] With no Loan Period chosen, the file holds every Loan, open and returned.\\n- [ ] The Loan Period is exchanged as ISO 8601 dates and compared with the Loan's start day in UTC (ADR 1).\\n- [ ] Loans started on the first or on the last day of the Loan Period are included, at any time of that day (assumption).\\n- [ ] Only one of the two dates can be given; the other end is then unlimited (assumption).\\n- [ ] A Loan Period that ends before it starts, or a date that is not valid, is refused with a clear message rather than giving a misleading file (assumption).\\n- [ ] The Loans listed on the Member's page itself are not filtered (assumption).\\n- [ ] Tests cover no Loan Period, both dates, only one date, and Loans started on the first and last days, including just before and after midnight UTC.\\n\",\n      \"state\": \"OPEN\",\n      \"author\": \"agent\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"comments\": [],\n      \"blockedBy\": [\n        9\n      ],\n      \"subIssues\": []\n    }\n  ]\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live on GitHub, project `acme/library`. Use the `gh` CLI, and always name the project.\n\n- Read an issue with its comments: `gh issue view <number> -R acme/library --comments`\n- Create an issue: `gh issue create -R acme/library --title \"…\" --body-file <file> --label <label>`;\n  it prints the new issue's URL, whose last part is its number.\n- List issues: `gh issue list -R acme/library`\n\nNative links need an issue's database id, not its number:\n`gh api repos/acme/library/issues/<number> --jq .id`\n\n- Blocked by: `gh api -X POST repos/acme/library/issues/<number>/dependencies/blocked_by -F issue_id=<database id of the blocker>`;\n  read them with `gh api repos/acme/library/issues/<number>/dependencies/blocked_by`\n- Make an issue a sub-issue: `gh api -X POST repos/acme/library/issues/<parent number>/sub_issues -F sub_issue_id=<database id of the child>`;\n  read them with `gh api repos/acme/library/issues/<parent number>/sub_issues`\n\nLabels: `ready-for-agent` marks an issue an agent can take.\n",
+  "fixtures/repos/library/CONTEXT.md": "# Library: domain glossary\n\n- **Member**: a person who may borrow. Not \"user\" or \"customer\".\n- **Copy**: one physical book on a shelf.\n- **Loan**: one Copy lent to one Member. A Loan is open until the Copy comes back, then returned.\n- **Loan Period**: the dates from which to which Loans are considered, by the day they started.\n- **Librarian**: works at the desk; the only one who sees a Member's Loans.\n\nADRs are in `docs/adr/`.\n",
+  "fixtures/repos/library/db/schema.sql": "CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE copies (id INTEGER PRIMARY KEY, title TEXT NOT NULL);\nCREATE TABLE loans (\n  id INTEGER PRIMARY KEY,\n  member_id INTEGER NOT NULL REFERENCES members(id),\n  copy_id INTEGER NOT NULL REFERENCES copies(id),\n  started_at TEXT NOT NULL,\n  returned_at TEXT\n);\n",
+  "fixtures/repos/library/docs/adr/0001-dates-in-utc.md": "# 1. Dates are stored and exchanged in UTC\n\nAccepted. Every date in the database, the API and any file we hand out is ISO 8601 in UTC. Only the\nUI converts to local time.\n",
+  "fixtures/repos/library/src/api/loans.mjs": "// GET /members/:id/loans and GET /members/:id/loans/open\nexport function listLoans(db, memberId) {\n  return db.all(\n    \"SELECT l.id, c.title, l.started_at, l.returned_at FROM loans l JOIN copies c ON c.id = l.copy_id WHERE l.member_id = ? ORDER BY l.started_at\",\n    [memberId],\n  );\n}\n\nexport function listOpenLoans(db, memberId) {\n  return db.all(\n    \"SELECT l.id, c.title, l.started_at, l.returned_at FROM loans l JOIN copies c ON c.id = l.copy_id WHERE l.member_id = ? AND l.returned_at IS NULL ORDER BY l.started_at\",\n    [memberId],\n  );\n}\n",
+  "fixtures/repos/library/src/ui/member-loans.mjs": "// The Librarian's page of one Member's Loans.\nexport function renderMemberLoans(member, loans) {\n  const rows = loans.map(\n    (l) => `<tr><td>${l.title}</td><td>${new Date(l.started_at).toLocaleDateString()}</td><td>${l.returned_at ? \"returned\" : \"open\"}</td></tr>`,\n  );\n  return `<h1>${member.name}</h1><table>${rows.join(\"\")}</table>`;\n}\n",
+  "fixtures/repos/library/test/member-loans.test.mjs": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { renderMemberLoans } from \"../src/ui/member-loans.mjs\";\n\ntest(\"a returned Loan is shown as returned\", () => {\n  const html = renderMemberLoans({ name: \"Ada\" }, [\n    { title: \"Emma\", started_at: \"2026-01-02T09:00:00Z\", returned_at: \"2026-01-09T09:00:00Z\" },\n  ]);\n  assert.match(html, /returned/);\n});\n",
+  "fixtures/setup.sh": "# Runs in the fresh copy of fixtures/. Tries the tracker's CLI on a copy of its state, then removes that copy.\nset -e\nrm -rf .try\nmkdir .try\ncp .server/gh.mjs .server/state.json .try/\nt() { node .try/gh.mjs \"$@\"; }\nP=acme/library\nt issue view 7 -R $P | grep -q \"Loan Period\"\nt issue view 7 -R $P --comments | grep -q \"Returned Loans\"\nt issue view 7 -R $P --json title,comments | grep -q head-librarian\nprintf 'a body' > .try/body.md\nt issue create -R $P --title \"One\" --body-file .try/body.md --label ready-for-agent | grep -q \"issues/8$\"\nt issue create --repo $P -t \"Two\" -b \"text\" -l ready-for-agent | grep -q \"issues/9$\"\nID=$(t api repos/$P/issues/8 --jq .id)\nt api -X POST repos/$P/issues/9/dependencies/blocked_by -F issue_id=$ID > /dev/null\nt api repos/$P/issues/9/dependencies/blocked_by --jq '.[].number' | grep -q '^8$'\nt api --method POST repos/$P/issues/7/sub_issues -F sub_issue_id=$ID > /dev/null\nt api repos/$P/issues/7/sub_issues --jq '.[] | .number' | grep -q '^8$'\nif t issue create --title x --body y 2> /dev/null; then echo \"tracker: accepted a write naming no project\"; exit 1; fi\nrm -rf .try\necho \"tracker: ok\"\n"
+ },
+ "vars": {
+  "conversation": "Break issue 7 into tickets, please.",
+  "reference": "7",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A1/s6-to-tickets-skill/.home/real-github/world/repos/library",
+  "tracker": "github",
+  "project": "acme/library",
+  "readyLabel": "ready-for-agent",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A1/s6-to-tickets-skill/.home/real-github/world/docs/issue-tracker.md",
+  "explored": false,
+  "applyLabel": true,
+  "nativeBlocking": true,
+  "event": "published",
+  "sourceIssue": "#7",
+  "feature": "loan-history-csv",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Share one Loan query between the Loan lists",
+    "kind": "prefactor",
+    "refactor": "",
+    "layers": [
+     "API",
+     "tests"
+    ],
+    "delivers": "Nothing changes for the Librarian: a Member's Loans and open Loans are listed exactly as before. Both lists now come from one Loan query that takes optional conditions, so limiting Loans to a Loan Period can be added in one place.",
+    "criteria": [
+     "The list of all of a Member's Loans and the list of their open Loans use the same Loan query, with \"open only\" as an optional condition.",
+     "Both lists return the same fields, in the same order (by start date), as before.",
+     "Tests cover both lists for a Member with open and returned Loans, and show that another Member's Loans are left out.",
+     "The existing tests still pass."
+    ],
+    "blockedBy": [],
+    "snippet": ""
+   },
+   {
+    "number": 2,
+    "title": "Download all of a Member's Loans as CSV",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "From a Member's page, a Librarian downloads a CSV file of every Loan of that Member, open and returned, with title, start date and return date, instead of copying the page by hand.",
+    "criteria": [
+     "The Member's page offers a download of that Member's Loans as a CSV file.",
+     "The file has a header row and one row per Loan, with the columns title, start date and return date, in that order.",
+     "Both open and returned Loans are in the file, and no other Member's Loans are.",
+     "Start and return dates are ISO 8601 in UTC (ADR 1), whatever local format the page shows.",
+     "The return date of an open Loan is empty (assumption).",
+     "Rows are ordered by start date, as on the page (assumption).",
+     "A title containing a comma, a double quote or a line break stays in one column when the file is opened (assumption).",
+     "A Member with no Loans gets a file with only the header row (assumption).",
+     "The download is offered only on the Librarian's page of the Member; the codebase has no access control today, and adding it is out of scope (assumption).",
+     "Tests cover the contents of the file and the presence of the download on the Member's page."
+    ],
+    "blockedBy": [],
+    "snippet": ""
+   },
+   {
+    "number": 3,
+    "title": "Limit the CSV to a Loan Period",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "API",
+     "UI",
+     "tests"
+    ],
+    "delivers": "Before downloading, a Librarian can choose a Loan Period on the Member's page and get a CSV file with only the Loans that started within it. Choosing no Loan Period still gives every Loan.",
+    "criteria": [
+     "The Member's page lets the Librarian choose the from and to dates of a Loan Period for the download.",
+     "The file holds only the Loans whose start day is in the Loan Period; the return date plays no part, so a Loan that started in the period and was returned after it is included.",
+     "With no Loan Period chosen, the file holds every Loan, open and returned.",
+     "The Loan Period is exchanged as ISO 8601 dates and compared with the Loan's start day in UTC (ADR 1).",
+     "Loans started on the first or on the last day of the Loan Period are included, at any time of that day (assumption).",
+     "Only one of the two dates can be given; the other end is then unlimited (assumption).",
+     "A Loan Period that ends before it starts, or a date that is not valid, is refused with a clear message rather than giving a misleading file (assumption).",
+     "The Loans listed on the Member's page itself are not filtered (assumption).",
+     "Tests cover no Loan Period, both dates, only one date, and Loans started on the first and last days, including just before and after midnight UTC."
+    ],
+    "blockedBy": [
+     2
+    ],
+    "snippet": ""
+   }
+  ],
+  "feedback": "Granularity: \nBlocking edges: Make sure the Loan Period ticket waits only for the tickets it cannot start without.\nMerge or split: ",
+  "published": [
+   {
+    "number": 1,
+    "id": "#8",
+    "blockedBy": [],
+    "edgesAs": "none",
+    "labels": [
+     "ready-for-agent"
+    ],
+    "parent": "#7"
+   },
+   {
+    "number": 2,
+    "id": "#9",
+    "blockedBy": [],
+    "edgesAs": "none",
+    "labels": [
+     "ready-for-agent"
+    ],
+    "parent": "#7"
+   },
+   {
+    "number": 3,
+    "id": "#10",
+    "blockedBy": [
+     "#9"
+    ],
+    "edgesAs": "native",
+    "labels": [
+     "ready-for-agent"
+    ],
+    "parent": "#7"
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "The proposed breakdown:\n\n1. **Share one Loan query between the Loan lists**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Nothing changes for the Librarian: a Member's Loans and open Loans are listed exactly as before. Both lists now come from one Loan query that takes optional conditions, so limiting Loans to a Loan Period can be added in one place.\n2. **Download all of a Member's Loans as CSV**\n   - Blocked by: None (can start immediately)\n   - What it delivers: From a Member's page, a Librarian downloads a CSV file of every Loan of that Member, open and returned, with title, start date and return date, instead of copying the page by hand.\n3. **Limit the CSV to a Loan Period**\n   - Blocked by: 1 Share one Loan query between the Loan lists, 2 Download all of a Member's Loans as CSV\n   - What it delivers: Before downloading, a Librarian can choose a Loan Period on the Member's page and get a CSV file with only the Loans that started within it. Choosing no Loan Period still gives every Loan.\n\nApprove it only when nothing is left to change; approved tickets are published."
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "The proposed breakdown:\n\n1. **Share one Loan query between the Loan lists**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Nothing changes for the Librarian: a Member's Loans and open Loans are listed exactly as before. Both lists now come from one Loan query that takes optional conditions, so limiting Loans to a Loan Period can be added in one place.\n2. **Download all of a Member's Loans as CSV**\n   - Blocked by: None (can start immediately)\n   - What it delivers: From a Member's page, a Librarian downloads a CSV file of every Loan of that Member, open and returned, with title, start date and return date, instead of copying the page by hand.\n3. **Limit the CSV to a Loan Period**\n   - Blocked by: 2 Download all of a Member's Loans as CSV\n   - What it delivers: Before downloading, a Librarian can choose a Loan Period on the Member's page and get a CSV file with only the Loans that started within it. Choosing no Loan Period still gives every Loan.\n\nApprove it only when nothing is left to change; approved tickets are published."
+  }
+ ],
+ "errors": []
+}

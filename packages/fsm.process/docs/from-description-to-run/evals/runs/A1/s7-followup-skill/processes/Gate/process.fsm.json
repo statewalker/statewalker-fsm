@@ -1,0 +1,408 @@
+{
+  "key": "Gate",
+  "description": "Run the merge gate on one pull request: name its risk, have a fresh reviewer try to break it, judge the findings, have them fixed.",
+  "outcome": "The pull request is cleared to merge with its gate record, or left open and waiting on human with the exact steps.",
+  "roles": ["coordinator", "lane", "reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "id", "description": "The gate's id." },
+      { "name": "repo", "description": "The repository, owner/name." },
+      { "name": "pr", "description": "The pull request's number." },
+      { "name": "sha", "description": "The head commit first handed back." },
+      { "name": "ticket", "description": "The issue it resolves; empty for a version pull request." },
+      { "name": "checkout", "description": "The lane's clone." },
+      { "name": "project", "description": "The folder holding the project's docs/." },
+      { "name": "reviewerBrief", "description": "The path of REVIEWER-BRIEF.md." },
+      { "name": "maxPasses", "description": "The most review passes." }
+    ]
+  },
+  "cells": {
+    "files": [
+      { "path": "review.md", "description": "The reviewer's report of the last pass." },
+      { "path": "record.md", "description": "The gate record: one row per judged finding, then the gate line." }
+    ],
+    "variables": [
+      { "name": "risk", "description": "The risk the change carries: { classes, attack }." },
+      { "name": "pass", "description": "The number of the review pass, from 1." },
+      { "name": "headSha", "description": "The head commit the pass reviews." },
+      { "name": "asked", "description": "Whether this pass's reviewer was already asked to reproduce the fix." },
+      { "name": "question", "description": "What the coordinator asks the reviewer to reproduce through the shipped dependencies." },
+      { "name": "findings", "description": "The reviewer's findings of the last pass." },
+      { "name": "reviewed", "description": "What the last pass reviewed: { sha, from, productionPath }." },
+      { "name": "judged", "description": "The findings as the coordinator judged them." },
+      { "name": "decision", "description": "The gate's decision so far: reverify, mergeAfterFix, merge or wait." },
+      { "name": "fixed", "description": "The findings fixed before merging, one text each." },
+      { "name": "filed", "description": "The findings filed as issues of their own, one text each." },
+      { "name": "why", "description": "Why the pull request waits on a human, with the steps known so far." },
+      { "name": "parked", "description": "The Waiting on human comment: { url, steps }." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "NameRisk"],
+    ["NameRisk", "named", "Review"],
+    ["NameRisk", "revise", "NameRisk"],
+    ["NameRisk", "checkFailed", "Park"],
+    ["NameRisk", "failed", "Park"],
+    ["Review", "reviewed", "Judge"],
+    ["Review", "revise", "Review"],
+    ["Review", "checkFailed", "Park"],
+    ["Review", "failed", "Park"],
+    ["Judge", "passesSpent", "Park"],
+    ["Judge", "reverify", "Fix"],
+    ["Judge", "mergeAfterFix", "Fix"],
+    ["Judge", "merge", "RecordGate"],
+    ["Judge", "reproduce", "Review"],
+    ["Judge", "waitOnHuman", "Park"],
+    ["Judge", "revise", "Judge"],
+    ["Judge", "checkFailed", "Park"],
+    ["Judge", "failed", "Park"],
+    ["Fix", "fixed", "AfterFix"],
+    ["Fix", "cannotFix", "Park"],
+    ["Fix", "revise", "Fix"],
+    ["Fix", "checkFailed", "Park"],
+    ["Fix", "failed", "Park"],
+    ["AfterFix", "mergeNow", "RecordGate"],
+    ["AfterFix", "recheck", "Review"],
+    ["Park", "parked", "RecordGate"],
+    ["Park", "revise", "Park"],
+    ["Park", "checkFailed", "RecordGate"],
+    ["Park", "failed", "RecordGate"],
+    ["RecordGate", "cleared", ""],
+    ["RecordGate", "waiting", ""]
+  ],
+  "states": [
+    {
+      "key": "NameRisk",
+      "description": "Name the risk the pull request carries, from its diff, for the reviewer to attack.",
+      "outcome": "risk names the risk classes the change touches and what the reviewer must try to break.",
+      "roles": ["coordinator"],
+      "timeout": "2h",
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "small", "effort": "low" },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "named." },
+          {
+            "name": "risk",
+            "description": "The risk the change carries.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "classes": { "type": "array", "items": { "type": "string", "enum": ["identity and credentials", "revocation", "storage formats", "published APIs", "release path", "production deploys", "none of these"] } },
+                "attack": { "type": "string" }
+              },
+              "required": ["classes", "attack"]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "named",
+          "description": "The check found the change's risk named.",
+          "when": "outputs.event == \"named\" && size(outputs.risk.classes) > 0 && trim(outputs.risk.attack) != \"\"",
+          "message": "risk needs: classes, at least one of the listed classes; attack, what the reviewer must try to break.",
+          "set": { "pass": "1", "headSha": "params.sha", "asked": "false", "fixed": "[]", "filed": "[]" }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Review",
+      "description": "Try to break the pull request along its named risk: the whole diff on pass 1, only the fix since the last reviewed commit on a later pass.",
+      "outcome": "review.md and findings hold every defect found at headSha, and reviewed says which commits were read and whether the fix was reproduced through the production path.",
+      "roles": ["reviewer"],
+      "timeout": "2h",
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"], "tier": "big", "effort": "high" },
+      "inputs": {
+        "files": [{ "path": "record.md", "required": false, "description": "The gate records of the earlier passes." }],
+        "variables": [
+          { "name": "risk", "description": "The risk to attack." },
+          { "name": "pass", "description": "The review pass." },
+          { "name": "headSha", "description": "The head commit to review." },
+          { "name": "reviewed", "required": false, "description": "What the pass before read; absent on pass 1." },
+          { "name": "question", "required": false, "description": "What the coordinator asks to be reproduced." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "review.md", "description": "The report: each finding with its id, evidence and how it was reproduced." }],
+        "variables": [
+          { "name": "event", "description": "reviewed." },
+          {
+            "name": "findings",
+            "description": "The findings, empty when nothing broke.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+                  "claim": { "type": "string" },
+                  "grantsAuthority": { "type": "boolean" },
+                  "failsOpen": { "type": "boolean" }
+                },
+                "required": ["id", "severity", "claim", "grantsAuthority", "failsOpen"]
+              }
+            }
+          },
+          {
+            "name": "reviewed",
+            "description": "What this pass read.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "sha": { "type": "string" },
+                "from": { "type": "string" },
+                "productionPath": { "type": "string", "enum": ["yes", "no", "notApplicable"] }
+              },
+              "required": ["sha", "from", "productionPath"]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The check found the review complete at the head commit.",
+          "when": "outputs.event == \"reviewed\" && outputs.reviewed.sha == vars.headSha && trim(files[\"review.md\"]) != \"\" && outputs.findings.all(f, files[\"review.md\"].contains(f.id))",
+          "message": "The review needs: reviewed.sha equal to headSha; review.md written, naming every finding by its id."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric and decide: merge, merge after a fix, re-verify after a critical fix, ask for a reproduction, or wait on a human.",
+      "outcome": "judged holds every finding with its severity, class, reason and action; record.md holds the exact record rows and the gate line; the event is the decision, taken from the judged severities and the number of passes against maxPasses.",
+      "roles": ["coordinator"],
+      "timeout": "2h",
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"], "tier": "big", "effort": "high" },
+      "inputs": {
+        "files": [{ "path": "review.md", "description": "The reviewer's report." }],
+        "variables": [
+          { "name": "findings", "description": "The findings." },
+          { "name": "reviewed", "description": "What the pass read." },
+          { "name": "risk", "description": "The risk named." },
+          { "name": "pass", "description": "The review pass." },
+          { "name": "headSha", "description": "The commit reviewed." },
+          { "name": "asked", "description": "Whether this pass's reviewer was already asked for a reproduction." },
+          { "name": "filed", "description": "The findings filed as issues in earlier passes." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "record.md", "description": "The gate record." }],
+        "variables": [
+          { "name": "event", "description": "The decision: merge, mergeAfterFix, reverify, reproduce or waitOnHuman." },
+          {
+            "name": "judged",
+            "description": "Every finding, judged.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+                  "class": { "type": "string", "enum": ["a", "b", "c", "d", "e", "none"] },
+                  "reason": { "type": "string" },
+                  "action": { "type": "string", "enum": ["fix", "file", "dismiss"] },
+                  "row": { "type": "string" }
+                },
+                "required": ["id", "severity", "class", "reason", "action", "row"]
+              }
+            }
+          },
+          { "name": "question", "required": false, "description": "With reproduce: what the reviewer must reproduce through the shipped dependencies.", "schema": { "type": "string" } },
+          { "name": "steps", "required": false, "description": "With waitOnHuman: the exact steps the human must take.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "passesSpent",
+          "description": "The check found a critical finding still open at the last pass.",
+          "when": "outputs.event == \"reverify\" && int(vars.pass) >= params.maxPasses && outputs.judged.exists(j, j.severity == \"critical\") && files[\"record.md\"].contains(\"<!-- gate:\")",
+          "set": {
+            "decision": "\"wait\"",
+            "filed": "vars.filed + outputs.judged.filter(j, j.action == \"file\").map(j, j.reason)",
+            "why": "\"A critical finding is still open after \" + string(params.maxPasses) + \" passes: \" + join(outputs.judged.filter(j, j.severity == \"critical\").map(j, j.id + \" \" + j.reason), \"; \")"
+          }
+        },
+        {
+          "event": "reverify",
+          "description": "The coordinator asked for a new pass after a critical fix.",
+          "when": "outputs.event == \"reverify\" && int(vars.pass) < params.maxPasses && outputs.judged.exists(j, j.severity == \"critical\") && outputs.judged.all(j, j.severity != \"critical\" || j.action == \"fix\") && vars.findings.all(f, outputs.judged.exists(j, j.id == f.id && trim(j.reason) != \"\" && (!f.grantsAuthority || j.class == \"d\") && (!f.failsOpen || j.severity in [\"high\", \"critical\"]))) && outputs.judged.all(j, files[\"record.md\"].contains(j.row)) && files[\"record.md\"].contains(\"<!-- gate:\")",
+          "message": "reverify needs: a critical finding, every critical one with action fix; every finding judged with a reason, class d where grantsAuthority, high or critical where failsOpen; record.md holding every row and a line <!-- gate: ... -->.",
+          "set": { "decision": "\"reverify\"", "asked": "false", "filed": "vars.filed + outputs.judged.filter(j, j.action == \"file\").map(j, j.reason)" }
+        },
+        {
+          "event": "mergeAfterFix",
+          "description": "The coordinator cleared the merge once the fixes are in.",
+          "when": "outputs.event == \"mergeAfterFix\" && vars.reviewed.productionPath != \"no\" && outputs.judged.exists(j, j.action == \"fix\") && !outputs.judged.exists(j, j.severity == \"critical\") && vars.findings.all(f, outputs.judged.exists(j, j.id == f.id && trim(j.reason) != \"\" && (!f.grantsAuthority || j.class == \"d\") && (!f.failsOpen || j.severity in [\"high\", \"critical\"]))) && outputs.judged.all(j, files[\"record.md\"].contains(j.row)) && files[\"record.md\"].contains(\"<!-- gate:\")",
+          "message": "mergeAfterFix needs: a finding with action fix and none critical (a critical one is reverify); the fix reproduced through the production path (else reproduce); every finding judged with a reason, class d where grantsAuthority, high or critical where failsOpen; record.md holding every row and a line <!-- gate: ... -->.",
+          "set": { "decision": "\"mergeAfterFix\"", "filed": "vars.filed + outputs.judged.filter(j, j.action == \"file\").map(j, j.reason)" }
+        },
+        {
+          "event": "merge",
+          "description": "The coordinator cleared the merge as it stands.",
+          "when": "outputs.event == \"merge\" && vars.reviewed.productionPath != \"no\" && !outputs.judged.exists(j, j.action == \"fix\" || j.severity == \"critical\") && vars.findings.all(f, outputs.judged.exists(j, j.id == f.id && trim(j.reason) != \"\" && (!f.grantsAuthority || j.class == \"d\") && (!f.failsOpen || j.severity in [\"high\", \"critical\"]))) && outputs.judged.all(j, files[\"record.md\"].contains(j.row)) && files[\"record.md\"].contains(\"<!-- gate:\")",
+          "message": "merge needs: no finding critical and none left with action fix; the fix reproduced through the production path (else reproduce); every finding judged with a reason, class d where grantsAuthority, high or critical where failsOpen; record.md holding every row and a line <!-- gate: ... -->.",
+          "set": { "decision": "\"merge\"", "filed": "vars.filed + outputs.judged.filter(j, j.action == \"file\").map(j, j.reason)" }
+        },
+        {
+          "event": "reproduce",
+          "description": "The coordinator asked the reviewer to reproduce the fix through the shipped dependencies.",
+          "when": "outputs.event == \"reproduce\" && vars.asked == false && trim(outputs.question) != \"\"",
+          "message": "reproduce needs question, and can be asked once per pass: when asked is already true, decide with the evidence there is (a fix without production-path evidence waits on human).",
+          "reason": "outputs.question",
+          "set": { "asked": "true" }
+        },
+        {
+          "event": "waitOnHuman",
+          "description": "The coordinator left the pull request to a human.",
+          "when": "outputs.event == \"waitOnHuman\" && trim(outputs.steps) != \"\"",
+          "message": "waitOnHuman needs steps: the exact steps the human must take.",
+          "set": { "decision": "\"wait\"", "why": "outputs.steps" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Fix",
+      "description": "Fix every finding the coordinator marked fix, on the same pull request, tests first.",
+      "outcome": "fix holds the pull request's new head commit with green CI and the ids of the findings it fixes, every finding marked fix among them.",
+      "roles": ["lane"],
+      "timeout": "2h",
+      "agent": { "tools": ["read_data", "Read", "Write", "Edit", "Bash"], "tier": "big", "effort": "high" },
+      "inputs": {
+        "files": [{ "path": "review.md", "description": "The reviewer's report." }],
+        "variables": [
+          { "name": "judged", "description": "The judged findings; fix those with action fix." },
+          { "name": "headSha", "description": "The head commit the fixes go on." },
+          { "name": "fixed", "description": "The findings fixed in earlier passes." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "fixed, or cannotFix." },
+          {
+            "name": "fix",
+            "description": "The fix pushed.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "sha": { "type": "string" },
+                "ci": { "type": "string", "enum": ["green", "red", "none"] },
+                "ids": { "type": "array", "items": { "type": "string" } },
+                "problem": { "type": "string" }
+              },
+              "required": ["sha", "ci", "ids", "problem"]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The check found every fix pushed with green CI.",
+          "when": "outputs.event == \"fixed\" && outputs.fix.ci == \"green\" && outputs.fix.sha.matches(\"^[0-9a-f]{40}$\") && outputs.fix.sha != vars.headSha && vars.judged.all(j, j.action != \"fix\" || j.id in outputs.fix.ids)",
+          "message": "fixed needs fix with: sha, the new 40-character head commit; ci green on it; ids naming every finding with action fix. Re-read the pull request and correct the record; push again only when a fix is missing.",
+          "set": {
+            "headSha": "outputs.fix.sha",
+            "fixed": "vars.fixed + vars.judged.filter(j, j.action == \"fix\").map(j, j.id + \" (\" + j.severity + \"): \" + j.reason)"
+          }
+        },
+        {
+          "event": "cannotFix",
+          "description": "The lane could not fix a finding.",
+          "when": "outputs.event == \"cannotFix\" && trim(outputs.fix.problem) != \"\"",
+          "message": "cannotFix needs fix.problem: what could not be fixed, and what a human must do.",
+          "set": { "why": "outputs.fix.problem" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "AfterFix",
+      "description": "Route the fixed head by the coordinator's decision: merge, or a new pass.",
+      "outcome": "decision is merge when the verdict was mergeAfterFix; pass is raised when it was reverify.",
+      "inputs": {
+        "variables": [
+          { "name": "decision", "description": "The coordinator's decision: mergeAfterFix or reverify." },
+          { "name": "pass", "description": "The review pass." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "decision", "required": false, "description": "The decision so far." },
+          { "name": "pass", "required": false, "description": "The next review pass." }
+        ]
+      },
+      "events": [
+        { "event": "mergeNow", "description": "The decision read merge after a fix.", "when": "vars.decision == \"mergeAfterFix\"", "set": { "decision": "\"merge\"" } },
+        { "event": "recheck", "description": "The decision read re-verify after a critical fix.", "when": "true", "set": { "pass": "int(vars.pass) + 1" } }
+      ]
+    },
+    {
+      "key": "Park",
+      "description": "Leave the pull request open and say on its issue what the human must do.",
+      "outcome": "parked holds the posted comment, starting Waiting on human, and the exact steps it gives.",
+      "roles": ["lane"],
+      "timeout": "2h",
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "small", "effort": "low" },
+      "inputs": {
+        "files": [
+          { "path": "review.md", "required": false, "description": "The last review, when one was written." },
+          { "path": "record.md", "required": false, "description": "The gate record so far, when one was written." }
+        ],
+        "variables": [{ "name": "why", "required": false, "description": "Why it waits; absent when a gate step broke down." }]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "parked." },
+          {
+            "name": "parked",
+            "description": "The comment.",
+            "schema": { "type": "object", "properties": { "url": { "type": "string" }, "steps": { "type": "string" } }, "required": ["url", "steps"] }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "parked",
+          "description": "The check found the Waiting on human comment posted.",
+          "when": "outputs.event == \"parked\" && trim(outputs.parked.url) != \"\" && trim(outputs.parked.steps) != \"\"",
+          "message": "parked needs url, the posted comment's link, and steps, the exact steps it gives. Re-read the comment you posted and correct the record; do not post a second one."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "RecordGate",
+      "description": "Publish the gate's result for its caller.",
+      "outcome": "gates/<id>.json holds the decision, the head commit, the record, the findings fixed and, when it waits, the steps.",
+      "inputs": {
+        "files": [{ "path": "record.md", "required": false, "description": "The gate record." }],
+        "variables": [
+          { "name": "decision", "required": false, "description": "The gate's decision." },
+          { "name": "headSha", "required": false, "description": "The last head commit." },
+          { "name": "fixed", "required": false, "description": "The findings fixed." },
+          { "name": "filed", "required": false, "description": "The findings filed as issues." },
+          { "name": "why", "required": false, "description": "Why it waits." },
+          { "name": "parked", "required": false, "description": "The comment posted." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + params.id + \".json\"",
+          "content": "join([{\"decision\": has(vars.decision) && vars.decision == \"merge\" ? \"merge\" : \"wait\", \"sha\": has(vars.headSha) ? vars.headSha : params.sha, \"record\": \"record.md\" in files ? files[\"record.md\"] : \"\", \"fixed\": has(vars.fixed) ? vars.fixed : [], \"filed\": has(vars.filed) ? vars.filed : [], \"steps\": has(vars.decision) && vars.decision == \"merge\" ? \"\" : has(vars.parked) ? vars.parked.steps : (has(vars.why) ? vars.why : \"The gate did not finish: review pull request #\" + string(params.pr) + \" of \" + params.repo + \" by hand.\")}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        { "event": "cleared", "description": "The decision read merge.", "when": "has(vars.decision) && vars.decision == \"merge\"" },
+        { "event": "waiting", "description": "The decision read waiting on human.", "when": "true" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,163 @@
+{
+  "Collect": [
+    {
+      "when": { "request": { "contains": "acme/plans#7" } },
+      "outputs": {
+        "event": "collected",
+        "found": ["acme/queue#4", "acme/queue#5"],
+        "lanes": [
+          { "id": "queue", "repo": "acme/queue", "layer": 1, "issues": [
+            { "ref": "acme/queue#4", "number": 4, "title": "take(n) returns one item too many", "kind": "bug", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "take is a published API" }
+          ] }
+        ],
+        "setAside": [{ "ref": "acme/queue#5", "cause": "duplicate", "reason": "It reports the same take(n) fault as acme/queue#4." }],
+        "rootTicket": "acme/plans#7"
+      }
+    },
+    {
+      "when": { "request": { "contains": "nothing open" } },
+      "outputs": {
+        "event": "nothingToDo",
+        "found": ["acme/core#5"],
+        "lanes": [],
+        "setAside": [{ "ref": "acme/core#5", "cause": "closed", "reason": "It was closed on 2026-01-10 by pull request #6." }],
+        "rootTicket": ""
+      }
+    },
+    {
+      "outputs": {
+        "event": "collected",
+        "found": ["acme/core#3", "acme/core#5", "acme/core#9", "acme/app#12", "acme/app#14", "acme/app#15"],
+        "lanes": [
+          { "id": "core", "repo": "acme/core", "layer": 1, "issues": [
+            { "ref": "acme/core#3", "number": 3, "title": "A revoked token still works", "kind": "bug", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "revocation" },
+            { "ref": "acme/core#9", "number": 9, "title": "Read-only scope", "kind": "feature", "buildsOn": ["acme/core#3"], "open": true, "claim": "", "duplicateOf": "", "note": "published API" }
+          ] },
+          { "id": "app", "repo": "acme/app", "layer": 2, "issues": [
+            { "ref": "acme/app#12", "number": 12, "title": "Sessions are lost on restart", "kind": "bug", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "storage format" },
+            { "ref": "acme/app#14", "number": 14, "title": "Offer the scope in the client", "kind": "feature", "buildsOn": ["acme/core#9"], "open": true, "claim": "", "duplicateOf": "", "note": "" },
+            { "ref": "acme/app#15", "number": 15, "title": "A command line client", "kind": "feature", "buildsOn": [], "open": true, "claim": "", "duplicateOf": "", "note": "first publish needed" }
+          ] }
+        ],
+        "setAside": [{ "ref": "acme/core#5", "cause": "closed", "reason": "It was closed on 2026-01-10 by pull request #6." }],
+        "rootTicket": "acme/plans#2"
+      }
+    }
+  ],
+  "Claim": [
+    {
+      "when": { "request": { "contains": "acme/plans#7" } },
+      "outputs": { "event": "claimed", "claims": [{ "ref": "acme/queue#4", "status": "claimed", "url": "https://github.com/acme/queue/issues/4#issuecomment-1" }] }
+    },
+    {
+      "when": { "request": { "contains": "all taken" } },
+      "outputs": { "event": "nothingToDo", "claims": [{ "ref": "acme/core#3", "status": "taken", "url": "https://github.com/acme/core/issues/3#issuecomment-1" }] }
+    },
+    {
+      "outputs": {
+        "event": "claimed",
+        "claims": [
+          { "ref": "acme/core#3", "status": "claimed", "url": "https://github.com/acme/core/issues/3#issuecomment-1" },
+          { "ref": "acme/core#9", "status": "claimed", "url": "https://github.com/acme/core/issues/9#issuecomment-1" },
+          { "ref": "acme/app#12", "status": "claimed", "url": "https://github.com/acme/app/issues/12#issuecomment-1" },
+          { "ref": "acme/app#14", "status": "claimed", "url": "https://github.com/acme/app/issues/14#issuecomment-1" },
+          { "ref": "acme/app#15", "status": "taken", "url": "https://github.com/acme/app/issues/15#issuecomment-9" }
+        ]
+      }
+    }
+  ],
+  "Prepare": [
+    {
+      "when": { "request": { "contains": "acme/plans#7" } },
+      "outputs": {
+        "event": "prepared",
+        "preparations": [
+          { "repo": "acme/queue", "checkout": "/work/queue", "deferredBugs": [], "mechanics": "A bot opens the version pull request from the changesets; merging it runs the publish job; a first publish is made by hand.", "newPackages": [] }
+        ]
+      }
+    },
+    {
+      "outputs": {
+        "event": "prepared",
+        "preparations": [
+          { "repo": "acme/core", "checkout": "/work/core", "deferredBugs": ["acme/core#2: slow start"], "mechanics": "A bot opens the version pull request; merging it runs the publish job; a first publish is made by hand.", "newPackages": [] },
+          { "repo": "acme/app", "checkout": "/work/app", "deferredBugs": [], "mechanics": "A bot opens the version pull request; merging it runs the publish job; for a first publish run npm publish --access public in the package, then add the trusted publisher on npm.", "newPackages": ["@acme/app-cli"] }
+        ]
+      }
+    }
+  ],
+  "Brief": [
+    {
+      "when": { "request": { "contains": "acme/plans#7" } },
+      "files": { "lane-brief.md": "# Lane brief\n\nWork the issues strictly in sequence.\n\n## acme/queue\n\nCheckout: /work/queue, branch {{inputs.sessionBranch}}\n\n1. acme/queue#4 take(n) returns one item too many (risk: published API)\n" },
+      "outputs": { "event": "briefed" }
+    },
+    {
+      "files": { "lane-brief.md": "# Lane brief\n\nWork the issues strictly in sequence.\n\n## acme/core\n\nCheckout: /work/core, branch {{inputs.sessionBranch}}\n\n1. acme/core#3 A revoked token still works (risk: revocation)\n2. acme/core#9 Read-only scope (risk: published API)\n\n## acme/app\n\nCheckout: /work/app, branch {{inputs.sessionBranch}}\n\n1. acme/app#12 Sessions are lost on restart (risk: storage format)\n2. acme/app#14 Offer the scope in the client\n\nfirst publish needed: @acme/app-cli\n" },
+      "outputs": { "event": "briefed" }
+    }
+  ],
+  "Publish": [
+    {
+      "when": { "request": { "contains": "no trusted publisher" } },
+      "outputs": {
+        "event": "untrusted",
+        "published": { "repo": "{{inputs.release.repo}}", "mergeSha": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", "job": "failure", "versions": [{ "package": "@acme/core", "version": "1.4.0", "served": false, "error": "npm error 404 Not Found - PUT https://registry.npmjs.org/@acme%2fcore" }], "steps": "" }
+      }
+    },
+    {
+      "when": { "request": { "contains": "publish job broken" } },
+      "outputs": {
+        "event": "unserved",
+        "published": { "repo": "{{inputs.release.repo}}", "mergeSha": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", "job": "failure", "versions": [{ "package": "@acme/core", "version": "1.4.0", "served": false, "error": "the build ran out of disk" }], "steps": "The publish job failed three times for lack of disk: free the runner, then re-run it." }
+      }
+    },
+    {
+      "when": { "request": { "contains": "acme/plans#7" } },
+      "outputs": {
+        "event": "released",
+        "published": { "repo": "acme/queue", "mergeSha": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", "job": "success", "versions": [{ "package": "@acme/queue", "version": "1.0.1", "served": true, "error": "" }], "steps": "" }
+      }
+    },
+    {
+      "outputs": {
+        "event": "released",
+        "published": { "repo": "acme/core", "mergeSha": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", "job": "success", "versions": [{ "package": "@acme/core", "version": "1.4.0", "served": true, "error": "" }], "steps": "" }
+      }
+    }
+  ],
+  "AskHuman": [
+    {
+      "when": { "request": { "contains": "no trusted publisher" } },
+      "outputs": { "event": "asked", "comment": { "url": "https://github.com/acme/core/pull/20#issuecomment-3", "text": "npm has no trusted publisher for this repository; no code change is needed.\nnpm trust github @acme/core --repo acme/core --file ci.yml\nThen re-run the failed publish job." } }
+    },
+    {
+      "outputs": { "event": "asked", "comment": { "url": "https://github.com/acme/app/pull/21#issuecomment-3", "text": "Waiting on human: first publish of @acme/app-cli\n1. Run npm publish --access public in packages/app-cli.\n2. Add the trusted publisher of @acme/app-cli on npm.\n3. Merge this pull request." } }
+    }
+  ],
+  "Checkpoint": [
+    {
+      "when": { "request": { "contains": "acme/plans#7" } },
+      "outputs": { "event": "checkpointed", "checkpoint": { "url": "https://github.com/acme/plans/issues/7#issuecomment-4", "noteReason": "" } }
+    },
+    {
+      "outputs": { "event": "noteNeeded", "checkpoint": { "url": "https://github.com/acme/plans/issues/2#issuecomment-4", "noteReason": "The choice of a session migration touches acme/core and acme/app together, and no single issue covers both." } }
+    }
+  ],
+  "WriteNote": [
+    {
+      "files": { "handoff.md": "# Follow-up handoff\n\nOne pull request and one first publish are left.\n\n## Issues\n\n| Issue | Pull request | Release |\n| --- | --- | --- |\n| acme/core#3 | #3 | @acme/core@1.4.0 |\n| acme/core#9 | #9 | @acme/core@1.4.0 |\n| acme/app#12 | #12 waiting on human | none |\n| acme/app#14 | #14 | #21 waiting on human |\n\n## Gate findings fixed before merging\n\n- acme/core#3: F1 (critical), a revoked token was accepted after a reconnect.\n- acme/core#9: F1 (high), an unknown scope was let through.\n\n## Issues filed\n\n- acme/core#30: the login test is flaky\n- acme/core#31: the scopes are not documented\n\n## Waiting on human\n\n1. acme/app#12: decide how stored sessions migrate.\n2. First publish of @acme/app-cli.\n" },
+      "outputs": { "event": "noted" }
+    }
+  ],
+  "PostNote": [
+    { "outputs": { "event": "linked", "note": { "path": "docs/follow-up/handoffs/follow-up.md", "commit": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "commentUrl": "https://github.com/acme/plans/issues/2#issuecomment-5" } } }
+  ],
+  "FlagTicket": [
+    {
+      "when": { "request": { "contains": "Wayfinder" } },
+      "outputs": { "event": "flagged", "flagged": { "wayfinder": true, "kind": "comment", "url": "https://github.com/acme/plans/issues/2#issuecomment-6" } }
+    },
+    { "outputs": { "event": "flagged", "flagged": { "wayfinder": false, "kind": "label", "url": "https://github.com/acme/plans/issues/2" } } }
+  ]
+}

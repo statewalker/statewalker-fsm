@@ -1,0 +1,9 @@
+CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE copies (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+CREATE TABLE loans (
+  id INTEGER PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id),
+  copy_id INTEGER NOT NULL REFERENCES copies(id),
+  started_at TEXT NOT NULL,
+  returned_at TEXT
+);
