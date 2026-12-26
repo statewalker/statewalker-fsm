@@ -1,0 +1,38 @@
+{
+  "key": "Gather",
+  "description": "Gather the work to break down from the conversation and from the reference the user passed, its full body and comments.",
+  "outcome": "context.md has the sections Plan, Reference and Comments: the plan and, when a reference was passed, its full body and comments; sourceIssue names the existing issue the work comes from, or is empty. When the reference cannot be read, problem says why.",
+  "roles": ["planner"],
+  "agent": { "tools": ["read_data", "Read", "Write", "Bash", "WebFetch"], "tier": "small", "effort": "low" },
+  "inputs": {
+    "variables": [
+      { "name": "request", "description": "The conversation so far." },
+      { "name": "reference", "description": "What the user passed to read; empty when none." },
+      { "name": "setup", "description": "The tracker, its document in setup.tracker, for a reference that is one of its issues." },
+      { "name": "sourceAnswer", "description": "What the user gave in place of an unreadable reference: { choice, text }.", "required": false }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "context.md", "description": "The work to break down.", "required": false }],
+    "variables": [
+      { "name": "event", "description": "gathered when context.md is written; unreadable when the reference cannot be read." },
+      { "name": "sourceIssue", "description": "The tracker's reference of the existing issue the work comes from; empty when the source is no issue.", "schema": { "type": "string" } },
+      { "name": "problem", "description": "Why the reference could not be read; only with unreadable.", "required": false, "schema": { "type": "string", "minLength": 1 } }
+    ]
+  },
+  "events": [
+    {
+      "event": "gathered",
+      "description": "The planner's context passed the check.",
+      "when": "outputs.event == \"gathered\" && hasHeading(files[\"context.md\"], \"Plan\") && hasHeading(files[\"context.md\"], \"Reference\") && hasHeading(files[\"context.md\"], \"Comments\") && (params.reference == \"\" || has(vars.sourceAnswer) || containsLoose(files[\"context.md\"], params.reference))",
+      "message": "context.md needs the sections ## Plan, ## Reference and ## Comments, and ## Reference must name the reference as the user passed it."
+    },
+    {
+      "event": "unreadable",
+      "description": "The planner's attempt to read the reference found it unreadable.",
+      "when": "outputs.event == \"unreadable\" && trim(outputs.problem) != \"\"",
+      "message": "With the event unreadable, problem must say why the reference could not be read."
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

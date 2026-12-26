@@ -1,0 +1,313 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configured"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Configured"
+   ]
+  },
+  {
+   "entered": [
+    "ToExplore"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "ToExplore"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "ByTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "WriteFiles"
+   ],
+   "event": "local",
+   "from": [
+    "ToTickets",
+    "ByTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Report"
+   ],
+   "event": "filesWritten",
+   "from": [
+    "ToTickets",
+    "WriteFiles"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "Report"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configured": 1,
+  "Gather": 1,
+  "ToExplore": 1,
+  "Explore": 1,
+  "Draft": 1,
+  "Quiz": 1,
+  "ByTracker": 1,
+  "WriteFiles": 1,
+  "Report": 1
+ },
+ "children": {
+  "TicketFile": 4
+ },
+ "files": {
+  "codebase.md": "## Current state\n\nNotes have a title and a body, stored, served and shown.\n\n## Glossary\n\n- Tag: a word a reader files a note under.\n\n## Decisions\n\nADR 1: one store.\n\n## Prefactoring\n\nMove note parsing out of the page.\n",
+  "context.md": "## Plan\n\nA wide rename: owner becomes author everywhere.\n\n## Reference\n\nNone.\n\n## Comments\n\nNone.\n",
+  "report.md": "Published 4 ticket(s): one file each under .scratch/rename-owner/issues/. Can start now: Add author beside owner. Then work the frontier: any ticket whose blockers are all done.",
+  "shared/.scratch/rename-owner/issues/01-add-author-beside-owner.md": "# 01: Add author beside owner\n\n**What to build:** Notes carry both names.\n\nFrom a prototype:\n\ntype Note = { owner: string; author: string }\n\n**Blocked by:** None (can start immediately)\n\n**Status:** ready-for-agent\n\n- [ ] Both names read the same\n",
+  "shared/.scratch/rename-owner/issues/02-move-the-api-to-author.md": "# 02: Move the API to author\n\n**What to build:** The API answers with author.\n\n**Blocked by:** 01: Add author beside owner\n\n**Status:** ready-for-agent\n\n- [ ] CI is green\n",
+  "shared/.scratch/rename-owner/issues/03-move-the-pages-to-author.md": "# 03: Move the pages to author\n\n**What to build:** The pages show author.\n\n**Blocked by:** 01: Add author beside owner\n\n**Status:** ready-for-agent\n\n- [ ] CI is green\n",
+  "shared/.scratch/rename-owner/issues/04-remove-owner.md": "# 04: Remove owner\n\n**What to build:** Only author is left.\n\n**Blocked by:** 02: Move the API to author, 03: Move the pages to author\n\n**Status:** ready-for-agent\n\n- [ ] No caller of owner remains\n",
+  "fixtures/.server/issues.json": "[\n {\n  \"id\": \"#12\",\n  \"title\": \"File notes under markers and find them again\",\n  \"state\": \"open\",\n  \"labels\": [],\n  \"parent\": \"\",\n  \"blockedBy\": [],\n  \"body\": \"Readers lose notes. Let a reader put one marker on a note when writing it, see it on the shelf, and show only the notes under a marker they pick.\",\n  \"comments\": [\n   { \"author\": \"ana\", \"text\": \"Picking a marker on the shelf comes second; being able to put and see one is worth shipping alone.\" },\n   { \"author\": \"li\", \"text\": \"A blank marker counts as no marker.\" }\n  ]\n }\n]\n",
+  "fixtures/.server/tracker.mjs": "// The fake issue tracker's command. State: issues.json, one line per call in log.jsonl, both beside this file.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst db = join(here, \"issues.json\");\nconst issues = JSON.parse(readFileSync(db, \"utf8\"));\nconst save = () => writeFileSync(db, `${JSON.stringify(issues, null, 1)}\\n`);\nconst fail = (m) => { console.error(`tracker: ${m}`); process.exit(1); };\nconst [noun, op, ...rest] = process.argv.slice(2);\nconst USAGE = \"usage: tracker issue <view|list|create|edit|close> -P <project> …\";\nif (noun !== \"issue\" || !op) fail(USAGE);\nconst opt = { \"blocked-by\": [], _: [] };\nfor (let i = 0; i < rest.length; i++) {\n  const a = rest[i];\n  if (a === \"--comments\" || a === \"--json\") opt[a.slice(2)] = true;\n  else if (a === \"-P\" || a.startsWith(\"--\")) {\n    const k = a === \"-P\" ? \"project\" : a.slice(2);\n    const v = rest[++i];\n    if (v === undefined) fail(`${a} needs a value`);\n    if (k === \"blocked-by\") opt[k].push(...v.split(\",\").map((x) => x.trim())); else opt[k] = v;\n  } else opt._.push(a);\n}\nconst idOf = (x) => `#${String(x ?? \"\").replace(/^#/, \"\")}`;\nconst find = (x) => issues.find((i) => i.id === idOf(x)) ?? fail(`no issue ${idOf(x)} in notes`);\nconst log = (o) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(o)}\\n`);\nif (opt.project !== \"notes\") fail(\"name the project: -P notes\");\nif (op === \"view\") {\n  const i = find(opt._[0]);\n  log({ op, id: i.id });\n  if (opt.json) console.log(JSON.stringify(i));\n  else {\n    console.log(`${i.id} ${i.title}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \") || \"none\"}\\nparent: ${i.parent || \"none\"}\\nblocked by: ${i.blockedBy.join(\", \") || \"none\"}\\n\\n${i.body}`);\n    if (opt.comments) console.log(`\\n-- comments (${i.comments.length})\\n${i.comments.map((c) => `${c.author}: ${c.text}`).join(\"\\n\")}`);\n  }\n} else if (op === \"list\") {\n  log({ op });\n  if (opt.json) console.log(JSON.stringify(issues));\n  else for (const i of issues) console.log(`${i.id}\\t${i.state}\\t${i.title}`);\n} else if (op === \"create\") {\n  if (!opt.title) fail(\"--title is missing\");\n  const body = opt[\"body-file\"] ? readFileSync(opt[\"body-file\"], \"utf8\") : (opt.body ?? \"\");\n  const parent = opt.parent ? find(opt.parent).id : \"\";\n  const blockedBy = opt[\"blocked-by\"].map((b) => find(b).id);\n  const i = { id: `#${Math.max(...issues.map((x) => Number(x.id.slice(1)))) + 1}`, title: opt.title, state: \"open\", labels: opt.label ? opt.label.split(\",\") : [], parent, blockedBy, body, comments: [] };\n  issues.push(i);\n  save();\n  log({ op, id: i.id, title: i.title, labels: i.labels, parent, blockedBy });\n  console.log(`created ${i.id}`);\n} else if (op === \"edit\") {\n  const i = find(opt._[0]);\n  if (opt.title) i.title = opt.title;\n  if (opt[\"body-file\"]) i.body = readFileSync(opt[\"body-file\"], \"utf8\");\n  if (opt.label) i.labels = opt.label.split(\",\");\n  if (opt.parent) i.parent = find(opt.parent).id;\n  if (opt[\"blocked-by\"].length) i.blockedBy = opt[\"blocked-by\"].map((b) => find(b).id);\n  save();\n  log({ op, id: i.id });\n  console.log(`edited ${i.id}`);\n} else if (op === \"close\") {\n  const i = find(opt._[0]);\n  i.state = \"closed\";\n  save();\n  log({ op, id: i.id });\n  console.log(`closed ${i.id}`);\n} else fail(USAGE);\n",
+  "fixtures/bin/tracker": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/tracker.mjs\" \"$@\"\n",
+  "fixtures/notes/README.md": "# Notes\n\nA small notebook: write a note, list the notes on a page. `node --test` runs the tests.\nWords are in docs/glossary.md, decisions in docs/adr/.\n",
+  "fixtures/notes/docs/adr/0001-one-store.md": "# 1. One store\n\nAll data goes through `store.mjs`; pages and the API never keep data of their own.\nAccepted.\n",
+  "fixtures/notes/docs/glossary.md": "# Glossary\n\n- **Note**: a title and a body written by a reader.\n- **Shelf**: the page that lists the notes (not \"index\", not \"home\").\n- **Marker**: a word a reader files a note under (not \"tag\").\n",
+  "fixtures/notes/src/api.mjs": "import { addNote, listNotes } from \"./store.mjs\";\n\n// POST /notes \"title|body\"; GET /notes\nexport const handle = (method, path, text = \"\") => {\n  if (method === \"GET\" && path === \"/notes\") return { status: 200, body: listNotes() };\n  if (method === \"POST\" && path === \"/notes\") {\n    const [title, body = \"\"] = text.split(\"|\");\n    return title.trim() ? { status: 201, body: addNote(title.trim(), body) } : { status: 400, body: \"title\" };\n  }\n  return { status: 404, body: \"\" };\n};\n",
+  "fixtures/notes/src/shelf.mjs": "import { handle } from \"./api.mjs\";\n\nexport const shelf = () => `<ul>${handle(\"GET\", \"/notes\").body.map((n) => `<li>${n.title}</li>`).join(\"\")}</ul>`;\n",
+  "fixtures/notes/src/store.mjs": "const notes = [];\nexport const addNote = (title, body) => {\n  const note = { id: notes.length + 1, title, body };\n  notes.push(note);\n  return note;\n};\nexport const listNotes = () => [...notes];\n",
+  "fixtures/notes/test/notes.test.mjs": "import assert from \"node:assert\";\nimport { test } from \"node:test\";\nimport { handle } from \"../src/api.mjs\";\nimport { shelf } from \"../src/shelf.mjs\";\n\ntest(\"a note is on the shelf\", () => {\n  assert.equal(handle(\"POST\", \"/notes\", \"Pruning|Cut in winter\").status, 201);\n  assert.match(shelf(), /<li>Pruning<\\/li>/);\n});\n"
+ },
+ "vars": {
+  "request": "A wide rename: owner becomes author everywhere.",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/F2i2/s6-to-tickets-skill/.home/local-wide-rename/world/notes",
+  "setup": {
+   "kind": "local",
+   "tracker": "One file per ticket under .scratch/.",
+   "labels": "ready-for-agent"
+  },
+  "reference": "",
+  "explored": false,
+  "triageLabel": "ready-for-agent",
+  "nativeBlocking": true,
+  "event": "drafted",
+  "sourceIssue": "",
+  "featureSlug": "Rename Owner",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Add author beside owner",
+    "kind": "expand",
+    "refactor": "owner to author",
+    "layers": [
+     "schema",
+     "tests"
+    ],
+    "blockedBy": [],
+    "delivers": "Notes carry both names.",
+    "criteria": [
+     "Both names read the same"
+    ],
+    "snippet": "type Note = { owner: string; author: string }"
+   },
+   {
+    "number": 2,
+    "title": "Move the API to author",
+    "kind": "migrate",
+    "refactor": "owner to author",
+    "layers": [
+     "api",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "delivers": "The API answers with author.",
+    "criteria": [
+     "CI is green"
+    ],
+    "snippet": ""
+   },
+   {
+    "number": 3,
+    "title": "Move the pages to author",
+    "kind": "migrate",
+    "refactor": "owner to author",
+    "layers": [
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "delivers": "The pages show author.",
+    "criteria": [
+     "CI is green"
+    ],
+    "snippet": ""
+   },
+   {
+    "number": 4,
+    "title": "Remove owner",
+    "kind": "contract",
+    "refactor": "owner to author",
+    "layers": [
+     "schema",
+     "tests"
+    ],
+    "blockedBy": [
+     2,
+     3
+    ],
+    "delivers": "Only author is left.",
+    "criteria": [
+     "No caller of owner remains"
+    ],
+    "snippet": ""
+   }
+  ],
+  "ticketFiles": [
+   "ticket-1",
+   "ticket-2",
+   "ticket-3",
+   "ticket-4"
+  ],
+  "message": "Published 4 ticket(s): one file each under .scratch/rename-owner/issues/. Can start now: Add author beside owner. Then work the frontier: any ticket whose blockers are all done."
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "TicketFile",
+     "WriteTicket"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [],
+    "event": "ticketWritten",
+    "from": [
+     "TicketFile",
+     "WriteTicket"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "TicketFile",
+     "WriteTicket"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [],
+    "event": "ticketWritten",
+    "from": [
+     "TicketFile",
+     "WriteTicket"
+    ]
+   }
+  ],
+  "root.3": [
+   {
+    "entered": [
+     "TicketFile",
+     "WriteTicket"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [],
+    "event": "ticketWritten",
+    "from": [
+     "TicketFile",
+     "WriteTicket"
+    ]
+   }
+  ],
+  "root.4": [
+   {
+    "entered": [
+     "TicketFile",
+     "WriteTicket"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [],
+    "event": "ticketWritten",
+    "from": [
+     "TicketFile",
+     "WriteTicket"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "The proposed breakdown:\n\n1. **Add author beside owner**\n   Blocked by: None (can start immediately)\n   What it delivers: Notes carry both names.\n2. **Move the API to author**\n   Blocked by: 1 Add author beside owner\n   What it delivers: The API answers with author.\n3. **Move the pages to author**\n   Blocked by: 1 Add author beside owner\n   What it delivers: The pages show author.\n4. **Remove owner**\n   Blocked by: 2 Move the API to author, 3 Move the pages to author\n   What it delivers: Only author is left.\n\nThe tickets are published once you approve. An answer that names a change is a request for changes, even with approve."
+  }
+ ],
+ "errors": []
+}

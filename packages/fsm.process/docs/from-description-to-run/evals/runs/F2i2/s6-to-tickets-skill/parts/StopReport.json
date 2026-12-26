@@ -1,0 +1,30 @@
+{
+  "key": "StopReport",
+  "description": "Tell the user what was published before the publishing stopped.",
+  "outcome": "message, also in stopped.md, names the issues created, the ticket that was not published and why, and the tickets left.",
+  "inputs": {
+    "variables": [
+      { "name": "tickets", "description": "The approved breakdown." },
+      { "name": "current", "description": "The ticket that could not be published." },
+      { "name": "published", "description": "The issues created so far." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "stopped.md", "description": "What the user is told." }],
+    "variables": [{ "name": "message", "description": "What the user is told at the end of the run." }]
+  },
+  "write": [
+    {
+      "path": "\"stopped.md\"",
+      "content": "\"Publishing stopped at ticket \" + string(vars.current.number) + \" (\" + vars.current.title + \"). \" + (state.reason == \"\" ? \"The publisher could not finish it.\" : state.reason) + \"\\nIssues created before it, left as they are: \" + (size(vars.published) == 0 ? \"none\" : join(vars.published.map(p, p.id), \", \")) + \".\\nOther tickets not published: \" + (size(vars.tickets) == size(vars.published) + 1 ? \"none\" : join(vars.tickets.sortBy(\"number\").filter(t, t.number != vars.current.number && !vars.published.exists(p, p.number == t.number)).map(t, string(t.number) + \" \" + t.title), \", \")) + \".\\nLook on the tracker for ticket \" + string(vars.current.number) + \" before publishing again, and do not create the issues above twice.\\n\""
+    }
+  ],
+  "events": [
+    {
+      "event": "stopped",
+      "description": "The handler wrote the message on the partial publishing.",
+      "when": "files[\"stopped.md\"] != \"\"",
+      "set": { "message": "files[\"stopped.md\"]" }
+    }
+  ]
+}

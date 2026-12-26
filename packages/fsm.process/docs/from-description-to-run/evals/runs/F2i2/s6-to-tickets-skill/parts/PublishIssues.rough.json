@@ -1,0 +1,95 @@
+{
+  "key": "PublishIssues",
+  "description": "Publish one issue per approved ticket on the real tracker, blockers first, never touching the parent issue; stop at the first ticket that cannot be published.",
+  "outcome": "published lists one issue per ticket, each with its real identifier, its label, its parent when the source was an issue, and its blocking edges as real identifiers; when a ticket could not be published, message says which exist, which failed and why, and which are left.",
+  "roles": ["publisher"],
+  "cells": {
+    "files": [{ "path": "issue.md", "description": "The body of the current ticket's issue." }],
+    "variables": [
+      { "name": "current", "description": "The ticket being published." },
+      { "name": "blockers", "description": "The real identifiers of the issues that block the current ticket." }
+    ]
+  },
+  "inputs": {
+    "variables": [
+      { "name": "tickets", "description": "The approved breakdown." },
+      { "name": "sourceIssue", "description": "The existing issue the work comes from, or empty." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "published", "description": "The issues created, in order." },
+      { "name": "message", "description": "What the user is told at the end of the run.", "required": false }
+    ]
+  },
+  "transitions": [
+    ["", "*", "NextTicket"],
+    ["NextTicket", "next", "ComposeIssue"],
+    ["NextTicket", "issuesPublished", ""],
+    ["ComposeIssue", "composed", "PublishTicket"],
+    ["PublishTicket", "issueCreated", "NextTicket"],
+    ["PublishTicket", "refused", "StopReport"],
+    ["PublishTicket", "failed", "StopReport"],
+    ["PublishTicket", "checkFailed", "StopReport"],
+    ["StopReport", "stopped", ""]
+  ],
+  "states": [
+    {
+      "key": "NextTicket",
+      "description": "Take the next ticket in dependency order.",
+      "outcome": "current is the first ticket of tickets not in published, with the real identifiers of its blockers, or every ticket is published.",
+      "inputs": { "variables": [{ "name": "tickets", "description": "The approved breakdown." }, { "name": "published", "description": "The issues created so far.", "required": false }] },
+      "outputs": { "variables": [{ "name": "current", "description": "The ticket being published.", "required": false }, { "name": "blockers", "description": "Its blockers' real identifiers.", "required": false }, { "name": "published", "description": "The issues created so far.", "required": false }] },
+      "asks": { "stub": { "kind": "questions", "message": "Stub NextTicket of ${size(vars.tickets)}, ${has(vars.published)}: pick its outcome.", "schema": { "type": "object", "required": ["outcome"], "properties": { "outcome": { "type": "string", "enum": ["next", "issuesPublished"] } } } } },
+      "events": [
+        { "event": "next", "description": "The decision found a ticket to publish.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"next\"", "set": { "current": "{\"number\": 1}", "blockers": "[]", "published": "[]" } },
+        { "event": "issuesPublished", "description": "The decision found every ticket published.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"issuesPublished\"" }
+      ]
+    },
+    {
+      "key": "ComposeIssue",
+      "description": "Compose the current ticket's issue body from the issue template.",
+      "outcome": "issue.md has What to build and Acceptance criteria, the Parent when the source is an issue, and Blocked by unless its blockers are set as native edges.",
+      "inputs": { "variables": [{ "name": "current", "description": "The ticket being published." }, { "name": "blockers", "description": "Its blockers' real identifiers." }, { "name": "sourceIssue", "description": "The parent issue, or empty." }] },
+      "outputs": { "files": [{ "path": "issue.md", "description": "The issue's body." }] },
+      "asks": { "stub": { "kind": "questions", "message": "Stub ComposeIssue: pick its outcome.", "schema": { "type": "object", "required": ["outcome"], "properties": { "outcome": { "type": "string", "enum": ["composed"] } } } } },
+      "write": [{ "path": "\"issue.md\"", "content": "\"stub \" + string(vars.current.number) + string(size(vars.blockers)) + vars.sourceIssue" }],
+      "events": [{ "event": "composed", "description": "The handler wrote the issue's body.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"composed\"" }]
+    },
+    {
+      "key": "PublishTicket",
+      "description": "Create the current ticket's issue on the tracker.",
+      "outcome": "published holds the new issue's identifier, label, parent and blocking edges, as the tracker shows them.",
+      "roles": ["publisher"],
+      "inputs": {
+        "files": [{ "path": "issue.md", "description": "The issue's body." }],
+        "variables": [
+          { "name": "current", "description": "The ticket being published." },
+          { "name": "blockers", "description": "Its blockers' real identifiers." },
+          { "name": "sourceIssue", "description": "The parent issue, or empty." },
+          { "name": "published", "description": "The issues created so far." },
+          { "name": "tracker", "description": "The tracker's document." },
+          { "name": "triageLabel", "description": "The triage label the issue gets." },
+          { "name": "nativeBlocking", "description": "The tracker has a native blocking relationship." }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "published", "description": "The issues created so far.", "required": false }] },
+      "asks": { "stub": { "kind": "questions", "message": "Stub PublishTicket: pick its outcome.", "schema": { "type": "object", "required": ["outcome"], "properties": { "outcome": { "type": "string", "enum": ["issueCreated", "refused", "failed", "checkFailed"] } } } } },
+      "events": [
+        { "event": "issueCreated", "description": "The publisher's record of the new issue passed the check.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"issueCreated\"", "set": { "published": "vars.published" } },
+        { "event": "refused", "description": "The publisher's attempt met a refusal of the tracker.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"refused\"" },
+        { "event": "failed", "description": "The work failed.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"failed\"" },
+        { "event": "checkFailed", "description": "The check failed for the last time.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"checkFailed\"" }
+      ]
+    },
+    {
+      "key": "StopReport",
+      "description": "Tell the user what was published before the publishing stopped.",
+      "outcome": "message names the issues created, the ticket that was not published and why, and the tickets left.",
+      "inputs": { "variables": [{ "name": "tickets", "description": "The approved breakdown." }, { "name": "current", "description": "The ticket that could not be published." }, { "name": "published", "description": "The issues created so far." }] },
+      "outputs": { "variables": [{ "name": "message", "description": "What the user is told at the end of the run." }] },
+      "asks": { "stub": { "kind": "questions", "message": "Stub StopReport ${size(vars.tickets)} ${size(vars.published)} ${string(vars.current.number)}: pick its outcome.", "schema": { "type": "object", "required": ["outcome"], "properties": { "outcome": { "type": "string", "enum": ["stopped"] } } } } },
+      "events": [{ "event": "stopped", "description": "The handler wrote the message on the partial publishing.", "when": "forms.stub.status == \"answered\" && forms.stub.value.outcome == \"stopped\"", "set": { "message": "\"stub\"" } }]
+    }
+  ]
+}

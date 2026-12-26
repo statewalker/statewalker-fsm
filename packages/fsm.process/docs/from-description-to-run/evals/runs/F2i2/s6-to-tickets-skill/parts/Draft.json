@@ -1,0 +1,55 @@
+{
+  "key": "Draft",
+  "description": "Break the work into tracer-bullet tickets, each a complete vertical slice with its blocking edges; sequence a wide refactor as expand, migrate, contract.",
+  "outcome": "tickets lists every ticket numbered in dependency order, blockers and prefactoring first, each with its title, the tickets that block it, what it delivers and its acceptance criteria; a slice crosses several layers; a wide refactor's migrate batches are blocked by its expand and block its contract; featureSlug names the feature.",
+  "roles": ["planner"],
+  "agent": { "tools": ["read_data", "Read"], "tier": "big", "effort": "high" },
+  "inputs": {
+    "files": [
+      { "path": "context.md", "description": "The work to break down." },
+      { "path": "codebase.md", "description": "What the exploration found, or why there was none." }
+    ],
+    "variables": [
+      { "name": "feedback", "description": "What the user asks to change in the last breakdown.", "required": false },
+      { "name": "tickets", "description": "The last breakdown, on a later visit.", "required": false }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "drafted when the breakdown is complete." },
+      {
+        "name": "tickets",
+        "description": "The breakdown, in dependency order.",
+        "schema": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["number", "title", "kind", "refactor", "layers", "blockedBy", "delivers", "criteria", "snippet"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1, "description": "Its place in dependency order, from 1." },
+              "title": { "type": "string", "minLength": 1, "description": "A short descriptive name." },
+              "kind": { "type": "string", "enum": ["slice", "prefactor", "expand", "migrate", "contract", "integrate"], "description": "slice, unless it is prefactoring or a step of a wide refactor." },
+              "refactor": { "type": "string", "description": "The wide refactor an expand, migrate, contract or integrate ticket belongs to; empty for the others." },
+              "layers": { "type": "array", "minItems": 2, "items": { "type": "string" }, "description": "The layers it cuts through, tests included." },
+              "blockedBy": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "The numbers of the tickets that must complete before it can start." },
+              "delivers": { "type": "string", "minLength": 1, "description": "The end-to-end behaviour it makes work, from the user's perspective." },
+              "criteria": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Its acceptance criteria." },
+              "snippet": { "type": "string", "description": "The decision-rich part of a prototype's snippet; empty when there is none." }
+            }
+          }
+        }
+      },
+      { "name": "featureSlug", "description": "A short name of the feature.", "schema": { "type": "string", "minLength": 1 } }
+    ]
+  },
+  "events": [
+    {
+      "event": "drafted",
+      "description": "The planner's breakdown passed the check.",
+      "when": "outputs.event == \"drafted\" && size(outputs.tickets) > 0 && slug(outputs.featureSlug) != \"\" && outputs.tickets.all(t, t.number <= size(outputs.tickets) && size(outputs.tickets.filter(u, u.number == t.number)) == 1 && slug(t.title) != \"\" && size(t.criteria) > 0 && t.blockedBy.all(b, b >= 1 && b < t.number)) && outputs.tickets.all(t, t.kind != \"slice\" || size(t.layers) > 1) && outputs.tickets.all(p, p.kind != \"prefactor\" || outputs.tickets.all(t, t.kind == \"prefactor\" || p.number < t.number)) && outputs.tickets.all(m, m.kind != \"migrate\" || (outputs.tickets.exists(e, e.kind == \"expand\" && e.refactor == m.refactor && e.number in m.blockedBy) && outputs.tickets.exists(c, c.kind == \"contract\" && c.refactor == m.refactor))) && outputs.tickets.all(c, !(c.kind in [\"contract\", \"integrate\"]) || outputs.tickets.all(m, m.kind != \"migrate\" || m.refactor != c.refactor || m.number in c.blockedBy))",
+      "message": "Check: number the tickets 1 to n, once each, every blocker before the ticket it blocks and every prefactor before the others; a slice names at least two layers; each ticket has a title and an acceptance criterion; each migrate is blocked by its refactor's expand; its contract exists, and that and any integrate ticket are blocked by every migrate of the refactor."
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

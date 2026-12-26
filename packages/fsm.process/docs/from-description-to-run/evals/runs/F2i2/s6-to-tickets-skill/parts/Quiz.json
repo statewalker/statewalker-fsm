@@ -1,0 +1,53 @@
+{
+  "key": "Quiz",
+  "description": "Show the user the proposed breakdown and ask whether its granularity, its blocking edges and its cut are right.",
+  "outcome": "The user approved the breakdown as shown, or feedback says what to change.",
+  "roles": ["user"],
+  "inputs": { "variables": [{ "name": "tickets", "description": "The proposed breakdown." }] },
+  "outputs": {
+    "variables": [
+      { "name": "feedback", "description": "What the user asks to change.", "required": false },
+      { "name": "message", "description": "What the user is told at the end of the run.", "required": false }
+    ]
+  },
+  "asks": {
+    "breakdown": {
+      "kind": "questions",
+      "message": "The proposed breakdown:\n\n${join(vars.tickets.sortBy(\"number\").map(t, string(t.number) + \". **\" + t.title + \"**\\n   Blocked by: \" + (size(t.blockedBy) == 0 ? \"None (can start immediately)\" : join(t.blockedBy.map(b, string(b) + \" \" + vars.tickets.filter(u, u.number == b)[0].title), \", \")) + \"\\n   What it delivers: \" + t.delivers), \"\\n\")}\n\nThe tickets are published once you approve. An answer that names a change is a request for changes, even with approve.",
+      "schema": {
+        "type": "object",
+        "required": ["decision", "granularity"],
+        "properties": {
+          "decision": { "type": "string", "title": "Your decision", "enum": ["approve", "change"] },
+          "granularity": { "type": "string", "title": "Does the granularity feel right?", "enum": ["right", "too coarse", "too fine"] },
+          "edges": { "type": "string", "title": "Blocking edges to correct", "description": "Does each ticket only depend on tickets that genuinely gate it?" },
+          "mergeSplit": { "type": "string", "title": "Tickets to merge or split further" },
+          "other": { "type": "string", "title": "Anything else to change" }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "changes",
+      "description": "The user asked for changes to the breakdown.",
+      "when": "forms.breakdown.status == \"answered\" && (forms.breakdown.value.granularity != \"right\" || (has(forms.breakdown.value.edges) && trim(forms.breakdown.value.edges) != \"\") || (has(forms.breakdown.value.mergeSplit) && trim(forms.breakdown.value.mergeSplit) != \"\") || (has(forms.breakdown.value.other) && trim(forms.breakdown.value.other) != \"\"))",
+      "message": "Say what to change: the granularity, the edges, a ticket to merge or split, or anything else.",
+      "reason": "\"The user asked for changes: see feedback.\"",
+      "set": {
+        "feedback": "\"Granularity: \" + forms.breakdown.value.granularity + \".\" + (has(forms.breakdown.value.edges) && trim(forms.breakdown.value.edges) != \"\" ? \"\\nBlocking edges: \" + forms.breakdown.value.edges : \"\") + (has(forms.breakdown.value.mergeSplit) && trim(forms.breakdown.value.mergeSplit) != \"\" ? \"\\nMerge or split: \" + forms.breakdown.value.mergeSplit : \"\") + (has(forms.breakdown.value.other) && trim(forms.breakdown.value.other) != \"\" ? \"\\nOther: \" + forms.breakdown.value.other : \"\")"
+      }
+    },
+    {
+      "event": "approved",
+      "description": "The user approved the breakdown.",
+      "when": "forms.breakdown.status == \"answered\" && forms.breakdown.value.decision == \"approve\""
+    },
+    {
+      "event": "cancelled",
+      "description": "The user withdrew the request.",
+      "when": "forms.breakdown.status == \"declined\"",
+      "set": { "message": "\"Withdrawn by the user: nothing was published.\"" }
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configured"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Configured"
+   ]
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configured": 1,
+  "Gather": 3
+ },
+ "children": {},
+ "files": {
+  "context.md": "## Plan\n\nTags on notes [no comments section]\n\n## Reference\n\nNone, looked again 3 time(s).\n",
+  "fixtures/.server/issues.json": "[\n {\n  \"id\": \"#12\",\n  \"title\": \"File notes under markers and find them again\",\n  \"state\": \"open\",\n  \"labels\": [],\n  \"parent\": \"\",\n  \"blockedBy\": [],\n  \"body\": \"Readers lose notes. Let a reader put one marker on a note when writing it, see it on the shelf, and show only the notes under a marker they pick.\",\n  \"comments\": [\n   { \"author\": \"ana\", \"text\": \"Picking a marker on the shelf comes second; being able to put and see one is worth shipping alone.\" },\n   { \"author\": \"li\", \"text\": \"A blank marker counts as no marker.\" }\n  ]\n }\n]\n",
+  "fixtures/.server/tracker.mjs": "// The fake issue tracker's command. State: issues.json, one line per call in log.jsonl, both beside this file.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst db = join(here, \"issues.json\");\nconst issues = JSON.parse(readFileSync(db, \"utf8\"));\nconst save = () => writeFileSync(db, `${JSON.stringify(issues, null, 1)}\\n`);\nconst fail = (m) => { console.error(`tracker: ${m}`); process.exit(1); };\nconst [noun, op, ...rest] = process.argv.slice(2);\nconst USAGE = \"usage: tracker issue <view|list|create|edit|close> -P <project> …\";\nif (noun !== \"issue\" || !op) fail(USAGE);\nconst opt = { \"blocked-by\": [], _: [] };\nfor (let i = 0; i < rest.length; i++) {\n  const a = rest[i];\n  if (a === \"--comments\" || a === \"--json\") opt[a.slice(2)] = true;\n  else if (a === \"-P\" || a.startsWith(\"--\")) {\n    const k = a === \"-P\" ? \"project\" : a.slice(2);\n    const v = rest[++i];\n    if (v === undefined) fail(`${a} needs a value`);\n    if (k === \"blocked-by\") opt[k].push(...v.split(\",\").map((x) => x.trim())); else opt[k] = v;\n  } else opt._.push(a);\n}\nconst idOf = (x) => `#${String(x ?? \"\").replace(/^#/, \"\")}`;\nconst find = (x) => issues.find((i) => i.id === idOf(x)) ?? fail(`no issue ${idOf(x)} in notes`);\nconst log = (o) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(o)}\\n`);\nif (opt.project !== \"notes\") fail(\"name the project: -P notes\");\nif (op === \"view\") {\n  const i = find(opt._[0]);\n  log({ op, id: i.id });\n  if (opt.json) console.log(JSON.stringify(i));\n  else {\n    console.log(`${i.id} ${i.title}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \") || \"none\"}\\nparent: ${i.parent || \"none\"}\\nblocked by: ${i.blockedBy.join(\", \") || \"none\"}\\n\\n${i.body}`);\n    if (opt.comments) console.log(`\\n-- comments (${i.comments.length})\\n${i.comments.map((c) => `${c.author}: ${c.text}`).join(\"\\n\")}`);\n  }\n} else if (op === \"list\") {\n  log({ op });\n  if (opt.json) console.log(JSON.stringify(issues));\n  else for (const i of issues) console.log(`${i.id}\\t${i.state}\\t${i.title}`);\n} else if (op === \"create\") {\n  if (!opt.title) fail(\"--title is missing\");\n  const body = opt[\"body-file\"] ? readFileSync(opt[\"body-file\"], \"utf8\") : (opt.body ?? \"\");\n  const parent = opt.parent ? find(opt.parent).id : \"\";\n  const blockedBy = opt[\"blocked-by\"].map((b) => find(b).id);\n  const i = { id: `#${Math.max(...issues.map((x) => Number(x.id.slice(1)))) + 1}`, title: opt.title, state: \"open\", labels: opt.label ? opt.label.split(\",\") : [], parent, blockedBy, body, comments: [] };\n  issues.push(i);\n  save();\n  log({ op, id: i.id, title: i.title, labels: i.labels, parent, blockedBy });\n  console.log(`created ${i.id}`);\n} else if (op === \"edit\") {\n  const i = find(opt._[0]);\n  if (opt.title) i.title = opt.title;\n  if (opt[\"body-file\"]) i.body = readFileSync(opt[\"body-file\"], \"utf8\");\n  if (opt.label) i.labels = opt.label.split(\",\");\n  if (opt.parent) i.parent = find(opt.parent).id;\n  if (opt[\"blocked-by\"].length) i.blockedBy = opt[\"blocked-by\"].map((b) => find(b).id);\n  save();\n  log({ op, id: i.id });\n  console.log(`edited ${i.id}`);\n} else if (op === \"close\") {\n  const i = find(opt._[0]);\n  i.state = \"closed\";\n  save();\n  log({ op, id: i.id });\n  console.log(`closed ${i.id}`);\n} else fail(USAGE);\n",
+  "fixtures/bin/tracker": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/tracker.mjs\" \"$@\"\n",
+  "fixtures/notes/README.md": "# Notes\n\nA small notebook: write a note, list the notes on a page. `node --test` runs the tests.\nWords are in docs/glossary.md, decisions in docs/adr/.\n",
+  "fixtures/notes/docs/adr/0001-one-store.md": "# 1. One store\n\nAll data goes through `store.mjs`; pages and the API never keep data of their own.\nAccepted.\n",
+  "fixtures/notes/docs/glossary.md": "# Glossary\n\n- **Note**: a title and a body written by a reader.\n- **Shelf**: the page that lists the notes (not \"index\", not \"home\").\n- **Marker**: a word a reader files a note under (not \"tag\").\n",
+  "fixtures/notes/src/api.mjs": "import { addNote, listNotes } from \"./store.mjs\";\n\n// POST /notes \"title|body\"; GET /notes\nexport const handle = (method, path, text = \"\") => {\n  if (method === \"GET\" && path === \"/notes\") return { status: 200, body: listNotes() };\n  if (method === \"POST\" && path === \"/notes\") {\n    const [title, body = \"\"] = text.split(\"|\");\n    return title.trim() ? { status: 201, body: addNote(title.trim(), body) } : { status: 400, body: \"title\" };\n  }\n  return { status: 404, body: \"\" };\n};\n",
+  "fixtures/notes/src/shelf.mjs": "import { handle } from \"./api.mjs\";\n\nexport const shelf = () => `<ul>${handle(\"GET\", \"/notes\").body.map((n) => `<li>${n.title}</li>`).join(\"\")}</ul>`;\n",
+  "fixtures/notes/src/store.mjs": "const notes = [];\nexport const addNote = (title, body) => {\n  const note = { id: notes.length + 1, title, body };\n  notes.push(note);\n  return note;\n};\nexport const listNotes = () => [...notes];\n",
+  "fixtures/notes/test/notes.test.mjs": "import assert from \"node:assert\";\nimport { test } from \"node:test\";\nimport { handle } from \"../src/api.mjs\";\nimport { shelf } from \"../src/shelf.mjs\";\n\ntest(\"a note is on the shelf\", () => {\n  assert.equal(handle(\"POST\", \"/notes\", \"Pruning|Cut in winter\").status, 201);\n  assert.match(shelf(), /<li>Pruning<\\/li>/);\n});\n"
+ },
+ "vars": {
+  "request": "Tags on notes [no comments section]",
+  "setup": {
+   "kind": "local",
+   "tracker": "One file per ticket under .scratch/.",
+   "labels": "ready-for-agent"
+  },
+  "reference": "",
+  "repo": "",
+  "explored": false,
+  "triageLabel": "ready-for-agent",
+  "nativeBlocking": true,
+  "event": "gathered",
+  "sourceIssue": "",
+  "Gather_rounds": 0
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

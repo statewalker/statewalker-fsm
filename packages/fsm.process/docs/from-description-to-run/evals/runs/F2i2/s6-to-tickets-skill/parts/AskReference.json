@@ -1,0 +1,42 @@
+{
+  "key": "AskReference",
+  "description": "Tell the user why the reference could not be read and ask for a working one, for its content, or for the permission to go on from the conversation alone.",
+  "outcome": "sourceAnswer holds what the user gave in place of the reference: a reference, the content, or the permission to go on without it.",
+  "roles": ["user"],
+  "inputs": { "variables": [{ "name": "problem", "description": "Why the reference could not be read." }] },
+  "outputs": {
+    "variables": [
+      { "name": "sourceAnswer", "description": "What the user gave: { choice, text }.", "required": false },
+      { "name": "message", "description": "What the user is told at the end of the run.", "required": false }
+    ]
+  },
+  "asks": {
+    "source": {
+      "kind": "questions",
+      "message": "The reference could not be read: ${vars.problem}\n\nGive a working reference, paste the content itself, or let the tickets be drafted from the conversation alone.",
+      "schema": {
+        "type": "object",
+        "required": ["choice"],
+        "properties": {
+          "choice": { "type": "string", "title": "How to go on", "enum": ["another reference", "the content itself", "the conversation alone"] },
+          "text": { "type": "string", "title": "The reference, or the content" }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "sourceGiven",
+      "description": "The user gave a way to go on without the unreadable reference.",
+      "when": "forms.source.status == \"answered\" && (forms.source.value.choice == \"the conversation alone\" || (has(forms.source.value.text) && trim(forms.source.value.text) != \"\"))",
+      "message": "Give the reference or the content in the text field.",
+      "set": { "sourceAnswer": "{\"choice\": forms.source.value.choice, \"text\": has(forms.source.value.text) ? forms.source.value.text : \"\"}" }
+    },
+    {
+      "event": "cancelled",
+      "description": "The user withdrew the request.",
+      "when": "forms.source.status == \"declined\"",
+      "set": { "message": "\"Withdrawn by the user: nothing was published.\"" }
+    }
+  ]
+}

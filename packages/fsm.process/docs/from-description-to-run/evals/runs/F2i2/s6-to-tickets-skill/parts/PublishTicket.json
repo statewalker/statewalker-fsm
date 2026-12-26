@@ -1,0 +1,58 @@
+{
+  "key": "PublishTicket",
+  "description": "Create the current ticket's issue on the tracker, with its label, its parent and its blocking edges.",
+  "outcome": "issue is the new issue as the tracker shows it: its identifier, its label, its parent when the source is an issue, and its blockers' identifiers; when the tracker refuses it, refusal says why. The parent issue is neither closed nor modified.",
+  "roles": ["publisher"],
+  "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "small", "effort": "low" },
+  "inputs": {
+    "files": [{ "path": "issue.md", "description": "The issue's body." }],
+    "variables": [
+      { "name": "current", "description": "The ticket being published." },
+      { "name": "blockers", "description": "The identifiers of the issues that block it." },
+      { "name": "sourceIssue", "description": "The parent issue, or empty." },
+      { "name": "published", "description": "The issues created so far." },
+      { "name": "setup", "description": "The tracker: setup.tracker is its document (where it is and how to create, link and label its issues), setup.labels its triage labels." },
+      { "name": "triageLabel", "description": "The triage label the issue gets." },
+      { "name": "nativeBlocking", "description": "The tracker has a native blocking relationship." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "issueCreated when the issue exists; refused when the tracker refuses it." },
+      {
+        "name": "issue",
+        "description": "The new issue, read back from the tracker; only with issueCreated.",
+        "required": false,
+        "schema": {
+          "type": "object",
+          "required": ["number", "id", "parent", "label", "blockedBy"],
+          "properties": {
+            "number": { "type": "integer", "minimum": 1, "description": "The number of the ticket (current.number)." },
+            "id": { "type": "string", "minLength": 1, "description": "The identifier the tracker gave, as it writes it." },
+            "parent": { "type": "string", "description": "Its parent issue's identifier, or empty." },
+            "label": { "type": "string", "description": "Its triage label." },
+            "blockedBy": { "type": "array", "items": { "type": "string" }, "description": "The identifiers of the issues that block it." }
+          }
+        }
+      },
+      { "name": "refusal", "description": "Why the tracker refused the issue; only with refused.", "required": false, "schema": { "type": "string", "minLength": 1 } }
+    ]
+  },
+  "events": [
+    {
+      "event": "issueCreated",
+      "description": "The publisher's record of the new issue passed the check.",
+      "when": "outputs.event == \"issueCreated\" && outputs.issue.number == vars.current.number && trim(outputs.issue.id) != \"\" && !vars.published.exists(p, p.id == outputs.issue.id) && outputs.issue.label == params.triageLabel && outputs.issue.parent == vars.sourceIssue && size(outputs.issue.blockedBy) == size(vars.blockers) && vars.blockers.all(b, b in outputs.issue.blockedBy)",
+      "message": "Check: the issue must carry the ticket's number, its own identifier, the triage label, the parent issue when there is one, and exactly the blockers given. Do not create it again: read it on the tracker, repair what is missing and return its record.",
+      "set": { "published": "vars.published + [outputs.issue]" }
+    },
+    {
+      "event": "refused",
+      "description": "The publisher's attempt met a refusal of the tracker.",
+      "when": "outputs.event == \"refused\" && trim(outputs.refusal) != \"\"",
+      "message": "Check: with refused, refusal must say why the tracker refused the issue.",
+      "reason": "\"The tracker refused it: \" + outputs.refusal"
+    }
+  ],
+  "rounds": { "max": 2, "onExhausted": "checkFailed" }
+}

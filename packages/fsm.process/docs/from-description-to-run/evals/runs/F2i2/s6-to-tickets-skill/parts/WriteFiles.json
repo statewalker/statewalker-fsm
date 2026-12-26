@@ -1,0 +1,33 @@
+{
+  "key": "WriteFiles",
+  "description": "Write one file per approved ticket, numbered in dependency order.",
+  "outcome": "Every ticket has its own file .scratch/<feature-slug>/issues/<NN>-<slug>.md in the run's shared data.",
+  "inputs": {
+    "variables": [
+      { "name": "tickets", "description": "The approved breakdown." },
+      { "name": "featureSlug", "description": "A short name of the feature." }
+    ]
+  },
+  "outputs": { "variables": [{ "name": "ticketFiles", "description": "The keys of the ticket files' children." }] },
+  "spawns": ["TicketFile"],
+  "spawn": {
+    "forEach": "vars.tickets.sortBy(\"number\")",
+    "key": "\"ticket-\" + string(item.number)",
+    "process": "TicketFile",
+    "parameters": {
+      "nn": "(item.number < 10 ? \"0\" : \"\") + string(item.number)",
+      "title": "item.title",
+      "feature": "slug(vars.featureSlug)",
+      "delivers": "item.delivers",
+      "blockedBy": "size(item.blockedBy) == 0 ? \"None (can start immediately)\" : join(item.blockedBy.map(b, (b < 10 ? \"0\" : \"\") + string(b) + \": \" + vars.tickets.filter(t, t.number == b)[0].title), \", \")",
+      "criteria": "join(item.criteria.map(c, \"- [ ] \" + c), \"\\n\")",
+      "snippet": "item.snippet",
+      "status": "params.triageLabel"
+    },
+    "into": "ticketFiles"
+  },
+  "events": [
+    { "event": "filesWritten", "description": "The join found every ticket file written.", "when": "children.all(c, c.status == \"done\" && c.end == \"ticketWritten\")" },
+    { "event": "childFailed", "description": "The work of a child failed.", "when": "children.exists(c, c.status != \"pending\" && c.end != \"ticketWritten\")" }
+  ]
+}

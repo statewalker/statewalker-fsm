@@ -1,0 +1,36 @@
+{
+  "key": "NextTicket",
+  "description": "Take the next ticket in dependency order.",
+  "outcome": "current is the first ticket of tickets not in published, with the real identifiers of its blockers, or every ticket is published.",
+  "inputs": {
+    "variables": [
+      { "name": "tickets", "description": "The approved breakdown." },
+      { "name": "published", "description": "The issues created so far.", "required": false }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "current", "description": "The ticket being published.", "required": false },
+      { "name": "blockers", "description": "Its blockers' real identifiers.", "required": false },
+      { "name": "published", "description": "The issues created so far.", "required": false }
+    ]
+  },
+  "events": [
+    {
+      "event": "next",
+      "description": "The decision found a ticket to publish.",
+      "when": "size(vars.tickets) > (has(vars.published) ? size(vars.published) : 0) && vars.tickets.all(t, t.number > 0)",
+      "set": {
+        "current": "vars.tickets.sortBy(\"number\")[has(vars.published) ? size(vars.published) : 0]",
+        "blockers": "has(vars.published) && size(vars.published) > 0 ? vars.tickets.sortBy(\"number\")[size(vars.published)].blockedBy.map(b, vars.published.filter(p, p.number == b)[0].id) : []",
+        "published": "has(vars.published) ? vars.published : []"
+      }
+    },
+    {
+      "event": "issuesPublished",
+      "description": "The decision found every ticket published.",
+      "when": "true",
+      "set": { "published": "has(vars.published) ? vars.published : []" }
+    }
+  ]
+}
