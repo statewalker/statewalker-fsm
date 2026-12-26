@@ -49,6 +49,7 @@ const FAILS = "The booking's detail fails.";
 // fz8: the review is a stage of the source (Draft and Review); the first visit leaves it flat (the merge's stage
 // check sends it back), the fix groups the two in a composite ReviewStage.
 const STAGES = "The review is its own stage.";
+const STAGE_ALONE = "The review stage keeps nothing of its own.";
 
 // Events from the states' ways out. The first visit joins two facts in one (the check's lint refuses it); a revise fixes it.
 const camel = (s: string) => {
@@ -158,6 +159,9 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
   if (has(CONTEST) && /which the form's defaults pre-fill/.test(reason ?? ""))
     files["contested.json"] = pretty({ contested: [{ check: "which the form's defaults pre-fill", reason: "The source says the lead re-edits the reason before sending it on." }] });
   const approvedEvent = has(PROOF) ? "approved" : "done";
+  // v1.2: under STAGES the draft and the review share the count of takers (inside the stage), the items cross it to
+  // the booking: a composite worth its D5. STAGE_ALONE drops the count: the stage shares nothing, so stays flat.
+  const stageShares = has(STAGES) && !has(STAGE_ALONE);
   const leaf = (s: any, i: number) => {
     const events = [
           ...(hours && i === 0 ? [{ event: "withinLimit", when: "vars.hours <= params.hoursLimit", description: hoursEvent }] : []),
@@ -167,7 +171,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
                 when: 'outputs.event == "done" && size(outputs.items) > 0',
                 description: "The check found the note naming a taker for each task.",
                 message: "Name a taker for each open task in items.",
-                ...(fanout || mood ? { set: { ...(fanout ? { tasks: "outputs.items" } : {}), ...(mood ? { mood: '"calm"' } : {}) } } : {}),
+                ...(fanout || mood || (stageShares && s.id === "Draft") ? { set: { ...(fanout ? { tasks: "outputs.items" } : {}), ...(mood ? { mood: '"calm"' } : {}), ...(stageShares && s.id === "Draft" ? { takers: "size(outputs.items)" } : {}) } } : {}),
               }]
             : declines
               ? [
@@ -184,6 +188,8 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
       ? { asks: { review: { kind: "questions", message: "Review the leave request.", schema: { type: "object", properties: { reason: { type: "string", description: "The reason, as the employee gave it." } } }, defaults: { reason: "vars.reason" } } } }
       : declines && s.kind === "person"
       ? { asks: { review: { kind: "questions", message: "Review the leave request.", schema: { type: "object", properties: { reason: { type: "string", description: "Why." } } } } } }
+      : stageShares && s.id === "Review"
+      ? { asks: { review: { kind: "questions", message: "Review the coverage note, which names ${vars.takers} takers.", schema: { type: "object", properties: { decision: { type: "string", enum: ["approve", "decline"], description: "Approve or decline the request." } } } } } }
       : has(SHOWS) && s.kind === "person"
         ? {
             asks: {

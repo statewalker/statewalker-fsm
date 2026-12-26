@@ -425,3 +425,37 @@ The owner's rule: with deterministic transitions, reachability and triggers are 
   - Removed (they tested what the static check now proves, or code that is gone): `answer-proof`, `crossing-sendback`, `declines-generated`, `honest-repeat`, `person-events`, `repeat-cover`, `repeat-sendback`, `rounds-generated`, `sendback-visits`, `standin-player`, `texts-only`, `untraced`, `unverified`, `verify-sendback`, `waits-nothing`.
   - New: `case-unproved` and `smoke-fails`.
   - Rewritten for the new routes: `layers-*`, `chart-fault`, `paths-bound`, `paths-timeout`, `stale-reason` and the rest; their old versions are in the run's scratchpad.
+
+## v1.2 (fixes from v1/s4 and v1/s5)
+
+From `evals/runs/v1/s4-code-review-skill/evaluation.md` (12/24: three rounds lost on data-scope warnings Detail could not fix) and `evals/runs/v1/s5-report-generation/evaluation.md` (23/24).
+
+- **Merge declares cells** (`lib/merge.ts` `declareSharedCells`): every variable two or more leaves use is declared at their nearest common parent's `cells`, unless an ancestor already declares it. The plan's `contracts.variables` therefore sit at the root, with their schemas and descriptions; a composite's shared cells sit in its own `cells`. Parameters are left out. `out/logs/merge.json` lists them as `declaredCells`. On v1/s4's fragments the root now declares `commits`, `diffCommand`, `fixedPoint` and `spec`, and its D1 on `CodeReview` is gone.
+- **Data-scope warnings are advisory** (`lib/checks.ts` in both copies; `triggers/formalize.ts` `scopeRouting`):
+  - D and X warnings are marked `advisory: data scope: …`. Errors stay hard.
+  - Validate routes each warning by what it names:
+    - D1 on the root or on a whole phase is recorded: Merge declared every cell it could.
+    - D5 on a whole phase goes back to Plan (`toPlan`, a new Draw transition `Validate toPlan Plan`). It counts in `triesDesign`, every phase is detailed again, and the warning is kept in `planFaults`. The same warning after Plan's attempt is recorded.
+    - Any other warning rides along with a send-back that has other reasons, or is recorded.
+  - None sends the design back on its own. Recorded warnings go to `advisories`, and from there to RESULT.md's `## Contested checks`.
+  - Detail's harness drops the advisory lines: its root is no composite of the library.
+  - Validate.md runs the static check unless the validator printed an `error` line. Verify records `ERROR VALID D…/X… (strict)` lines as advisories.
+- **`stageFlat` against D5** (`stageSeams`): the seam is no longer asked for when the stage's composite would fail D5 (`wouldFailD5`, the validator's rule over the fragments' leaves; an imported parameter counts only where a leaf declares it). Plan.md says a stage becomes a composite only when what it shares inside outweighs what crosses it. Plan.md and WritePhase.md add two rules: never use a wrapper child that only re-spawns another (AxisReview), and spawn one step's children in one wave.
+- **The validate.txt name check** runs only on a `valid:` line: `--strict` with warnings prints none.
+- **Report** already quoted only `out/logs/check/summary.txt` in v1.1. It now also quotes the `paths:` block and says explicitly never to quote `out/logs/layers.txt`.
+- **Agent event lists** (WritePhase.md): an agent's `event` enum leaves out events decided from data (`acceptedAsIs`). The gap review is skipped (`single`) when the plan has one phase and its only seams are data seams to or from the child workflows it spawns (v1/s5).
+- **Check runs `check.sh --static --paths`** (in place of `--smoke`), giving one generated path per reachable end, each end a person's decision makes included, per decision branch and per loop through a person. Verify sends a failing generated path to the chart, as it did a failed smoke path, and records `not generated` lines. `coverage.json` gets `paths`. WriteCases.md: never override a parameter to make the main route pass; a parameter that changes routes gets its own case.
+- **Agent audit** (coordinator):
+  - No agent only measures or chooses an end: Measure and Outcome are code.
+  - The agents that copy or run a command (Intake's copy, Salvage, Report's export, Validate and Check running the CLI) do so because handlers have no host access. They stay `small`/`low`.
+  - Detail and Analyse already spawn their children in one wave.
+- **Paths:**
+  - New: `merge-declares-cells`, `phase-d5-to-plan`, `scope-warning-advisory` and `stage-flat-d5`.
+  - `stage-composite`'s stage now shares a cell of its own (`takers`): before, its composite would itself have failed D5.
+  - `ancestor-inputs` now checks the root's inputs: merged roots declare `dates` in their cells now, so the old check matched `form-interp` too.
+  - The summary checks in `formalized`, `layers-validate`, `real-s1` and `real-s3` read the `paths:` line.
+- Checks:
+  - `check.sh .` passes 55 paths (51 before).
+  - `--mapping` is ok.
+  - `scripted real-s1 real-s3` pass.
+  - `cli validate --strict processes` is valid.

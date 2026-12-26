@@ -3,6 +3,8 @@
 // validator's output. Moved here from triggers/formalize.ts so both processes' triggers share them.
 export const REVISE = "revise";
 export const CHECK_FAILED = "checkFailed";
+/** v1.2: the mark of a data-scope warning (validate --strict's D or X warning) among the advisory problems. */
+export const DATA_SCOPE = "data scope: ";
 export const ENGINE_SENDERS = ["(check)", "(decision)", "(handler)", "(join)", "(clock)"];
 export const ENGINE_EVENTS = ["failed", "childFailed", "timedOut"];
 const OBSERVED_ON = ["entity", "clock", "measure", "actor", "system"];
@@ -96,18 +98,25 @@ export function chartProblems(validate: string, processes: unknown, residue: any
   if (!validate.trim()) return ["out/logs/validate.txt is empty: keep the validator's whole output there"];
   const names = list(processes).map(String);
   if (!names.length) problems.push("processes lists no process name");
+  // v1.2 (v1/s4: "does not mention process X" on every round): the validator names the processes only on its valid:
+  // line, which --strict leaves out when it warns; so the names are checked only where that line is.
+  const validLine = /^valid:.*$/m.exec(validate)?.[0];
   for (const n of names) {
     if (!/^[A-Z][A-Za-z0-9]*$/.test(n)) problems.push(`process name ${n} is not PascalCase`);
-    else if (!new RegExp(`(^| |, )${n}([ ,/:]|$)`, "m").test(validate)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
+    else if (validLine !== undefined && !new RegExp(`(^| |, )${n}([ ,/:]|$)`).test(validLine)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
   }
   if (!residue) problems.push("out/logs/residue.json is missing or not JSON: write { \"states\": [] } when the tables express the whole source");
   for (const line of validate.split("\n")) {
     if (/^error:/.test(line)) problems.push(`the validator stopped: ${line.slice(0, 160)}`);
     const m = /^(error|warning) (\S+)/.exec(line);
     if (!m) continue;
-    // v1 final (data scopes): the validator runs --strict, so a D (cells and scopes) or X (process interface) warning is
-    // a fault of the phase it names, one line each, kept whole enough to name every cell (docs/data-scopes.md).
-    if (/^[DX]\d/.test(m[2])) problems.push(`${line.slice(0, 500)} (data scopes: group by shared data, declare each state's reads and writes, each child's imports and exports)`);
+    // v1 final (data scopes): the validator runs --strict, one line each, kept whole enough to name every cell
+    // (docs/data-scopes.md). v1.2 (ANALYSIS.md's first improvement; v1/s4 failed three rounds on them): a D or X
+    // *warning* is advisory (DATA_SCOPE marks it for Validate's routing); a D or X error stays hard.
+    if (/^[DX]\d/.test(m[2])) {
+      const p = `${line.slice(0, 500)} (data scopes: group by shared data, declare each state's reads and writes, each child's imports and exports)`;
+      problems.push(m[1] === "warning" ? `advisory: ${DATA_SCOPE}${p}` : p);
+    }
     else problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table (no leaf is left to code); what a table cannot express is a departure in out/logs/residue.json, the leaf keeping its table` : line.slice(0, 200));
   }
   return problems;

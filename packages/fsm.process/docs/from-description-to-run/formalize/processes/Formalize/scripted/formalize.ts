@@ -115,7 +115,7 @@ export async function Plan(call: Call) {
       outputs: { files: [{ path: "calendar-entry.md", required: false }] },
       phases: [
         { id: "Approval", kind: "composite", purpose: "Draft the coverage note and have the lead review it.", outcome: "The lead approved the request, its note naming a taker per task.", roles, sourceLines: [[1, Math.ceil(lines / 2)]], items: [], states: review, stages: [{ name: "Review", lines: [1, Math.ceil(lines / 2)], states: review }], inputs: [], outputs: ["note"], exits: [{ event: "approved", meaning: "the lead approved", to: "Booking" }, { event: "declined", meaning: "the lead declined", to: "" }, { event: "expired", meaning: "no review in the window", to: "" }] },
-        { id: "Booking", kind: "composite", purpose: "Have the head approve and book the leave.", outcome: "The leave is on the calendar.", roles, sourceLines: [[Math.ceil(lines / 2) + 1, lines]], items: [], states: booking, stages: [], inputs: ["note"], outputs: [], exits: [{ event: "written", meaning: "the entry passed its check", to: "" }, { event: "declined", meaning: "the head declined", to: "" }] },
+        { id: "Booking", kind: "composite", purpose: `Have the head approve and book the leave.${/Check \(plan\)/.test(reason) ? " Regrouped by what its states share." : ""}`, outcome: "The leave is on the calendar.", roles, sourceLines: [[Math.ceil(lines / 2) + 1, lines]], items: [], states: booking, stages: [], inputs: ["note"], outputs: [], exits: [{ event: "written", meaning: "the entry passed its check", to: "" }, { event: "declined", meaning: "the head declined", to: "" }] },
       ],
       contracts: { parameters: [], variables: [{ name: "note", schema: { type: "string" }, description: "The coverage note's takers.", producedBy: ["Approval"], usedBy: ["Booking"] }] },
       transitions: [["", "*", "Approval"], ["Approval", "approved", "Booking"], ["Approval", "declined", ""], ["Approval", "expired", ""], ["Booking", "written", ""], ["Booking", "declined", ""]],
@@ -126,7 +126,7 @@ export async function Plan(call: Call) {
     const exits = ends.map((e) => ({ event: String(e.name), meaning: String(e.requires ?? ""), to: "" }));
     plan = {
       ...base,
-      phases: [{ id: "Leave", kind: "composite", purpose: "Take the request through its states.", outcome: "The request ends as one of the model's ends.", roles, sourceLines: [[1, lines]], items: [], states: states.map((s) => String(s.id)), stages: has(STAGES) ? [{ name: "Review", lines: [5, 10], states: ["Draft", "Review"], shares: ["items"] }] : [], inputs: [], outputs: [], exits }],
+      phases: [{ id: "Leave", kind: "composite", purpose: "Take the request through its states.", outcome: "The request ends as one of the model's ends.", roles, sourceLines: [[1, lines]], items: [], states: states.map((s) => String(s.id)), stages: has(STAGES) ? [{ name: "Review", lines: [5, 10], states: ["Draft", "Review"], shares: [has("The review stage keeps nothing of its own.") ? "items" : "takers"] }] : [], inputs: [], outputs: [], exits }],
       contracts: { parameters: [], variables: [] },
       transitions: [["", "*", "Leave"], ...exits.map((e) => ["Leave", e.event, ""])],
       ends: ends.map((e) => ({ name: String(e.name), requires: String(e.requires ?? "") })),
@@ -147,7 +147,17 @@ export async function Validate(call: Call) {
     const code = (await read(call, `/out/processes/${r.process}/triggers/${String(r.process).toLowerCase()}.ts`)) !== undefined;
     if (!code) lines.push(`error P1 ${r.process} ${r.process}/${r.state}: leaf "${r.state}" has no trigger in triggers/ and no events table`);
   }
-  await put(call, "/out/logs/validate.txt", lines.length ? `${lines.join("\n")}\n` : `valid: ${names.join(", ")}\n`);
+  // v1.2: data-scope warnings, as validate --strict prints them (no valid: line then). Under SCOPE_WARNS a D1 on the
+  // root and a D5 on a composite inside the phase (advisory: recorded, nothing sent back); under PHASE_D5 a D5 on the
+  // Booking phase itself until Plan was sent it once (to Plan, then clean).
+  const source0 = (await read(call, "/source.md")) ?? "";
+  const warns = [
+    ...(source0.split("\n").includes(SCOPE_WARNS)
+      ? ['warning D1 Leave Leave: "Leave" scopes cells its states share without declaring them: file calendar-entry.md (Book, Notify); declare them in its cells (or inputs/outputs)', 'warning D5 Leave Leave/ReviewStage: "ReviewStage" shares 1 cells inside and 4 cross it (read from outside or written up): a group this wide hides no data; regroup by shared cells']
+      : []),
+    ...(source0.split("\n").includes(PHASE_D5) && !/Regrouped by what its states share/.test((await read(call, "/model/plan.json")) ?? "") ? ['warning D5 Leave Leave/Booking: "Booking" groups states that share no cell (3 cross it): ungroup them, or group the states that share data'] : []),
+  ];
+  await put(call, "/out/logs/validate.txt", lines.length || warns.length ? `${[...lines, ...warns].join("\n")}\n` : `valid: ${names.join(", ")}\n`);
   // v1.1 (static verification): the static check's output, as check.sh --static prints it. Under RULE_FAULT the first
   // run finds Review's rule holding for no input (a RULE error), sent back to its phase; the next is clean.
   const source = (await read(call, "/source.md")) ?? "";
@@ -157,6 +167,8 @@ export async function Validate(call: Call) {
   return { outputs: {}, summary: "Validated." };
 }
 const RULE_FAULT = "The lead's rule has a typo.";
+const SCOPE_WARNS = "The validator warns on the data scopes.";
+const PHASE_D5 = "The booking phase shares no data inside it.";
 
 // The gap review: nothing missing, but under GAP the head's decline in Booking (once: the second visit finds it).
 export async function GapReview(call: Call) {
@@ -179,7 +191,7 @@ const ROUTE_FAULT = "The check finds a state no route enters."; // the first che
 const ROUTE_FAULT_AGAIN = "The check finds a state no route enters, every time."; // the same send-back twice: unverified
 const CASE_NEEDED = "The head's rule needs a hand case."; // a cross-field rule unproved until cases.json gives it a case
 const CASE_UNPROVED = "The head's rule stays unproved."; // still unproved after its case: recorded, verified
-const SMOKE_FAILS = "The smoke path fails once."; // the generated path does not end: to the chart, then clean
+const SMOKE_FAILS = "The smoke path fails once."; // v1.2: a generated path (check.sh --static --paths) does not end: to the chart, then clean
 function staticLines(names: string[], findings: string[], smoke?: string): string[] {
   const errors = findings.filter((f) => f.startsWith("ERROR")).length;
   const warnings = findings.length - errors;
@@ -204,9 +216,18 @@ export async function Check(call: Call) {
     ...(source.includes(ROUTE_FAULT_AGAIN) || (source.includes(ROUTE_FAULT) && rounds === 1) ? ["ERROR REACH UNREACHABLE   Leave/Booked: no event sequence from the start enters it"] : []),
     ...(source.includes(CASE_NEEDED) && (!cases || source.includes(CASE_UNPROVED)) ? [`${cases ? "warn " : "ERROR"} ${caseLine}${cases ? "; unproved: the witness route's data could not be built" : ""}`] : []),
   ];
-  const smoke = source.includes(SMOKE_FAILS) && rounds === 1 ? "smoke: NOT ENDED Leave → booked over 4 steps, 2 answers, 1 agent states stood in (logs/check/smoke.path.json): NOT ENDED smoke (expected booked; waits on nothing: Leave/Review)" : "smoke: PASS Leave → booked over 4 steps, 2 answers, 1 agent states stood in (logs/check/smoke.path.json): PASS smoke";
+  // v1.2: check.sh --static --paths' block: one generated path per reachable end (the person's declines too), each run once.
+  const failing = source.includes(SMOKE_FAILS) && rounds === 1;
+  const paths = [
+    `paths: 3 generated for Leave (${failing ? "2 pass, 1 fail" : "3 pass, 0 fail"}), 0 not generated; ends 3/3, decision branches 2/2`,
+    failing
+      ? "  FAIL paths/gen-booked.json  the end booked (booked, 4 steps, 2 answers): NOT ENDED gen-booked (expected booked; waits on nothing: Leave/Review)"
+      : "  PASS paths/gen-booked.json  the end booked (booked, 4 steps, 2 answers)",
+    "  PASS paths/gen-closed.json  the end closed, the lead's decline (closed, 3 steps, 2 answers)",
+    "  PASS paths/gen-expired.json  the end expired (expired, 2 steps, 1 answers)",
+  ].join("\n");
   const names = ["Leave"];
-  const text = `${staticLines(names, findings, smoke).join("\n")}\n`;
+  const text = `${staticLines(names, findings, paths).join("\n")}\n`;
   await put(call, "/out/logs/check/static.txt", text);
   await put(call, "/out/logs/check/summary.txt", text);
   await put(call, "/out/logs/check/exit.txt", findings.some((f) => f.startsWith("ERROR")) ? "1\n" : "0\n");
@@ -267,7 +288,7 @@ export async function Report(call: Call) {
     "## Verification",
     "",
     // v1.1: the final check's lines (its summary), not those Validate ran (out/logs/layers.txt).
-    ...summary.split("\n").filter((l) => /^(static|smoke): |^(ERROR|warn)\s/.test(l)).map((l) => `- ${l.trim()}`),
+    ...summary.split("\n").filter((l) => /^(static|smoke|paths): |^(ERROR|warn)\s|^\s+(PASS|FAIL|not generated)\s/.test(l)).map((l) => `- ${l.trim()}`),
     "- Agents: their outputs are taken as their schemas allow; what a real agent writes is not proved.",
     "",
     "## Sequence",
