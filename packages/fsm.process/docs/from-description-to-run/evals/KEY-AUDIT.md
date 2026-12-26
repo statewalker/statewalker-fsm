@@ -37,3 +37,7 @@ Reads of the key or of other runs' results: none, so there are no tool inputs to
 - D (111 logs): writers read only D's guide, schema, example, source and questions; one repository-wide grep in D2 s8 returned a line of s5's key, two old evaluations and an iterations.md line about s8 (that run scored 15, D's lowest s8).
 - F1 (all iterations): no read; driver now passes a copy.
 - C (28 runs): no agent opened a key; Analysts on s3 and s7 listed the scenario folder (the key's name shown). Repository-wide searches printed earlier designs of the same scenario: C3 s4 saw C1/C2 s4 cases.json whole, C3 s2 timer lines of C1/C2/v1 s2, C3 s8 lines of C1/C2 s8 charts; C3 s1 and s5 saw other runs' evaluation names listed. So C3's s2, s4 and s8 scores may be flattered; C1 (156) is C's cleanest total. No C4 was run.
+
+## The skill's solved s1 fixture
+
+The skill's `scripts/test/purchase/` (added 2026-12-26 14:30, d18ed484) was a solved library of s1. Audit in `FIXTURE-AUDIT.md`: Formalize v2 s1 (22) read it while designing; B3v s1 copied it (B marks it contaminated); B1 and B3 s1's Verify printed part of it after their design; C and F1 s1 cannot be checked; v1, A1, F2i1 and F2i2 s1 listed it only. Skill baselines i1–i17 ran before it existed. The fixture now lives in `evals/skill-tests/`, outside the skill.

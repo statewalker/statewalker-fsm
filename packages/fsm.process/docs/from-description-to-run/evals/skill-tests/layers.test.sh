@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # The layer checks against seeded faults: each fault is one edit to a copy of a library, and the layer must name it.
-#   bash scripts/test/layers.test.sh            FSM_CLI: the CLI (default: the repository's packages/fsm.process/scripts/cli.mjs)
-# Rule faults (layer 2, cases.mjs) on test/purchase (a tables-only library: Formalize's fz7 export of a purchase
+#   bash packages/fsm.process/docs/from-description-to-run/evals/skill-tests/layers.test.sh            FSM_CLI: the CLI (default: the repository's packages/fsm.process/scripts/cli.mjs)
+# Rule faults (layer 2, cases.mjs) on skill-tests/purchase (kept out of the skill folder: it is a solved s1; a tables-only library: Formalize's fz7 export of a purchase
 # request); route faults (layer 1, routes.mjs) on the skill's example; a replay fault on test/purchase's trace; the
 # data-flow picker (paths-needed.mjs); check.sh stopping before any path on a layer finding; and the static check
 # (static.mjs: an unreachable state, a read before write, an event no input produces, a missing required output).
 # Prints one line per case (ok or FAIL) and exits 1 when any fails.
 set -u
-here="$(cd "$(dirname "$0")" && pwd)"; scripts="$here/.."
-export FSM_CLI=${FSM_CLI:-"$(cd "$here/../../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}
+here="$(cd "$(dirname "$0")" && pwd)"; root="$(cd "$here/../../../../../.." && pwd)"
+skill="$root/.claude/skills/fsm-process-from-description"; scripts="$skill/scripts"
+export FSM_CLI=${FSM_CLI:-"$root/packages/fsm.process/scripts/cli.mjs"}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/layers-test.XXXXXX"); trap 'rm -rf "${tmp:?}"' EXIT
 export ENGINE_CACHE="$tmp/_cli"
 fails=0; n=0
@@ -25,7 +26,7 @@ expect() { local out; n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$2" $3 2>&
 clean() { local out; n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$2" $3 2>&1)
   if [ $? -eq 0 ]; then echo "ok    $1"; else echo "FAIL  $1 (findings on a clean library)"; sed 's/^/        /' <<<"$out" | head -8; fails=$((fails + 1)); fi; }
 
-P="$here/purchase"; E="$here/../../example"
+P="$here/purchase"; E="$skill/example"
 PR=processes/PurchaseRequest/process.fsm.json
 fresh p "$P"; clean "purchase: routes and cases clean" "$tmp/p" "--routes --cases"
 fresh e "$E"; clean "example: routes clean (code-style: no table leaf)" "$tmp/e" "--routes --cases"
@@ -334,7 +335,7 @@ else echo "FAIL  check.sh with a validate warning"; grep -E "^(VALIDATE|PASS|FAI
 
 # v1/s2's known fault: PageBackup and Escalate declare `event` required, already set by the agent before them, so their
 # first visits fail (declared outputs did not change: event); four of its paths failed on it in the evaluation
-S2="$here/../../../../../packages/fsm.process/docs/from-description-to-run/evals/runs/v1/s2-incident-runbook"
+S2="$root/packages/fsm.process/docs/from-description-to-run/evals/runs/v1/s2-incident-runbook"
 if [ -d "$S2/processes" ]; then
   rm -rf "${tmp:?}/s2"; mkdir -p "$tmp/s2"; cp -r "$S2/processes" "$S2/paths" "$tmp/s2/"
   sexpect "static: v1/s2's unchanged required output (PageBackup)" "$tmp/s2" 1 '^ERROR DATA +UNCHANGED OUTPUT +IncidentResponse/PageBackup event: to take notSent on its first visit .*PageOnCall'
