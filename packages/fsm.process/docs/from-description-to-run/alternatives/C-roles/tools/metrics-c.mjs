@@ -17,6 +17,8 @@ let wait = 0, st;
 const dl = path.join(W, "driver.log");
 const hms = (s) => { const [h, m, x] = s.split(":").map(Number); return h * 3600 + m * 60 + x; };
 if (fs.existsSync(dl)) for (const l of fs.readFileSync(dl, "utf8").split("\n")) { const [ts, ...rest] = l.split(" "); const msg = rest.join(" "); if (msg.startsWith("expert round")) st = hms(ts); else if (msg.startsWith("answer") && st !== undefined) { wait += (hms(ts) - st + 86400) % 86400; st = undefined; } }
+const endLine = fs.existsSync(dl) ? fs.readFileSync(dl, "utf8").match(/ended \((\w+)\)/) : null;
+if (endLine) end = endLine[1];
 const callsFile = path.join(W, "roles", "calls.jsonl");
 const calls = fs.existsSync(callsFile) ? fs.readFileSync(callsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
 const perStage = {}; const models = {}; let cost = 0; const tokens = { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 };

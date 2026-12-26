@@ -1,3 +1,8 @@
+Script: FSM_CLI={fsmCli} SKILL_DIR={skillDir} bash {cTools}/finish-c.sh {work} model {verdict}
+Script outputs: {"event":"finished"}
+
+(A host running alternative C's `tools/role-agent.mjs` runs the line above itself, with no model. Any other agent follows the instructions below.)
+
 Run exactly this one command from your working directory, and nothing else:
 
 ```sh

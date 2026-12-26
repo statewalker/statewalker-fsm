@@ -15,7 +15,7 @@ LIB=${LIB:-$C/processes}; PROC=${PROC:-Roles}
 log() { echo "$(date +%H:%M:%S) $*" >> "$W/driver.log"; }
 if [ -n "${PARAMS_JSON:-}" ]; then sed -e "s#{{SOURCE}}#$SRC#g; s#{{TARGET}}#$WORK#g" "$PARAMS_JSON" > "$W/params.json"
 else printf '{"source":"%s","work":"%s","fsmCli":"%s","skillDir":"%s","cTools":"%s"}\n' "$SRC" "$WORK" "$CLI" "$SKILL" "$C/tools" > "$W/params.json"; fi
-export C_ROLE_HOME=$W/roles C_ADD_DIRS="$WORK:$REPO:$W" FSM_CLI=$CLI SKILL_DIR=$SKILL
+export C_ROLE_HOME=$W/roles C_ADD_DIRS=$([ -z "${PARAMS_JSON:-}" ] && echo "$WORK:$REPO:$W") FSM_CLI=$CLI SKILL_DIR=$SKILL
 AGENT="node $C/tools/role-agent.mjs {promptFile} {mcpConfigFile} {allowedTools} {ownTools} {outputsSchemaFile} {model} {effort}"
 TIERS=(--tier small=claude-haiku-5-5 --tier normal=claude-sonnet-5-6 --tier big=claude-opus-5-6)
 log "cpus $(nproc); build $LIB"; node "$CLI" build "$LIB" --home "$H" > "$W/build.txt" 2>&1 || { log "build failed"; exit 1; }

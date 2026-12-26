@@ -149,7 +149,9 @@ const answersFor = (pname, route) => {
     // a rule's set copying a form field into a wanted variable: the field takes the decision's value
     for (const r of (states[key]?.table ?? []).filter((r) => r.event === ev))
       for (const [v, expr] of Object.entries(r.set ?? {})) {
-        const m = /^\s*forms\.(\w+)\.value\.(\w+)\s*$/.exec(String(expr));
+        // the field alone, or wrapped in a conversion (trim, double, int, string, lowerAscii): one form field read
+        const refs = [...String(expr).matchAll(/forms\.(\w+)\.value\.(\w+)/g)];
+        const m = refs.length === 1 && /^\s*(?:(?:trim|double|int|string|lowerAscii|upperAscii)\(\s*)*forms\.\w+\.value\.\w+\s*\)*\s*$/.test(String(expr)) ? refs[0] : undefined;
         if (m && wanted[k][v] !== undefined && value[m[1]]?.value) value[m[1]].value[m[2]] = wanted[k][v];
       }
     for (const [id, f] of Object.entries(value)) {
