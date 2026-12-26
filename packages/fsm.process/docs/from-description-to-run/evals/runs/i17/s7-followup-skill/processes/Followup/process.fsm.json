@@ -1,0 +1,215 @@
+{
+  "key": "Followup",
+  "roles": ["human", "coordinator", "lane", "reviewer"],
+  "description": "Resolve a set of follow-up issues across repositories, one lane per repository: claim, fix, gate, merge, release, hand off.",
+  "outcome": "Every collected issue is merged and closed or waiting on human with the exact steps, each repository released or waiting on human, the root ticket (when there is one) has a Progress comment, and report.md tells the human, leading with what is blocked on them; or every named issue was set aside with its reason; or collecting the issues failed.",
+  "transitions": [
+    ["", "*", "Collect"],
+    ["Collect", "collected", "Prepare"],
+    ["Collect", "revise", "Collect"],
+    ["Collect", "nothingToDo", ""],
+    ["Collect", "checkFailed", ""],
+    ["Collect", "failed", ""],
+    ["Prepare", "prepared", "Lanes"],
+    ["Prepare", "revise", "Prepare"],
+    ["Prepare", "checkFailed", ""],
+    ["Prepare", "failed", ""],
+    ["Lanes", "lanesDone", "Gather"],
+    ["Gather", "branchNeeded", "BranchAsk"],
+    ["Gather", "gathered", "Draft"],
+    ["BranchAsk", "branchesGiven", "Lanes"],
+    ["BranchAsk", "unusable", "BranchAsk"],
+    ["BranchAsk", "declined", "Draft"],
+    ["Draft", "drafted", "HasTicket"],
+    ["Draft", "revise", "Draft"],
+    ["Draft", "checkFailed", "HandoffMissed"],
+    ["Draft", "failed", "HandoffMissed"],
+    ["HasTicket", "hasTicket", "Checkpoint"],
+    ["HasTicket", "noTicket", "Outcome"],
+    ["Checkpoint", "checkpointed", "Outcome"],
+    ["Checkpoint", "reread", "Checkpoint"],
+    ["Checkpoint", "checkFailed", "HandoffMissed"],
+    ["Checkpoint", "failed", "HandoffMissed"],
+    ["HandoffMissed", "missed", "Outcome"],
+    ["Outcome", "allMerged", ""],
+    ["Outcome", "waitingOnHuman", ""]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "roles": ["coordinator"],
+      "description": "Collect the follow-up issues the request names, set aside each one closed, claimed or a duplicate, and order the rest into one lane per repository.",
+      "outcome": "lanes holds one entry per repository ordered by layer, each with its issues ordered bugs first, then dependencies before dependents, then by number; setAside holds every named issue left out with its reason (closed, claimed or duplicate); rootTicket is the root ticket's reference or empty for a list.",
+      "agent": {"tools": ["read_data", "Bash", "Read", "Write"]},
+      "inputs": {"variables": [{"name": "request"}, {"name": "docsDir"}]},
+      "events": {
+        "collected": "The check found every named issue in exactly one ordered lane or set aside with a reason.",
+        "nothingToDo": "The check found every named issue set aside.",
+        "revise": "The check found the lanes failing a rule of the done-when and sent them back.",
+        "checkFailed": "The check found the lanes wrong a third time.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "variables": [
+          {"name": "lanes", "description": "[{ repo, layer, issues: [{ ref, number, title, kind: bug|feature, dependsOn: [ref], risk, notes }] }]"},
+          {"name": "setAside", "description": "[{ ref, reason: closed|claimed|duplicate, detail }]"},
+          {"name": "rootTicket", "description": "owner/repo#n of the root ticket, or an empty string."}
+        ]
+      }
+    },
+    {
+      "key": "Prepare",
+      "roles": ["coordinator"],
+      "description": "Prepare each lane's repository: clone it, list its deferred bugs, note its release mechanics.",
+      "outcome": "prep holds one entry per lane repository with its deferred bugs and its release mechanics: the version pull request, the publish job, and how a first publish works.",
+      "agent": {"tools": ["read_data", "Bash", "Read", "Write"]},
+      "inputs": {"variables": [{"name": "laneList"}, {"name": "docsDir"}]},
+      "events": {
+        "prepared": "The check found release mechanics for every lane repository.",
+        "revise": "The check found a lane repository without its release mechanics and sent it back.",
+        "checkFailed": "The check found the preparation incomplete a third time.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "variables": [{"name": "prep", "description": "[{ repo, deferredBugs: [ref], release: { versionPr, publishJob, firstPublish } }]"}]
+      }
+    },
+    {
+      "key": "Lanes",
+      "roles": ["coordinator"],
+      "description": "Start one lane per repository at once (on a later visit, only the restarted lanes) and wait for all of them.",
+      "outcome": "shared lanes/<repo>.json holds the result of every lane started.",
+      "spawns": ["Lane"],
+      "inputs": {
+        "variables": [
+          {"name": "laneList"}, {"name": "prepList"}, {"name": "branch"}, {"name": "docsDir"},
+          {"name": "respawn", "required": false}
+        ]
+      },
+      "events": {"lanesDone": "The join found every lane of this round ended."},
+      "outputs": {"variables": [{"name": "pending"}, {"name": "laneRound"}]}
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the lanes' results and route: a lane blocked with work left needs a new branch.",
+      "outcome": "results holds every lane repository's issues and release; blockedRepos lists the lanes of the last round blocked with work left.",
+      "inputs": {"variables": [{"name": "laneList"}, {"name": "laneRound"}, {"name": "results", "required": false}]},
+      "events": {
+        "branchNeeded": "The decision found a lane blocked with work left.",
+        "gathered": "The decision found no lane blocked with work left."
+      },
+      "outputs": {"variables": [{"name": "results"}, {"name": "blockedRepos"}, {"name": "route", "required": false}]}
+    },
+    {
+      "key": "BranchAsk",
+      "roles": ["human"],
+      "description": "Ask the human for another branch name for each lane blocked by an open pull request, before starting the rest of that lane.",
+      "outcome": "respawn names, per blocked repository, a branch other than the blocked one and the work left; or the human declined and that work stays waiting on human.",
+      "inputs": {"variables": [{"name": "blockedRepos"}, {"name": "results"}]},
+      "events": {
+        "branchesGiven": "The human gave a new branch for every blocked repository.",
+        "unusable": "The human's answer left a blocked repository without a new branch.",
+        "declined": "The human declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {"name": "respawn", "required": false},
+          {"name": "note", "required": false},
+          {"name": "branchDeclined", "required": false},
+          {"name": "status", "required": false}
+        ]
+      },
+      "asks": {
+        "branches": {
+          "kind": "questions",
+          "addressee": {"roles": ["human"]},
+          "message": "Some lanes are blocked by an open pull request. Give each a new branch name, one line per repository: owner/repo: branch.",
+          "schema": {
+            "type": "object",
+            "properties": {"branches": {"type": "string", "minLength": 1}},
+            "required": ["branches"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Draft",
+      "roles": ["coordinator"],
+      "description": "Draft the hand-off: the Progress checkpoint, the hand-off note when the issues cannot hold what is left, and the report to the human.",
+      "outcome": "progress.md starts with Progress: and holds a table row per issue (issue, pull request, release) and a Waiting on human: line per item left; waiting lists those items; report.md's first line is Blocked on you: <the count of waiting>; when noteNeeded, handoff.md holds the issue table, the gate fixes, the issues filed and the numbered Waiting on human list.",
+      "agent": {"tools": ["read_data", "Read", "Write"]},
+      "inputs": {
+        "variables": [
+          {"name": "results"}, {"name": "ticket"}, {"name": "asideList"}, {"name": "docsDir"},
+          {"name": "branchDeclined", "required": false}
+        ]
+      },
+      "events": {
+        "drafted": "The check found the checkpoint, report and note complete.",
+        "revise": "The check found the hand-off failing a required part and sent it back.",
+        "checkFailed": "The check found the hand-off incomplete a third time.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "files": [
+          {"path": "progress.md", "description": "The Progress: comment for the root ticket."},
+          {"path": "report.md", "description": "The report to the human, leading with what is blocked on them."},
+          {"path": "handoff.md", "required": false, "description": "The hand-off note, only when the issues can't hold what is left."}
+        ],
+        "variables": [
+          {"name": "waiting", "description": "The numbered Waiting on human items, one string each (empty when nothing is left)."},
+          {"name": "noteNeeded", "description": "true when handoff.md was written."}
+        ]
+      }
+    },
+    {
+      "key": "HasTicket",
+      "description": "Route by the root ticket: checkpoint it when there is one.",
+      "outcome": "ticket is a reference or empty.",
+      "inputs": {"variables": [{"name": "ticket"}]},
+      "events": {
+        "hasTicket": "The decision read a root ticket.",
+        "noTicket": "The decision read no root ticket."
+      },
+      "outputs": {"variables": [{"name": "route", "required": false}]}
+    },
+    {
+      "key": "Checkpoint",
+      "roles": ["coordinator"],
+      "description": "Checkpoint the root ticket: post progress.md, comment the line naming the hand-off note when there is one, and flag what waits on the human.",
+      "outcome": "checkpoint names the Progress comment, the note's comment when noteNeeded, and, when waiting is not empty, the ready-for-human label or (a Wayfinder ticket) a Waiting on human comment.",
+      "agent": {"tools": ["read_data", "Bash", "Read"]},
+      "inputs": {
+        "variables": [{"name": "ticket"}, {"name": "waitingList"}, {"name": "noteNeeded"}],
+        "files": [{"path": "progress.md"}, {"path": "handoff.md", "required": false}]
+      },
+      "events": {
+        "checkpointed": "The check found the checkpoint's record complete.",
+        "reread": "The check found the record incomplete and sent the coordinator to re-read the ticket.",
+        "checkFailed": "The check found the record incomplete after the re-read.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "variables": [{"name": "checkpoint", "description": "{ progressComment, noteComment, labelled, wayfinder, waitingComment }"}]
+      }
+    },
+    {
+      "key": "HandoffMissed",
+      "description": "Record that the hand-off did not finish after the lanes ended.",
+      "outcome": "handoffMissed is true.",
+      "events": {"missed": "The handler recorded the missed hand-off."},
+      "outputs": {"variables": [{"name": "handoffMissed"}]}
+    },
+    {
+      "key": "Outcome",
+      "description": "End by what is left: nothing left is all merged, anything left waits on the human.",
+      "outcome": "The end names whether anything waits on the human.",
+      "inputs": {"variables": [{"name": "waitingList", "required": false}, {"name": "handoffMissed", "required": false}]},
+      "events": {
+        "allMerged": "The decision read nothing waiting on the human.",
+        "waitingOnHuman": "The decision read items waiting on the human."
+      },
+      "outputs": {"variables": [{"name": "route", "required": false}]}
+    }
+  ]
+}
