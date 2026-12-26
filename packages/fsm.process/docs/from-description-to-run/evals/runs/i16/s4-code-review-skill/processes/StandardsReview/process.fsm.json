@@ -1,0 +1,52 @@
+{
+  "key": "StandardsReview",
+  "roles": ["standards reviewer"],
+  "description": "Review the diff against the repository's documented standards and the smell baseline.",
+  "outcome": "shared reviews/standards.md holds the report and reviews/standards.json its findingCount and worst; or the review failed.",
+  "transitions": [
+    ["", "*", "Review"],
+    ["Review", "written", "Publish"],
+    ["Review", "revise", "Review"],
+    ["Review", "checkFailed", "CheckFailed"],
+    ["Review", "failed", ""],
+    ["CheckFailed", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "roles": ["standards reviewer"],
+      "description": "Review the diff against the repository's documented standards and the smell baseline.",
+      "outcome": "report.md lists each finding on its own line starting - [hard] or - [judgement], a baseline smell as possible <Smell> and always [judgement], with no # or ## heading; findingCount is the number of finding lines and worst the worst one (none when there are none).",
+      "agent": {"tools": ["read_data", "Bash", "Read", "Write"], "timeout": "20m"},
+      "inputs": {"variables": [{"name": "repo"}, {"name": "fixedPoint"}, {"name": "baseSha"}, {"name": "diffCommand"}, {"name": "commits"}, {"name": "standardsFiles"}]},
+      "events": {
+        "written": "The standards reviewer's report passed the check.",
+        "revise": "The check found the report breaking its form and sent it back.",
+        "checkFailed": "The check found the report breaking its form a third time."
+      },
+      "outputs": {
+        "files": [{"path": "report.md", "description": "One finding per line, no # or ## heading."}],
+        "variables": [
+          {"name": "findingCount", "description": "The number of finding lines in report.md."},
+          {"name": "worst", "description": "The worst finding in one line, or none."}
+        ]
+      }
+    },
+    {
+      "key": "CheckFailed",
+      "description": "Fail the review, so the parent does not read a review whose check failed as done.",
+      "outcome": "The child ended failed.",
+      "events": {"failed": "The work failed."}
+    },
+    {
+      "key": "Publish",
+      "roles": ["standards reviewer"],
+      "description": "Copy the report and its count to the run's shared data for the parent.",
+      "outcome": "shared reviews/standards.md holds report.md and reviews/standards.json holds findingCount and worst.",
+      "inputs": {"files": [{"path": "report.md"}], "variables": [{"name": "findingCount"}, {"name": "worst"}]},
+      "events": {"published": "The handler copied the report to the shared data."},
+      "outputs": {"variables": [{"name": "published"}]}
+    }
+  ]
+}

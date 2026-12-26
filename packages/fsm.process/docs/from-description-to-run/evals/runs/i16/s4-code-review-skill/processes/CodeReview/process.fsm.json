@@ -1,0 +1,276 @@
+{
+  "key": "CodeReview",
+  "roles": ["user", "reviewer", "standards reviewer", "spec reviewer"],
+  "description": "Review the diff between HEAD and the fixed point on the Standards and Spec axes, in parallel, and report both side by side.",
+  "outcome": "review.md holds the Standards report under ## Standards and the Spec report under ## Spec (when no spec was found or given: No spec available), then one Summary: line with the findings per axis and each axis's worst issue; or the fixed point did not resolve (badRef), the diff was empty (emptyDiff), the user gave no fixed point (cancelled), an agent's record failed its check three times (checkFailed), an agent failed (failed) or a review failed (childFailed).",
+  "transitions": [
+    ["", "*", "Tracker"],
+    ["Tracker", "given", "Pin"],
+    ["Tracker", "missing", "AskTracker"],
+    ["AskTracker", "provided", "Pin"],
+    ["AskTracker", "trackerSkipped", "Pin"],
+    ["Pin", "pinned", "Spec"],
+    ["Pin", "badRef", ""],
+    ["Pin", "emptyDiff", ""],
+    ["Pin", "cancelled", ""],
+    ["Pin", "checkFailed", ""],
+    ["Pin", "failed", ""],
+    ["Spec", "specFound", "FindStandards"],
+    ["Spec", "specSkipped", "FindStandards"],
+    ["Spec", "checkFailed", ""],
+    ["Spec", "failed", ""],
+    ["FindStandards", "standardsListed", "Reviews"],
+    ["FindStandards", "revise", "FindStandards"],
+    ["FindStandards", "checkFailed", ""],
+    ["FindStandards", "failed", ""],
+    ["Reviews", "reviewed", "Aggregate"],
+    ["Reviews", "childFailed", ""],
+    ["Aggregate", "reported", ""]
+  ],
+  "states": [
+    {
+      "key": "Tracker",
+      "description": "Route by the tracker doc: on when it was provided, else ask the user.",
+      "outcome": "trackerDoc is a non-empty path (given) or absent (missing).",
+      "inputs": {"variables": [{"name": "trackerDoc", "required": false}]},
+      "events": {
+        "given": "The check found trackerDoc given.",
+        "missing": "The check found no trackerDoc."
+      },
+      "outputs": {"variables": [{"name": "route", "required": false}]}
+    },
+    {
+      "key": "AskTracker",
+      "roles": ["user"],
+      "description": "Tell the user to run /setup-matt-pocock-skills and ask for the tracker doc's path.",
+      "outcome": "trackerDoc holds the path the user gave; or trackerStatus is skipped and the review goes on without fetching issues.",
+      "events": {
+        "provided": "The user gave the tracker doc's path.",
+        "trackerSkipped": "The user declined the form."
+      },
+      "outputs": {"variables": [{"name": "trackerDoc", "required": false}, {"name": "trackerStatus", "required": false}]},
+      "asks": {
+        "tracker": {
+          "kind": "questions",
+          "addressee": {"roles": ["user"]},
+          "message": "The issue tracker was not provided. Run /setup-matt-pocock-skills, then give the path of the tracker doc it wrote (decline to review without fetching issues).",
+          "schema": {"type": "object", "properties": {"trackerDoc": {"type": "string", "minLength": 1}}, "required": ["trackerDoc"]}
+        }
+      }
+    },
+    {
+      "key": "Pin",
+      "description": "Pin the fixed point: resolve it in the repository and capture the diff and the commit list.",
+      "outcome": "pin holds the fixed point's 40-hex sha, the commit list since it and the non-empty list of changed files; or the fixed point did not resolve, the diff was empty, or the user gave none.",
+      "transitions": [
+        ["", "*", "FixedPoint"],
+        ["FixedPoint", "given", "Resolve"],
+        ["FixedPoint", "missing", "AskFixedPoint"],
+        ["AskFixedPoint", "answered", "Resolve"],
+        ["AskFixedPoint", "unusable", "AskFixedPoint"],
+        ["AskFixedPoint", "cancelled", ""],
+        ["Resolve", "pinned", ""],
+        ["Resolve", "revise", "Resolve"],
+        ["Resolve", "badRef", ""],
+        ["Resolve", "emptyDiff", ""],
+        ["Resolve", "checkFailed", ""],
+        ["Resolve", "failed", ""]
+      ],
+      "states": [
+        {
+          "key": "FixedPoint",
+          "description": "Route by the fixed point: resolve it when the user gave one, else ask for it.",
+          "outcome": "fixedPoint is a non-empty string (given) or absent or blank (missing).",
+          "inputs": {"variables": [{"name": "fixedPoint", "required": false}]},
+          "events": {
+            "given": "The check found a fixed point given.",
+            "missing": "The check found no fixed point."
+          },
+          "outputs": {"variables": [{"name": "route", "required": false}]}
+        },
+        {
+          "key": "AskFixedPoint",
+          "roles": ["user"],
+          "description": "Ask the user for the fixed point to review since.",
+          "outcome": "fixedPoint holds a non-blank ref the user gave.",
+          "events": {
+            "answered": "The user gave a fixed point.",
+            "unusable": "The user gave a fixed point of spaces only.",
+            "cancelled": "The user declined the form."
+          },
+          "outputs": {"variables": [{"name": "fixedPoint", "required": false}, {"name": "note", "required": false}, {"name": "status", "required": false}]},
+          "asks": {
+            "fixedPoint": {
+              "kind": "questions",
+              "addressee": {"roles": ["user"]},
+              "message": "Review since which fixed point? A commit SHA, branch, tag, main, HEAD~5…",
+              "schema": {"type": "object", "properties": {"fixedPoint": {"type": "string", "minLength": 1}}, "required": ["fixedPoint"]}
+            }
+          }
+        },
+        {
+          "key": "Resolve",
+          "roles": ["reviewer"],
+          "description": "Resolve the fixed point in the repository and capture the diff's commits and changed files.",
+          "outcome": "pinStatus is ok, badRef or emptyDiff; on ok baseSha is the fixed point's 40-hex sha, commits the git log <fixed point>..HEAD --oneline text and changedFiles the non-empty list of files of git diff <fixed point>...HEAD.",
+          "agent": {"tools": ["read_data", "Bash"], "timeout": "15m"},
+          "inputs": {"variables": [{"name": "repo"}, {"name": "fixedPoint"}]},
+          "events": {
+            "pinned": "The reviewer's record passed the check: the fixed point resolved and the diff is non-empty.",
+            "badRef": "The reviewer's record says the fixed point does not resolve.",
+            "emptyDiff": "The reviewer's record says the diff is empty.",
+            "revise": "The check found the record breaking its form and sent it back.",
+            "checkFailed": "The check found the record breaking its form a third time."
+          },
+          "outputs": {
+            "variables": [
+              {"name": "pinStatus", "description": "ok, badRef or emptyDiff."},
+              {"name": "baseSha", "required": false, "description": "The fixed point's full sha, on ok."},
+              {"name": "commits", "required": false, "description": "git log <fixed point>..HEAD --oneline, on ok."},
+              {"name": "changedFiles", "required": false, "description": "Files git diff --name-only <fixed point>...HEAD lists, on ok."}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "Spec",
+      "description": "Identify the spec the changes come from, asking the user when the search finds none.",
+      "outcome": "spec.md holds the spec's text and specFrom where it came from (specStatus found); or specStatus is none or declined and no Spec review runs.",
+      "transitions": [
+        ["", "*", "FindSpec"],
+        ["FindSpec", "specFound", ""],
+        ["FindSpec", "notFound", "AskSpec"],
+        ["FindSpec", "revise", "FindSpec"],
+        ["FindSpec", "checkFailed", ""],
+        ["FindSpec", "failed", ""],
+        ["AskSpec", "specGiven", "FindSpec"],
+        ["AskSpec", "unusable", "AskSpec"],
+        ["AskSpec", "noSpec", "NoSpec"],
+        ["AskSpec", "specDeclined", "NoSpec"],
+        ["NoSpec", "specSkipped", ""]
+      ],
+      "states": [
+        {
+          "key": "FindSpec",
+          "roles": ["reviewer"],
+          "description": "Look for the originating spec in the source's order: issues the commits reference, the path the user passed, a spec file matching the branch; or the path the user answered.",
+          "outcome": "specSource is issue, argument, file, answer or none; when not none spec.md holds the spec's non-empty text and specFrom names the issue or path.",
+          "agent": {"tools": ["read_data", "Bash", "Read", "Write"], "timeout": "15m"},
+          "inputs": {
+            "variables": [
+              {"name": "repo"},
+              {"name": "commits"},
+              {"name": "specPath", "required": false},
+              {"name": "trackerDoc", "required": false},
+              {"name": "specAnswer", "required": false}
+            ]
+          },
+          "events": {
+            "specFound": "The reviewer's spec passed the check.",
+            "notFound": "The reviewer found no spec.",
+            "revise": "The check found the spec record breaking its form and sent it back.",
+            "checkFailed": "The check found the spec record breaking its form a third time."
+          },
+          "outputs": {
+            "files": [{"path": "spec.md", "required": false, "description": "The spec's text, as fetched or read."}],
+            "variables": [
+              {"name": "specSource", "description": "issue, argument, file, answer or none."},
+              {"name": "specFrom", "required": false, "description": "The issue (#12) or path the spec came from."}
+            ]
+          }
+        },
+        {
+          "key": "AskSpec",
+          "roles": ["user"],
+          "description": "Ask the user where the spec is, or whether there is none.",
+          "outcome": "specAnswer holds a non-blank path (specGiven); or specStatus is none (the user said there is no spec) or declined.",
+          "inputs": {"variables": [{"name": "specAnswer", "required": false}]},
+          "events": {
+            "specGiven": "The user gave a path to the spec.",
+            "unusable": "The user chose a path but gave one of spaces only.",
+            "noSpec": "The user said there is no spec.",
+            "specDeclined": "The user declined the form."
+          },
+          "outputs": {
+            "variables": [
+              {"name": "specAnswer", "required": false},
+              {"name": "specStatus", "required": false},
+              {"name": "note", "required": false},
+              {"name": "specTries", "required": false}
+            ]
+          },
+          "asks": {
+            "spec": {
+              "kind": "questions",
+              "addressee": {"roles": ["user"]},
+              "message": "No spec was found in the commits' issues, the arguments or docs/, specs/, .scratch/. Where is the spec? Choose none if there isn't one.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {"type": "string", "enum": ["path", "none"]},
+                  "path": {"type": "string"}
+                },
+                "required": ["decision"]
+              }
+            }
+          }
+        },
+        {
+          "key": "NoSpec",
+          "description": "Record that there is no spec and go on without the Spec review.",
+          "outcome": "specStatus is none or declined.",
+          "events": {"specSkipped": "The check found specStatus none or declined."}
+        }
+      ]
+    },
+    {
+      "key": "FindStandards",
+      "roles": ["reviewer"],
+      "description": "Search the repository for every file that documents how code should be written.",
+      "outcome": "standardsFiles lists the repo-relative paths of the standards sources; mandatoryFound lists which of CODING_STANDARDS.md and CONTRIBUTING.md exist at the root, each also in standardsFiles.",
+      "agent": {"tools": ["read_data", "Bash", "Read"], "timeout": "15m"},
+      "inputs": {"variables": [{"name": "repo"}]},
+      "events": {
+        "standardsListed": "The reviewer's list passed the check.",
+        "revise": "The check found the list missing a mandatory file and sent it back.",
+        "checkFailed": "The check found the list wrong a third time."
+      },
+      "outputs": {
+        "variables": [
+          {"name": "standardsFiles", "description": "Repo-relative paths, a JSON array."},
+          {"name": "mandatoryFound", "description": "Which of CODING_STANDARDS.md, CONTRIBUTING.md exist at the root, a JSON array."}
+        ]
+      }
+    },
+    {
+      "key": "Reviews",
+      "roles": ["reviewer", "standards reviewer", "spec reviewer"],
+      "description": "Start the Standards review and, with a spec, the Spec review at the same time, and wait for both.",
+      "outcome": "shared reviews/standards.md and reviews/standards.json hold the Standards report and its count; with a spec, reviews/spec.md and reviews/spec.json too.",
+      "spawns": ["StandardsReview", "SpecReview"],
+      "inputs": {
+        "files": [{"path": "spec.md", "required": false}],
+        "variables": [
+          {"name": "repo"},
+          {"name": "fixedPoint"},
+          {"name": "pin"},
+          {"name": "standardsList"},
+          {"name": "specStatus", "required": false},
+          {"name": "specFrom", "required": false}
+        ]
+      },
+      "events": {"reviewed": "The join found every spawned review done."},
+      "outputs": {"variables": [{"name": "pending"}]}
+    },
+    {
+      "key": "Aggregate",
+      "roles": ["reviewer"],
+      "description": "Present the two reports side by side, verbatim, and end with the one-line summary.",
+      "outcome": "review.md holds ## Standards with the Standards report, ## Spec with the Spec report or No spec available, and a last line Summary: with the findings per axis and each axis's worst issue.",
+      "inputs": {"variables": [{"name": "fixedPoint"}, {"name": "pin"}, {"name": "pending"}, {"name": "specStatus", "required": false}, {"name": "specFrom", "required": false}]},
+      "events": {"reported": "The handler wrote review.md."},
+      "outputs": {"files": [{"path": "review.md"}]}
+    }
+  ]
+}
