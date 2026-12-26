@@ -1,0 +1,294 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff along one axis, in a context of its own, and hand the report back.",
+  "outcome": "reviews/<axis>.md in the shared data holds the axis's findings when the reviewer reported; otherwise the review ended without a report and nothing was handed back.",
+  "roles": [
+    "Standards Reviewer",
+    "Spec Reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "report.md",
+        "description": "The axis's findings, one line per finding, each with its quote below it."
+      }
+    ]
+  },
+  "constants": {
+    "smells": [
+      "Mysterious Name",
+      "Duplicated Code",
+      "Feature Envy",
+      "Data Clumps",
+      "Primitive Obsession",
+      "Repeated Switches",
+      "Shotgun Surgery",
+      "Divergent Change",
+      "Speculative Generality",
+      "Message Chains",
+      "Middle Man",
+      "Refused Bequest"
+    ]
+  },
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PickAxis"
+    ],
+    [
+      "PickAxis",
+      "standards",
+      "ReviewStandards"
+    ],
+    [
+      "PickAxis",
+      "spec",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewStandards",
+      "standardsReported",
+      "Publish"
+    ],
+    [
+      "ReviewStandards",
+      "revise",
+      "ReviewStandards"
+    ],
+    [
+      "ReviewStandards",
+      "failed",
+      "NoReport"
+    ],
+    [
+      "ReviewSpec",
+      "specReported",
+      "Publish"
+    ],
+    [
+      "ReviewSpec",
+      "revise",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewSpec",
+      "failed",
+      "NoReport"
+    ],
+    [
+      "Publish",
+      "reported",
+      ""
+    ],
+    [
+      "NoReport",
+      "notDone",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Take the axis this review was started for.",
+      "outcome": "The review goes to the Standards Reviewer when axis is standards, else to the Spec Reviewer.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "axis",
+            "description": "The axis reviewed."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "standards",
+          "description": "The axis read standards.",
+          "when": "vars.axis == 'standards'"
+        },
+        {
+          "event": "spec",
+          "description": "The axis read spec.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff against the repository's documented standards and the smell baseline.",
+      "outcome": "report.md holds one line per finding, or says there are none: each breach of a documented standard cites the file and the rule, each baseline smell is named and quotes its hunk, each finding is marked hard or judgement, a smell never hard; under 400 words.",
+      "roles": [
+        "Standards Reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The folder of the Git repository under review."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The full diff command, to be run in that folder."
+          },
+          {
+            "name": "commits",
+            "description": "The commit list."
+          },
+          {
+            "name": "standardsSources",
+            "description": "The files documenting how code should be written, as paths in the repository; may be empty."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The findings of the Standards axis."
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "standardsReported once report.md is written."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "standardsReported",
+          "description": "The Standards Reviewer's report passed the check.",
+          "when": "outputs.event == 'standardsReported' && (lines(files['report.md']).exists(l, l.startsWith('- ')) || trim(files['report.md']) == 'No findings.') && lines(files['report.md']).filter(l, l.startsWith('- ')).all(l, (l.startsWith('- [hard] ') || l.startsWith('- [judgement] ')) && (constants.smells.exists(s, l.startsWith('- [judgement] possible ' + s)) || params.standardsSources.exists(s, l.contains('(standard: ' + s + ', ')))) && size(lines(files['report.md']).filter(l, trim(l).startsWith('> '))) >= size(lines(files['report.md']).filter(l, l.startsWith('- [judgement] possible '))) && !lines(files['report.md']).exists(l, l.startsWith('#')) && size(join(lines(files['report.md']), ' ').split(' ').filter(w, w != '')) < 400",
+          "message": "Check: report.md must be under 400 words, without headings, and hold one line per finding, or only the line \"No findings.\". A finding's line starts with \"- [hard] \" or \"- [judgement] \". One on a documented standard cites it as \"(standard: <file>, <rule>)\", the file being one of standardsSources; a baseline smell reads \"- [judgement] possible <Smell>\", with one of the twelve names, and has the hunk quoted below it on a line starting with \"> \"."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review the diff against the spec.",
+      "outcome": "report.md holds one line per finding, or says there are none: each finding is (a) a requirement missing or partial, (b) behaviour not asked for, or (c) a requirement implemented wrongly, and quotes its spec line; under 400 words.",
+      "roles": [
+        "Spec Reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The folder of the Git repository under review."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The diff command, to be run in that folder."
+          },
+          {
+            "name": "commits",
+            "description": "The commit list."
+          },
+          {
+            "name": "spec",
+            "description": "The spec: its path, or its fetched contents."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The findings of the Spec axis."
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "specReported once report.md is written."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "specReported",
+          "description": "The Spec Reviewer's report passed the check.",
+          "when": "outputs.event == 'specReported' && (lines(files['report.md']).exists(l, l.startsWith('- ')) || trim(files['report.md']) == 'No findings.') && lines(files['report.md']).filter(l, l.startsWith('- ')).all(l, l.startsWith('- (a) ') || l.startsWith('- (b) ') || l.startsWith('- (c) ')) && size(lines(files['report.md']).filter(l, trim(l).startsWith('> '))) >= size(lines(files['report.md']).filter(l, l.startsWith('- '))) && !lines(files['report.md']).exists(l, l.startsWith('#')) && size(join(lines(files['report.md']), ' ').split(' ').filter(w, w != '')) < 400",
+          "message": "Check: report.md must be under 400 words, without headings, and hold one line per finding, or only the line \"No findings.\". A finding's line starts with \"- (a) \", \"- (b) \" or \"- (c) \" and has the spec line quoted below it on a line starting with \"> \"."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Hand the axis's report back as the reviewer wrote it.",
+      "outcome": "reviews/<axis>.md in the shared data holds report.md, word for word.",
+      "roles": [
+        "Standards Reviewer",
+        "Spec Reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The axis's findings."
+          }
+        ],
+        "variables": [
+          {
+            "name": "axis",
+            "description": "The axis reviewed."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "'reviews/' + params.axis + '.md'",
+          "content": "trim(files['report.md']) + '\\n'",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "reported",
+          "description": "The report is in the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "NoReport",
+      "description": "End this axis without a report, so that the other axis is still reported.",
+      "outcome": "Nothing was handed back for this axis.",
+      "events": [
+        {
+          "event": "notDone",
+          "description": "The review of this axis ended without a report.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

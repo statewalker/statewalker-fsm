@@ -1,0 +1,45 @@
+process AxisReview
+cell                  scope                           readers                             writers
+file report.md        AxisReview                      Publish,ReviewSpec,ReviewStandards  ReviewSpec,ReviewStandards
+var axis              AxisReview (import)             PickAxis,Publish                    -
+var commits           AxisReview (import)             ReviewSpec,ReviewStandards          -
+var diffCommand       AxisReview (import)             ReviewSpec,ReviewStandards          -
+var repo              AxisReview (import)             ReviewSpec,ReviewStandards          -
+var spec              local ReviewSpec (import)       ReviewSpec                          -
+var standardsSources  local ReviewStandards (import)  ReviewStandards                     -
+imports: parameters axis, repo, diffCommand, commits, standardsSources, spec
+exports: shared reviews/*.md (by axis); ends reported, notDone
+AxisReview: shares report.md, axis, commits, diffCommand, repo; reads from outside -; writes up -
+
+process CodeReview
+cell                  scope                           readers                                                   writers
+file review.md        local Compose                   -                                                         Compose
+var changedFiles      local PinFixedPoint             -                                                         PinFixedPoint
+var commits           CodeReview                      FindSpec,ReviewAxes                                       PinFixedPoint
+var diffCommand       CodeReview                      PinFixedPoint,ReviewAxes                                  AskFixedPoint,CheckFixedPoint
+var fixedPoint        local CheckFixedPoint (import)  CheckFixedPoint                                           -
+var namedFiles        local FindStandards             -                                                         FindStandards
+var notice            CodeReview › Preconditions      -                                                         AskFixedPoint,CheckTracker,PinFixedPoint
+var point             CodeReview › Preconditions      PinFixedPoint                                             AskFixedPoint,CheckFixedPoint
+var repo              CodeReview (import)             FindSpec,FindStandards,PinFixedPoint,ReadSpec,ReviewAxes  -
+var resolvedSha       local PinFixedPoint             -                                                         PinFixedPoint
+var spec              CodeReview                      Compose,ReviewAxes                                        AskSpec,FindSpec,ReadSpec
+var specCount         CodeReview › Aggregate          Compose                                                   PickWorst
+var specPath          local FindSpec (import)         FindSpec                                                  -
+var specPlace         CodeReview › SpecSource         ReadSpec                                                  AskSpec
+var specReport        CodeReview                      Compose,PickWorst                                         ReviewAxes
+var standardsCount    CodeReview › Aggregate          Compose                                                   PickWorst
+var standardsReport   CodeReview                      Compose,PickWorst                                         ReviewAxes
+var standardsSources  CodeReview                      ReviewAxes                                                FindStandards
+var trackerDoc        CodeReview (import)             CheckTracker,FindSpec,ReadSpec                            -
+var tried             CodeReview › SpecSource         AskSpec                                                   FindSpec
+var unfetchedIssues   CodeReview                      Compose                                                   FindSpec
+var unreadablePlace   CodeReview › SpecSource         AskSpec                                                   FindSpec,ReadSpec
+var worstSpec         CodeReview › Aggregate          Compose                                                   PickWorst
+var worstStandards    CodeReview › Aggregate          Compose                                                   PickWorst
+imports: parameters repo, trackerDoc, fixedPoint, specPath; shared reviews/spec.md, reviews/standards.md
+exports: ends setupNeeded, badRef, emptyDiff, cancelled, failed, reported
+CodeReview: shares commits, diffCommand, repo, spec, specReport, standardsReport, standardsSources, trackerDoc, unfetchedIssues; reads from outside -; writes up -
+CodeReview › Preconditions: shares notice, point; reads from outside diffCommand, repo, trackerDoc; writes up commits, diffCommand
+CodeReview › SpecSource: shares specPlace, tried, unreadablePlace; reads from outside commits, repo, trackerDoc; writes up spec, unfetchedIssues
+CodeReview › Aggregate: shares specCount, standardsCount, worstSpec, worstStandards; reads from outside spec, specReport, standardsReport, unfetchedIssues; writes up -

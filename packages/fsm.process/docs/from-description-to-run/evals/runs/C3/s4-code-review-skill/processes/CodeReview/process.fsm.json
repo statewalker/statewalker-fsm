@@ -1,0 +1,1261 @@
+{
+  "key": "CodeReview",
+  "description": "Review the changes since a fixed point along two separate axes, Standards and Spec, and report them side by side.",
+  "outcome": "When a review was made, review.md holds the axes under ## Standards and ## Spec, unmerged, and ends with a one-line summary; when it stopped before reviewing (no tracker, a bad ref, an empty diff, no fixed point), notice tells the User why.",
+  "roles": [
+    "User",
+    "Review Lead",
+    "Standards Reviewer",
+    "Spec Reviewer"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "diffCommand",
+        "description": "The diff command, captured once: git diff <fixed point>...HEAD."
+      },
+      {
+        "name": "commits",
+        "description": "The commit list, one line per commit."
+      },
+      {
+        "name": "spec",
+        "description": "The spec's path or fetched contents; empty when there is none."
+      },
+      {
+        "name": "unfetchedIssues",
+        "description": "The referenced issues that could not be fetched."
+      },
+      {
+        "name": "standardsSources",
+        "description": "The files documenting how code should be written."
+      },
+      {
+        "name": "standardsReport",
+        "description": "The Standards Reviewer's report; empty when that review failed."
+      },
+      {
+        "name": "specReport",
+        "description": "The Spec Reviewer's report; empty when that review failed or there is no spec."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Preconditions"
+    ],
+    [
+      "Preconditions",
+      "pinned",
+      "SpecSource"
+    ],
+    [
+      "Preconditions",
+      "setupNeeded",
+      ""
+    ],
+    [
+      "Preconditions",
+      "badRef",
+      ""
+    ],
+    [
+      "Preconditions",
+      "emptyDiff",
+      ""
+    ],
+    [
+      "Preconditions",
+      "cancelled",
+      ""
+    ],
+    [
+      "Preconditions",
+      "failed",
+      ""
+    ],
+    [
+      "SpecSource",
+      "specFound",
+      "FindStandards"
+    ],
+    [
+      "SpecSource",
+      "noSpec",
+      "FindStandards"
+    ],
+    [
+      "SpecSource",
+      "declined",
+      "FindStandards"
+    ],
+    [
+      "SpecSource",
+      "failed",
+      ""
+    ],
+    [
+      "FindStandards",
+      "standardsListed",
+      "ReviewAxes"
+    ],
+    [
+      "FindStandards",
+      "revise",
+      "FindStandards"
+    ],
+    [
+      "FindStandards",
+      "failed",
+      ""
+    ],
+    [
+      "ReviewAxes",
+      "reviewed",
+      "Aggregate"
+    ],
+    [
+      "ReviewAxes",
+      "failed",
+      ""
+    ],
+    [
+      "Aggregate",
+      "reported",
+      ""
+    ],
+    [
+      "Aggregate",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Preconditions",
+      "description": "Check that the review can start: an issue tracker was provided, and the fixed point the changes are reviewed from resolves with a non-empty diff.",
+      "outcome": "When pinned, the fixed point resolves, the diff is non-empty, and diffCommand and commits are captured; otherwise notice tells the User why the run stops.",
+      "cells": {
+        "variables": [
+          {
+            "name": "point",
+            "description": "The fixed point, as the User said it."
+          },
+          {
+            "name": "notice",
+            "description": "What the User is told when the run stops before a review."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "diffCommand",
+            "required": false,
+            "description": "git diff <fixed point>...HEAD."
+          },
+          {
+            "name": "commits",
+            "required": false,
+            "description": "The commit list."
+          },
+          {
+            "name": "notice",
+            "required": false,
+            "description": "What the User is told when the run stops before a review."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "CheckTracker"
+        ],
+        [
+          "CheckTracker",
+          "provided",
+          "CheckFixedPoint"
+        ],
+        [
+          "CheckTracker",
+          "setupNeeded",
+          ""
+        ],
+        [
+          "CheckFixedPoint",
+          "given",
+          "PinFixedPoint"
+        ],
+        [
+          "CheckFixedPoint",
+          "notGiven",
+          "AskFixedPoint"
+        ],
+        [
+          "AskFixedPoint",
+          "answered",
+          "PinFixedPoint"
+        ],
+        [
+          "AskFixedPoint",
+          "cancelled",
+          ""
+        ],
+        [
+          "PinFixedPoint",
+          "pinned",
+          ""
+        ],
+        [
+          "PinFixedPoint",
+          "badRef",
+          ""
+        ],
+        [
+          "PinFixedPoint",
+          "emptyDiff",
+          ""
+        ],
+        [
+          "PinFixedPoint",
+          "revise",
+          "PinFixedPoint"
+        ],
+        [
+          "PinFixedPoint",
+          "failed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "CheckTracker",
+          "description": "Check that an issue tracker was provided.",
+          "outcome": "The review goes on when trackerDoc names the tracker's document; when it is not given, notice tells the User to run `/setup-matt-pocock-skills` and nothing is reviewed.",
+          "roles": [
+            "Review Lead",
+            "User"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "trackerDoc",
+                "required": false,
+                "description": "The tracker's document."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "provided",
+              "description": "trackerDoc read as given.",
+              "when": "has(vars.trackerDoc) && trim(vars.trackerDoc) != ''"
+            },
+            {
+              "event": "setupNeeded",
+              "description": "trackerDoc read as not given.",
+              "when": "true",
+              "set": {
+                "notice": "'No issue tracker was provided. Run `/setup-matt-pocock-skills`, then start the review again. Nothing was reviewed.'"
+              }
+            }
+          ],
+          "outputs": {
+            "variables": [
+              {
+                "name": "notice",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "What the User is told."
+              }
+            ]
+          }
+        },
+        {
+          "key": "CheckFixedPoint",
+          "description": "Take the fixed point the User gave at the start.",
+          "outcome": "When fixedPoint was given, point holds it and diffCommand is git diff <point>...HEAD; otherwise the User is asked.",
+          "roles": [
+            "Review Lead"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "fixedPoint",
+                "required": false,
+                "description": "The fixed point given at the start."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "point",
+                "required": false,
+                "description": "The fixed point.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "diffCommand",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The diff command, captured once."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "given",
+              "description": "fixedPoint read as given.",
+              "when": "has(vars.fixedPoint) && trim(vars.fixedPoint) != ''",
+              "set": {
+                "point": "trim(vars.fixedPoint)",
+                "diffCommand": "'git diff ' + trim(vars.fixedPoint) + '...HEAD'"
+              }
+            },
+            {
+              "event": "notGiven",
+              "description": "fixedPoint read as not given.",
+              "when": "!has(params.fixedPoint) || trim(params.fixedPoint) == ''"
+            }
+          ]
+        },
+        {
+          "key": "AskFixedPoint",
+          "description": "Ask the User for the fixed point to review from.",
+          "outcome": "point holds what the User said and diffCommand is git diff <point>...HEAD, or the User declined and notice says that nothing was reviewed.",
+          "roles": [
+            "User"
+          ],
+          "outputs": {
+            "variables": [
+              {
+                "name": "point",
+                "required": false,
+                "description": "The fixed point.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "notice",
+                "required": false,
+                "description": "Why the run stops.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "diffCommand",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The diff command, captured once."
+              }
+            ]
+          },
+          "asks": {
+            "fixedPoint": {
+              "kind": "questions",
+              "message": "Review the changes in ${params.repo} since which fixed point?${state.reason != '' ? '\\n\\n' + state.reason : ''}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "User"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fixedPoint": {
+                    "type": "string",
+                    "title": "Fixed point",
+                    "description": "A commit SHA, branch name, tag, main, HEAD~5, etc.",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "fixedPoint"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "answered",
+              "description": "The User gave a fixed point.",
+              "when": "forms.fixedPoint.status == 'answered' && trim(forms.fixedPoint.value.fixedPoint) != ''",
+              "message": "Name a fixed point: the answer held only spaces.",
+              "set": {
+                "point": "trim(forms.fixedPoint.value.fixedPoint)",
+                "diffCommand": "'git diff ' + trim(forms.fixedPoint.value.fixedPoint) + '...HEAD'"
+              }
+            },
+            {
+              "event": "cancelled",
+              "description": "The User gave no fixed point.",
+              "when": "forms.fixedPoint.status in ['declined', 'expired']",
+              "set": {
+                "notice": "'No fixed point was given. Nothing was reviewed.'"
+              }
+            }
+          ]
+        },
+        {
+          "key": "PinFixedPoint",
+          "description": "Confirm that the fixed point resolves and that the diff from it is non-empty, and note the commits.",
+          "outcome": "resolvedSha is the commit the fixed point resolves to, changedFiles lists the files of the diff and commits the commits since it; when it does not resolve or the diff is empty, notice tells the User which.",
+          "roles": [
+            "Review Lead"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The folder of the Git repository."
+              },
+              {
+                "name": "point",
+                "description": "The fixed point."
+              },
+              {
+                "name": "diffCommand",
+                "description": "The diff command."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "pinned, badRef when the fixed point does not resolve, or emptyDiff when the diff is empty."
+              },
+              {
+                "name": "resolvedSha",
+                "description": "The 40-character commit id it resolves to; empty when it does not resolve.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "changedFiles",
+                "description": "The files the diff changes; empty when there are none.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "commits",
+                "description": "The output of git log <fixed point>..HEAD --oneline.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "pinned",
+              "description": "The check found the fixed point resolved with a non-empty diff.",
+              "when": "outputs.event == 'pinned' && outputs.resolvedSha.matches('^[0-9a-f]{40}$') && size(outputs.changedFiles) > 0 && trim(outputs.commits) != ''",
+              "message": "Check: pinned needs resolvedSha (40 hexadecimal characters), at least one file in changedFiles, and the commit list in commits."
+            },
+            {
+              "event": "badRef",
+              "description": "The check found that the fixed point does not resolve.",
+              "when": "outputs.event == 'badRef' && outputs.resolvedSha == ''",
+              "message": "Check: badRef is for a fixed point that does not resolve; resolvedSha must then be empty.",
+              "set": {
+                "notice": "'The fixed point ' + (has(vars.point) ? '\"' + vars.point + '\" ' : '') + 'does not resolve in the repository. Nothing was reviewed; start again with another fixed point.'"
+              }
+            },
+            {
+              "event": "emptyDiff",
+              "description": "The check found the diff empty.",
+              "when": "outputs.event == 'emptyDiff' && outputs.resolvedSha.matches('^[0-9a-f]{40}$') && size(outputs.changedFiles) == 0",
+              "message": "Check: emptyDiff needs resolvedSha (40 hexadecimal characters) and an empty changedFiles.",
+              "set": {
+                "notice": "'The diff between the fixed point ' + (has(vars.point) ? '\"' + vars.point + '\" ' : '') + 'and HEAD is empty. Nothing was reviewed; start again with another fixed point.'"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "failed"
+          }
+        }
+      ]
+    },
+    {
+      "key": "SpecSource",
+      "description": "Identify the originating spec: search for it, and ask the User where it is when nothing is found.",
+      "outcome": "spec holds the spec's path or fetched contents, or is empty when the User says there is none or dismisses the question; unfetchedIssues lists each referenced issue that could not be fetched.",
+      "cells": {
+        "variables": [
+          {
+            "name": "specPlace",
+            "description": "Where the User says the spec is."
+          },
+          {
+            "name": "unreadablePlace",
+            "description": "The place given by the User that could not be read; empty when none."
+          },
+          {
+            "name": "tried",
+            "description": "Each issue, path or file FindSpec looked at, in order, with what came of it."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "spec",
+            "description": "The spec's path or fetched contents; empty when there is none."
+          },
+          {
+            "name": "unfetchedIssues",
+            "description": "The referenced issues that could not be fetched."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "FindSpec"
+        ],
+        [
+          "FindSpec",
+          "specFound",
+          ""
+        ],
+        [
+          "FindSpec",
+          "specNotFound",
+          "AskSpec"
+        ],
+        [
+          "FindSpec",
+          "revise",
+          "FindSpec"
+        ],
+        [
+          "FindSpec",
+          "failed",
+          ""
+        ],
+        [
+          "AskSpec",
+          "placeGiven",
+          "ReadSpec"
+        ],
+        [
+          "AskSpec",
+          "noSpec",
+          ""
+        ],
+        [
+          "AskSpec",
+          "declined",
+          ""
+        ],
+        [
+          "ReadSpec",
+          "specFound",
+          ""
+        ],
+        [
+          "ReadSpec",
+          "specUnreadable",
+          "AskSpec"
+        ],
+        [
+          "ReadSpec",
+          "revise",
+          "ReadSpec"
+        ],
+        [
+          "ReadSpec",
+          "failed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "FindSpec",
+          "description": "Look for the originating spec, in this order: the issues the commit messages refer to, the path the User passed, a spec file matching the branch name or feature.",
+          "outcome": "spec holds the path or fetched contents found at the first place that has a spec, or is empty when no place has one; tried lists each place looked at, in order, with what came of it, each issue that could not be fetched included.",
+          "roles": [
+            "Review Lead"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The folder of the Git repository."
+              },
+              {
+                "name": "commits",
+                "description": "The commits, one line each: id and subject."
+              },
+              {
+                "name": "trackerDoc",
+                "description": "The document saying how to fetch an issue."
+              },
+              {
+                "name": "specPath",
+                "required": false,
+                "description": "The path the User passed, when there is one."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "WebFetch"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "specFound, or specNotFound when no place has a spec."
+              },
+              {
+                "name": "spec",
+                "description": "The spec's path or fetched contents; empty when none was found.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "tried",
+                "description": "Each issue, path or file looked at, in order.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "place": {
+                        "type": "string",
+                        "enum": [
+                          "issue",
+                          "path",
+                          "file"
+                        ]
+                      },
+                      "ref": {
+                        "type": "string"
+                      },
+                      "result": {
+                        "type": "string",
+                        "enum": [
+                          "found",
+                          "notFetched",
+                          "notASpec"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "place",
+                      "ref",
+                      "result"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "specFound",
+              "description": "The check found a spec at the first place that has one.",
+              "when": "outputs.event == 'specFound' && trim(outputs.spec) != '' && outputs.tried.exists(t, t.result == 'found') && outputs.tried.filter(t, t.result == 'found').all(t, t.place == outputs.tried.filter(u, u.result == 'found')[0].place) && (!has(params.specPath) || trim(params.specPath) == '' || outputs.tried.exists(t, t.place == 'path' || (t.place == 'issue' && t.result == 'found')))",
+              "message": "Check: specFound needs spec (the path or the fetched contents) and tried with the result found at one place only, the first that has a spec: the issues, then the path the User passed (listed when it was given and no issue was found), then a file.",
+              "set": {
+                "unfetchedIssues": "outputs.tried.filter(t, t.place == 'issue' && t.result == 'notFetched').map(t, t.ref)"
+              }
+            },
+            {
+              "event": "specNotFound",
+              "description": "The check found no spec at any place.",
+              "when": "outputs.event == 'specNotFound' && outputs.spec == '' && !outputs.tried.exists(t, t.result == 'found') && (!has(params.specPath) || trim(params.specPath) == '' || outputs.tried.exists(t, t.place == 'path'))",
+              "message": "Check: specNotFound needs an empty spec, no result found in tried, and the path the User passed listed in tried when it was given.",
+              "set": {
+                "unfetchedIssues": "outputs.tried.filter(t, t.place == 'issue' && t.result == 'notFetched').map(t, t.ref)",
+                "unreadablePlace": "''"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "failed"
+          }
+        },
+        {
+          "key": "AskSpec",
+          "description": "Ask the User where the spec is, naming what could not be fetched or read.",
+          "outcome": "specPlace holds the place the User gave; when the User says there is no spec or dismisses the question, spec is empty.",
+          "roles": [
+            "User"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "tried",
+                "description": "What was looked at, with what came of it."
+              },
+              {
+                "name": "unreadablePlace",
+                "description": "The place the User gave that could not be read."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "specPlace",
+                "required": false,
+                "description": "Where the spec is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "spec",
+                "required": false,
+                "description": "Empty when there is no spec.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "spec": {
+              "kind": "questions",
+              "message": "No spec was found for these changes. Where is it?${vars.tried.exists(t, t.place == 'issue' && t.result == 'notFetched') ? '\\n\\nReferenced issues that could not be fetched: ' + join(vars.tried.filter(t, t.place == 'issue' && t.result == 'notFetched').map(t, t.ref), ', ') + '.' : ''}${vars.tried.exists(t, t.place == 'path' && t.result == 'notFetched') ? '\\n\\nThe path given at the start could not be read: ' + join(vars.tried.filter(t, t.place == 'path' && t.result == 'notFetched').map(t, t.ref), ', ') + '.' : ''}${vars.unreadablePlace != '' ? '\\n\\nThis place could not be read: ' + vars.unreadablePlace + '.' : ''}${state.reason.startsWith('Say where') ? '\\n\\n' + state.reason : ''}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "User"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "answer": {
+                    "type": "string",
+                    "title": "Is there a spec?",
+                    "description": "place: it is at the place named below; none: there is no spec, and only the Standards axis is reviewed.",
+                    "enum": [
+                      "place",
+                      "none"
+                    ]
+                  },
+                  "place": {
+                    "type": "string",
+                    "title": "Where it is",
+                    "description": "A path, a URL or an issue."
+                  }
+                },
+                "required": [
+                  "answer"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "placeGiven",
+              "description": "The User said where the spec is.",
+              "when": "forms.spec.status == 'answered' && forms.spec.value.answer == 'place' && has(forms.spec.value.place) && trim(forms.spec.value.place) != ''",
+              "message": "Say where the spec is: a path, a URL or an issue.",
+              "set": {
+                "specPlace": "trim(forms.spec.value.place)"
+              }
+            },
+            {
+              "event": "noSpec",
+              "description": "The User said there is no spec.",
+              "when": "forms.spec.status == 'answered' && forms.spec.value.answer == 'none'",
+              "set": {
+                "spec": "''"
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The User dismissed the question.",
+              "when": "forms.spec.status in ['declined', 'expired']",
+              "set": {
+                "spec": "''"
+              }
+            }
+          ]
+        },
+        {
+          "key": "ReadSpec",
+          "description": "Read the spec at the place the User gave.",
+          "outcome": "spec holds the path or fetched contents of the spec at specPlace; when it cannot be read, spec is empty and unreadablePlace names the place.",
+          "roles": [
+            "Review Lead"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The folder of the Git repository."
+              },
+              {
+                "name": "trackerDoc",
+                "description": "The document saying how to fetch an issue."
+              },
+              {
+                "name": "specPlace",
+                "description": "Where the User says the spec is."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "WebFetch"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "specFound, or specUnreadable when nothing could be read at the place."
+              },
+              {
+                "name": "spec",
+                "required": false,
+                "description": "The spec's path or fetched contents; empty when it could not be read.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "specFound",
+              "description": "The check found the spec read.",
+              "when": "outputs.event == 'specFound' && trim(outputs.spec) != ''",
+              "message": "Check: specFound needs spec, the path or the fetched contents."
+            },
+            {
+              "event": "specUnreadable",
+              "description": "The check found that the place could not be read.",
+              "when": "outputs.event == 'specUnreadable' && outputs.spec == ''",
+              "message": "Check: specUnreadable needs an empty spec.",
+              "set": {
+                "unreadablePlace": "has(vars.specPlace) ? vars.specPlace : ''"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "failed"
+          }
+        }
+      ]
+    },
+    {
+      "key": "FindStandards",
+      "description": "Search the repository for every file that documents how code should be written.",
+      "outcome": "standardsSources lists those files, none when the repository documents nothing; each CODING_STANDARDS.md and CONTRIBUTING.md that exists, listed in namedFiles, is among them.",
+      "roles": [
+        "Review Lead"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The folder of the Git repository."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "standardsListed once the search is done."
+          },
+          {
+            "name": "standardsSources",
+            "description": "The files, as paths in the repository; may be empty.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "namedFiles",
+            "description": "Every CODING_STANDARDS.md and CONTRIBUTING.md that exists, as paths in the repository; may be empty.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "standardsListed",
+          "description": "The check found the standards sources listed.",
+          "when": "outputs.event == 'standardsListed' && outputs.namedFiles.all(f, f in outputs.standardsSources)",
+          "message": "Check: every file of namedFiles must also be in standardsSources, written the same way."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "failed"
+      }
+    },
+    {
+      "key": "ReviewAxes",
+      "description": "Start the reviewers together, each with a fresh context: one for the Standards axis, one for the Spec axis when there is a spec; wait for all of them.",
+      "outcome": "When at least one reviewer reported, standardsReport and specReport hold what each returned, empty for an axis that gave no report.",
+      "roles": [
+        "Standards Reviewer",
+        "Spec Reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The folder of the Git repository."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The diff command."
+          },
+          {
+            "name": "commits",
+            "description": "The commit list."
+          },
+          {
+            "name": "standardsSources",
+            "description": "The files documenting how code should be written."
+          },
+          {
+            "name": "spec",
+            "description": "The spec's path or fetched contents; empty when there is none."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "standardsReport",
+            "required": false,
+            "description": "The Standards Reviewer's report.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "specReport",
+            "required": false,
+            "description": "The Spec Reviewer's report.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "spawns": [
+        "AxisReview"
+      ],
+      "spawn": {
+        "forEach": "vars.spec == '' ? ['standards'] : ['standards', 'spec']",
+        "key": "item",
+        "process": "AxisReview",
+        "parameters": {
+          "axis": "item",
+          "repo": "params.repo",
+          "diffCommand": "vars.diffCommand",
+          "commits": "vars.commits",
+          "standardsSources": "vars.standardsSources.filter(s, item == 'standards')",
+          "spec": "item == 'spec' ? vars.spec : ''"
+        }
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "Every reviewer started has ended, at least one with a report.",
+          "when": "children.all(c, c.status != 'pending') && children.exists(c, c.end == 'reported')",
+          "set": {
+            "standardsReport": "'reviews/standards.md' in shared ? trim(shared['reviews/standards.md']) : ''",
+            "specReport": "'reviews/spec.md' in shared ? trim(shared['reviews/spec.md']) : ''"
+          }
+        },
+        {
+          "event": "failed",
+          "description": "The work failed.",
+          "when": "children.all(c, c.status != 'pending') && !children.exists(c, c.end == 'reported')",
+          "reason": "'No reviewer returned a report.'"
+        }
+      ]
+    },
+    {
+      "key": "Aggregate",
+      "description": "Present the two reports side by side, never merged or reranked, and close with a one-line summary.",
+      "outcome": "review.md holds each report under its own heading, says so where an axis has no spec or its review failed, names each issue that could not be fetched, and ends with the one-line summary.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "standardsReport",
+            "description": "The Standards Reviewer's report; empty when that review failed."
+          },
+          {
+            "name": "specReport",
+            "description": "The Spec Reviewer's report; empty when that review failed or there is no spec."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The final report."
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "worstStandards",
+            "description": "The worst issue within the Standards axis; empty when it has none."
+          },
+          {
+            "name": "worstSpec",
+            "description": "The worst issue within the Spec axis; empty when it has none."
+          },
+          {
+            "name": "standardsCount",
+            "description": "The number of findings of the Standards report."
+          },
+          {
+            "name": "specCount",
+            "description": "The number of findings of the Spec report."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "PickWorst"
+        ],
+        [
+          "PickWorst",
+          "worstPicked",
+          "Compose"
+        ],
+        [
+          "PickWorst",
+          "revise",
+          "PickWorst"
+        ],
+        [
+          "PickWorst",
+          "failed",
+          ""
+        ],
+        [
+          "Compose",
+          "reported",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "PickWorst",
+          "description": "Name the worst issue within each axis, never one across the axes.",
+          "outcome": "worstStandards and worstSpec each quote the worst finding of their own report, and are empty for an axis without findings; standardsCount and specCount are the numbers of findings.",
+          "roles": [
+            "Review Lead"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "standardsReport",
+                "description": "The Standards Reviewer's report."
+              },
+              {
+                "name": "specReport",
+                "description": "The Spec Reviewer's report."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "worstPicked once both are returned."
+              },
+              {
+                "name": "worstStandards",
+                "description": "The worst Standards finding, quoted on one line; empty when there is none.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "worstSpec",
+                "description": "The worst Spec finding, quoted on one line; empty when there is none.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "worstPicked",
+              "description": "The check found the worst issue of each axis quoted from its report.",
+              "when": "outputs.event == 'worstPicked' && lines(vars.standardsReport).exists(l, l.startsWith('- ')) == (trim(outputs.worstStandards) != '') && lines(vars.specReport).exists(l, l.startsWith('- ')) == (trim(outputs.worstSpec) != '') && !outputs.worstStandards.contains('\\n') && !outputs.worstSpec.contains('\\n') && (outputs.worstStandards == '' || containsLoose(vars.standardsReport, outputs.worstStandards)) && (outputs.worstSpec == '' || containsLoose(vars.specReport, outputs.worstSpec))",
+              "message": "Check: worstStandards and worstSpec must each be words copied from a finding of their own report, on one line; empty exactly when that report has no finding.",
+              "set": {
+                "standardsCount": "size(lines(vars.standardsReport).filter(l, l.startsWith('- ')))",
+                "specCount": "size(lines(vars.specReport).filter(l, l.startsWith('- ')))"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "failed"
+          }
+        },
+        {
+          "key": "Compose",
+          "description": "Put the two reports under their headings, word for word, with the one-line summary last.",
+          "outcome": "review.md has ## Standards and ## Spec, each with its report as returned; ## Spec says \"no spec available\" when there is no spec; an axis whose review failed says so there and in the summary; each issue that could not be fetched is named; the last line gives the findings per axis and the worst issue within each.",
+          "roles": [
+            "Review Lead"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "spec",
+                "description": "The spec; empty when there is none."
+              },
+              {
+                "name": "unfetchedIssues",
+                "description": "The issues that could not be fetched."
+              },
+              {
+                "name": "standardsReport",
+                "description": "The Standards Reviewer's report."
+              },
+              {
+                "name": "specReport",
+                "description": "The Spec Reviewer's report."
+              },
+              {
+                "name": "standardsCount",
+                "description": "The number of Standards findings."
+              },
+              {
+                "name": "specCount",
+                "description": "The number of Spec findings."
+              },
+              {
+                "name": "worstStandards",
+                "description": "The worst Standards finding."
+              },
+              {
+                "name": "worstSpec",
+                "description": "The worst Spec finding."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "review.md",
+                "description": "The final report."
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "'review.md'",
+              "content": "'## Standards\\n\\n' + (vars.standardsReport == '' ? 'The Standards review failed and gave no result.' : vars.standardsReport) + '\\n\\n## Spec\\n\\n' + (vars.spec == '' ? 'no spec available' : (vars.specReport == '' ? 'The Spec review failed and gave no result.' : vars.specReport)) + (size(vars.unfetchedIssues) > 0 ? '\\n\\nReferenced issues that could not be fetched: ' + join(vars.unfetchedIssues, ', ') + '.' : '') + '\\n\\nSummary: Standards: ' + (vars.standardsReport == '' ? 'review failed, no result' : string(vars.standardsCount) + (vars.standardsCount == 1 ? ' finding' : ' findings') + (vars.worstStandards == '' ? '' : ', worst: ' + trim(vars.worstStandards))) + '; Spec: ' + (vars.spec == '' ? 'no spec available' : (vars.specReport == '' ? 'review failed, no result' : string(vars.specCount) + (vars.specCount == 1 ? ' finding' : ' findings') + (vars.worstSpec == '' ? '' : ', worst: ' + trim(vars.worstSpec)))) + '\\n'"
+            }
+          ],
+          "events": [
+            {
+              "event": "reported",
+              "description": "The Review Lead's report stands in review.md.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "outputs": {
+    "variables": [
+      {
+        "name": "notice",
+        "required": false,
+        "description": "What the User is told when the run stops before a review."
+      }
+    ]
+  }
+}

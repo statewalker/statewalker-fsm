@@ -1,0 +1,40 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "C3",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 2, "C5": 3, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 22,
+  "C9": "fail",
+  "C9_note": "smoke-Triage-readyForAgent with --agent claude, CHECK_LIMIT=900: InterpretRequest, ReadItem, GatherContext and Recommend ran with real agents and wrote good item.md, context.md and recommendation.md. After 58 s check.sh quit the run with 'NOT ENDED (waits on nothing: Triage/Evaluate/VerifyClaim)' while the VerifyClaim agent was still working. The job's status was 'started', and trace.mjs waits() treats only pending, blocked and running as live. This is a harness false stall, not a fault in the library.",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "With a real agent, check.sh stops a run whose agent job is still working. trace.mjs waits() counts a job as live only when its status is pending, blocked or running. A running agent job has status 'started' (jobs/agent.VerifyClaim.1.json: status 'started', startedAt set, outcome null). After 6 quiet seconds, for example while the agent runs a long Bash command, check.sh printed 'waits on nothing: Triage/Evaluate/VerifyClaim' and killed the run at 58 s against a 900 s limit. C9 cannot pass for any process whose agents spend more than 6 s on one tool call.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/trace.mjs, function waits(): add 'started' to the live statuses, or treat any job without a final outcome as live. Add a test in scripts/test/ with a job in status 'started'."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Scripted stand-ins pick rows by path file name, not by inputs. Every path has the same params and request ('Let's look at #42'), yet some paths take moveAsked and end at needsInfo or wontfix because standins.json matches 'path' with a regex such as Triage-(leftUnchanged|readyForAgent-2). The scripted runs therefore do not show the data driving the route, and RESULT.md notes that renumbering the paths breaks the rows. 15 'NEEDED ... no path checks it' crossings remain (stateRole, category, comment.md and others), and smoke-Triage-leftWithoutOutcome-3 is AMBIGUOUS with -8.",
+      "fix": "scripts/standins.ts header and SKILL.md (stand-ins section): describe the `path` matcher as a last resort. Require each path to give the params or answers that make its route happen (for example request 'Move #42 to needs-info'), with stand-in rows matched on inputs (request, item.states, target). paths-needed should fail, not warn, when no path checks a decision variable such as stateRole."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "Alternative C's smoke generator (alternatives/C-roles/tools/static.mjs) makes paths that cannot pass. smoke-Triage-setupMissing starts with the full labelMapping from shortParams, so CheckSetup gives mappingGiven. smoke-Triage-needsTriage reuses a move answer that carries a note, so WriteComment writes a comment instead of nothingToAdd. leftWithoutOutcome-2 answers an approval with an empty decision, which the form's enum refuses. readyForAgent-4 expects the same change of role to be unusual twice and then usual. These 5 of 24 paths were moved to logs/check/unreproduced, so the ends setupMissing and readyForHuman, and the needs-info→needs-triage start (MarkInTriage), are proved by the layers only.",
+      "fix": "alternatives/C-roles/tools/static.mjs: when a route crosses a param-only table case (CheckSetup:mappingMissing), take that rule case's params into the path's params. Take every form answer from the rule case of the event the route takes at that leaf, skip routes whose deterministic tables cannot repeat (a re-entered CheckTransition with unchanged inputs), and generate a path per covering route that ends in a success end (readyForHuman)."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The C layer's own DATAFLOW check reports two false positives on Evaluate/AskRound (grillAdvice, verification.md). AskRound is entered only through grillAsked, which requires has(vars.verdict), and VerifyClaim writes all three together. The Reviewer accepted the contest, but the lines stay in the check.",
+      "fix": "alternatives/C-roles/tools/static.mjs dataflow: take a `has(vars.X)` guard in an event's `when` as proof that X's writer ran on that route. Otherwise the Design prompt should mark such inputs required:false."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md lists 'needs-info (waiting/closed)' and the reporter's answers as a loop. The source's own 'Resuming a previous session' makes the reporter's reply a new invocation, and this library models it that way (a new run with reporterReplied → MarkInTriage), with the reason in MAPPING.md's Out of scope table. The expectation should say that a new-run model is acceptable.",
+      "fix": "scenarios/s3-triage-skill/expectations.md: 'the needs-info loop may be a new run started by the reply (Resuming a previous session) rather than an in-run wait'."
+    }
+  ]
+}

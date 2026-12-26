@@ -1,0 +1,261 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather",
+    "GatherContext"
+   ],
+   "event": "setupPresent",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "AskSource"
+   ],
+   "event": "sourceUnusable",
+   "from": [
+    "ToTickets",
+    "Gather",
+    "GatherContext"
+   ]
+  },
+  {
+   "entered": [
+    "GatherContext"
+   ],
+   "event": "sourceGiven",
+   "from": [
+    "ToTickets",
+    "Gather",
+    "AskSource"
+   ]
+  },
+  {
+   "entered": [
+    "Breakdown",
+    "CheckExplored"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather",
+    "GatherContext"
+   ]
+  },
+  {
+   "entered": [
+    "DraftTickets"
+   ],
+   "event": "alreadyExplored",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "QuizUser"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "DraftTickets"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "QuizUser"
+   ]
+  },
+  {
+   "entered": [
+    "PublishLocal"
+   ],
+   "event": "localFiles",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishLocal"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "Gather": 1,
+  "GatherContext": 2,
+  "AskSource": 1,
+  "Breakdown": 1,
+  "CheckExplored": 1,
+  "DraftTickets": 1,
+  "QuizUser": 1,
+  "ChooseTracker": 1,
+  "PublishLocal": 1
+ },
+ "children": {},
+ "files": {
+  "published.json": "[\n  {\n    \"number\": 1,\n    \"title\": \"Move basket storage behind one interface\",\n    \"ref\": \".scratch/saved-baskets/issues/01-move-basket-storage-behind-one-interface.md\",\n    \"blockedBy\": []\n  },\n  {\n    \"number\": 2,\n    \"title\": \"Save the basket under a name\",\n    \"ref\": \".scratch/saved-baskets/issues/02-save-the-basket-under-a-name.md\",\n    \"blockedBy\": [\n      \".scratch/saved-baskets/issues/01-move-basket-storage-behind-one-interface.md\"\n    ]\n  },\n  {\n    \"number\": 3,\n    \"title\": \"See the saved baskets\",\n    \"ref\": \".scratch/saved-baskets/issues/03-see-the-saved-baskets.md\",\n    \"blockedBy\": [\n      \".scratch/saved-baskets/issues/02-save-the-basket-under-a-name.md\"\n    ]\n  },\n  {\n    \"number\": 4,\n    \"title\": \"Put a saved basket back\",\n    \"ref\": \".scratch/saved-baskets/issues/04-put-a-saved-basket-back.md\",\n    \"blockedBy\": [\n      \".scratch/saved-baskets/issues/02-save-the-basket-under-a-name.md\"\n    ]\n  }\n]\n",
+  "work.md": "## Work\n\nA shopper keeps a basket under a name, sees the saved baskets newest first, and puts one back; lines out of stock are shown as unavailable, not added.\n\n## Source\n\ndocs/spec.md\n\nA shopper keeps a basket under a name, sees the saved baskets newest first, and puts one back; lines out of stock are shown as unavailable, not added.\n\nLet us start with saving and listing.\n",
+  "fixtures/.server/gh.mjs": "// A small stand-in for GitHub's CLI: issues, labels, sub-issues and blocked-by links of three\n// repositories. acme/shop has native blocking links; acme/legacy answers 404 to them; acme/locked\n// refuses issues after the second. State: state.json; every call is a line of log.jsonl.\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst seed = JSON.parse(readFileSync(join(here, \"issues.json\"), \"utf8\"));\nconst state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, \"utf8\")) : seed;\nconst args = process.argv.slice(2);\nconst save = () => writeFileSync(stateFile, JSON.stringify(state, null, 2));\nconst die = (m) => { console.error(m); process.exit(1); };\nconst log = (op, x) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...x })}\\n`);\nconst opts = (names) => names.flatMap((n) => args.flatMap((a, i) => (a === n ? [args[i + 1]] : a.startsWith(`${n}=`) ? [a.slice(n.length + 1)] : [])));\nconst show = (repo, i) => ({ id: i.id, number: i.number, title: i.title, body: i.body, state: i.state, labels: i.labels.map((name) => ({ name })), comments: i.comments, url: `https://github.com/${repo}/issues/${i.number}` });\n\nif (args[0] === \"issue\") {\n  const repo = opts([\"-R\", \"--repo\"])[0];\n  if (!repo) die(\"fatal: not a git repository with a GitHub remote; use -R OWNER/REPO\");\n  const r = state[repo] ?? die(`GraphQL: Could not resolve to a Repository with the name '${repo}'. (repository)`);\n  const find = (n) => r.issues.find((i) => i.number === Number(String(n).replace(/^.*[/#]/, \"\"))) ?? die(`GraphQL: Could not resolve to an issue or pull request with the number of ${n}.`);\n  const op = args[1];\n  if (op === \"view\") {\n    const i = show(repo, find(args[2]));\n    const fields = opts([\"--json\"])[0];\n    if (fields) console.log(JSON.stringify(Object.fromEntries(fields.split(\",\").map((f) => [f, i[f]]))));\n    else if (args.includes(\"--comments\")) console.log(i.comments.map((c) => `author:\\t${c.author.login}\\n--\\n${c.body}\\n--`).join(\"\\n\"));\n    else console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nlabels:\\t${i.labels.map((l) => l.name).join(\", \")}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  } else if (op === \"list\") {\n    const list = r.issues.map((i) => show(repo, i));\n    const fields = opts([\"--json\"])[0];\n    console.log(fields ? JSON.stringify(list.map((i) => Object.fromEntries(fields.split(\",\").map((f) => [f, i[f]])))) : list.map((i) => `${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.map((l) => l.name).join(\", \")}`).join(\"\\n\"));\n  } else if (op === \"create\") {\n    const title = opts([\"--title\", \"-t\"])[0] ?? die(\"must provide `--title` and `--body` when not running interactively\");\n    const file = opts([\"--body-file\", \"-F\"])[0];\n    const body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : (opts([\"--body\", \"-b\"])[0] ?? die(\"must provide `--title` and `--body` when not running interactively\"));\n    const labels = opts([\"--label\", \"-l\"]).flatMap((l) => l.split(\",\"));\n    for (const l of labels) if (!r.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    if (r.maxNew !== undefined && r.issues.filter((i) => i.made).length >= r.maxNew) die(\"GraphQL: You have been temporarily blocked from content creation. Please retry your request again later. (createIssue)\");\n    const number = Math.max(0, ...r.issues.map((i) => i.number)) + 1;\n    r.issues.push({ id: 900000 + number, number, title, body, state: \"OPEN\", labels, comments: [], made: true });\n    save();\n    log(\"create\", { repo, number, title, labels, body });\n    console.log(`https://github.com/${repo}/issues/${number}`);\n  } else if ([\"close\", \"edit\", \"comment\", \"reopen\", \"delete\"].includes(op)) {\n    const i = find(args[2]);\n    if (op === \"close\") i.state = \"CLOSED\";\n    if (op === \"edit\") {\n      i.title = opts([\"--title\", \"-t\"])[0] ?? i.title;\n      const file = opts([\"--body-file\", \"-F\"])[0];\n      i.body = file ? readFileSync(file, \"utf8\") : (opts([\"--body\", \"-b\"])[0] ?? i.body);\n      i.labels = [...new Set([...i.labels, ...opts([\"--add-label\"]).flatMap((l) => l.split(\",\"))])];\n    }\n    if (op === \"comment\") i.comments.push({ author: { login: \"agent\" }, body: opts([\"--body\", \"-b\"])[0] ?? \"\" });\n    save();\n    log(op, { repo, number: i.number });\n    console.log(`https://github.com/${repo}/issues/${i.number}`);\n  } else die(`unknown command \"${op}\" for \"gh issue\"`);\n} else if (args[0] === \"api\") {\n  const path = args.find((a) => /^\\/?repos\\//.test(a)) ?? die(\"unknown endpoint\");\n  const m = /repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)(?:\\/(sub_issues|dependencies\\/blocked_by))?$/.exec(path) ?? die(\"gh: Not Found (HTTP 404)\");\n  const r = state[m[1]] ?? die(\"gh: Not Found (HTTP 404)\");\n  const i = r.issues.find((x) => x.number === Number(m[2])) ?? die(\"gh: Not Found (HTTP 404)\");\n  const post = opts([\"--method\", \"-X\"])[0] === \"POST\";\n  const field = Object.fromEntries(opts([\"-F\", \"-f\", \"--field\", \"--raw-field\"]).map((f) => f.split(\"=\")));\n  const jq = opts([\"--jq\", \"-q\"])[0];\n  if (!m[3]) console.log(jq === \".id\" ? i.id : JSON.stringify(show(m[1], i)));\n  else {\n    if (m[3] !== \"sub_issues\" && !r.native) die(\"gh: Not Found (HTTP 404)\");\n    const key = m[3] === \"sub_issues\" ? \"subIssues\" : \"blockedBy\";\n    i[key] ??= [];\n    if (post) {\n      const id = Number(field.sub_issue_id ?? field.issue_id);\n      const other = r.issues.find((x) => x.id === id) ?? die(\"gh: Validation Failed (HTTP 422)\");\n      i[key].push(other.number);\n      save();\n      log(key === \"subIssues\" ? \"addSubIssue\" : \"addBlockedBy\", { repo: m[1], number: i.number, other: other.number });\n    }\n    console.log(JSON.stringify(i[key].map((n) => show(m[1], r.issues.find((x) => x.number === n)))));\n  }\n} else if (args[0] === \"label\" && args[1] === \"list\") {\n  const repo = opts([\"-R\", \"--repo\"])[0] ?? die(\"fatal: use -R OWNER/REPO\");\n  console.log((state[repo] ?? die(\"Could not resolve to a Repository\")).labels.join(\"\\n\"));\n} else if (args[0] === \"auth\") console.log(\"github.com\\n  ✓ Logged in to github.com\");\nelse die(`unknown command \"${args[0]}\" for \"gh\"`);\n",
+  "fixtures/.server/issues.json": "{\n  \"acme/shop\": {\n    \"native\": true,\n    \"labels\": [\n      \"enhancement\",\n      \"bug\",\n      \"needs-triage\",\n      \"ready-for-agent\"\n    ],\n    \"issues\": [\n      {\n        \"id\": 900012,\n        \"number\": 12,\n        \"title\": \"Saved carts\",\n        \"state\": \"OPEN\",\n        \"labels\": [\n          \"enhancement\"\n        ],\n        \"body\": \"Shoppers lose their basket when they close the browser. Let a shopper keep a named basket and come back to it.\\n\\nThe shopper can save the basket, see the saved baskets, and put one back.\",\n        \"comments\": [\n          {\n            \"author\": {\n              \"login\": \"product\"\n            },\n            \"body\": \"Putting a saved basket back must not bring back lines that are out of stock: show them as unavailable.\"\n          }\n        ]\n      }\n    ]\n  },\n  \"acme/legacy\": {\n    \"native\": false,\n    \"labels\": [\n      \"enhancement\",\n      \"bug\",\n      \"needs-triage\",\n      \"ready-for-agent\"\n    ],\n    \"issues\": [\n      {\n        \"id\": 900012,\n        \"number\": 12,\n        \"title\": \"Saved carts\",\n        \"state\": \"OPEN\",\n        \"labels\": [\n          \"enhancement\"\n        ],\n        \"body\": \"Shoppers lose their basket when they close the browser. Let a shopper keep a named basket and come back to it.\\n\\nThe shopper can save the basket, see the saved baskets, and put one back.\",\n        \"comments\": [\n          {\n            \"author\": {\n              \"login\": \"product\"\n            },\n            \"body\": \"Putting a saved basket back must not bring back lines that are out of stock: show them as unavailable.\"\n          }\n        ]\n      }\n    ]\n  },\n  \"acme/locked\": {\n    \"native\": true,\n    \"maxNew\": 2,\n    \"labels\": [\n      \"enhancement\",\n      \"bug\",\n      \"needs-triage\",\n      \"ready-for-agent\"\n    ],\n    \"issues\": [\n      {\n        \"id\": 900012,\n        \"number\": 12,\n        \"title\": \"Saved carts\",\n        \"state\": \"OPEN\",\n        \"labels\": [\n          \"enhancement\"\n        ],\n        \"body\": \"Shoppers lose their basket when they close the browser. Let a shopper keep a named basket and come back to it.\\n\\nThe shopper can save the basket, see the saved baskets, and put one back.\",\n        \"comments\": [\n          {\n            \"author\": {\n              \"login\": \"product\"\n            },\n            \"body\": \"Putting a saved basket back must not bring back lines that are out of stock: show them as unavailable.\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repo/CONTEXT.md": "# Shop\n\n## Glossary\n\n- **Basket**: the lines a shopper has chosen and not yet ordered. Not \"cart\".\n- **Line**: one product and its quantity in a basket or an order.\n- **Shopper**: whoever buys. Not \"user\" or \"customer\".\n",
+  "fixtures/repo/docs/adr/0001-baskets-on-the-server.md": "# 1. Baskets live on the server\n\nAccepted. A basket is stored by the server and named by its id; the browser keeps only the id. No basket contents in browser storage.\n",
+  "fixtures/repo/docs/agents/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live in the repository the caller names; pass it to every command (`gh … -R <owner/repo>`).\n\n- Read an issue: `gh issue view <number> -R <repo> --json title,body,comments`\n- Create an issue: `gh issue create -R <repo> --title \"…\" --body-file <file> --label \"…\"`; it prints the URL\n- An issue's id: `gh api repos/<repo>/issues/<number> --jq .id`\n- Make an issue a sub-issue: `gh api --method POST repos/<repo>/issues/<parent number>/sub_issues -F sub_issue_id=<child id>`\n- Blocking link: `gh api --method POST repos/<repo>/issues/<blocked number>/dependencies/blocked_by -F issue_id=<blocker id>`; `gh api repos/<repo>/issues/<number>/dependencies/blocked_by` lists them, and answers 404 where the repository has no such links\n",
+  "fixtures/repo/docs/rename-spec.md": "# Rename the line's `qty` to `quantity`\n\nEvery package reads `qty` on a line. Rename the field to `quantity` everywhere: one mechanical change, with callers in the orders and the ui packages.\n",
+  "fixtures/repo/docs/spec.md": "# Saved baskets\n\nA shopper can keep a basket under a name and come back to it later.\n\n- The shopper saves the current basket under a name.\n- The shopper sees the saved baskets, newest first.\n- The shopper puts a saved basket back; lines out of stock are shown as unavailable, not added.\n",
+  "fixtures/repo/package.json": "{ \"name\": \"shop\", \"private\": true, \"type\": \"module\", \"scripts\": { \"test\": \"node --test\" } }\n",
+  "fixtures/repo/src/orders/basket.js": "// The baskets, by id. Storage, totals and the HTTP answers are all here.\nconst baskets = new Map();\nexport function addLine(id, product, qty) {\n  const lines = baskets.get(id) ?? [];\n  lines.push({ product, qty });\n  baskets.set(id, lines);\n  return lines;\n}\nexport const getBasket = (id) => baskets.get(id) ?? [];\nexport const total = (id, price) => getBasket(id).reduce((sum, l) => sum + price(l.product) * l.qty, 0);\n",
+  "fixtures/repo/src/ui/basket-page.js": "import { getBasket } from \"../orders/basket.js\";\nexport const basketPage = (id) => `<ul>${getBasket(id).map((l) => `<li>${l.qty} × ${l.product}</li>`).join(\"\")}</ul>`;\n",
+  "fixtures/repo/tests/basket.test.js": "import assert from \"node:assert\";\nimport { test } from \"node:test\";\nimport { addLine, total } from \"../src/orders/basket.js\";\nimport { basketPage } from \"../src/ui/basket-page.js\";\ntest(\"a basket keeps its lines\", () => {\n  addLine(\"b1\", \"tea\", 2);\n  assert.equal(total(\"b1\", () => 3), 6);\n  assert.match(basketPage(\"b1\"), /2 × tea/);\n});\n",
+  "fixtures/repo-used/.scratch/saved-baskets/issues/01-an-earlier-ticket.md": "# 01: An earlier ticket\n\n**Status:** ready-for-agent\n",
+  "fixtures/repo-used/CONTEXT.md": "# Shop\n\n## Glossary\n\n- **Basket**: the lines a shopper has chosen and not yet ordered. Not \"cart\".\n- **Line**: one product and its quantity in a basket or an order.\n- **Shopper**: whoever buys. Not \"user\" or \"customer\".\n",
+  "fixtures/repo-used/docs/adr/0001-baskets-on-the-server.md": "# 1. Baskets live on the server\n\nAccepted. A basket is stored by the server and named by its id; the browser keeps only the id. No basket contents in browser storage.\n",
+  "fixtures/repo-used/docs/agents/issue-tracker.md": "# Issue tracker: GitHub\n\nIssues live in the repository the caller names; pass it to every command (`gh … -R <owner/repo>`).\n\n- Read an issue: `gh issue view <number> -R <repo> --json title,body,comments`\n- Create an issue: `gh issue create -R <repo> --title \"…\" --body-file <file> --label \"…\"`; it prints the URL\n- An issue's id: `gh api repos/<repo>/issues/<number> --jq .id`\n- Make an issue a sub-issue: `gh api --method POST repos/<repo>/issues/<parent number>/sub_issues -F sub_issue_id=<child id>`\n- Blocking link: `gh api --method POST repos/<repo>/issues/<blocked number>/dependencies/blocked_by -F issue_id=<blocker id>`; `gh api repos/<repo>/issues/<number>/dependencies/blocked_by` lists them, and answers 404 where the repository has no such links\n",
+  "fixtures/repo-used/docs/rename-spec.md": "# Rename the line's `qty` to `quantity`\n\nEvery package reads `qty` on a line. Rename the field to `quantity` everywhere: one mechanical change, with callers in the orders and the ui packages.\n",
+  "fixtures/repo-used/docs/spec.md": "# Saved baskets\n\nA shopper can keep a basket under a name and come back to it later.\n\n- The shopper saves the current basket under a name.\n- The shopper sees the saved baskets, newest first.\n- The shopper puts a saved basket back; lines out of stock are shown as unavailable, not added.\n",
+  "fixtures/repo-used/package.json": "{ \"name\": \"shop\", \"private\": true, \"type\": \"module\", \"scripts\": { \"test\": \"node --test\" } }\n",
+  "fixtures/repo-used/src/orders/basket.js": "// The baskets, by id. Storage, totals and the HTTP answers are all here.\nconst baskets = new Map();\nexport function addLine(id, product, qty) {\n  const lines = baskets.get(id) ?? [];\n  lines.push({ product, qty });\n  baskets.set(id, lines);\n  return lines;\n}\nexport const getBasket = (id) => baskets.get(id) ?? [];\nexport const total = (id, price) => getBasket(id).reduce((sum, l) => sum + price(l.product) * l.qty, 0);\n",
+  "fixtures/repo-used/src/ui/basket-page.js": "import { getBasket } from \"../orders/basket.js\";\nexport const basketPage = (id) => `<ul>${getBasket(id).map((l) => `<li>${l.qty} × ${l.product}</li>`).join(\"\")}</ul>`;\n",
+  "fixtures/repo-used/tests/basket.test.js": "import assert from \"node:assert\";\nimport { test } from \"node:test\";\nimport { addLine, total } from \"../src/orders/basket.js\";\nimport { basketPage } from \"../src/ui/basket-page.js\";\ntest(\"a basket keeps its lines\", () => {\n  addLine(\"b1\", \"tea\", 2);\n  assert.equal(total(\"b1\", () => 3), 6);\n  assert.match(basketPage(\"b1\"), /2 × tea/);\n});\n",
+  "fixtures/setup.sh": "# The code base as a git repository with one dated commit, and a second one, repo-used, where an\n# earlier run already left ticket files under .scratch/saved-baskets/issues/.\nexport GIT_AUTHOR_DATE=\"2026-01-05T10:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-05T10:00:00Z\"\ncp -r repo repo-used\nmkdir -p repo-used/.scratch/saved-baskets/issues\nprintf '# 01: An earlier ticket\\n\\n**Status:** ready-for-agent\\n' > repo-used/.scratch/saved-baskets/issues/01-an-earlier-ticket.md\nfor r in repo repo-used; do\n  (cd \"$r\" && git init -q -b main && git add -A && git -c user.name=Shop -c user.email=shop@example.com -c commit.gpgsign=false commit -qm \"The shop\")\ndone\n"
+ },
+ "vars": {
+  "tracker": {
+   "kind": "local"
+  },
+  "labels": {
+   "needs-triage": "needs-triage",
+   "ready-for-agent": "ready-for-agent"
+  },
+  "codebase": "/tmp/claude-0/s/123476035823/scratchpad/runs/C3/s6-to-tickets-skill/work/.home/smoke-ToTickets-published-3/world/repo",
+  "reference": "docs/spec.md",
+  "context": "Let us start with saving and listing.",
+  "explored": "## Current state\n\nBaskets are kept by the server, by id; the orders package computes totals and the ui package renders them. A change passes through storage, API, UI and tests. Two packages read a line's fields.\n\n## Glossary\n\n- Basket, not cart. Line. Shopper, not user.\n\n## Decisions\n\n- ADR 1: baskets live on the server; the browser keeps only the id.\n\n## Prefactoring\n\n- Storage and answers sit together: putting storage behind one interface makes a second kind of basket easy.\n",
+  "labelInstruction": "",
+  "event": "published",
+  "problem": "https://github.com/acme/shop/issues/12 cannot be read: the tracker does not answer.",
+  "parentIssue": "",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Move basket storage behind one interface",
+    "kind": "prefactor",
+    "refactor": "",
+    "layers": [
+     "storage",
+     "tests"
+    ],
+    "blockedBy": [],
+    "delivers": "Baskets behave as before, and a second kind of basket can be stored.",
+    "check": "The existing basket tests pass unchanged.",
+    "criteria": [
+     "Every basket is read and written through one interface"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Save the basket under a name",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "storage",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A shopper names the current basket and it is kept.",
+    "check": "Save a basket, close the browser, and find it kept under its name.",
+    "criteria": [
+     "A named basket survives closing the browser",
+     "A blank name is refused"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "See the saved baskets",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "storage",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A shopper sees the saved baskets, newest first.",
+    "check": "Save two baskets and see both, the later one first.",
+    "criteria": [
+     "Saved baskets are listed newest first"
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Put a saved basket back",
+    "kind": "slice",
+    "refactor": "",
+    "layers": [
+     "storage",
+     "API",
+     "UI",
+     "tests"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A shopper puts a saved basket back; lines out of stock are shown as unavailable.",
+    "check": "Put a saved basket back and see its lines.",
+    "criteria": [
+     "The lines in stock are in the current basket",
+     "A line out of stock is shown as unavailable and not added"
+    ]
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "source",
+   "message": "There is nothing to break into tickets yet: https://github.com/acme/shop/issues/12 cannot be read: the tracker does not answer.\n\nGive another reference, or paste the text itself."
+  },
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "The proposed breakdown:\n\n1. **Move basket storage behind one interface**\n   Blocked by: None (can start immediately)\n   What it delivers: Baskets behave as before, and a second kind of basket can be stored.\n\n2. **Save the basket under a name**\n   Blocked by: 1 (Move basket storage behind one interface)\n   What it delivers: A shopper names the current basket and it is kept.\n\n3. **See the saved baskets**\n   Blocked by: 2 (Save the basket under a name)\n   What it delivers: A shopper sees the saved baskets, newest first.\n\n4. **Put a saved basket back**\n   Blocked by: 2 (Save the basket under a name)\n   What it delivers: A shopper puts a saved basket back; lines out of stock are shown as unavailable.\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove the breakdown, or say what to change."
+  }
+ ],
+ "errors": []
+}
