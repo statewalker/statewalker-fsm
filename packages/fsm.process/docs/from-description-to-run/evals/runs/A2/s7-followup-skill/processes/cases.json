@@ -1,0 +1,280 @@
+{
+  "_params": {
+    "Followup": { "request": "acme/hub#1", "workspace": "/work/hub", "skillFolder": "/work/followup", "checkouts": "/work", "branch": "claude/followup", "maxPasses": 3 },
+    "Lane": {
+      "id": "core", "repo": "acme/core", "checkout": "/work/core",
+      "issues": [
+        { "ref": "acme/core#4", "title": "A", "kind": "bug", "buildsOn": [], "position": 1 },
+        { "ref": "acme/core#6", "title": "B", "kind": "feature", "buildsOn": ["acme/core#4"], "position": 2 }
+      ],
+      "notes": [], "deferredBugs": [], "releaseMechanics": "changesets", "brief": "brief", "branch": "claude/followup", "workspace": "/work/hub", "skillFolder": "/work/followup", "maxPasses": 3
+    }
+  },
+  "Collect": [
+    {
+      "name": "a bug building on a feature: that feature goes first",
+      "outputs": { "event": "collected", "rootTicket": "", "wayfinder": false, "setAside": [], "lanes": [{ "id": "core", "repo": "acme/core", "layer": 1, "issues": [{ "ref": "acme/core#6", "title": "B", "kind": "feature", "buildsOn": [], "position": 1 }, { "ref": "acme/core#4", "title": "A", "kind": "bug", "buildsOn": ["acme/core#6"], "position": 2 }] }] },
+      "expect": "collected"
+    },
+    {
+      "name": "a feature before a bug that does not build on it",
+      "outputs": { "event": "collected", "rootTicket": "", "wayfinder": false, "setAside": [], "lanes": [{ "id": "core", "repo": "acme/core", "layer": 1, "issues": [{ "ref": "acme/core#6", "title": "B", "kind": "feature", "buildsOn": [], "position": 1 }, { "ref": "acme/core#4", "title": "A", "kind": "bug", "buildsOn": [], "position": 2 }] }] },
+      "expect": "revise"
+    },
+    {
+      "name": "an upper layer listed first",
+      "outputs": { "event": "collected", "rootTicket": "", "wayfinder": false, "setAside": [], "lanes": [{ "id": "app", "repo": "acme/app", "layer": 2, "issues": [{ "ref": "acme/app#7", "title": "A", "kind": "bug", "buildsOn": [], "position": 1 }] }, { "id": "core", "repo": "acme/core", "layer": 1, "issues": [{ "ref": "acme/core#4", "title": "A", "kind": "bug", "buildsOn": [], "position": 1 }] }] },
+      "expect": "revise"
+    },
+    {
+      "name": "one issue both in a lane and set aside",
+      "outputs": { "event": "collected", "rootTicket": "", "wayfinder": false, "setAside": [{ "ref": "acme/core#4", "reason": "closed" }], "lanes": [{ "id": "core", "repo": "acme/core", "layer": 1, "issues": [{ "ref": "acme/core#4", "title": "A", "kind": "bug", "buildsOn": [], "position": 1 }] }] },
+      "expect": "revise"
+    }
+  ],
+  "Brief": [
+    {
+      "name": "the branch and every risk named",
+      "vars": { "lanes": [{ "id": "core", "repo": "acme/core", "layer": 1, "issues": [{ "ref": "acme/core#4", "title": "A", "kind": "bug", "buildsOn": [], "position": 1 }] }] },
+      "files": { "lane-brief.md": "Use only claude/followup." },
+      "outputs": { "notes": [{ "ref": "acme/core#4", "risk": "credentials", "note": "" }] },
+      "expect": "briefed"
+    }
+  ],
+  "Claim": [
+    {
+      "name": "one issue lost to another session",
+      "vars": { "setAside": [], "lanes": [{ "id": "core", "repo": "acme/core", "layer": 1, "issues": [{ "ref": "acme/core#4", "title": "A", "kind": "bug", "buildsOn": [], "position": 1 }, { "ref": "acme/core#6", "title": "B", "kind": "feature", "buildsOn": [], "position": 2 }] }] },
+      "outputs": { "claims": [{ "ref": "acme/core#4", "held": true, "detail": "url" }, { "ref": "acme/core#6", "held": false, "detail": "another session" }] },
+      "expect": "claimed"
+    }
+  ],
+  "Gather": [
+    {
+      "name": "one lane with a gated version pull request",
+      "vars": { "lanes": [{ "id": "core", "repo": "acme/core", "layer": 1, "issues": [] }] },
+      "files": { "lanes.json": "[{\"id\":\"core\",\"repo\":\"acme/core\",\"merged\":\"{\\\"ref\\\":\\\"acme/core#4\\\"},{\\\"ref\\\":\\\"acme/core#6\\\"}\",\"waiting\":\"\",\"problems\":\"\",\"fixed\":\"\",\"versions\":[{\"repo\":\"acme/core\"}]}]" },
+      "expect": "gathered"
+    }
+  ],
+  "PickRelease": [
+    {
+      "name": "it needs a package whose first publish waits (owner: held)",
+      "vars": { "position": 0, "repos": [], "problems": [], "unpublished": ["@acme/core"], "releases": [{ "repo": "acme/app", "pullRequest": "acme/app#20", "headSha": "c", "packages": [{ "name": "@acme/app", "version": "0.2.0" }], "newPackages": [], "needs": ["@acme/core"], "record": "r" }] },
+      "expect": "dependencyHeld"
+    },
+    {
+      "name": "a lower layer waits, but nothing needs it (owner: go on)",
+      "vars": { "position": 0, "repos": [], "problems": [], "unpublished": ["@acme/core"], "releases": [{ "repo": "acme/app", "pullRequest": "acme/app#20", "headSha": "c", "packages": [{ "name": "@acme/app", "version": "0.2.0" }], "newPackages": [], "needs": [], "record": "r" }] },
+      "expect": "publish"
+    },
+    {
+      "name": "a brand-new package",
+      "vars": { "position": 0, "repos": [{ "repo": "acme/app", "firstPublish": "npm publish" }], "problems": [], "unpublished": [], "releases": [{ "repo": "acme/app", "pullRequest": "acme/app#20", "headSha": "c", "packages": [{ "name": "@acme/app", "version": "0.1.0" }], "newPackages": ["@acme/app"], "needs": [], "record": "r" }] },
+      "expect": "firstPublish"
+    }
+  ],
+  "MergeVersion": [
+    {
+      "name": "the head moved",
+      "vars": { "release": { "repo": "acme/core", "pullRequest": "acme/core#20", "headSha": "c" }, "hold": { "packages": ["@acme/core"], "text": "t" } },
+      "outputs": { "event": "needsHuman", "humanReason": "the head moved" },
+      "expect": "needsHuman"
+    }
+  ],
+  "ConfirmPublish": [
+    {
+      "name": "npm serves the version",
+      "vars": { "released": [], "problems": [], "release": { "repo": "acme/core", "pullRequest": "acme/core#20", "packages": [{ "name": "@acme/core", "version": "1.2.1" }] } },
+      "outputs": { "event": "served", "publish": { "pullRequest": "acme/core#20", "job": "success", "packages": [{ "name": "@acme/core", "version": "1.2.1", "served": true }], "trustCommands": [], "detail": "" } },
+      "expect": "served"
+    },
+    {
+      "name": "a green job, but npm does not serve the version",
+      "vars": { "released": [], "problems": [], "release": { "repo": "acme/core", "pullRequest": "acme/core#20", "packages": [{ "name": "@acme/core", "version": "1.2.1" }] } },
+      "outputs": { "event": "served", "publish": { "pullRequest": "acme/core#20", "job": "success", "packages": [{ "name": "@acme/core", "version": "1.2.1", "served": false }], "trustCommands": [], "detail": "" } },
+      "expect": "revise"
+    },
+    {
+      "name": "no trusted publisher",
+      "vars": { "released": [], "problems": [], "release": { "repo": "acme/core", "pullRequest": "acme/core#20", "packages": [{ "name": "@acme/core", "version": "1.2.1" }] } },
+      "outputs": { "event": "trustMissing", "publish": { "pullRequest": "acme/core#20", "job": "failure", "packages": [{ "name": "@acme/core", "version": "1.2.1", "served": false }], "trustCommands": ["npm trust github @acme/core --repo acme/core --file ci.yml"], "detail": "404" } },
+      "expect": "trustMissing"
+    },
+    {
+      "name": "another failure",
+      "vars": { "released": [], "problems": [], "release": { "repo": "acme/core", "pullRequest": "acme/core#20", "packages": [{ "name": "@acme/core", "version": "1.2.1" }] } },
+      "outputs": { "event": "notServed", "publish": { "pullRequest": "acme/core#20", "job": "failure", "packages": [{ "name": "@acme/core", "version": "1.2.1", "served": false }], "trustCommands": [], "detail": "npm is down" } },
+      "expect": "notServed"
+    }
+  ],
+  "PostWaiting": [
+    {
+      "name": "posted",
+      "vars": { "waiting": [], "unpublished": [], "release": { "repo": "acme/app", "pullRequest": "acme/app#20" }, "hold": { "packages": ["@acme/app"], "text": "Waiting on human: first publish of @acme/app" } },
+      "outputs": { "posted": { "pullRequest": "acme/app#20", "commentUrl": "url" } },
+      "expect": "posted"
+    }
+  ],
+  "RecordHold": [
+    {
+      "name": "the comment could not be posted",
+      "vars": { "waiting": [], "unpublished": [], "release": { "repo": "acme/app", "pullRequest": "acme/app#20" }, "hold": { "packages": ["@acme/app"], "text": "Waiting on human: first publish of @acme/app" } },
+      "expect": "recorded"
+    }
+  ],
+  "CloseRoot": [
+    {
+      "name": "something waits on an ordinary ticket",
+      "vars": { "checkpoint": { "progressUrl": "u", "left": "x" }, "wayfinder": false, "waiting": [{ "ref": "acme/core#6" }] },
+      "outputs": { "closing": { "notePath": "docs/handoffs/a.md", "commit": "f", "linkUrl": "u", "mark": "label" } },
+      "expect": "handedOff"
+    },
+    {
+      "name": "a Wayfinder ticket takes no triage label",
+      "vars": { "checkpoint": { "progressUrl": "u", "left": "" }, "wayfinder": true, "waiting": [{ "ref": "acme/core#6" }] },
+      "outputs": { "closing": { "notePath": "", "commit": "", "linkUrl": "", "mark": "label" } },
+      "expect": "revise"
+    },
+    {
+      "name": "nothing waits, no note",
+      "vars": { "checkpoint": { "progressUrl": "u", "left": "" }, "wayfinder": false, "waiting": [] },
+      "outputs": { "closing": { "notePath": "", "commit": "", "linkUrl": "", "mark": "none" } },
+      "expect": "handedOff"
+    }
+  ],
+  "Begin": [{ "name": "start", "expect": "begun" }],
+  "Pick": [
+    { "name": "issues left", "vars": { "position": 1, "merged": [] }, "expect": "next" },
+    { "name": "all worked, one merged", "vars": { "position": 2, "merged": [{ "ref": "acme/core#4" }] }, "expect": "release" }
+  ],
+  "Fix": [
+    {
+      "name": "green on the lane's branch",
+      "vars": { "item": { "ref": "acme/core#4" }, "currentBranch": "claude/followup", "problems": [] },
+      "outputs": { "event": "handedBack", "handback": { "ref": "acme/core#4", "pullRequest": "acme/core#11", "branch": "claude/followup", "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ci": "green" }, "testsFirst": ["t"], "found": [] },
+      "expect": "handedBack"
+    },
+    {
+      "name": "CI not green yet",
+      "vars": { "item": { "ref": "acme/core#4" }, "currentBranch": "claude/followup", "problems": [] },
+      "outputs": { "event": "handedBack", "handback": { "ref": "acme/core#4", "pullRequest": "acme/core#11", "branch": "claude/followup", "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ci": "pending" }, "testsFirst": ["t"], "found": [] },
+      "expect": "revise"
+    }
+  ],
+  "OpenVersion": [
+    {
+      "name": "the version pull request is green",
+      "vars": { "item": { "ref": "acme/core version packages" } },
+      "outputs": { "event": "handedBack", "handback": { "ref": "acme/core version packages", "pullRequest": "acme/core#20", "branch": "changeset-release/main", "headSha": "cccccccccccccccccccccccccccccccccccccccc", "ci": "green" }, "versionInfo": { "packages": [{ "name": "@acme/core", "version": "1.2.1" }], "newPackages": [], "needs": [] } },
+      "expect": "handedBack"
+    }
+  ],
+  "Review": [
+    {
+      "name": "a first pass",
+      "vars": { "item": { "ref": "acme/core#4" }, "handback": { "headSha": "a" }, "passes": 0, "problems": [] },
+      "outputs": { "review": { "ref": "acme/core#4", "headSha": "a", "pass": 1, "risk": "credentials", "evidence": "production", "findings": [] }, "found": [] },
+      "expect": "reviewed"
+    }
+  ],
+  "Judge": [
+    {
+      "name": "nothing found",
+      "vars": { "handback": { "headSha": "a" }, "passes": 1, "records": [], "review": { "headSha": "a", "evidence": "production", "findings": [] } },
+      "files": { "record.md": "<!-- gate: a -->" },
+      "outputs": { "event": "passed", "verdict": { "headSha": "a", "pass": 1, "findings": [], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "passed"
+    },
+    {
+      "name": "the evidence bypasses the production path: no merge",
+      "vars": { "handback": { "headSha": "a" }, "passes": 1, "records": [], "review": { "headSha": "a", "evidence": "bypassed", "findings": [] } },
+      "files": { "record.md": "<!-- gate: a -->" },
+      "outputs": { "event": "passed", "verdict": { "headSha": "a", "pass": 1, "findings": [], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "revise"
+    },
+    {
+      "name": "the reviewer reproduces it",
+      "vars": { "handback": { "headSha": "a" }, "passes": 1, "records": [], "review": { "headSha": "a", "evidence": "bypassed", "findings": [] } },
+      "files": { "record.md": "<!-- gate: a -->" },
+      "outputs": { "event": "reproduce", "verdict": { "headSha": "a", "pass": 1, "findings": [], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "reproduce"
+    },
+    {
+      "name": "a high finding fixed, then merged",
+      "vars": { "handback": { "headSha": "a" }, "passes": 1, "records": [], "review": { "headSha": "a", "evidence": "production", "findings": [{ "id": "F1" }] } },
+      "files": { "record.md": "| F1 |\n<!-- gate: a -->" },
+      "outputs": { "event": "mergeAfterFix", "verdict": { "headSha": "a", "pass": 1, "findings": [{ "id": "F1", "severity": "high", "class": "none", "reason": "r", "grantsAuthority": false, "failsOpen": true, "fix": "x", "recordRow": "| F1 |" }], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "mergeAfterFix"
+    },
+    {
+      "name": "a finding that fails open left below the gate",
+      "vars": { "handback": { "headSha": "a" }, "passes": 1, "records": [], "review": { "headSha": "a", "evidence": "production", "findings": [{ "id": "F1" }] } },
+      "files": { "record.md": "| F1 |\n<!-- gate: a -->" },
+      "outputs": { "event": "passed", "verdict": { "headSha": "a", "pass": 1, "findings": [{ "id": "F1", "severity": "low", "class": "none", "reason": "r", "grantsAuthority": false, "failsOpen": true, "fix": "", "recordRow": "| F1 |" }], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "revise"
+    },
+    {
+      "name": "new authority not judged class d",
+      "vars": { "handback": { "headSha": "a" }, "passes": 1, "records": [], "review": { "headSha": "a", "evidence": "production", "findings": [{ "id": "F1" }] } },
+      "files": { "record.md": "| F1 |\n<!-- gate: a -->" },
+      "outputs": { "event": "reverify", "verdict": { "headSha": "a", "pass": 1, "findings": [{ "id": "F1", "severity": "critical", "class": "b", "reason": "r", "grantsAuthority": true, "failsOpen": true, "fix": "x", "recordRow": "| F1 |" }], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "revise"
+    },
+    {
+      "name": "a critical finding on the second pass",
+      "vars": { "handback": { "headSha": "a" }, "passes": 2, "records": [], "review": { "headSha": "a", "evidence": "production", "findings": [{ "id": "F1" }] } },
+      "files": { "record.md": "| F1 |\n<!-- gate: a -->" },
+      "outputs": { "event": "reverify", "verdict": { "headSha": "a", "pass": 2, "findings": [{ "id": "F1", "severity": "critical", "class": "d", "reason": "r", "grantsAuthority": true, "failsOpen": true, "fix": "x", "recordRow": "| F1 |" }], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "reverify"
+    },
+    {
+      "name": "a critical finding still open after the third pass",
+      "vars": { "handback": { "headSha": "a" }, "passes": 3, "records": [], "review": { "headSha": "a", "evidence": "production", "findings": [{ "id": "F1" }] } },
+      "files": { "record.md": "| F1 |\n<!-- gate: a -->" },
+      "outputs": { "event": "reverify", "verdict": { "headSha": "a", "pass": 3, "findings": [{ "id": "F1", "severity": "critical", "class": "d", "reason": "r", "grantsAuthority": true, "failsOpen": true, "fix": "x", "recordRow": "| F1 |" }], "gateLine": "<!-- gate: a -->", "humanReason": "" } },
+      "expect": "needsHuman"
+    }
+  ],
+  "Repair": [
+    {
+      "name": "every fix committed",
+      "vars": { "item": { "ref": "acme/core#4" }, "handback": { "ref": "acme/core#4", "pullRequest": "acme/core#11", "branch": "b", "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ci": "green" }, "review": { "headSha": "a" }, "fixed": [], "problems": [], "verdict": { "findings": [{ "id": "F1", "severity": "high", "reason": "r", "fix": "x" }] } },
+      "outputs": { "event": "repaired", "repairs": [{ "id": "F1", "commit": "b" }], "found": [] },
+      "expect": "repaired"
+    }
+  ],
+  "Merge": [
+    {
+      "name": "merged at the gated head",
+      "vars": { "item": { "ref": "acme/core#4" }, "handback": { "pullRequest": "acme/core#11", "headSha": "a" }, "merged": [] },
+      "outputs": { "event": "merged", "merge": { "ref": "acme/core#4", "recordUrl": "u", "headSha": "a", "commit": "d", "issueClosed": true } },
+      "expect": "merged"
+    },
+    {
+      "name": "merged at another head",
+      "vars": { "item": { "ref": "acme/core#4" }, "handback": { "pullRequest": "acme/core#11", "headSha": "a" }, "merged": [] },
+      "outputs": { "event": "merged", "merge": { "ref": "acme/core#4", "recordUrl": "u", "headSha": "z", "commit": "d", "issueClosed": true } },
+      "expect": "revise"
+    }
+  ],
+  "Park": [
+    {
+      "name": "left open",
+      "vars": { "item": { "ref": "acme/core#6" }, "waiting": [], "currentBranch": "claude/followup" },
+      "outputs": { "parked": { "ref": "acme/core#6", "open": true, "pullRequest": "acme/core#12", "steps": "s", "commentUrl": "u" } },
+      "expect": "parked"
+    }
+  ],
+  "Blocked": [
+    { "name": "the version pull request waits", "vars": { "item": { "ref": "acme/core version packages", "kind": "version" }, "waiting": [], "position": 2, "currentBranch": "b" }, "expect": "versionLeft" },
+    { "name": "an open pull request, issues left", "vars": { "item": { "ref": "acme/core#4", "kind": "bug" }, "waiting": [{ "ref": "acme/core#4", "open": true, "branch": "b" }], "position": 1, "currentBranch": "b" }, "expect": "branchNeeded" },
+    { "name": "its comment was never posted: taken as open", "vars": { "item": { "ref": "acme/core#4", "kind": "bug" }, "waiting": [], "position": 1, "currentBranch": "b" }, "expect": "branchNeeded" },
+    { "name": "no pull request open", "vars": { "item": { "ref": "acme/core#4", "kind": "bug" }, "waiting": [{ "ref": "acme/core#4", "open": false, "branch": "b" }], "position": 1, "currentBranch": "b" }, "expect": "goOn" }
+  ],
+  "AskBranch": [
+    { "name": "no branch given (owner: the rest waits, the merged work is released)", "vars": { "item": { "ref": "acme/core#4", "position": 1 }, "waiting": [], "currentBranch": "b" }, "forms": { "branchName": { "status": "declined" } }, "expect": "withheld" },
+    { "name": "the blocked branch again", "vars": { "item": { "ref": "acme/core#4", "position": 1 }, "waiting": [{ "ref": "acme/core#4", "open": true, "branch": "b" }], "currentBranch": "b" }, "forms": { "branchName": { "status": "answered", "value": { "branch": "b" } } }, "expect": "reask" },
+    { "name": "another branch", "vars": { "item": { "ref": "acme/core#4", "position": 1 }, "waiting": [{ "ref": "acme/core#4", "open": true, "branch": "b" }], "currentBranch": "b" }, "forms": { "branchName": { "status": "answered", "value": { "branch": "b2" } } }, "expect": "named" }
+  ]
+}

@@ -1,0 +1,826 @@
+{
+  "key": "Followup",
+  "description": "Drive a set of follow-up issues, spread over several repositories, through the standard procedure at once: claim, fix, gate, merge, release, hand off.",
+  "outcome": "Every collected issue is merged and closed, or waiting on a human with the exact steps to take, or set aside with its reason; every version pull request that passed the gate is released and served by npm, or waits on a human; report.md tells the human, led by what waits on them.",
+  "roles": ["human", "session", "lane", "reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "workspace", "description": "The session's own checkout, holding docs/." },
+      { "name": "skillFolder", "description": "The folder holding LANE-BRIEF.md and REVIEWER-BRIEF.md." }
+    ]
+  },
+  "cells": {
+    "files": [
+      { "path": "lane-brief.md", "description": "The lane brief of this run." },
+      { "path": "progress.md", "description": "The Progress comment." }
+    ],
+    "variables": [
+      { "name": "checkpoint", "description": "The posted Progress comment, and what the issues cannot hold." },
+      { "name": "closing", "description": "The note's commit, its link, how the ticket is marked." },
+      { "name": "lanes", "description": "One lane per repository, lower layers first, each with its ordered issues." },
+      { "name": "setAside", "description": "The issues set aside, each with its reason." },
+      { "name": "rootTicket", "description": "The root ticket, empty when the human named a list." },
+      { "name": "wayfinder", "description": "Whether the root ticket is a Wayfinder ticket." },
+      { "name": "repos", "description": "Per repository: checkout, deferred bugs, release mechanics." },
+      { "name": "notes", "description": "Per issue, the risk to watch." },
+      { "name": "releases", "description": "The version pull requests that passed the gate, lower layers first." },
+      { "name": "merged", "description": "The merged issues, each with its pull request." },
+      { "name": "waiting", "description": "What waits on a human, with the steps to take." },
+      { "name": "problems", "description": "Problems outside an issue's scope, to file." },
+      { "name": "fixed", "description": "Gate findings fixed before merging." },
+      { "name": "released", "description": "The releases npm serves." },
+      { "name": "filed", "description": "The issues filed along the way." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Collect"],
+    ["Collect", "collected", "Prepare"],
+    ["Collect", "nothingToDo", ""],
+    ["Collect", "unreadable", ""],
+    ["Collect", "revise", "Collect"],
+    ["Collect", "checkFailed", ""],
+    ["Collect", "failed", ""],
+    ["Prepare", "prepared", "Brief"],
+    ["Prepare", "unreadable", ""],
+    ["Prepare", "revise", "Prepare"],
+    ["Prepare", "checkFailed", ""],
+    ["Prepare", "failed", ""],
+    ["Brief", "briefed", "Claim"],
+    ["Brief", "revise", "Brief"],
+    ["Brief", "checkFailed", ""],
+    ["Brief", "failed", ""],
+    ["Claim", "claimed", "Lanes"],
+    ["Claim", "nothingToDo", ""],
+    ["Claim", "revise", "Claim"],
+    ["Claim", "checkFailed", ""],
+    ["Claim", "failed", ""],
+    ["Lanes", "joined", "Gather"],
+    ["Lanes", "childFailed", "Gather"],
+    ["Gather", "gathered", "Release"],
+    ["Release", "problemsLeft", "FileProblems"],
+    ["Release", "allReleased", "ComposeProgress"],
+    ["FileProblems", "filed", "ComposeProgress"],
+    ["FileProblems", "revise", "FileProblems"],
+    ["FileProblems", "checkFailed", "ComposeProgress"],
+    ["FileProblems", "failed", "ComposeProgress"],
+    ["ComposeProgress", "rooted", "Checkpoint"],
+    ["ComposeProgress", "rootless", "Report"],
+    ["Checkpoint", "noteNeeded", "ComposeNote"],
+    ["Checkpoint", "noNote", "CloseRoot"],
+    ["Checkpoint", "revise", "Checkpoint"],
+    ["Checkpoint", "checkFailed", "Report"],
+    ["Checkpoint", "failed", "Report"],
+    ["ComposeNote", "composed", "CloseRoot"],
+    ["CloseRoot", "handedOff", "Report"],
+    ["CloseRoot", "revise", "CloseRoot"],
+    ["CloseRoot", "checkFailed", "Report"],
+    ["CloseRoot", "failed", "Report"],
+    ["Report", "complete", ""],
+    ["Report", "waitingOnHuman", ""]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the follow-up issues the human names, check each, and group them into one ordered lane per repository.",
+      "outcome": "Every issue sits in exactly one lane or is set aside with its reason: open, without a live claim, not a duplicate; lanes go lower layers first, and in a lane bugs go before features, an issue another builds on before that one, then by number; collection.md lists them; or a document or ticket needed for it cannot be read.",
+      "roles": ["session"],
+      "inputs": { "variables": [{ "name": "request", "description": "What the human names." }] },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Grep", "Glob"] },
+      "outputs": {
+        "files": [{ "path": "collection.md", "description": "Every issue checked: its lane and place, or why it is set aside." }],
+        "variables": [
+          { "name": "event", "description": "collected; nothingToDo when every issue is set aside; unreadable when a required document or the named ticket cannot be read." },
+          { "name": "rootTicket", "description": "owner/repo#n of the root ticket, empty when the human named a list.", "schema": { "type": "string" } },
+          { "name": "wayfinder", "description": "Whether the root ticket is a Wayfinder ticket.", "schema": { "type": "boolean" } },
+          {
+            "name": "lanes",
+            "description": "One lane per repository, lower layers first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "description": "A short slug of the repository, unique." },
+                  "repo": { "type": "string", "description": "owner/name." },
+                  "layer": { "type": "integer", "description": "Its layer in docs/projects.md, 1 the lowest." },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": { "type": "string", "description": "owner/repo#n." },
+                        "title": { "type": "string" },
+                        "kind": { "type": "string", "enum": ["bug", "feature"] },
+                        "buildsOn": { "type": "array", "items": { "type": "string" }, "description": "The refs it builds on." },
+                        "position": { "type": "integer", "description": "Its place in the lane, from 1." }
+                      },
+                      "required": ["ref", "title", "kind", "buildsOn", "position"]
+                    }
+                  }
+                },
+                "required": ["id", "repo", "layer", "issues"]
+              }
+            }
+          },
+          { "name": "setAside", "description": "The issues set aside, each with its reason.", "schema": { "type": "array", "items": { "type": "object", "properties": { "ref": { "type": "string" }, "reason": { "type": "string" } }, "required": ["ref", "reason"] } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "collected",
+          "description": "The session's lanes hold every issue to resolve.",
+          "when": "outputs.event == \"collected\" && size(outputs.lanes) > 0 && outputs.lanes.all(l, size(l.issues) > 0 && l.id == slug(l.id) && outputs.lanes.filter(m, m.id == l.id || m.repo == l.repo).size() == 1) && outputs.lanes.all(l, l.issues.all(i, l.issues.filter(j, j.ref == i.ref || j.position == i.position).size() == 1 && !outputs.setAside.exists(s, s.ref == i.ref))) && outputs.setAside.all(s, trim(s.reason) != \"\") && outputs.lanes.map(l, l.layer) == outputs.lanes.sortBy(\"layer\").map(l, l.layer) && outputs.lanes.all(l, l.issues.map(i, i.ref) == l.issues.sortBy(\"position\").map(i, i.ref) && l.issues.all(i, l.issues.all(j, !(j.ref in i.buildsOn) || j.position < i.position)) && l.issues.all(i, i.kind != \"bug\" || l.issues.all(j, j.kind == \"bug\" || j.position > i.position || l.issues.exists(b, b.kind == \"bug\" && j.ref in b.buildsOn))))",
+          "message": "lanes needs: one lane per repository with a unique lower-case slug id, sorted by layer; every issue in exactly one lane, never also in setAside, its positions unique and the list in their order; in a lane, bugs before features (except a feature a bug builds on), and an issue another builds on before that one. Every setAside entry has a reason."
+        },
+        {
+          "event": "nothingToDo",
+          "description": "The session found no issue left to work.",
+          "when": "outputs.event == \"nothingToDo\" && size(outputs.lanes) == 0 && outputs.setAside.all(s, trim(s.reason) != \"\")",
+          "message": "nothingToDo needs lanes empty and a reason for every setAside entry."
+        },
+        { "event": "unreadable", "description": "The session could not read a ticket needed for the work.", "when": "outputs.event == \"unreadable\"" }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Prepare",
+      "description": "Prepare every lane's repository: attach it with push access, clone it, register it, list its deferred bugs and note how it releases.",
+      "outcome": "repos names, per lane, the checkout, the deferred bugs, and the release mechanics from the repository's own files: version pull request, publish job, first publish; or a repository cannot be attached.",
+      "roles": ["session"],
+      "inputs": {
+        "variables": [
+          { "name": "lanes", "description": "The lanes: their repositories." },
+          { "name": "checkouts", "description": "The folder to clone into." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Grep", "Glob"] },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "prepared, or unreadable when a repository cannot be attached with push access." },
+          {
+            "name": "repos",
+            "description": "One entry per lane.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": { "type": "string" },
+                  "checkout": { "type": "string", "description": "The absolute path of its clone." },
+                  "deferredBugs": { "type": "array", "items": { "type": "string" } },
+                  "versionPullRequest": { "type": "string", "description": "How its version pull request comes to be." },
+                  "publishJob": { "type": "string", "description": "The job that publishes, and when it runs." },
+                  "firstPublish": { "type": "string", "description": "The repository's own steps for a package's first publish." }
+                },
+                "required": ["repo", "checkout", "deferredBugs", "versionPullRequest", "publishJob", "firstPublish"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "prepared",
+          "description": "The session's checkouts cover every lane.",
+          "when": "outputs.event == \"prepared\" && vars.lanes.all(l, outputs.repos.exists(r, r.repo == l.repo && r.checkout.startsWith(\"/\") && r.versionPullRequest != \"\" && r.publishJob != \"\" && r.firstPublish != \"\"))",
+          "message": "repos needs one entry per lane repository: checkout an absolute path; versionPullRequest, publishJob and firstPublish filled from its PUBLISHING.md or ci.yml."
+        },
+        { "event": "unreadable", "description": "The session could not attach a repository.", "when": "outputs.event == \"unreadable\"" }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Brief",
+      "description": "Write the lane brief of this run from LANE-BRIEF.md, with the per-issue notes the lanes need.",
+      "outcome": "lane-brief.md is the brief every lane follows; notes gives each issue the risk to watch, naming a first publish where one is needed.",
+      "roles": ["session"],
+      "inputs": {
+        "variables": [
+          { "name": "lanes", "description": "The lanes and their issues." },
+          { "name": "repos", "description": "The repositories' checkouts and release mechanics." },
+          { "name": "branch", "description": "The session branch." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "outputs": {
+        "files": [{ "path": "lane-brief.md", "description": "The lane brief." }],
+        "variables": [
+          { "name": "notes", "description": "One entry per issue.", "schema": { "type": "array", "items": { "type": "object", "properties": { "ref": { "type": "string" }, "risk": { "type": "string" }, "note": { "type": "string" } }, "required": ["ref", "risk", "note"] } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "briefed",
+          "description": "The session's lane brief is written, with a note per issue.",
+          "when": "files[\"lane-brief.md\"].contains(params.branch) && vars.lanes.all(l, l.issues.all(i, outputs.notes.exists(n, n.ref == i.ref && trim(n.risk) != \"\")))",
+          "message": "lane-brief.md must name the session branch; notes needs one entry per issue, with its risk."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Claim",
+      "description": "Claim every issue of every lane for this session, as docs/agents/issue-tracker.md defines claims.",
+      "outcome": "claims says for each issue whether the session holds its claim; an issue somebody else claimed first is set aside, and lanes keeps only the claimed ones.",
+      "roles": ["session"],
+      "inputs": {
+        "variables": [
+          { "name": "lanes", "description": "The issues to claim." },
+          { "name": "setAside", "description": "The issues set aside so far." },
+          { "name": "branch", "description": "The session branch, which a claim names." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read"], "tier": "small", "effort": "low" },
+      "outputs": {
+        "variables": [
+          {
+            "name": "claims",
+            "description": "One entry per issue.",
+            "schema": { "type": "array", "items": { "type": "object", "properties": { "ref": { "type": "string" }, "held": { "type": "boolean", "description": "Whether this session holds the claim." }, "detail": { "type": "string", "description": "The claim's comment URL, or who holds it." } }, "required": ["ref", "held", "detail"] } }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "nothingToDo",
+          "description": "The check found every issue claimed by someone else.",
+          "when": "size(outputs.claims) > 0 && vars.lanes.all(l, l.issues.all(i, outputs.claims.exists(c, c.ref == i.ref && !c.held)))"
+        },
+        {
+          "event": "claimed",
+          "description": "The check found a claim recorded for every issue.",
+          "when": "vars.lanes.all(l, l.issues.all(i, outputs.claims.exists(c, c.ref == i.ref && c.detail != \"\")))",
+          "message": "Do not claim again: read the issues, and correct the record only. claims needs one entry per issue of every lane: ref, held, and detail (the claim's comment, or who holds it).",
+          "set": {
+            "lanes": "vars.lanes.map(l, {\"id\": l.id, \"repo\": l.repo, \"layer\": l.layer, \"issues\": l.issues.filter(i, outputs.claims.exists(c, c.ref == i.ref && c.held))}).filter(l, size(l.issues) > 0)",
+            "setAside": "vars.setAside + outputs.claims.filter(c, !c.held).map(c, {\"ref\": c.ref, \"reason\": \"Claimed by someone else: \" + c.detail})"
+          }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Lanes",
+      "description": "Run one lane per repository, all at once, each working its own issues in sequence.",
+      "outcome": "Every lane published its result in the run's shared data, lanes/<id>.json; no issue is in two lanes.",
+      "inputs": {
+        "files": [{ "path": "lane-brief.md", "description": "The lane brief." }],
+        "variables": [
+          { "name": "lanes", "description": "The lanes." },
+          { "name": "repos", "description": "Their checkouts and release mechanics." },
+          { "name": "notes", "description": "The risk per issue." }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "started", "description": "The keys of the lanes started." }] },
+      "spawns": ["Lane"],
+      "spawn": {
+        "forEach": "vars.lanes",
+        "key": "\"lane-\" + item.id",
+        "process": "Lane",
+        "parameters": {
+          "id": "item.id",
+          "repo": "item.repo",
+          "checkout": "vars.repos.filter(r, r.repo == item.repo)[0].checkout",
+          "issues": "item.issues",
+          "notes": "vars.notes.filter(n, item.issues.exists(i, i.ref == n.ref))",
+          "deferredBugs": "vars.repos.filter(r, r.repo == item.repo)[0].deferredBugs",
+          "releaseMechanics": "vars.repos.filter(r, r.repo == item.repo).map(r, \"Version pull request: \" + r.versionPullRequest + \"\\nPublish job: \" + r.publishJob + \"\\nFirst publish: \" + r.firstPublish)[0]",
+          "brief": "files[\"lane-brief.md\"]",
+          "branch": "params.branch",
+          "workspace": "params.workspace",
+          "skillFolder": "params.skillFolder",
+          "maxPasses": "params.maxPasses"
+        },
+        "into": "started"
+      },
+      "events": [
+        { "event": "joined", "description": "The join found every lane ended.", "when": "children.all(c, c.status == \"done\")" }
+      ]
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the lanes' results, in the lanes' order.",
+      "outcome": "merged, waiting, problems and fixed hold every lane's entries, a lane without a result standing in waiting; releases lists the version pull requests that passed the gate, lower layers first.",
+      "inputs": {
+        "variables": [{ "name": "lanes", "description": "The lanes, lower layers first." }]
+      },
+      "outputs": {
+        "files": [{ "path": "lanes.json", "description": "The lanes' results, a JSON list." }],
+        "variables": [
+          { "name": "merged", "description": "The merged issues." },
+          { "name": "waiting", "description": "What waits on a human." },
+          { "name": "problems", "description": "Problems to file." },
+          { "name": "fixed", "description": "Gate findings fixed." },
+          { "name": "releases", "description": "The version pull requests that passed the gate." },
+          { "name": "released", "description": "None released yet." },
+          { "name": "filed", "description": "None filed yet." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lanes.json\"",
+          "content": "\"[\" + join(vars.lanes.map(l, (\"lanes/\" + l.id + \".json\") in shared ? shared[\"lanes/\" + l.id + \".json\"] : join([{\"id\": l.id, \"repo\": l.repo, \"merged\": \"\", \"waiting\": join(l.issues.map(i, {\"repo\": l.repo, \"ref\": i.ref, \"open\": true, \"pullRequest\": \"\", \"branch\": \"\", \"steps\": \"The lane stopped without a result: look at the issue and its pull request, then start it again.\"}), \",\"), \"problems\": \"\", \"fixed\": \"\", \"versions\": []}], \"\")), \",\") + \"]\""
+        }
+      ],
+      "events": [
+        {
+          "event": "gathered",
+          "description": "The handler wrote every lane's result to lanes.json.",
+          "when": "files[\"lanes.json\"] != \"\"",
+          "set": {
+            "merged": "parse(\"[\" + join(parse(files[\"lanes.json\"]).map(r, r.merged).filter(t, t != \"\"), \",\") + \"]\")",
+            "waiting": "parse(\"[\" + join(parse(files[\"lanes.json\"]).map(r, r.waiting).filter(t, t != \"\"), \",\") + \"]\")",
+            "problems": "parse(\"[\" + join(parse(files[\"lanes.json\"]).map(r, r.problems).filter(t, t != \"\"), \",\") + \"]\")",
+            "fixed": "parse(\"[\" + join(parse(files[\"lanes.json\"]).map(r, r.fixed).filter(t, t != \"\"), \",\") + \"]\")",
+            "releases": "parse(files[\"lanes.json\"]).filter(r, size(r.versions) > 0).map(r, r.versions[0])",
+            "released": "[]",
+            "filed": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Release",
+      "description": "Release the repositories one after another, lower layers first, from their gated version pull requests.",
+      "outcome": "Every version pull request in releases is merged with its versions served by npm (released), or stands in waiting with the steps the human must take.",
+      "outputs": {
+        "variables": [
+          { "name": "released", "required": false, "description": "The releases npm serves." },
+          { "name": "waiting", "required": false, "description": "What waits on a human." },
+          { "name": "problems", "required": false, "description": "Problems to file." }
+        ]
+      },
+      "cells": {
+        "variables": [
+          { "name": "position", "description": "How many releases were started." },
+          { "name": "unpublished", "description": "Packages whose release waits on a human." },
+          { "name": "versionMerge", "description": "The merge of the version pull request at hand." },
+          { "name": "release", "description": "The version pull request at hand." },
+          { "name": "hold", "description": "Why the release at hand would wait: packages, and the comment's text." }
+        ]
+      },
+      "transitions": [
+        ["", "*", "StartRelease"],
+        ["StartRelease", "started", "PickRelease"],
+        ["PickRelease", "dependencyHeld", "PostWaiting"],
+        ["PickRelease", "firstPublish", "PostWaiting"],
+        ["PickRelease", "publish", "MergeVersion"],
+        ["PickRelease", "problemsLeft", ""],
+        ["PickRelease", "allReleased", ""],
+        ["MergeVersion", "versionMerged", "ConfirmPublish"],
+        ["MergeVersion", "needsHuman", "PostWaiting"],
+        ["MergeVersion", "revise", "MergeVersion"],
+        ["MergeVersion", "checkFailed", "PostWaiting"],
+        ["MergeVersion", "failed", "PostWaiting"],
+        ["ConfirmPublish", "served", "PickRelease"],
+        ["ConfirmPublish", "trustMissing", "PostWaiting"],
+        ["ConfirmPublish", "notServed", "PostWaiting"],
+        ["ConfirmPublish", "revise", "ConfirmPublish"],
+        ["ConfirmPublish", "checkFailed", "PostWaiting"],
+        ["ConfirmPublish", "failed", "PostWaiting"],
+        ["PostWaiting", "posted", "PickRelease"],
+        ["PostWaiting", "revise", "PostWaiting"],
+        ["PostWaiting", "checkFailed", "RecordHold"],
+        ["PostWaiting", "failed", "RecordHold"],
+        ["RecordHold", "recorded", "PickRelease"]
+      ],
+      "states": [
+        {
+          "key": "StartRelease",
+          "description": "Start the release round: no repository released, no package held.",
+          "outcome": "position is 0 and unpublished is empty.",
+          "outputs": {
+            "variables": [
+              { "name": "position", "description": "How many releases were started." },
+              { "name": "unpublished", "description": "Packages whose release waits." }
+            ]
+          },
+          "events": [{ "event": "started", "description": "The release round is started.", "when": "true", "set": { "position": "0", "unpublished": "[]" } }]
+        },
+        {
+          "key": "PickRelease",
+          "description": "Take the next version pull request in layer order and decide whether it can be published now.",
+          "outcome": "release names the next one, chosen by position against the number of releases; hold gives the comment for one that must wait: it needs a package in unpublished, or newPackages is not empty.",
+          "inputs": {
+            "variables": [
+              { "name": "releases", "description": "The gated version pull requests." },
+              { "name": "position", "description": "How many were started." },
+              { "name": "unpublished", "description": "Packages whose release waits." },
+              { "name": "repos", "description": "The repositories' own first-publish steps." },
+              { "name": "problems", "description": "Problems to file." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "release", "required": false, "description": "The version pull request at hand." },
+              { "name": "position", "required": false, "description": "How many were started." },
+              { "name": "hold", "required": false, "description": "Why it would wait." }
+            ]
+          },
+          "events": [
+            {
+              "event": "dependencyHeld",
+              "description": "The order read a release needing a package not published yet.",
+              "when": "int(vars.position) < size(vars.releases) && vars.releases[int(vars.position)].needs.exists(n, n in vars.unpublished)",
+              "set": {
+                "release": "vars.releases[int(vars.position)]",
+                "position": "int(vars.position) + 1",
+                "hold": "{\"packages\": vars.releases[int(vars.position)].packages.map(p, p.name), \"text\": \"Waiting on human: this release needs \" + join(vars.releases[int(vars.position)].needs.filter(n, n in vars.unpublished), \", \") + \", whose own release waits on a human. Merge this version pull request once npm serves it.\"}"
+              }
+            },
+            {
+              "event": "firstPublish",
+              "description": "The order read a release holding a brand-new package.",
+              "when": "int(vars.position) < size(vars.releases) && size(vars.releases[int(vars.position)].newPackages) > 0",
+              "set": {
+                "release": "vars.releases[int(vars.position)]",
+                "position": "int(vars.position) + 1",
+                "hold": "{\"packages\": vars.releases[int(vars.position)].packages.map(p, p.name), \"text\": join(vars.releases[int(vars.position)].newPackages.map(n, \"Waiting on human: first publish of \" + n), \"\\n\") + \"\\n\\n\" + join(vars.repos.filter(r, r.repo == vars.releases[int(vars.position)].repo).map(r, r.firstPublish), \"\\n\") + \"\\n\\nPublish the first version, add its npm trusted publisher, then merge this version pull request: merged before, its publish would answer 404.\"}"
+              }
+            },
+            {
+              "event": "publish",
+              "description": "The order read a release of packages npm already serves.",
+              "when": "int(vars.position) < size(vars.releases)",
+              "set": {
+                "release": "vars.releases[int(vars.position)]",
+                "position": "int(vars.position) + 1",
+                "hold": "{\"packages\": vars.releases[int(vars.position)].packages.map(p, p.name), \"text\": \"Waiting on human: the release stopped. Check whether this version pull request is merged, then its publish job, then what npm serves (npm view).\"}"
+              }
+            },
+            { "event": "problemsLeft", "description": "The order read no release left, with problems to file.", "when": "size(vars.problems) > 0" },
+            { "event": "allReleased", "description": "The order read no release left.", "when": "true" }
+          ]
+        },
+        {
+          "key": "MergeVersion",
+          "description": "Merge the version pull request yourself, at the head the gate saw, with its gate record posted.",
+          "outcome": "versionMerge names the record's comment, the head and the merge commit; or the merge is found to need a human, with the reason.",
+          "roles": ["session"],
+          "inputs": {
+            "variables": [
+              { "name": "release", "description": "The version pull request, its head and its gate record." },
+              { "name": "hold", "description": "The packages it releases." }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Bash", "Write"] },
+          "outputs": {
+            "variables": [
+              { "name": "event", "description": "versionMerged, or needsHuman when it cannot be merged." },
+              {
+                "name": "versionMerge",
+                "required": false,
+                "description": "The merge.",
+                "schema": { "type": "object", "properties": { "pullRequest": { "type": "string" }, "recordUrl": { "type": "string" }, "headSha": { "type": "string" }, "commit": { "type": "string" } }, "required": ["pullRequest", "recordUrl", "headSha", "commit"] }
+              },
+              { "name": "humanReason", "required": false, "description": "Why it cannot be merged; empty otherwise.", "schema": { "type": "string" } }
+            ]
+          },
+          "events": [
+            {
+              "event": "versionMerged",
+              "description": "The session's merge of the version pull request is done.",
+              "when": "outputs.event == \"versionMerged\" && outputs.versionMerge.pullRequest == vars.release.pullRequest && outputs.versionMerge.headSha == vars.release.headSha && outputs.versionMerge.recordUrl != \"\" && outputs.versionMerge.commit != \"\"",
+              "message": "Do not merge again: read the pull request, and correct the record only. versionMerge needs: pullRequest and headSha exactly as in release; recordUrl; commit the merge commit."
+            },
+            {
+              "event": "needsHuman",
+              "description": "The session found that the version pull request needs a human.",
+              "when": "outputs.event == \"needsHuman\" && has(outputs.humanReason) && trim(outputs.humanReason) != \"\"",
+              "message": "humanReason must say why it cannot be merged.",
+              "reason": "outputs.humanReason",
+              "set": { "hold": "{\"packages\": vars.hold.packages, \"text\": \"Waiting on human: \" + outputs.humanReason}" }
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "ConfirmPublish",
+          "description": "Wait for the publish job on the merge commit, then confirm with npm view that npm serves the new versions.",
+          "outcome": "publish gives the job's result and, per package, whether npm view serves its new version; a 404 for a package that already exists comes with its npm trust commands.",
+          "roles": ["session"],
+          "inputs": {
+            "variables": [
+              { "name": "release", "description": "The packages and versions to confirm." },
+              { "name": "versionMerge", "description": "The merge commit." },
+              { "name": "hold", "description": "The packages of the release." },
+              { "name": "released", "description": "What was released so far." },
+              { "name": "problems", "description": "Problems already noted for filing." }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Bash", "Read"] },
+          "outputs": {
+            "variables": [
+              { "name": "event", "description": "served; trustMissing when the job got a 404 for a package that already exists; notServed when it failed otherwise." },
+              {
+                "name": "publish",
+                "required": false,
+                "description": "What the job and npm say.",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pullRequest": { "type": "string", "description": "The version pull request." },
+                    "job": { "type": "string", "enum": ["success", "failure"] },
+                    "packages": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "version": { "type": "string" }, "served": { "type": "boolean", "description": "npm view returned this version." } }, "required": ["name", "version", "served"] } },
+                    "trustCommands": { "type": "array", "items": { "type": "string" }, "description": "The npm trust github commands, one per package without a trusted publisher." },
+                    "detail": { "type": "string", "description": "What failed; empty otherwise." }
+                  },
+                  "required": ["pullRequest", "job", "packages", "trustCommands", "detail"]
+                }
+              },
+              {
+                "name": "found",
+                "required": false,
+                "description": "CI flakes met, to file.",
+                "schema": { "type": "array", "items": { "type": "object", "properties": { "repo": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "kind": { "type": "string", "enum": ["problem", "flake"] } }, "required": ["repo", "title", "body", "kind"] } }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "served",
+              "description": "The session's npm view shows every new version.",
+              "when": "outputs.event == \"served\" && outputs.publish.pullRequest == vars.release.pullRequest && vars.release.packages.all(p, outputs.publish.packages.exists(q, q.name == p.name && q.version == p.version && q.served))",
+              "message": "publish needs: pullRequest exactly release.pullRequest; one entry per package of release with its exact version, served true only when npm view returned that version.",
+              "set": {
+                "released": "vars.released + [{\"repo\": vars.release.repo, \"pullRequest\": vars.release.pullRequest, \"versions\": join(vars.release.packages.map(p, p.name + \"@\" + p.version), \", \")}]",
+                "problems": "vars.problems + (has(outputs.found) ? outputs.found.filter(f, !vars.problems.exists(p, p.title == f.title)) : [])"
+              }
+            },
+            {
+              "event": "trustMissing",
+              "description": "The session found npm without a trusted publisher for the repository.",
+              "when": "outputs.event == \"trustMissing\" && outputs.publish.pullRequest == vars.release.pullRequest && size(outputs.publish.trustCommands) > 0 && outputs.publish.trustCommands.all(t, t.startsWith(\"npm trust github \"))",
+              "message": "publish needs: pullRequest exactly release.pullRequest; trustCommands one \"npm trust github …\" command per package that got the 404.",
+              "set": {
+                "hold": "{\"packages\": outputs.publish.packages.filter(p, !p.served).map(p, p.name), \"text\": \"Waiting on human: npm has no trusted publisher for \" + vars.release.repo + \" (404 for a package that already exists). Run:\\n\\n\" + join(outputs.publish.trustCommands, \"\\n\") + \"\\n\\nthen re-run the failed publish job. No code change is needed.\"}",
+                "problems": "vars.problems + (has(outputs.found) ? outputs.found.filter(f, !vars.problems.exists(p, p.title == f.title)) : [])"
+              }
+            },
+            {
+              "event": "notServed",
+              "description": "The session found a new version npm does not serve.",
+              "when": "outputs.event == \"notServed\" && outputs.publish.pullRequest == vars.release.pullRequest && trim(outputs.publish.detail) != \"\"",
+              "message": "publish needs: pullRequest exactly release.pullRequest; detail what failed.",
+              "set": {
+                "hold": "{\"packages\": outputs.publish.packages.filter(p, !p.served).map(p, p.name), \"text\": \"Waiting on human: npm does not serve the new versions. \" + outputs.publish.detail}",
+                "problems": "vars.problems + (has(outputs.found) ? outputs.found.filter(f, !vars.problems.exists(p, p.title == f.title)) : [])"
+              }
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "PostWaiting",
+          "description": "Post the hold's text on the version pull request, word for word.",
+          "outcome": "posted names the comment that holds hold.text.",
+          "roles": ["session"],
+          "inputs": {
+            "variables": [
+              { "name": "release", "description": "The version pull request to comment on." },
+              { "name": "hold", "description": "The comment's text." },
+              { "name": "waiting", "description": "What waits already." },
+              { "name": "unpublished", "description": "Packages whose release waits already." }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Bash", "Write"], "tier": "small", "effort": "low" },
+          "outputs": {
+            "variables": [
+              { "name": "posted", "description": "The comment.", "schema": { "type": "object", "properties": { "pullRequest": { "type": "string" }, "commentUrl": { "type": "string" } }, "required": ["pullRequest", "commentUrl"] } }
+            ]
+          },
+          "events": [
+            {
+              "event": "posted",
+              "description": "The session's Waiting on human comment is on the version pull request.",
+              "when": "outputs.posted.pullRequest == vars.release.pullRequest && outputs.posted.commentUrl != \"\"",
+              "message": "Do not comment again: read the pull request's comments, and correct the record only. posted needs pullRequest exactly release.pullRequest, and commentUrl.",
+              "set": {
+                "waiting": "vars.waiting + [{\"repo\": vars.release.repo, \"ref\": vars.release.repo + \" version packages\", \"open\": true, \"pullRequest\": vars.release.pullRequest, \"branch\": \"\", \"steps\": vars.hold.text}]",
+                "unpublished": "vars.unpublished + vars.hold.packages"
+              }
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "RecordHold",
+          "description": "Record a release that waits although its comment could not be posted.",
+          "outcome": "waiting holds the release with its steps, saying the comment is missing; unpublished holds its packages.",
+          "inputs": {
+            "variables": [
+              { "name": "release", "description": "The version pull request." },
+              { "name": "hold", "description": "Why it waits." },
+              { "name": "waiting", "description": "What waits already." },
+              { "name": "unpublished", "description": "Packages whose release waits already." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "waiting", "required": false, "description": "What waits on a human." },
+              { "name": "unpublished", "required": false, "description": "Packages whose release waits." }
+            ]
+          },
+          "events": [
+            {
+              "event": "recorded",
+              "description": "The waiting release is in the record.",
+              "when": "true",
+              "set": {
+                "waiting": "vars.waiting + [{\"repo\": vars.release.repo, \"ref\": vars.release.repo + \" version packages\", \"open\": true, \"pullRequest\": vars.release.pullRequest, \"branch\": \"\", \"steps\": vars.hold.text + \" (This comment could not be posted on the pull request.)\"}]",
+                "unpublished": "vars.unpublished + vars.hold.packages"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "FileProblems",
+      "description": "File each problem found outside an issue's scope as a new issue in its project's own tracker, after a duplicate check.",
+      "outcome": "filed names, for every problem, the new issue or the existing one it duplicates.",
+      "roles": ["session"],
+      "inputs": { "variables": [{ "name": "problems", "description": "The problems to file, flakes included." }] },
+      "agent": { "tools": ["read_data", "Bash", "Write"], "tier": "small", "effort": "medium" },
+      "outputs": {
+        "variables": [
+          {
+            "name": "filed",
+            "required": false,
+            "description": "One entry per problem.",
+            "schema": { "type": "array", "items": { "type": "object", "properties": { "title": { "type": "string", "description": "The problem's title, as given." }, "ref": { "type": "string", "description": "owner/repo#n of the issue." }, "duplicate": { "type": "boolean", "description": "Whether that issue existed already." } }, "required": ["title", "ref", "duplicate"] } }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "filed",
+          "description": "The session's new issues cover every problem.",
+          "when": "vars.problems.all(p, outputs.filed.exists(f, f.title == p.title && f.ref != \"\"))",
+          "message": "Do not file again what you filed: read the tracker, and correct the record only. filed needs one entry per problem, with its title word for word and the issue's ref."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+        {
+          "key": "ComposeProgress",
+          "description": "Compose the Progress comment from the run's record.",
+          "outcome": "progress.md holds the table issue, pull request, release for every issue, and one Waiting on human line per entry of waiting; the route reads whether rootTicket is empty.",
+          "inputs": {
+            "variables": [
+              { "name": "rootTicket", "description": "The root ticket, empty when none." },
+              { "name": "merged", "description": "The merged issues." },
+              { "name": "released", "description": "The releases npm serves." },
+              { "name": "waiting", "description": "What waits on a human." },
+              { "name": "setAside", "description": "The issues set aside." }
+            ]
+          },
+          "outputs": { "files": [{ "path": "progress.md", "description": "The Progress comment." }] },
+          "write": [
+            {
+              "path": "\"progress.md\"",
+              "content": "\"Progress:\\n\\n| issue | pull request | release |\\n| --- | --- | --- |\\n\" + join(vars.merged.map(m, \"| \" + m.ref + \" | \" + m.pullRequest + \" (merged) | \" + (vars.released.exists(r, r.repo == m.repo) ? join(vars.released.filter(r, r.repo == m.repo).map(r, r.versions), \", \") : \"not released yet\") + \" |\") + vars.waiting.map(w, \"| \" + w.ref + \" | \" + (w.pullRequest == \"\" ? \"none\" : w.pullRequest) + \" | waiting on human |\") + vars.setAside.map(s, \"| \" + s.ref + \" | set aside: \" + s.reason + \" | none |\"), \"\\n\") + \"\\n\" + join(vars.waiting.map(w, \"\\nWaiting on human: \" + w.ref + \": \" + (w.steps.startsWith(\"Waiting on human: \") ? w.steps.substring(18) : w.steps) + \"\\n\"), \"\")"
+            }
+          ],
+          "events": [
+            { "event": "rootless", "description": "The record read no root ticket.", "when": "vars.rootTicket == \"\"" },
+            { "event": "rooted", "description": "The record read a root ticket.", "when": "true" }
+          ]
+        },
+        {
+          "key": "Checkpoint",
+          "description": "Post progress.md on the root ticket, then judge by docs/process/handoffs.md whether a handoff note is needed.",
+          "outcome": "checkpoint names the posted Progress comment, and says what the issues cannot hold when a note is needed.",
+          "roles": ["session"],
+          "inputs": {
+            "files": [{ "path": "progress.md", "description": "The comment, posted word for word." }],
+            "variables": [
+              { "name": "rootTicket", "description": "The root ticket." },
+              { "name": "fixed", "description": "Gate findings fixed before merging." },
+              { "name": "filed", "description": "The issues filed." },
+              { "name": "waiting", "description": "What waits on a human." }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Bash", "Read"] },
+          "outputs": {
+            "variables": [
+              { "name": "event", "description": "noteNeeded when the issues cannot hold what is left; else noNote." },
+              { "name": "checkpoint", "description": "The checkpoint.", "schema": { "type": "object", "properties": { "progressUrl": { "type": "string" }, "left": { "type": "string", "description": "What the next session needs that the issues cannot hold; empty for noNote." } }, "required": ["progressUrl", "left"] } }
+            ]
+          },
+          "events": [
+            {
+              "event": "noteNeeded",
+              "description": "The session judged that the issues cannot hold what is left.",
+              "when": "outputs.event == \"noteNeeded\" && outputs.checkpoint.progressUrl != \"\" && trim(outputs.checkpoint.left) != \"\"",
+              "message": "Do not post again: correct the record only. checkpoint needs progressUrl, and left: what the issues cannot hold."
+            },
+            {
+              "event": "noNote",
+              "description": "The session judged that the issues hold everything left.",
+              "when": "outputs.event == \"noNote\" && outputs.checkpoint.progressUrl != \"\" && trim(outputs.checkpoint.left) == \"\"",
+              "message": "Do not post again: correct the record only. checkpoint needs progressUrl, and left empty when no note is needed."
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "ComposeNote",
+          "description": "Compose the handoff note from the run's record.",
+          "outcome": "handoff.md holds the table issue, pull request, release; the gate findings fixed before merging; every issue filed along the way; the numbered Waiting on human list; and what the next session needs.",
+          "inputs": {
+            "files": [{ "path": "progress.md", "description": "The table." }],
+            "variables": [
+              { "name": "checkpoint", "description": "What the issues cannot hold." },
+              { "name": "fixed", "description": "Gate findings fixed." },
+              { "name": "filed", "description": "The issues filed." },
+              { "name": "waiting", "description": "What waits on a human." }
+            ]
+          },
+          "outputs": { "files": [{ "path": "handoff.md", "description": "The handoff note." }] },
+          "write": [
+            {
+              "path": "\"handoff.md\"",
+              "content": "\"# Follow-up hand-off\\n\\n## For the next session\\n\\n\" + vars.checkpoint.left + \"\\n\\n## Issues\\n\\n\" + join(lines(files[\"progress.md\"]).filter(l, l.startsWith(\"|\")), \"\\n\") + \"\\n\\n## Gate findings fixed before merging\\n\\n\" + (size(vars.fixed) == 0 ? \"None.\" : join(vars.fixed.map(f, \"- \" + f.pullRequest + \" \" + f.finding + \" (\" + f.severity + \"): \" + f.reason), \"\\n\")) + \"\\n\\n## Issues filed\\n\\n\" + (size(vars.filed) == 0 ? \"None.\" : join(vars.filed.map(f, \"- \" + f.ref + \": \" + f.title + (f.duplicate ? \" (existing)\" : \"\")), \"\\n\")) + \"\\n\\n## Waiting on human\\n\\n\" + (size(vars.waiting) == 0 ? \"None.\" : join(vars.waiting.map(w, \"1. \" + w.ref + \" \" + w.pullRequest + \": \" + join(lines(w.steps), \"\\n   \")), \"\\n\")) + \"\\n\""
+            }
+          ],
+          "events": [{ "event": "composed", "description": "The handler wrote handoff.md.", "when": "files[\"handoff.md\"] != \"\"" }]
+        },
+        {
+          "key": "CloseRoot",
+          "description": "Finish the root ticket: commit the note when there is one and link it, and mark the ticket as ready for the human when something waits.",
+          "outcome": "closing names the committed note and the one-line comment linking it when there is a note, and how the ticket is marked: the label ready-for-human, or a Waiting on human comment on a Wayfinder ticket, when something waits; none otherwise.",
+          "roles": ["session"],
+          "inputs": {
+            "files": [{ "path": "handoff.md", "required": false, "description": "The note, when one is needed." }],
+            "variables": [
+              { "name": "rootTicket", "description": "The root ticket." },
+              { "name": "wayfinder", "description": "Whether it is a Wayfinder ticket." },
+              { "name": "waiting", "description": "What waits on a human." },
+              { "name": "checkpoint", "description": "left is empty when there is no note." },
+              { "name": "branch", "description": "The session branch: the head of the session's root pull request." }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Bash", "Read"] },
+          "outputs": {
+            "variables": [
+              {
+                "name": "closing",
+                "description": "What was done on the root ticket.",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "notePath": { "type": "string", "description": "The note's path in the workspace repository, empty when none." },
+                    "commit": { "type": "string", "description": "The pushed commit holding it, empty when none." },
+                    "linkUrl": { "type": "string", "description": "The comment linking it, empty when none." },
+                    "mark": { "type": "string", "enum": ["label", "comment", "none"], "description": "How the ticket is marked for the human." }
+                  },
+                  "required": ["notePath", "commit", "linkUrl", "mark"]
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "handedOff",
+              "description": "The check found the root ticket finished.",
+              "when": "(vars.checkpoint.left == \"\" || (outputs.closing.notePath.contains(\"handoffs/\") && outputs.closing.commit != \"\" && outputs.closing.linkUrl != \"\")) && outputs.closing.mark == (size(vars.waiting) == 0 ? \"none\" : vars.wayfinder ? \"comment\" : \"label\")",
+              "message": "Do not commit, comment or label again what is there: read the ticket, do only what is missing. closing needs: when checkpoint.left is not empty, notePath in a handoffs/ folder, commit and linkUrl; mark \"none\" when nothing waits, \"comment\" on a Wayfinder ticket, else \"label\"."
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "Report",
+          "description": "Report to the human, leading with what is blocked on them.",
+          "outcome": "report.md opens with the numbered Waiting on human list, then the issues, the findings fixed and the issues filed; the end reads whether anything waits: an entry in waiting, a problem not filed, a root ticket not finished.",
+          "inputs": {
+            "files": [{ "path": "progress.md", "description": "The table." }],
+            "variables": [
+              { "name": "rootTicket", "description": "The root ticket, empty when none." },
+              { "name": "waiting", "description": "What waits on a human." },
+              { "name": "fixed", "description": "Gate findings fixed." },
+              { "name": "problems", "description": "The problems found." },
+              { "name": "filed", "description": "The issues filed." },
+              { "name": "closing", "required": false, "description": "The root ticket's last state, absent when it was not finished." }
+            ]
+          },
+          "outputs": { "files": [{ "path": "report.md", "description": "The report to the human." }] },
+          "write": [
+            {
+              "path": "\"report.md\"",
+              "content": "\"# Follow-up report\\n\\n## Waiting on human\\n\\n\" + (size(vars.waiting) == 0 && vars.problems.all(p, vars.filed.exists(f, f.title == p.title)) && (vars.rootTicket == \"\" || has(vars.closing)) ? \"Nothing.\" : join(vars.waiting.map(w, \"1. \" + w.ref + \" \" + w.pullRequest + \": \" + join(lines(w.steps), \"\\n   \")) + vars.problems.filter(p, !vars.filed.exists(f, f.title == p.title)).map(p, \"1. File in \" + p.repo + \": \" + p.title + \". \" + p.body) + (vars.rootTicket == \"\" || has(vars.closing) ? [] : [\"1. Finish the hand-off on \" + vars.rootTicket + \": the Progress comment, the note's link, the ready-for-human mark.\"]), \"\\n\")) + \"\\n\\n## Issues\\n\\n\" + join(lines(files[\"progress.md\"]).filter(l, l.startsWith(\"|\")), \"\\n\") + \"\\n\\n## Gate findings fixed before merging\\n\\n\" + (size(vars.fixed) == 0 ? \"None.\" : join(vars.fixed.map(f, \"- \" + f.pullRequest + \" \" + f.finding + \" (\" + f.severity + \"): \" + f.reason), \"\\n\")) + \"\\n\\n## Issues filed\\n\\n\" + (size(vars.filed) == 0 ? \"None.\" : join(vars.filed.map(f, \"- \" + f.ref + \": \" + f.title), \"\\n\")) + \"\\n\""
+            }
+          ],
+          "events": [
+            {
+              "event": "complete",
+              "description": "The record read nothing waiting on a human.",
+              "when": "size(vars.waiting) == 0 && vars.problems.all(p, vars.filed.exists(f, f.title == p.title)) && (vars.rootTicket == \"\" || has(vars.closing))"
+            },
+            { "event": "waitingOnHuman", "description": "The record read something waiting on a human.", "when": "true" }
+          ]
+        }
+  ]
+}

@@ -24,8 +24,7 @@
       { "name": "handback", "description": "The pull request the lane handed back: ref, pullRequest, branch, headSha, ci." },
       { "name": "found", "description": "Problems outside the issue's scope, found on this visit." },
       { "name": "problems", "description": "Every problem outside an issue's scope found in this lane." },
-      { "name": "passes", "description": "How many review passes the pull request at hand had." },
-      { "name": "records", "description": "The gate records of the pull request's earlier passes." },
+      { "name": "humanReason", "description": "Why only a human can go on with the work at hand." },
       { "name": "fixed", "description": "The gate findings fixed before merging." },
       { "name": "merged", "description": "The merged issues, each with its pull request." },
       { "name": "waiting", "description": "What waits on a human, with the steps to take." },
@@ -102,7 +101,7 @@
     {
       "key": "Pick",
       "description": "Take the lane's next issue in order; after the last one, its version pull request when something was merged.",
-      "outcome": "item names the next work, chosen by position against the number of issues, then by whether merged holds anything; passes is 0 and records is empty for it.",
+      "outcome": "item names the next work, chosen by position against the number of issues, then by whether merged holds anything.",
       "inputs": {
         "variables": [
           { "name": "position", "description": "How many issues the lane has started." },
@@ -112,9 +111,7 @@
       "outputs": {
         "variables": [
           { "name": "item", "required": false, "description": "The issue at hand, or the version pull request." },
-          { "name": "position", "required": false, "description": "How many issues the lane has started." },
-          { "name": "passes", "required": false, "description": "Review passes so far: none." },
-          { "name": "records", "required": false, "description": "Earlier gate records: none." }
+          { "name": "position", "required": false, "description": "How many issues the lane has started." }
         ]
       },
       "events": [
@@ -122,13 +119,13 @@
           "event": "next",
           "description": "The order read an issue not started yet.",
           "when": "int(vars.position) < size(params.issues)",
-          "set": { "item": "params.issues[int(vars.position)]", "position": "int(vars.position) + 1", "passes": "0", "records": "[]" }
+          "set": { "item": "params.issues[int(vars.position)]", "position": "int(vars.position) + 1" }
         },
         {
           "event": "release",
           "description": "The order read no issue left, with merged work to release.",
           "when": "size(vars.merged) > 0",
-          "set": { "item": "{\"ref\": params.repo + \" version packages\", \"title\": \"The version pull request of \" + params.repo, \"kind\": \"version\", \"buildsOn\": [], \"position\": size(params.issues) + 1}", "passes": "0", "records": "[]" }
+          "set": { "item": "{\"ref\": params.repo + \" version packages\", \"title\": \"The version pull request of \" + params.repo, \"kind\": \"version\", \"buildsOn\": [], \"position\": size(params.issues) + 1}" }
         },
         { "event": "nothingToRelease", "description": "The order read no issue left, with nothing merged.", "when": "true" }
       ]
@@ -154,7 +151,7 @@
       "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Edit", "Grep", "Glob"], "tier": "big", "effort": "medium" },
       "outputs": {
         "variables": [
-          { "name": "event", "description": "handedBack when the pull request is open with green CI; needsHuman when only a human can go on." },
+          { "name": "event", "required": false, "description": "handedBack when the pull request is open with green CI; needsHuman when only a human can go on." },
           {
             "name": "handback",
             "required": false,
@@ -217,7 +214,7 @@
       "agent": { "tools": ["read_data", "Bash", "Read", "Grep", "Glob"] },
       "outputs": {
         "variables": [
-          { "name": "event", "description": "handedBack, noVersion when no release is due, needsHuman when the release must not go on without a human." },
+          { "name": "event", "required": false, "description": "handedBack, noVersion when no release is due, needsHuman when the release must not go on without a human." },
           {
             "name": "handback",
             "required": false,
@@ -276,8 +273,6 @@
       "outputs": {
         "files": [{ "path": "record.md", "required": false, "description": "The gate record." }],
         "variables": [
-          { "name": "passes", "required": false, "description": "Review passes so far." },
-          { "name": "records", "required": false, "description": "Earlier gate records." },
           { "name": "problems", "required": false, "description": "Problems outside the scope." },
           { "name": "handback", "required": false, "description": "The pull request after its fixes." },
           { "name": "fixed", "required": false, "description": "Findings fixed." }
@@ -285,13 +280,16 @@
       },
       "cells": {
         "variables": [
+          { "name": "passes", "description": "How many review passes the pull request at hand had." },
+          { "name": "records", "description": "The gate records of its earlier passes." },
           { "name": "review", "description": "The reviewer's findings on the head reviewed last." },
           { "name": "verdict", "description": "The session's judgement of each finding." },
           { "name": "afterRepair", "description": "What the verdict asks after the fixes: merge, or reverify." }
         ]
       },
       "transitions": [
-        ["", "*", "Review"],
+        ["", "*", "StartGate"],
+        ["StartGate", "opened", "Review"],
         ["Review", "reviewed", "Judge"],
         ["Review", "revise", "Review"],
         ["Review", "checkFailed", ""],
@@ -313,6 +311,18 @@
         ["AfterRepair", "reverify", "Review"]
       ],
       "states": [
+        {
+          "key": "StartGate",
+          "description": "Start the gate on a pull request handed back: no pass done, no record kept.",
+          "outcome": "passes is 0 and records is empty.",
+          "outputs": {
+            "variables": [
+              { "name": "passes", "description": "Review passes so far: none." },
+              { "name": "records", "description": "Earlier gate records: none." }
+            ]
+          },
+          "events": [{ "event": "opened", "description": "The gate is open for the pull request.", "when": "true", "set": { "passes": "0", "records": "[]" } }]
+        },
         {
           "key": "Review",
           "description": "Review the pull request handed back as a fresh reviewer who tries to break the risk it carries; on a later pass, only the fix since the last reviewed commit.",
@@ -393,7 +403,7 @@
           "outputs": {
             "files": [{ "path": "record.md", "description": "The gate record: a row per finding, then the gate line." }],
             "variables": [
-              { "name": "event", "description": "passed: merge as it is; mergeAfterFix; reverify: a critical finding must be fixed and reviewed again; reproduce: the evidence bypasses the production path; needsHuman." },
+              { "name": "event", "required": false, "description": "passed: merge as it is; mergeAfterFix; reverify: a critical finding must be fixed and reviewed again; reproduce: the evidence bypasses the production path; needsHuman." },
               {
                 "name": "verdict",
                 "description": "The judgement.",
@@ -493,7 +503,7 @@
           "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Edit", "Grep", "Glob"], "tier": "big", "effort": "medium" },
           "outputs": {
             "variables": [
-              { "name": "event", "description": "repaired, or needsHuman when only a human can make a fix." },
+              { "name": "event", "required": false, "description": "repaired, or needsHuman when only a human can make a fix." },
               {
                 "name": "handback",
                 "required": false,
@@ -580,7 +590,7 @@
       "agent": { "tools": ["read_data", "Bash", "Read"] },
       "outputs": {
         "variables": [
-          { "name": "event", "description": "merged, or needsHuman when the pull request cannot be merged." },
+          { "name": "event", "required": false, "description": "merged, or needsHuman when the pull request cannot be merged." },
           {
             "name": "merge",
             "required": false,
@@ -693,7 +703,7 @@
         },
         {
           "event": "goOn",
-          "description": "The lane read free to go on.",
+          "description": "The branch read free, with nothing left to ask.",
           "when": "true",
           "set": { "waiting": "vars.waiting.exists(w, w.ref == vars.item.ref) ? vars.waiting : vars.waiting + [{\"repo\": params.repo, \"ref\": vars.item.ref, \"open\": true, \"pullRequest\": \"\", \"branch\": vars.currentBranch, \"steps\": \"The work stopped before its Waiting on human comment was posted: \" + state.reason}]" }
         }
