@@ -1,0 +1,3 @@
+Read the variables `brief` (subject, audience) and `outlinePlan` (title, sections) with `read_data`, and the file `body.md` (the accepted sections under the title).
+
+Write `introduction.md` and `conclusion.md` (read each first if it exists: `Write` refuses to replace a file it has not read). The introduction says, for the audience, what the report covers and which questions it answers; the conclusion draws together what the sections say. State only what `body.md` holds. Each file is one or more paragraphs with no headings: they are placed under the report's own `## Introduction` and `## Conclusion`.
