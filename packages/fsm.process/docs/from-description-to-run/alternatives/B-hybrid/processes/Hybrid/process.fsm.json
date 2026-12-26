@@ -88,6 +88,10 @@
       {
         "name": "verdict",
         "description": "The reviewer's last verdict: pass or revise."
+      },
+      {
+        "name": "finalFix",
+        "description": "True once the last review's findings went back for a last fix that no review follows."
       }
     ]
   },
@@ -174,6 +178,11 @@
     ],
     [
       "Check",
+      "finalChecked",
+      "Report"
+    ],
+    [
+      "Check",
       "checked",
       "Verify"
     ],
@@ -210,7 +219,7 @@
     [
       "Verify",
       "roundsOut",
-      "Report"
+      "Design"
     ],
     [
       "Verify",
@@ -312,7 +321,8 @@
             "questionRounds": "0",
             "designEnd": "\"none\"",
             "hard": "0",
-            "verdict": "\"none\""
+            "verdict": "\"none\"",
+            "finalFix": "false"
           }
         },
         {
@@ -591,6 +601,9 @@
           },
           {
             "name": "designEnd"
+          },
+          {
+            "name": "finalFix"
           }
         ]
       },
@@ -608,6 +621,7 @@
               "type": "string",
               "enum": [
                 "checked",
+                "finalChecked",
                 "partial",
                 "refused",
                 "refusedOut"
@@ -636,7 +650,7 @@
         {
           "event": "partial",
           "description": "The check ran on a design turn that did not end done.",
-          "when": "outputs.event in [\"checked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines) && vars.designEnd != \"done\"",
+          "when": "outputs.event in [\"checked\", \"finalChecked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines) && vars.designEnd != \"done\"",
           "set": {
             "hard": "outputs.hardCount"
           }
@@ -644,7 +658,7 @@
         {
           "event": "refused",
           "description": "The check found hard refusals while send-back rounds last.",
-          "when": "outputs.event in [\"checked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines) && outputs.hardCount > 0 && int(vars.rounds) < int(params.maxRounds)",
+          "when": "outputs.event in [\"checked\", \"finalChecked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines) && outputs.hardCount > 0 && int(vars.rounds) < int(params.maxRounds) && vars.finalFix != true",
           "set": {
             "hard": "outputs.hardCount",
             "rounds": "int(vars.rounds) + 1",
@@ -653,9 +667,17 @@
           "reason": "\"Check: \" + string(outputs.hardCount) + \" hard refusal(s); fix each (they cannot be contested): see findings and check/summary.txt.\""
         },
         {
+          "event": "finalChecked",
+          "description": "The check ran after the last fix, which no review follows.",
+          "when": "outputs.event in [\"checked\", \"finalChecked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines) && vars.finalFix == true",
+          "set": {
+            "hard": "outputs.hardCount"
+          }
+        },
+        {
           "event": "refusedOut",
           "description": "The check found hard refusals with no send-back round left.",
-          "when": "outputs.event in [\"checked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines) && outputs.hardCount > 0",
+          "when": "outputs.event in [\"checked\", \"finalChecked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines) && outputs.hardCount > 0",
           "set": {
             "hard": "outputs.hardCount"
           }
@@ -663,7 +685,7 @@
         {
           "event": "checked",
           "description": "The check found no hard refusal.",
-          "when": "outputs.event in [\"checked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines)",
+          "when": "outputs.event in [\"checked\", \"finalChecked\", \"partial\", \"refused\", \"refusedOut\"] && has(outputs.hardCount) && has(outputs.hardLines)",
           "set": {
             "hard": "0"
           }
@@ -756,12 +778,14 @@
         },
         {
           "event": "roundsOut",
-          "description": "The check found the reviewer's findings with no send-back round left.",
+          "description": "The check found the reviewer's findings with no review round left: one last fix follows.",
           "when": "outputs.event in [\"sentBack\", \"roundsOut\"] && has(outputs.reviewFindings) && type(outputs.reviewFindings) == list && size(outputs.reviewFindings) > 0",
           "set": {
             "verdict": "\"revise\"",
-            "findings": "outputs.reviewFindings"
-          }
+            "findings": "outputs.reviewFindings",
+            "finalFix": "true"
+          },
+          "reason": "\"Review (last round): \" + string(size(outputs.reviewFindings)) + \" finding(s); fix each you agree with, contest the others with a reason. No review follows this turn.\""
         }
       ],
       "rounds": {
@@ -819,6 +843,9 @@
           {
             "name": "ownerAnswers",
             "required": false
+          },
+          {
+            "name": "finalFix"
           }
         ]
       },

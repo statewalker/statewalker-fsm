@@ -104,7 +104,7 @@ async function Report({ vars, dir }) {
     "### Review",
     "",
     `Verdict: ${vars.verdict ?? "none"}.`,
-    ...(vars.verdict === "revise" ? ["", ...list(vars.findings).map((f) => `- ${f}`)] : []),
+    ...(vars.verdict === "revise" ? ["", ...(vars.finalFix === true ? ["These went back to the design session for a last fix, which no review followed (the check after it is above):", ""] : []), ...list(vars.findings).map((f) => `- ${f}`)] : []),
     "",
     "### Contested",
     "",
