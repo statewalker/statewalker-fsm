@@ -1,0 +1,66 @@
+process Report
+cell                  scope              readers                                                                    writers
+file body.md          Report › Assembly  Assemble,Frame                                                             Join
+file conclusion.md    Report › Assembly  Assemble,Frame                                                             Frame
+file introduction.md  Report › Assembly  Assemble,Frame                                                             Frame
+file report.md        Report             FinalApproval                                                              Assemble
+var audience          Report             Frame,Outline,Sections                                                     Brief
+var changeRequest     Report             Sections                                                                   ApproveOutline,FinalApproval
+var nameError         Report             FinalApproval                                                              ApproveOutline,NamedSections
+var outlineComments   Report             Outline                                                                    ApproveOutline
+var questions         Report             Outline                                                                    Brief
+var redo              Report             Sections                                                                   ApproveOutline,NamedSections
+var redoNames         Report             NamedSections                                                              FinalApproval
+var reportTitle       Report             ApproveOutline,Assemble,Frame,Outline,Sections                             Outline
+var sections          Report             ApproveOutline,Assemble,FinalApproval,Join,NamedSections,Outline,Sections  Outline
+var subject           Report             Frame,Outline,Sections                                                     Brief
+imports: shared notes/*.md, sections/*.md
+exports: ends abandoned, checkFailed, failed, childFailed, approved
+Report: shares report.md, audience, changeRequest, nameError, outlineComments, questions, redo, redoNames, reportTitle, sections, subject; reads from outside -; writes up -
+Report › Assembly: shares body.md, conclusion.md, introduction.md; reads from outside audience, reportTitle, sections, subject; writes up report.md
+flow Join -> Assemble: file body.md
+flow Join -> Frame: file body.md
+flow Frame -> Assemble: file conclusion.md
+flow Frame -> Assemble: file introduction.md
+flow Assemble -> FinalApproval: file report.md
+flow Brief -> Frame: variable audience
+flow Brief -> Outline: variable audience
+flow Brief -> Sections: variable audience
+flow ApproveOutline -> Sections: variable changeRequest
+flow FinalApproval -> Sections: variable changeRequest
+flow ApproveOutline -> FinalApproval: variable nameError
+flow NamedSections -> FinalApproval: variable nameError
+flow ApproveOutline -> Outline: variable outlineComments
+flow Brief -> Outline: variable questions
+flow ApproveOutline -> Sections: variable redo
+flow NamedSections -> Sections: variable redo
+flow FinalApproval -> NamedSections: variable redoNames
+flow Outline -> ApproveOutline: variable reportTitle
+flow Outline -> Assemble: variable reportTitle
+flow Outline -> Frame: variable reportTitle
+flow Outline -> Sections: variable reportTitle
+flow Outline -> ApproveOutline: variable sections
+flow Outline -> Assemble: variable sections
+flow Outline -> FinalApproval: variable sections
+flow Outline -> Join: variable sections
+flow Outline -> NamedSections: variable sections
+flow Outline -> Sections: variable sections
+flow Brief -> Frame: variable subject
+flow Brief -> Outline: variable subject
+flow Brief -> Sections: variable subject
+
+process Section
+cell                 scope              readers               writers
+file section.md      Section            Draft,Publish,Review  Draft
+var fixRounds        local Review       Review                Review
+var remainingNotes   Section            Publish               Review
+var reviewNotes      Section            Draft                 Review
+var reviewerRetries  local RetryReview  RetryReview           RetryReview
+var writerRetries    local RetryDraft   RetryDraft            RetryDraft
+imports: parameters id, question, heading, points, subject, audience, reportTitle, changes, previous, maxRetries
+exports: shared sections/*.md (by id), notes/*.md (by id); ends checkFailed, accepted, failed
+Section: shares section.md, remainingNotes, reviewNotes; reads from outside -; writes up -
+flow Draft -> Publish: file section.md
+flow Draft -> Review: file section.md
+flow Review -> Publish: variable remainingNotes
+flow Review -> Draft: variable reviewNotes

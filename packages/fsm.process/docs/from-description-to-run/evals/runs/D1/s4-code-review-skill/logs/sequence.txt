@@ -1,0 +1,42 @@
+%% CodeReview
+sequenceDiagram
+  participant CodeReview as CodeReview
+  participant CodeReview_agent as CodeReview agent
+  actor Person
+  participant AxisReview as AxisReview
+  participant AxisReview_agent as AxisReview agent
+  participant Shared as Run's shared data
+  CodeReview->>CodeReview_agent: Pin (base, diffCommand)
+  CodeReview_agent-->>CodeReview: Pin_rounds, commits, fixedCommit, problem
+  CodeReview->>Person: AskFixedPoint: asks askFixedPoint
+  Person-->>CodeReview: answers askFixedPoint
+  CodeReview->>CodeReview_agent: FindSpec (spec.md, commits, specLocation)
+  CodeReview_agent-->>CodeReview: spec.md, FindSpec_rounds, axes, searched, specSource
+  CodeReview->>CodeReview_agent: FindStandards
+  CodeReview_agent-->>CodeReview: FindStandards_rounds, conventionalFiles, standardsFiles
+  CodeReview->>Person: AskSpec: asks askSpec
+  Person-->>CodeReview: answers askSpec
+  loop each item of vars.axes.filter(a, a != "spec" || files["spec.md"] != "")
+    CodeReview->>+AxisReview: ReviewAxes spawns AxisReview (axis, repository, diffCommand, commits, standardsFiles, spec, wordLimit)
+      AxisReview->>AxisReview_agent: CheckSpec (report.md)
+      AxisReview_agent-->>AxisReview: report.md, CheckSpec_rounds, findingCount, specFindings, worst
+      AxisReview->>AxisReview_agent: CheckStandards (report.md)
+      AxisReview_agent-->>AxisReview: report.md, CheckStandards_rounds, findingCount, standardsFindings, worst
+      AxisReview->>Shared: Publish writes results/*.md
+      AxisReview->>Shared: Publish writes results/*-summary.md
+      AxisReview->>Shared: NoteMissing writes results/*.md
+      AxisReview->>Shared: NoteMissing writes results/*-summary.md
+      Note over AxisReview: again: CheckSpec —failed→ NoteMissing
+      Note over AxisReview: again: CheckStandards —standardsChecked→ Publish
+      Note over AxisReview: again: CheckStandards —checkFailed→ NoteMissing
+      Note over AxisReview: again: CheckStandards —failed→ NoteMissing
+    AxisReview-->>-CodeReview: reported | noReport (ReviewAxes joins)
+  end
+  Shared-->>CodeReview: Aggregate reads results/spec-summary.md
+  Shared-->>CodeReview: Aggregate reads results/spec.md
+  Shared-->>CodeReview: Aggregate reads results/standards-summary.md
+  Shared-->>CodeReview: Aggregate reads results/standards.md
+  Note over CodeReview: again: AskFixedPoint —fixedPointNamed→ Pin
+  Note over CodeReview: again: AskSpec —specNamed→ FindSpec
+  Note over CodeReview: again: AskSpec —noSpec→ FindStandards
+  Note over CodeReview: again: ReviewAxes —axisMissing→ Aggregate

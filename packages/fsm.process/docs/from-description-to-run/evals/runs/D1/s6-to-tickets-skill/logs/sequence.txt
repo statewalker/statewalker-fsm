@@ -1,0 +1,28 @@
+%% ToTickets
+sequenceDiagram
+  participant ToTickets as ToTickets
+  participant ToTickets_agent as ToTickets agent
+  actor Person
+  participant TicketFile as TicketFile
+  participant Shared as Run's shared data
+  ToTickets->>ToTickets_agent: Fetch (sourceReference)
+  ToTickets_agent-->>ToTickets: Fetch_rounds, fetchProblem, referenceText, sourceIssue
+  ToTickets->>Person: AskReference: asks askReference
+  Person-->>ToTickets: answers askReference
+  ToTickets->>ToTickets_agent: Draft (explorationNotes, feedback, referenceText, tickets)
+  ToTickets_agent-->>ToTickets: Draft_rounds, featureSlug, tickets
+  ToTickets->>ToTickets_agent: Explore (referenceText)
+  ToTickets_agent-->>ToTickets: Explore_rounds, explorationNotes
+  ToTickets->>Person: Quiz: asks quiz
+  Person-->>ToTickets: answers quiz
+  loop each item of vars.tickets
+    ToTickets->>+TicketFile: WriteTickets spawns TicketFile (featureSlug, number, slug, title, whatToBuild, criteria, blockedBy)
+      TicketFile->>Shared: WriteFile writes .scratch/*/issues/*-*.md
+    TicketFile-->>-ToTickets: written (WriteTickets joins)
+  end
+  ToTickets->>ToTickets_agent: Publish (sourceIssue, tickets)
+  ToTickets_agent-->>ToTickets: Publish_rounds, publishProblem, published, unpublished
+  Note over ToTickets: again: Fetch —fetched→ Explored
+  Note over ToTickets: again: AskReference —referenceReplaced→ Fetch
+  Note over ToTickets: again: Explore —explored→ Draft
+  Note over ToTickets: again: Quiz —changesAsked→ Draft

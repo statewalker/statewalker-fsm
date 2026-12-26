@@ -1,0 +1,402 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and have it reviewed, revising until accepted or two rounds of fixes are spent.",
+  "outcome": "sections/<id>.md in the shared data holds the accepted section, and notes/<id>.md the reviewer's remaining notes, if any.",
+  "roles": [
+    "requester",
+    "writer",
+    "reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "section.md",
+        "description": "The section's text, without its heading."
+      }
+    ],
+    "variables": [
+      {
+        "name": "reviewNotes",
+        "description": "What the reviewer asks the writer to fix, one item per line.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "remainingNotes",
+        "description": "The reviewer's notes left when the section is accepted as it is; empty when the reviewer accepted it.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "drafted",
+      "Review"
+    ],
+    [
+      "Draft",
+      "revise",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Draft",
+      "failed",
+      "RetryDraft"
+    ],
+    [
+      "Review",
+      "reviewPassed",
+      "Publish"
+    ],
+    [
+      "Review",
+      "acceptedAsIs",
+      "Publish"
+    ],
+    [
+      "Review",
+      "fixesNeeded",
+      "Draft"
+    ],
+    [
+      "Review",
+      "revise",
+      "Review"
+    ],
+    [
+      "Review",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Review",
+      "failed",
+      "RetryReview"
+    ],
+    [
+      "Publish",
+      "accepted",
+      ""
+    ],
+    [
+      "RetryDraft",
+      "retryDraft",
+      "Draft"
+    ],
+    [
+      "RetryDraft",
+      "failed",
+      ""
+    ],
+    [
+      "RetryReview",
+      "retryReview",
+      "Review"
+    ],
+    [
+      "RetryReview",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Draft the section, or revise it from the reviewer's notes.",
+      "outcome": "section.md holds the section's text, covering its bullet points for the audience.",
+      "roles": [
+        "writer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, without its heading.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "reviewNotes",
+            "description": "What the reviewer asks the writer to fix, one item per line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, without its heading.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "drafted: The writer's section passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "drafted"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The writer's section passed the check.",
+          "when": "outputs.event == \"drafted\" && files[\"section.md\"] != \"\"",
+          "message": "Return event drafted with section.md."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Check the section against its bullet points and the audience: accept it or list what to fix.",
+      "outcome": "The section is accepted, or reviewNotes lists what to fix; remainingNotes holds the notes left at acceptance.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, without its heading."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewPassed: The reviewer accepted the section. fixesNeeded: The reviewer listed what to fix.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewPassed",
+                "fixesNeeded"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "reviewNotes",
+            "description": "What the reviewer asks the writer to fix, one item per line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewPassed",
+          "description": "The reviewer accepted the section.",
+          "when": "outputs.event == \"reviewPassed\"",
+          "message": "Return event reviewPassed.",
+          "set": {
+            "remainingNotes": "\"\""
+          }
+        },
+        {
+          "event": "acceptedAsIs",
+          "description": "The check found two rounds of fixes spent.",
+          "when": "outputs.event == \"fixesNeeded\" && has(outputs.reviewNotes) && trim(outputs.reviewNotes) != \"\" && (has(vars.fixRounds) ? int(vars.fixRounds) : 0) >= 2",
+          "set": {
+            "remainingNotes": "outputs.reviewNotes"
+          }
+        },
+        {
+          "event": "fixesNeeded",
+          "description": "The reviewer listed what to fix.",
+          "when": "outputs.event == \"fixesNeeded\" && has(outputs.reviewNotes) && trim(outputs.reviewNotes) != \"\" && (has(vars.fixRounds) ? int(vars.fixRounds) : 0) < 2",
+          "message": "Return event fixesNeeded with reviewNotes (string).",
+          "reason": "outputs.reviewNotes",
+          "set": {
+            "fixRounds": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) + 1"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Put the accepted section and its remaining notes in the run's shared data.",
+      "outcome": "sections/<id>.md holds the section and notes/<id>.md the remaining notes.",
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section's text, without its heading."
+          }
+        ],
+        "variables": [
+          {
+            "name": "remainingNotes",
+            "description": "The reviewer's notes left when the section is accepted as it is; empty when the reviewer accepted it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + string(params.id) + \".md\"",
+          "content": "string(files[\"section.md\"])",
+          "shared": true
+        },
+        {
+          "path": "\"notes/\" + string(params.id) + \".md\"",
+          "content": "string(vars.remainingNotes) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "accepted",
+          "description": "The handler wrote the section and its notes to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "RetryDraft",
+      "description": "Try the writer again while retries are left, else fail the section.",
+      "outcome": "writerRetries counts the retry, or the section fails.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "writerRetries",
+            "description": "How often the writer was tried again after it could not work.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "writerRetries",
+            "description": "How often the writer was tried again after it could not work.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "retryDraft",
+          "description": "The decision read the writer's retries below maxRetries.",
+          "when": "(has(vars.writerRetries) ? vars.writerRetries : 0) < params.maxRetries",
+          "set": {
+            "writerRetries": "(has(vars.writerRetries) ? vars.writerRetries : 0) + 1"
+          }
+        },
+        {
+          "event": "failed",
+          "description": "The decision read the writer's retries at maxRetries.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "RetryReview",
+      "description": "Try the reviewer again while retries are left, else fail the section.",
+      "outcome": "reviewerRetries counts the retry, or the section fails.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "reviewerRetries",
+            "description": "How often the reviewer was tried again after it could not work.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reviewerRetries",
+            "description": "How often the reviewer was tried again after it could not work.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "retryReview",
+          "description": "The decision read the reviewer's retries below maxRetries.",
+          "when": "(has(vars.reviewerRetries) ? vars.reviewerRetries : 0) < params.maxRetries",
+          "set": {
+            "reviewerRetries": "(has(vars.reviewerRetries) ? vars.reviewerRetries : 0) + 1"
+          }
+        },
+        {
+          "event": "failed",
+          "description": "The decision read the reviewer's retries at maxRetries.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

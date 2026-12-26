@@ -1,0 +1,84 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "D1",
+  "scores": {
+    "C1": 3,
+    "C2": 0,
+    "C3": 1,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 2
+  },
+  "total": 16,
+  "C9": "n/a",
+  "findings": [
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "13 of 14 generated paths cannot end. Every child of a spawn is answered along one route to `confirmed`, for a hard-coded two children when `forEach` is not `vars.<cell>` (artifacts.ts: `const n = Array.isArray(list) ? list.length : 2` and one `childRoute` for all). So each path answers `equip` twice and never `prepareDesk`, `askContract` or `registerContract`.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts (generatePaths, spawn branch) and routes.ts (childRoute): evaluate a literal `forEach` list, evaluate `spawn.parameters` per item, seed the child's route search with those parameter values so each decision takes the branch they select, and emit the answers per item."
+    },
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "Paths that need an incomplete request submit a complete one: `cancelled`, `complete-request-completed` and `complete-request-request-declined` expect `CheckRequest:incomplete` but answer all six fields. The slot tracker only recognises `answer.x`, `trim(answer.x)`, `string(...)` and `int(...)`; the model's `has(answer.x) ? trim(answer.x) : \"\"` drops the slot. RESULT.md shows it only as dozens of repeated 'no writer of newHire before it is read' notes.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts (formAnswers, witness): recognise the has/trim/empty idiom, or generate it from `required: false`; omit the field when the witness is \"\". Make 'no writer of' an error naming the path and the set expression."
+    },
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "No pure wait can be expressed, so 'IT tries again the next working day', 'three working days before the start date', 'on day one' and 'at the end of the week' are only words in forms that open at once. `wait-once` goes straight back to `Equip`, and a start date in 2031 completes in seconds. `emailWorkingDays` is used in one message and enforces nothing.",
+      "fix": "alternatives/D-compiler/model.schema.json: add a step kind `wait` (`after`, or `at` with a working-day helper; the duration a parameter so tests can shorten it); compiler/chart.ts compiles it to the engine's timer; document it in writer/GUIDE.md, which now tells the writer to record it as a departure."
+    },
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "A withdrawn offer cannot be recorded 'at any point before day one'. While the three teams work, People Ops has no form for it unless a team declines or the deadline passes, though the owner's answer said they must be able to. The skill's reference/shapes.md already has the shape ('Cancel at any point': a small withdraw form in each long-lived leaf).",
+      "fix": "alternatives/D-compiler/model.schema.json: add `interrupts: [{ from: [steps or phases], role, message, event, to }]`; compiler/chart.ts emits the withdraw form in each covered leaf; routes.ts makes one path for it."
+    },
+    {
+      "target": "compiler",
+      "severity": "medium",
+      "text": "Escalation, a moved date, out of stock, wait and other model have no generated path at all: `missing` edges are never usable, child processes get no covering routes, and `routes.slice(0, 14)` silently cuts five routes (`send-email-cancelled`, `buddy-named-no-buddy`, `take-over-meeting-cancelled`, `chase-survey-still-refused`, `follow-up-complete`), so no-buddy and the held follow-up go untested.",
+      "fix": "alternatives/D-compiler/compiler/routes.ts: allow `missing` (a child declined, or expired through `at`), add child covering routes, order source-named branches before decline loops, and report every route cut by a cap."
+    },
+    {
+      "target": "compiler",
+      "severity": "medium",
+      "text": "One team refusing tears down the others: `teamMissing` fires on the first child not confirmed, and `Prepare` is left while siblings work. In my rerun Facilities declined and root.1 (IT) and root.3 (Payroll) ended `cancelled`, then began again after the move. An answer IT or Payroll is typing is refused (`gone: surface deleted`).",
+      "fix": "alternatives/D-compiler/compiler/chart.ts (spawn join) and writer/GUIDE.md: offer `missing.siblings: finish | cancel`, and say in the guide what leaving the spawning step does to running children."
+    },
+    {
+      "target": "compiler",
+      "severity": "medium",
+      "text": "The checks a path carries barely tell it apart. `vars` such as startTime, receptionContact, schedule and comment are the same sample in every path reaching the email, so any path with that end passes them. No path pins `children` or `files` (13 crossings NEEDED: escalation.md and all TeamPreparation parameters). AMBIGUOUS lines never printed for the session, because its paths did not end.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts: drop `vars` equal across all paths with the same end; add `children` with each child's route, and `files` for write steps."
+    },
+    {
+      "target": "compiler",
+      "severity": "medium",
+      "text": "A path that cannot end costs 300 s, because the forms left open were never answered by the path. That made the writer's fourth check and the driver's final check (340 s) the largest part of the fix stage.",
+      "fix": "alternatives/D-compiler/check.sh: before running, compare each path's answers with the forms on its route, children included, and report a missing answer statically."
+    },
+    {
+      "target": "writer",
+      "severity": "medium",
+      "text": "The writer spotted the generator fault and correctly did not bend the model, but the driver has no way to accept that: the run ends `unverified`, though the writer's own corrected paths passed.",
+      "fix": "alternatives/D-compiler/writer/GUIDE.md: say what to do with a finding on the generated path itself, and let the model give `examplePaths` answers the compiler merges."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "check.sh waits its full limit when a path leaves open a form it never answers (answered_out strict mode only counts forms the path answers at least once).",
+      "fix": "scripts/check.sh: also stop when every open form is one the path never answers and no timer is armed."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "'a natural agent state' for the welcome email is optional in the expectations, but the source makes People Ops, a person, write it; this run uses a form and code, so C9 cannot apply.",
+      "fix": "expectations.md: say a form plus code is acceptable and C9 is then n/a."
+    }
+  ]
+}

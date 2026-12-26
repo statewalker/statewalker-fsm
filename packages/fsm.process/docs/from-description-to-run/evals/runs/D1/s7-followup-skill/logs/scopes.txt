@@ -1,0 +1,238 @@
+process Followup
+cell                scope                 readers                                                            writers
+file handoff.md     Followup              CommitNote,WriteNote                                               WriteNote
+file lane-brief.md  Followup              Brief,Lanes                                                        Brief
+file lanes.md       Followup              DraftCheckpoint,ReleaseAll,ReportDone,ReportWaiting,WriteNote      Gather
+file progress.md    Followup              DraftCheckpoint,PostCheckpoint,ReportDone,ReportWaiting,WriteNote  DraftCheckpoint
+file releases.md    Followup              DraftCheckpoint,ReportDone,ReportWaiting,WriteNote                 GatherReleases
+file report.md      Followup              -                                                                  ReportDone,ReportNone,ReportWaiting
+var claims          local Claim           -                                                                  Claim
+var lanes           Followup              Gather,Lanes,ReleaseAll                                            Brief
+var noteComment     local CommitNote      -                                                                  CommitNote
+var noteUrl         Followup              ReportDone,ReportWaiting                                           CommitNote,WriteNote
+var progressUrl     local PostCheckpoint  -                                                                  PostCheckpoint
+var queue           Followup              Brief,Claim,Prepare                                                Collect
+var repositories    Followup              Brief                                                              Prepare
+var rootTicket      Followup              CommitNote,MarkTicket,PostCheckpoint,RootTicket                    Collect
+var setAside        Followup              DraftCheckpoint,ReportDone,ReportNone,ReportWaiting                Collect
+var ticketMark      local MarkTicket      -                                                                  MarkTicket
+var waitingList     Followup              MarkTicket,ReportWaiting,WaitsLeft,WriteNote                       DraftCheckpoint
+imports: parameters request, workspace, sessionBranch, batchSize; shared lanes/*.md, releases/all.md
+exports: ends checkFailed, failed, nothingToResolve, childFailed, waitingOnHuman, resolved
+Followup: shares handoff.md, lane-brief.md, lanes.md, progress.md, releases.md, report.md, lanes, noteUrl, queue, repositories, rootTicket, setAside, waitingList; reads from outside -; writes up -
+flow WriteNote -> CommitNote: file handoff.md
+flow Brief -> Lanes: file lane-brief.md
+flow Gather -> DraftCheckpoint: file lanes.md
+flow Gather -> ReleaseAll: file lanes.md
+flow Gather -> ReportDone: file lanes.md
+flow Gather -> ReportWaiting: file lanes.md
+flow Gather -> WriteNote: file lanes.md
+flow DraftCheckpoint -> PostCheckpoint: file progress.md
+flow DraftCheckpoint -> ReportDone: file progress.md
+flow DraftCheckpoint -> ReportWaiting: file progress.md
+flow DraftCheckpoint -> WriteNote: file progress.md
+flow GatherReleases -> DraftCheckpoint: file releases.md
+flow GatherReleases -> ReportDone: file releases.md
+flow GatherReleases -> ReportWaiting: file releases.md
+flow GatherReleases -> WriteNote: file releases.md
+flow Brief -> Gather: variable lanes
+flow Brief -> Lanes: variable lanes
+flow Brief -> ReleaseAll: variable lanes
+flow CommitNote -> ReportDone: variable noteUrl
+flow CommitNote -> ReportWaiting: variable noteUrl
+flow WriteNote -> ReportDone: variable noteUrl
+flow WriteNote -> ReportWaiting: variable noteUrl
+flow Collect -> Brief: variable queue
+flow Collect -> Claim: variable queue
+flow Collect -> Prepare: variable queue
+flow Prepare -> Brief: variable repositories
+flow Collect -> CommitNote: variable rootTicket
+flow Collect -> MarkTicket: variable rootTicket
+flow Collect -> PostCheckpoint: variable rootTicket
+flow Collect -> RootTicket: variable rootTicket
+flow Collect -> DraftCheckpoint: variable setAside
+flow Collect -> ReportDone: variable setAside
+flow Collect -> ReportNone: variable setAside
+flow Collect -> ReportWaiting: variable setAside
+flow DraftCheckpoint -> MarkTicket: variable waitingList
+flow DraftCheckpoint -> ReportWaiting: variable waitingList
+flow DraftCheckpoint -> WaitsLeft: variable waitingList
+flow DraftCheckpoint -> WriteNote: variable waitingList
+
+process Lane
+cell              scope        readers                                                             writers
+file findings.md  Lane         Judge,Review                                                        Review
+file log.md       Lane         LaneEnd,LogIssue,LogUnstarted,Publish                               LogIssue,LogUnstarted,StartLane
+file verdict.md   Lane         ApplyFix,Judge,Merge,Publish                                        Judge
+var awaited       Lane         LogIssue                                                            Fix
+var decision      Lane         AfterFix                                                            Judge
+var filed         Lane         LogIssue,Merge,PostWaiting                                          Fix,Merge,PostWaiting,VersionPr
+var fixes         Lane         ApplyFix,Judge,LogIssue,Merge                                       Judge
+var handbackKind  Lane         AfterGate,Judge,LogIssue,PostWaiting,RestOfLane                     Fix,VersionPr
+var headSha       Lane         Judge,Merge,Publish,Review                                          ApplyFix,Fix,VersionPr
+var issue         Lane         Fix,LogIssue,Merge,PostWaiting                                      NextIssue
+var laneState     Lane         LaneEnd,Publish                                                     AfterGate,RestOfLane,VersionPr
+var mergeCommit   local Merge  -                                                                   Merge
+var newBranch     Lane         Fix                                                                 AskBranch
+var newPackages   Lane         AfterGate,Publish                                                   VersionPr
+var passes        Lane         Judge                                                               Fix,Judge,VersionPr
+var position      Lane         RestOfLane                                                          NextIssue
+var pullRequest   Lane         ApplyFix,AskBranch,Judge,LogIssue,Merge,PostWaiting,Publish,Review  Fix,VersionPr
+var recordUrl     Lane         LogIssue                                                            Merge
+var result        Lane         LogIssue,RestOfLane                                                 Fix,Merge,PostWaiting
+var reviewedSha   Lane         Review                                                              Fix,Review,VersionPr
+var risk          Lane         Review                                                              Fix,VersionPr
+var todo          Lane         LogUnstarted,NextIssue,RestOfLane                                   StartLane
+var waitingLine   Lane         AskBranch,LogIssue                                                  PostWaiting
+var waitingUrl    Lane         LogIssue                                                            PostWaiting
+imports: parameters repo, checkout, branch, issues, mechanics, brief, workspace
+exports: shared lanes/*.md (by repo); ends checkFailed, failed, waitingOnHuman, handedBack
+Lane: shares findings.md, log.md, verdict.md, awaited, decision, filed, fixes, handbackKind, headSha, issue, laneState, newBranch, newPackages, passes, position, pullRequest, recordUrl, result, reviewedSha, risk, todo, waitingLine, waitingUrl; reads from outside -; writes up -
+flow Review -> Judge: file findings.md
+flow LogIssue -> LaneEnd: file log.md
+flow LogIssue -> LogUnstarted: file log.md
+flow LogIssue -> Publish: file log.md
+flow LogUnstarted -> LaneEnd: file log.md
+flow LogUnstarted -> LogIssue: file log.md
+flow LogUnstarted -> Publish: file log.md
+flow StartLane -> LaneEnd: file log.md
+flow StartLane -> LogIssue: file log.md
+flow StartLane -> LogUnstarted: file log.md
+flow StartLane -> Publish: file log.md
+flow Judge -> ApplyFix: file verdict.md
+flow Judge -> Merge: file verdict.md
+flow Judge -> Publish: file verdict.md
+flow Fix -> LogIssue: variable awaited
+flow Judge -> AfterFix: variable decision
+flow Fix -> LogIssue: variable filed
+flow Fix -> Merge: variable filed
+flow Fix -> PostWaiting: variable filed
+flow Merge -> LogIssue: variable filed
+flow Merge -> PostWaiting: variable filed
+flow PostWaiting -> LogIssue: variable filed
+flow PostWaiting -> Merge: variable filed
+flow VersionPr -> LogIssue: variable filed
+flow VersionPr -> Merge: variable filed
+flow VersionPr -> PostWaiting: variable filed
+flow Judge -> ApplyFix: variable fixes
+flow Judge -> LogIssue: variable fixes
+flow Judge -> Merge: variable fixes
+flow Fix -> AfterGate: variable handbackKind
+flow Fix -> Judge: variable handbackKind
+flow Fix -> LogIssue: variable handbackKind
+flow Fix -> PostWaiting: variable handbackKind
+flow Fix -> RestOfLane: variable handbackKind
+flow VersionPr -> AfterGate: variable handbackKind
+flow VersionPr -> Judge: variable handbackKind
+flow VersionPr -> LogIssue: variable handbackKind
+flow VersionPr -> PostWaiting: variable handbackKind
+flow VersionPr -> RestOfLane: variable handbackKind
+flow ApplyFix -> Judge: variable headSha
+flow ApplyFix -> Merge: variable headSha
+flow ApplyFix -> Publish: variable headSha
+flow ApplyFix -> Review: variable headSha
+flow Fix -> Judge: variable headSha
+flow Fix -> Merge: variable headSha
+flow Fix -> Publish: variable headSha
+flow Fix -> Review: variable headSha
+flow VersionPr -> Judge: variable headSha
+flow VersionPr -> Merge: variable headSha
+flow VersionPr -> Publish: variable headSha
+flow VersionPr -> Review: variable headSha
+flow NextIssue -> Fix: variable issue
+flow NextIssue -> LogIssue: variable issue
+flow NextIssue -> Merge: variable issue
+flow NextIssue -> PostWaiting: variable issue
+flow AfterGate -> LaneEnd: variable laneState
+flow AfterGate -> Publish: variable laneState
+flow RestOfLane -> LaneEnd: variable laneState
+flow RestOfLane -> Publish: variable laneState
+flow VersionPr -> LaneEnd: variable laneState
+flow VersionPr -> Publish: variable laneState
+flow AskBranch -> Fix: variable newBranch
+flow VersionPr -> AfterGate: variable newPackages
+flow VersionPr -> Publish: variable newPackages
+flow Fix -> Judge: variable passes
+flow VersionPr -> Judge: variable passes
+flow NextIssue -> RestOfLane: variable position
+flow Fix -> ApplyFix: variable pullRequest
+flow Fix -> AskBranch: variable pullRequest
+flow Fix -> Judge: variable pullRequest
+flow Fix -> LogIssue: variable pullRequest
+flow Fix -> Merge: variable pullRequest
+flow Fix -> PostWaiting: variable pullRequest
+flow Fix -> Publish: variable pullRequest
+flow Fix -> Review: variable pullRequest
+flow VersionPr -> ApplyFix: variable pullRequest
+flow VersionPr -> AskBranch: variable pullRequest
+flow VersionPr -> Judge: variable pullRequest
+flow VersionPr -> LogIssue: variable pullRequest
+flow VersionPr -> Merge: variable pullRequest
+flow VersionPr -> PostWaiting: variable pullRequest
+flow VersionPr -> Publish: variable pullRequest
+flow VersionPr -> Review: variable pullRequest
+flow Merge -> LogIssue: variable recordUrl
+flow Fix -> LogIssue: variable result
+flow Fix -> RestOfLane: variable result
+flow Merge -> LogIssue: variable result
+flow Merge -> RestOfLane: variable result
+flow PostWaiting -> LogIssue: variable result
+flow PostWaiting -> RestOfLane: variable result
+flow Fix -> Review: variable reviewedSha
+flow VersionPr -> Review: variable reviewedSha
+flow Fix -> Review: variable risk
+flow VersionPr -> Review: variable risk
+flow StartLane -> LogUnstarted: variable todo
+flow StartLane -> NextIssue: variable todo
+flow StartLane -> RestOfLane: variable todo
+flow PostWaiting -> AskBranch: variable waitingLine
+flow PostWaiting -> LogIssue: variable waitingLine
+flow PostWaiting -> LogIssue: variable waitingUrl
+
+process Release
+cell              scope    readers                                                 writers
+file hold.md      Release  DraftHold,PostHold                                      DraftHold
+file lanes.md     Release  TakeRelease                                             StartRelease
+file release.md   Release  DraftHold,MergeVersion,PostHold                         TakeRelease
+file releases.md  Release  LogRelease,PublishReleases                              LogRelease,StartRelease
+var heldNow       Release  LogRelease                                              DraftHold,StartRelease,TakeRelease
+var heldRepos     Release  LogRelease,TakeRelease                                  LogRelease,StartRelease
+var holdUrl       Release  LogRelease                                              PostHold
+var publishNotes  Release  DraftHold                                               MergeVersion
+var queue         Release  DraftHold,NextRelease                                   StartRelease
+var releaseState  Release  DraftHold,LogRelease,ReleaseReady                       MergeVersion,TakeRelease
+var releasing     Release  DraftHold,LogRelease,MergeVersion,PostHold,TakeRelease  NextRelease
+var versions      Release  LogRelease                                              MergeVersion
+imports: parameters id, lanes, results, workspace; shared lanes/*.md
+exports: shared releases/*.md (by id); ends checkFailed, failed, releasesDone
+Release: shares hold.md, lanes.md, release.md, releases.md, heldNow, heldRepos, holdUrl, publishNotes, queue, releaseState, releasing, versions; reads from outside -; writes up -
+flow DraftHold -> PostHold: file hold.md
+flow StartRelease -> TakeRelease: file lanes.md
+flow TakeRelease -> DraftHold: file release.md
+flow TakeRelease -> MergeVersion: file release.md
+flow TakeRelease -> PostHold: file release.md
+flow LogRelease -> PublishReleases: file releases.md
+flow StartRelease -> LogRelease: file releases.md
+flow StartRelease -> PublishReleases: file releases.md
+flow DraftHold -> LogRelease: variable heldNow
+flow StartRelease -> LogRelease: variable heldNow
+flow TakeRelease -> LogRelease: variable heldNow
+flow LogRelease -> TakeRelease: variable heldRepos
+flow StartRelease -> LogRelease: variable heldRepos
+flow StartRelease -> TakeRelease: variable heldRepos
+flow PostHold -> LogRelease: variable holdUrl
+flow MergeVersion -> DraftHold: variable publishNotes
+flow StartRelease -> DraftHold: variable queue
+flow StartRelease -> NextRelease: variable queue
+flow MergeVersion -> DraftHold: variable releaseState
+flow MergeVersion -> LogRelease: variable releaseState
+flow MergeVersion -> ReleaseReady: variable releaseState
+flow TakeRelease -> DraftHold: variable releaseState
+flow TakeRelease -> LogRelease: variable releaseState
+flow TakeRelease -> ReleaseReady: variable releaseState
+flow NextRelease -> DraftHold: variable releasing
+flow NextRelease -> LogRelease: variable releasing
+flow NextRelease -> MergeVersion: variable releasing
+flow NextRelease -> PostHold: variable releasing
+flow NextRelease -> TakeRelease: variable releasing
+flow MergeVersion -> LogRelease: variable versions

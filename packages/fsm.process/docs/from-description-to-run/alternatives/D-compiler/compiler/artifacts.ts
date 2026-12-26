@@ -2,7 +2,7 @@
 // generated path), the generated paths themselves, and the fixtures of outside systems.
 import { askIdOf, toolsOf, allReads } from "./chart.ts";
 import { type Edge, type Json, type Model, type Process, type Step, cellOf, edgesOf, entryStep, kebab, paramOf, stepOf } from "./model.ts";
-import { type Hop, type Route, cellSample, childRoute, coveringRoutes, mustWritten, sample } from "./routes.ts";
+import { type Hop, type Route, cellSample, childCovering, childRoute, coveringRoutes, mustWritten, sample } from "./routes.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Prompts
@@ -35,8 +35,8 @@ export function promptOf(m: Model, p: Process, s: Step): string {
   }
   lines.push("", "When the run sent your last answer back (\"How the previous visit ended\"), fix only what it names, keeping the rest.");
   if (s.ask) lines.push("", "You may ask a person a question with the `ask` tool when the work cannot go on without their answer.");
-  const sys = m.roles.filter((r) => r.kind === "system" && r.fake?.tool && (s.tools ?? []).includes("Bash"));
-  for (const r of sys) lines.push("", `${r.description} is reached with the \`${r.fake!.tool}\` command (Bash)${r.fake!.param ? `, on the resource the start parameter \`${r.fake!.param}\` names` : ""}. When it cannot be reached, write nothing and return no event.`);
+  const sys = m.roles.filter((r) => r.kind === "system" && r.fake?.tool && (s.uses ?? []).includes(r.id));
+  for (const r of sys) lines.push("", `${r.description} is reached with the \`${r.fake!.tool}\` command (Bash)${r.fake!.param ? `, on the resource the start parameter \`${r.fake!.param}\` names` : ""}.`);
   return `${lines.join("\n").trim()}\n`;
 }
 
@@ -61,7 +61,9 @@ function outcomeRow(p: Process, s: Step, event: string, visit: number | string, 
   const outputs: Json = { event: o.event };
   const files: Json = {};
   const i = typeof visit === "number" ? visit : 1;
+  const own = new Set([...(o.requires ?? []), ...Object.keys(o.example ?? {}), ...Object.keys(example ?? {})]);
   for (const w of s.writes ?? []) {
+    if (!own.has(w)) continue;
     const c = cellOf(p, w)!;
     const ex = example?.[w] ?? o.example?.[w];
     if (c.kind === "file") files[w] = ex ?? (typeof visit === "number" ? cellSample(p, w, i) : String(cellSample(p, w, 1)).replace(/sample 1\./g, "sample {{visit}}."));
@@ -84,9 +86,10 @@ export function defaultRows(p: Process): Record<string, Row[]> {
 // ---------------------------------------------------------------------------------------------
 // Generated paths
 
-type Slot = { obj: Json; key: string; fn?: string };
+type Slot = { obj: Json; key: string; fn?: string; files?: Json; also?: Json[] };
 const slotValue = (sl: Slot) => { const v = sl.obj[sl.key]; return sl.fn === "trim" && typeof v === "string" ? v.trim() : sl.fn === "string" ? String(v) : v; };
-export type GenPath = { name: string; why: string; json: Json; rows: Record<string, Record<string, Row[]>> };
+export type PlanStep = { step: string; event: string; how: string; visit: number; answer?: Json; row?: Row; childEnd?: string; childVisits?: Record<string, number>; childAt?: number; childRouteSteps?: string[] };
+export type GenPath = { name: string; why: string; json: Json; rows: Record<string, Record<string, Row[]>>; plan: PlanStep[] };
 
 function baseAnswer(s: Step, visit: number): Json {
   const f = s.form!;
@@ -136,7 +139,7 @@ function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slo
   for (const r of a.require ?? []) if (value[r] === undefined || value[r] === "") value[r] = `${r} ${visit}`;
   if (e.how === "exhausted") { for (const k of Object.keys(e.loop!.exhausted.set ?? {})) { env[k] = undefined; delete slot[k]; } return { answer: { request: id, value } }; }
   for (const [k, expr] of Object.entries(a.set ?? {})) {
-    const mm = /^\s*(?:(trim|string|int)\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(expr);
+    const mm = /^\s*(?:(trim|string|int)\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(expr) ?? (() => { const h = /^\s*has\(\s*answer\.(\w+)\s*\)\s*\?\s*(?:(trim)\(\s*)?answer\.(\w+)\s*\)?\s*:\s*""\s*$/.exec(expr); return h && h[1] === h[3] ? [h[0], h[2], h[1]] as unknown as RegExpExecArray : null; })();
     if (mm) { const v = value[mm[2]]; env[k] = mm[1] === "trim" && typeof v === "string" ? v.trim() : mm[1] === "string" ? String(v) : v; slot[k] = { obj: value, key: mm[2], fn: mm[1] }; }
     else { const lit = /^\s*("(?:[^"\\]|\\.)*"|true|false|-?\d+)\s*$/.exec(expr); env[k] = lit ? JSON.parse(lit[1]) : undefined; delete slot[k]; }
   }
@@ -147,22 +150,48 @@ function witness(p: Process, ex: Json, env: Json, slot: Record<string, Slot>, pa
   for (const [k, v] of Object.entries(ex ?? {})) {
     if (paramOf(p, k) && !cellOf(p, k)) { params[k] = v; continue; }
     const sl = slot[k];
-    if (sl) { sl.obj[sl.key] = v; env[k] = v; }
+    if (sl) {
+      const old = sl.obj[sl.key];
+      sl.obj[sl.key] = v; env[k] = v;
+      // a stand-in's file that quotes the old value quotes the new one (a severity named in diagnosis.md)
+      if (sl.files && typeof old !== "object" && old !== undefined) for (const f of Object.keys(sl.files)) if (typeof sl.files[f] === "string") sl.files[f] = sl.files[f].split(String(old)).join(String(v));
+      // earlier rounds of a repeated loop answered the same, so they stay the same as this one
+      for (const o of sl.also ?? []) if (sl.key in o) o[sl.key] = v;
+    }
     else notes.push(`no writer of ${k} before it is read`);
   }
 }
 
-export function generatePaths(m: Model, root: Process): { paths: GenPath[]; routes: Route[]; notes: string[] } {
+/** How a decision of a process goes on the given variables (the engine's own table), when its rules can tell. */
+export type Decide = (process: string, step: string, vars: Json) => string | undefined;
+
+export function generatePaths(m: Model, root: Process, decide?: Decide): { paths: GenPath[]; routes: Route[]; notes: string[] } {
   const routes = coveringRoutes(root);
   // steps on a cycle: a path pins their visits, so a path without the loop is told from one with it
-  const succ = (id: string) => edgesOf(root, stepOf(root, id)!).filter((e) => e.to).map((e) => entryStep(root, e.to)!);
-  const cyclic = new Set<string>();
-  for (const st of root.steps) {
-    const seen = new Set<string>(); const todo = succ(st.id);
-    while (todo.length) { const x = todo.pop()!; if (x === st.id) { cyclic.add(st.id); break; } if (seen.has(x)) continue; seen.add(x); todo.push(...succ(x)); }
-  }
+  const cyclicOf = (p: Process) => {
+    const succ = (id: string) => edgesOf(p, stepOf(p, id)!).filter((e) => e.to).map((e) => entryStep(p, e.to)!);
+    const out = new Set<string>();
+    for (const st of p.steps) {
+      const seen = new Set<string>(); const todo = succ(st.id);
+      while (todo.length) { const x = todo.pop()!; if (x === st.id) { out.add(st.id); break; } if (seen.has(x)) continue; seen.add(x); todo.push(...succ(x)); }
+    }
+    return out;
+  };
+  const cyclic = cyclicOf(root);
   const notes: string[] = [];
   const paths: GenPath[] = [];
+  // a child's loops and branches: the first success route again, every child of a spawn taking that child route
+  const happy = routes.find((r) => root.ends.some((e) => e.event === r.end && e.success !== false));
+  if (happy) for (const h of happy.hops) {
+    const s = stepOf(root, h.e.step)!;
+    if (s.kind !== "spawn" || h.e.how !== "join") continue;
+    const child = m.processes.find((x) => x.name === s.spawn!.process)!;
+    for (const cr of childCovering(child, s.spawn!.join.ends)) {
+      let name = `${kebab(child.name)}-${kebab(cr.hops.find((x) => x.e.how === "exhausted")?.e.loop?.id ?? cr.hops[cr.hops.length - 1].e.event)}`;
+      for (let i = 2; routes.some((x) => x.name === name); i++) name = `${name.replace(/-\d+$/, "")}-${i}`;
+      routes.push({ name, why: `${cr.why}, on the route of \`${happy.name}\``, hops: happy.hops, end: happy.end, child: { [child.name]: cr.hops } });
+    }
+  }
   for (const r of routes) {
     const env: Json = {};
     const slot: Record<string, Slot> = {};
@@ -172,13 +201,20 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
     const opened: Record<string, number> = {};
     const lastAnswer: Record<string, { event: string; visit: number }> = {};
     const shown: { key: string; env: Json; slot?: Slot }[] = [];
+    const earlier: Record<string, Json[]> = {};
+    const childCount: Record<string, number> = {};
     const forms: Json = {};
     const files: Json = {};
     const visits: Record<string, number> = {};
+    for (const prm of root.parameters ?? []) if (prm.example !== undefined) params[prm.name] = prm.example;
     for (const fake of m.roles.filter((x) => x.fake?.param && paramOf(root, x.fake.param))) params[fake.fake!.param!] = `$FIXTURES/${fake.fake!.at ?? ""}`.replace(/\/$/, "");
+    const plan: PlanStep[] = [];
+    let broken = false;
     for (const h of r.hops) {
       const s = stepOf(root, h.e.step)!;
       visits[s.id] = (visits[s.id] ?? 0) + 1;
+      const ps: PlanStep = { step: s.id, event: h.e.event, how: h.e.how, visit: h.visit };
+      plan.push(ps);
       if (s.kind === "form") {
         const id = askIdOf(s);
         const n = (opened[id] = (opened[id] ?? 0) + 1);
@@ -187,7 +223,11 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
         }
         const repeat = r.repeat && lastAnswer[id] && h.e.how !== "decline" && h.e.event === lastAnswer[id].event;
         const { answer } = formAnswers(root, s, h.e, repeat ? lastAnswer[id].visit : h.visit, env, slot, params, n);
-        if (answer) { answers.push(answer); lastAnswer[id] ??= { event: h.e.event, visit: h.visit }; }
+        if (answer) {
+          ps.answer = answer;
+          answers.push(answer); lastAnswer[id] ??= { event: h.e.event, visit: h.visit };
+          if (r.repeat && answer.value) { const prev = (earlier[id] ??= []); for (const k of Object.keys(slot)) if (slot[k].obj === answer.value) slot[k].also = [...prev]; prev.push(answer.value); }
+        }
       } else if (s.kind === "agent") {
         const list = (rows[root.name][s.id] ??= []);
         let row: Row;
@@ -196,11 +236,12 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
         else {
           const ev = h.e.how === "exhausted" ? h.e.loop!.event : h.e.event;
           row = outcomeRow(root, s, ev, h.visit);
-          for (const w of s.writes ?? []) if (cellOf(root, w)?.kind === "var") { env[w] = row.outputs[w]; slot[w] = { obj: row.outputs, key: w }; }
+          for (const w of s.writes ?? []) if (cellOf(root, w)?.kind === "var") { env[w] = row.outputs[w]; slot[w] = { obj: row.outputs, key: w, files: row.files }; }
           const o = (s.outcomes ?? []).find((x) => x.event === ev)!;
           for (const [k, expr] of Object.entries(h.e.how === "exhausted" ? {} : o.set ?? {})) { const mm = /^\s*outputs\.(\w+)\s*$/.exec(expr); if (mm && row.outputs[mm[1]] !== undefined) { env[k] = row.outputs[mm[1]]; slot[k] = { obj: row.outputs, key: mm[1] }; } else { env[k] = undefined; delete slot[k]; } }
           for (const w of s.writes ?? []) { const c = cellOf(root, w); if (c?.kind === "file" && c.headings?.length && (o.requires ?? []).includes(w)) files[w] = c.headings.map((x) => `\n## ${x}`); }
         }
+        ps.row = row;
         list.push({ when: { path: r.name }, attempt: h.visit, ...row });
       } else if (s.kind === "decision") {
         const b = (s.branches ?? []).find((x) => x.event === (h.e.how === "exhausted" ? h.e.loop!.event : h.e.event));
@@ -209,18 +250,63 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
         const sp = s.spawn!;
         const child = m.processes.find((x) => x.name === sp.process)!;
         const lv = /^\s*vars\.(\w+)\s*$/.exec(sp.forEach);
-        const list = lv ? env[lv[1]] ?? cellSample(root, lv[1]) : undefined;
+        let list = lv ? env[lv[1]] ?? cellSample(root, lv[1]) : undefined;
+        if (!lv && /^\s*\[/.test(sp.forEach)) { try { list = JSON.parse(sp.forEach); } catch { list = undefined; } }
         const n = Array.isArray(list) ? list.length : 2;
-        const hops = childRoute(child, sp.join.ends);
+        if (((lv && Array.isArray(env[lv[1]])) || (!lv && Array.isArray(list))) && !sp.skipIf) childCount[child.name] = (childCount[child.name] ?? 0) + n;
+        const own = r.child?.[child.name];
+        // each item's parameters, where they are plain (item, item.<field>, vars.<cell>, params.<name>)
+        const itemParams = (k: number): Json => {
+          const out: Json = {};
+          const item = Array.isArray(list) ? list[k] : undefined;
+          for (const prm of child.parameters ?? []) if (prm.default !== undefined) out[prm.name] = prm.default;
+          for (const [name, expr] of Object.entries(sp.parameters ?? {})) {
+            const e = expr.trim();
+            const mm = /^item(?:\.(\w+))?$/.exec(e) ?? undefined;
+            if (mm) out[name] = mm[1] ? item?.[mm[1]] : item;
+            else if (/^vars\.(\w+)$/.test(e)) out[name] = env[e.slice(5)];
+            else if (/^params\.(\w+)$/.test(e)) out[name] = params[e.slice(7)] ?? paramOf(root, e.slice(7))?.default;
+          }
+          // cells a child step sets straight from a parameter
+          for (const cs of child.steps) for (const set of [cs.set, ...(cs.answers ?? []).map((a) => a.set), ...(cs.branches ?? []).map((b) => b.set)]) for (const [cell, x] of Object.entries(set ?? {})) { const pm = /^\s*params\.(\w+)\s*$/.exec(x); if (pm && out[pm[1]] !== undefined) out[cell] = out[pm[1]]; }
+          return out;
+        };
+        const decideFor = (k: number) => (decide ? (st: string) => decide(child.name, st, itemParams(k)) : undefined);
+        const natural = (k: number) => childRoute(child, sp.join.ends, decideFor(k));
+        // a child route of its own goes to the first item whose parameters let its decisions go that way
+        const agrees = (k: number) => !!own && own.every((x) => { if (stepOf(child, x.e.step)?.kind !== "decision") return true; const d = decideFor(k)?.(x.e.step); return d === undefined || d === x.e.event; });
+        const ownAt = own ? Array.from({ length: n }, (_, k) => k).find(agrees) : undefined;
+        if (own && ownAt === undefined) { notes.push(`${r.name}: no item's parameters take ${child.name} that way`); broken = true; }
+        const routeFor = (k: number) => (own && k === ownAt ? own : natural(k));
+        const hops = own && ownAt !== undefined ? own : routeFor(0);
+        ps.childAt = ownAt ?? 0;
+        if (own) ps.childRouteSteps = own.filter((x) => x.e.how !== "revise").map((x) => `${x.e.step}:${x.e.event}`);
+        if (hops?.length) {
+          const last = hops[hops.length - 1].e; ps.childEnd = last.end ?? last.event;
+          const cyc = cyclicOf(child);
+          ps.childVisits = {};
+          for (const st of cyc) ps.childVisits[st] = hops.filter((x) => x.e.step === st).length;
+        }
         if (!hops) { notes.push(`${r.name}: no route of ${child.name} reaches ${sp.join.ends.join(", ")} through forms and first outcomes`); continue; }
+        const crows = (rows[child.name] ??= {});
         for (let k = 0; k < n; k++) {
+          const ihops = routeFor(k) ?? hops;
           const cenv: Json = {};
           const cslot: Record<string, Slot> = {};
           const cparams: Json = {};
-          for (const ch of hops) {
+          for (const ch of ihops) {
             const cs = stepOf(child, ch.e.step)!;
             if (cs.kind === "form") { const { answer } = formAnswers(child, cs, ch.e, ch.visit, cenv, cslot, cparams); if (answer) answers.push(answer); }
             else if (cs.kind === "decision") { const b = (cs.branches ?? []).find((x) => x.event === ch.e.event); witness(child, b?.example, cenv, cslot, cparams, []); }
+            else if (cs.kind === "agent" && own && k === ownAt) {
+              // every child plays the same rows (keyed by the path and the visit)
+              let row: Row;
+              if (ch.e.how === "revise" || ch.e.how === "checkFailed") row = malformedRow(cs, cs.outcomes![0].event);
+              else if (ch.e.how === "failed") row = { fail: "The stand-in could not work on this generated path." };
+              else row = outcomeRow(child, cs, ch.e.how === "exhausted" ? ch.e.loop!.event : ch.e.event, ch.visit);
+              for (const w of cs.writes ?? []) if (cellOf(child, w)?.kind === "var" && row.outputs?.[w] !== undefined) { cenv[w] = row.outputs[w]; cslot[w] = { obj: row.outputs, key: w, files: row.files }; }
+              (crows[cs.id] ??= []).push({ when: { path: r.name }, attempt: ch.visit, ...row });
+            }
           }
         }
       }
@@ -244,6 +330,16 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
       finalVars[c.name] = raw;
     }
     const route = r.hops.filter((h) => h.e.how !== "revise").map((h) => `${h.e.step}:${h.e.event}`);
+    for (const h of r.hops) {
+      const s = stepOf(root, h.e.step)!;
+      if (s.kind !== "write" || h.e.how !== "write") continue;
+      for (const f of s.files ?? []) {
+        if (f.shared || f.path.includes("${") || f.when) continue;
+        const lits = f.content.split(/\$\{(?:[^{}]|\{[^{}]*\})*\}/);
+        const heads = lits.flatMap((x) => x.split("\n").filter((l) => /^#{1,4} \S/.test(l)).map((l) => `\n${l}`));
+        if (heads.length) files[f.path] = [...new Set([...(files[f.path] ?? []), ...heads])];
+      }
+    }
     const json: Json = { process: root.name, expect: r.end };
     if (Object.keys(params).length) json.params = params;
     json.route = route;
@@ -252,10 +348,12 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
     if (Object.keys(forms).length) json.forms = forms;
     if (Object.keys(files).length) json.files = files;
     if (Object.keys(finalVars).length) json.vars = finalVars;
+    if (Object.keys(childCount).length) json.children = childCount;
     json.answers = answers;
-    paths.push({ name: r.name, why: r.why, json, rows });
+    if (broken) continue;
+    paths.push({ name: r.name, why: r.why, json, rows, plan });
   }
-  return { paths, routes, notes };
+  return { paths, routes, notes: [...new Set(notes)] };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -264,24 +362,41 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
 export function fixtures(m: Model): Record<string, string> {
   const out: Record<string, string> = {};
   const gits: string[] = [];
+  const commits: Record<string, { branch?: string; message: string; files?: Record<string, string> }[]> = {};
   for (const r of m.roles) {
     const f = r.fake;
     if (!f) continue;
     for (const [path, text] of Object.entries(f.files ?? {})) out[path] = text;
     if (f.git) gits.push(f.git);
+    if (f.commits?.length && f.git) commits[f.git] = f.commits;
     if (f.tool) {
       out[`bin/${f.tool}`] = `#!/bin/sh\nexec node "$(dirname "$0")/../.server/${f.tool}.mjs" "$@"\n`;
       out[`.server/${f.tool}.json`] = `${JSON.stringify({ tool: f.tool, responses: f.responses ?? [] }, null, 2)}\n`;
       out[`.server/${f.tool}.mjs`] = FAKE;
     }
   }
-  if (gits.length) out["setup.sh"] = `#!/bin/sh\n# Makes each fake repository a git repository with one commit at a fixed date (ids are fixed).\nset -e\n${gits.map((g) => `(cd "${g}" && git init -q -b main && git add -A && GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -c user.name=fixture -c user.email=fixture@example.org commit -q -m "Initial state")`).join("\n")}\n`;
+  if (gits.length) {
+    const L = ["#!/bin/sh", "# Makes each fake repository a git repository: its files as the first commit on main, then each further commit", "# on its branch, at fixed dates (so ids are fixed).", "set -e", 'G="git -c user.name=fixture -c user.email=fixture@example.org"'];
+    for (const g of gits) {
+      L.push(`(cd "${g}" && git init -q -b main && git add -A && GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z $G commit -q --allow-empty -m "Initial state"`);
+      (commits[g] ?? []).forEach((c, i) => {
+        const date = `2026-01-01T00:${String(i + 1).padStart(2, "0")}:00Z`;
+        L.push(`  && git checkout -q -B ${JSON.stringify(c.branch ?? "main")}`);
+        for (const [path, text] of Object.entries(c.files ?? {})) L.push(`  && mkdir -p "$(dirname ${JSON.stringify(path)})" && printf '%s' ${shq(text)} > ${JSON.stringify(path)}`);
+        L.push(`  && git add -A && GIT_AUTHOR_DATE=${date} GIT_COMMITTER_DATE=${date} $G commit -q --allow-empty -m ${shq(c.message)}`);
+      });
+      L.push(")");
+    }
+    out["setup.sh"] = `${L.join("\n")}\n`;
+  }
   return out;
 }
 
+const shq = (t: string) => `'${t.replace(/'/g, "'\\''")}'`;
+
 const FAKE = `// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose
 // "match", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -289,7 +404,13 @@ const tool = basename(fileURLToPath(import.meta.url), ".mjs");
 const args = process.argv.slice(2);
 const line = args.join(" ");
 const { responses } = JSON.parse(readFileSync(join(here, tool + ".json"), "utf8"));
-const hit = responses.find((r) => new RegExp(r.match).test(line));
+// flags the calls set (a label added, an issue closed) and later responses depend on ("when"/"unless")
+const stateFile = join(here, tool + ".state.json");
+let flags = []; try { flags = JSON.parse(readFileSync(stateFile, "utf8")); } catch {}
+const hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes("used:" + i)));
+if (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }
+// a response marked "once" answers one call: the next call with the same arguments takes the next response
+if (hit && hit.once) { const used = "used:" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }
 appendFileSync(join(here, "log.jsonl"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + "\\n");
 if (!hit) { process.stderr.write(tool + ": unknown command: " + line + "\\n"); process.exit(1); }
 if (hit.stdout) process.stdout.write(hit.stdout.endsWith("\\n") ? hit.stdout : hit.stdout + "\\n");

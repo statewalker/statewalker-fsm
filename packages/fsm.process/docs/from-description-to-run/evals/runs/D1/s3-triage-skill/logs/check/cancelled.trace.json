@@ -1,0 +1,105 @@
+{
+ "end": "cancelled",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "Mapping"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "mappingGiven",
+   "from": [
+    "Triage",
+    "Mapping"
+   ]
+  },
+  {
+   "entered": [
+    "ReadItem"
+   ],
+   "event": "itemNamed",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "ResolveConflict"
+   ],
+   "event": "rolesConflict",
+   "from": [
+    "Triage",
+    "ReadItem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "cancelled",
+   "from": [
+    "Triage",
+    "ResolveConflict"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "Mapping": 1,
+  "Interpret": 1,
+  "ReadItem": 1,
+  "ResolveConflict": 1
+ },
+ "children": {},
+ "files": {
+  "item.md": "# Item\n\n## Request\n\nRequest of the item, sample 1.\n\n## Comments\n\nComments of the item, sample 1.\n\n## Prior triage notes\n\nPrior triage notes of the item, sample 1.\n",
+  "fixtures/.server/gh.json": "{\n  \"tool\": \"gh\",\n  \"responses\": [\n    {\n      \"match\": \"^(issue|pr) list\",\n      \"stdout\": \"[{\\\"number\\\":42,\\\"title\\\":\\\"Export drops the last row\\\",\\\"createdAt\\\":\\\"2026-01-05T09:00:00Z\\\",\\\"labels\\\":[],\\\"author\\\":{\\\"login\\\":\\\"rowan\\\"}}]\\n\"\n    },\n    {\n      \"match\": \"^(issue|pr) view\",\n      \"stdout\": \"{\\\"number\\\":42,\\\"title\\\":\\\"Export drops the last row\\\",\\\"body\\\":\\\"Run export on a file of 3 rows: only 2 come out.\\\",\\\"comments\\\":[],\\\"labels\\\":[],\\\"author\\\":{\\\"login\\\":\\\"rowan\\\"},\\\"createdAt\\\":\\\"2026-01-05T09:00:00Z\\\"}\\n\"\n    },\n    {\n      \"match\": \"^(issue|pr) comment\",\n      \"stdout\": \"https://github.com/acme/shop/issues/42#issuecomment-1001\\n\"\n    },\n    {\n      \"match\": \"^(issue|pr) edit\",\n      \"stdout\": \"https://github.com/acme/shop/issues/42\\n\"\n    },\n    {\n      \"match\": \"^(issue|pr) close\",\n      \"stdout\": \"Closed issue #42\\n\"\n    },\n    {\n      \"match\": \".*\",\n      \"stdout\": \"\"\n    }\n  ]\n}\n",
+  "fixtures/.server/gh.mjs": "// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose\n// \"match\", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.\nimport { appendFileSync, readFileSync } from \"node:fs\";\nimport { basename, dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst tool = basename(fileURLToPath(import.meta.url), \".mjs\");\nconst args = process.argv.slice(2);\nconst line = args.join(\" \");\nconst { responses } = JSON.parse(readFileSync(join(here, tool + \".json\"), \"utf8\"));\nconst hit = responses.find((r) => new RegExp(r.match).test(line));\nappendFileSync(join(here, \"log.jsonl\"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + \"\\n\");\nif (!hit) { process.stderr.write(tool + \": unknown command: \" + line + \"\\n\"); process.exit(1); }\nif (hit.stdout) process.stdout.write(hit.stdout.endsWith(\"\\n\") ? hit.stdout : hit.stdout + \"\\n\");\nprocess.exit(hit.exit ?? 0);\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Agent briefs\n\nWrite a durable brief: the current behaviour, the desired behaviour, the acceptance criteria and what is out of scope.\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# Out of scope\n\nOne file per rejected concept in `.out-of-scope/`: the decision, the reason and the requests it answers.\n",
+  "fixtures/repo/.out-of-scope/dark-mode.md": "# Dark mode\n\nRejected: theming belongs to the host application.\n",
+  "fixtures/repo/GLOSSARY.md": "# Glossary\n\n**Export**: writing the table's rows to a file.\n",
+  "fixtures/repo/docs/issue-tracker.md": "# Issue tracker\n\nGitHub, with the `gh` CLI. External pull requests are a request surface; authors who are not collaborators are external. A bare #42 is an issue unless `gh pr view 42` finds a pull request.\n",
+  "fixtures/repo/src/export.js": "export const exportRows = (rows) => rows.slice(0, -1).join(\"\\n\");\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Makes each fake repository a git repository with one commit at a fixed date (ids are fixed).\nset -e\n(cd \"repo\" && git init -q -b main && git add -A && GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git -c user.name=fixture -c user.email=fixture@example.org commit -q -m \"Initial state\")\n"
+ },
+ "vars": {
+  "repo": "/tmp/claude-0/s/803252319537/scratchpad/druns/D1/s3-triage-skill/.home/cancelled/world/repo",
+  "docs": "/tmp/claude-0/s/803252319537/scratchpad/druns/D1/s3-triage-skill/.home/cancelled/world/docs",
+  "labelMapping": {
+   "bug": "bug",
+   "enhancement": "enhancement",
+   "needs-triage": "needs-triage",
+   "needs-info": "needs-info",
+   "ready-for-agent": "ready-for-agent",
+   "ready-for-human": "ready-for-human",
+   "wontfix": "wontfix"
+  },
+  "request": "Show me anything that needs my attention",
+  "event": "rolesConflict",
+  "itemNumber": 42,
+  "targetState": "needs-triage",
+  "itemKind": "issue",
+  "reporter": "rowan",
+  "category": "bug",
+  "currentState": "unlabeled",
+  "conflictingRoles": "needs-info, ready-for-agent",
+  "hasPriorNotes": true,
+  "reporterReplied": true
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "resolveConflict",
+   "message": "#42 carries conflicting state roles: needs-info, ready-for-agent. Which one stands?"
+  }
+ ],
+ "errors": []
+}

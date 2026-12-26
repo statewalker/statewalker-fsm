@@ -1,0 +1,44 @@
+process Incident
+cell                  scope             readers                                                                                    writers
+file diagnosis.md     Incident          Decide,DecideFinal,Diagnose,Escalate,Mitigate,Postmortem                                   Diagnose
+file escalation.md    local Escalate    -                                                                                          Escalate
+file postmortem.md    local Postmortem  Postmortem                                                                                 Postmortem
+var acknowledgedBy    Incident          Decide,DecideFinal,Escalate,Mitigate                                                       PageBackup,PageOnCall
+var mitigationNotes   Incident          CommanderConfirm,EngineerConfirm,Escalate,Mitigate,Postmortem                              Mitigate
+var notBack           Incident          Escalate,Mitigate                                                                          CommanderConfirm,EngineerConfirm
+var rediagnoseReason  Incident          Diagnose,Escalate                                                                          Decide
+var rediagnoses       local Decide      Decide                                                                                     Decide
+var severity          Incident          CommanderConfirm,Confirmer,Decide,DecideFinal,EngineerConfirm,Postmortem,PostmortemNeeded  Diagnose
+imports: parameters alert
+exports: ends checkFailed, failed, falseAlarm, resolved, escalated
+Incident: shares diagnosis.md, acknowledgedBy, mitigationNotes, notBack, rediagnoseReason, severity; reads from outside -; writes up -
+flow Diagnose -> Decide: file diagnosis.md
+flow Diagnose -> DecideFinal: file diagnosis.md
+flow Diagnose -> Escalate: file diagnosis.md
+flow Diagnose -> Mitigate: file diagnosis.md
+flow Diagnose -> Postmortem: file diagnosis.md
+flow PageBackup -> Decide: variable acknowledgedBy
+flow PageBackup -> DecideFinal: variable acknowledgedBy
+flow PageBackup -> Escalate: variable acknowledgedBy
+flow PageBackup -> Mitigate: variable acknowledgedBy
+flow PageOnCall -> Decide: variable acknowledgedBy
+flow PageOnCall -> DecideFinal: variable acknowledgedBy
+flow PageOnCall -> Escalate: variable acknowledgedBy
+flow PageOnCall -> Mitigate: variable acknowledgedBy
+flow Mitigate -> CommanderConfirm: variable mitigationNotes
+flow Mitigate -> EngineerConfirm: variable mitigationNotes
+flow Mitigate -> Escalate: variable mitigationNotes
+flow Mitigate -> Postmortem: variable mitigationNotes
+flow CommanderConfirm -> Escalate: variable notBack
+flow CommanderConfirm -> Mitigate: variable notBack
+flow EngineerConfirm -> Escalate: variable notBack
+flow EngineerConfirm -> Mitigate: variable notBack
+flow Decide -> Diagnose: variable rediagnoseReason
+flow Decide -> Escalate: variable rediagnoseReason
+flow Diagnose -> CommanderConfirm: variable severity
+flow Diagnose -> Confirmer: variable severity
+flow Diagnose -> Decide: variable severity
+flow Diagnose -> DecideFinal: variable severity
+flow Diagnose -> EngineerConfirm: variable severity
+flow Diagnose -> Postmortem: variable severity
+flow Diagnose -> PostmortemNeeded: variable severity

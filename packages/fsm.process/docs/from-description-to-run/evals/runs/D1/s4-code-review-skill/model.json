@@ -1,0 +1,1162 @@
+{
+  "title": "Two-axis code review",
+  "roles": [
+    {
+      "id": "user",
+      "kind": "person",
+      "starts": true,
+      "description": "The person asking for the review.",
+      "src": "a fixed point the user supplies"
+    },
+    {
+      "id": "coordinator",
+      "kind": "agent",
+      "tier": "small",
+      "effort": "low",
+      "description": "The skill's agent: pins the diff and finds the spec and the standards.",
+      "src": "this skill aggregates their findings"
+    },
+    {
+      "id": "standards reviewer",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "The Standards sub-agent: checks the diff against the documented standards and the smell baseline.",
+      "src": "**Standards sub-agent prompt**"
+    },
+    {
+      "id": "spec reviewer",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "The Spec sub-agent: checks the diff against the spec.",
+      "src": "**Spec sub-agent prompt**"
+    },
+    {
+      "id": "repository",
+      "kind": "system",
+      "description": "The git repository under review.",
+      "src": "Search the repo",
+      "fake": {
+        "files": {
+          "repo/CODING_STANDARDS.md": "# Coding standards\n\n- Exported functions have an explicit return type.\n- Errors are never swallowed.\n",
+          "repo/CONTRIBUTING.md": "# Contributing\n\nName branches after the feature.\n",
+          "repo/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub. Fetch one with `gh issue view <number>`.\n",
+          "repo/specs/export-csv.md": "# Export to CSV\n\n- The export has a header row.\n- An empty table exports the header only.\n",
+          "repo/src/export.ts": "export function toCsv(rows: string[][]) {\n  return rows.map((r) => r.join(\",\")).join(\"\\n\");\n}\n"
+        },
+        "git": "repo",
+        "param": "repository",
+        "at": "repo"
+      }
+    },
+    {
+      "id": "issue tracker",
+      "kind": "system",
+      "description": "Where the issues the commits refer to live.",
+      "src": "The issue tracker should have been provided to you",
+      "fake": {
+        "tool": "gh",
+        "responses": [
+          {
+            "match": "issue view",
+            "stdout": "title:\tExport to CSV\nstate:\tOPEN\nnumber:\t45\n--\n- The export has a header row.\n- An empty table exports the header only.\n",
+            "exit": 0
+          }
+        ]
+      }
+    }
+  ],
+  "processes": [
+    {
+      "name": "CodeReview",
+      "description": "Review the diff between HEAD and a fixed point along two separate axes, Standards and Spec.",
+      "outcome": "review.md holds the two axes' reports side by side and a one-line summary; else the review has no fixed point that resolves, or the diff is empty.",
+      "src": "Two-axis review of the diff between `HEAD` and a fixed point the user supplies",
+      "parameters": [
+        {
+          "name": "repository",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The folder of the git repository under review.",
+          "src": "Search the repo"
+        },
+        {
+          "name": "fixedPoint",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The commit, branch, tag or other ref to review since; empty when the user named none.",
+          "src": "Whatever the user said is the fixed point",
+          "default": "",
+          "example": "main"
+        },
+        {
+          "name": "specPath",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The spec's path, when the user passed one; else empty.",
+          "src": "A path the user passed as an argument",
+          "default": "",
+          "example": "specs/export-csv.md"
+        },
+        {
+          "name": "trackerDoc",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The path of the document saying how to fetch issues from the tracker; empty when no tracker was provided.",
+          "src": "fetched via the workflow in the tracker doc",
+          "default": "",
+          "example": "docs/agents/issue-tracker.md"
+        },
+        {
+          "name": "wordLimit",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Each sub-agent's report stays under this many words.",
+          "src": "Under 400 words",
+          "default": 400
+        }
+      ],
+      "cells": [
+        {
+          "name": "base",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The fixed point the diff is taken from.",
+          "src": "Pin the fixed point",
+          "example": "main"
+        },
+        {
+          "name": "fixedCommit",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The commit `git rev-parse` printed for the fixed point.",
+          "src": "confirm the fixed point resolves",
+          "example": "4f2a9c1d0b7e6a5f4c3b2a19080706f5e4d3c2b1"
+        },
+        {
+          "name": "diffCommand",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The diff command every reviewer runs.",
+          "src": "Capture the diff command once",
+          "example": "git diff main...HEAD"
+        },
+        {
+          "name": "commits",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The commit list, as `git log <fixed-point>..HEAD --oneline` prints it.",
+          "src": "note the list of commits",
+          "example": "a1b2c3d Export tables to CSV (Closes #45)"
+        },
+        {
+          "name": "problem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What git printed when the fixed point did not resolve, or that the diff is empty.",
+          "src": "A bad ref or empty diff should fail here",
+          "result": true
+        },
+        {
+          "name": "spec.md",
+          "kind": "file",
+          "description": "The originating spec's contents.",
+          "src": "The path or fetched contents of the spec",
+          "example": "# Export to CSV\n\n- The export has a header row.\n- An empty table exports the header only.\n"
+        },
+        {
+          "name": "specSource",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Where the spec was found: an issue reference, a path or a URL.",
+          "src": "Identify the spec source",
+          "example": "#45"
+        },
+        {
+          "name": "searched",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Where the spec was looked for, and what could not be read.",
+          "src": "Look for the originating spec"
+        },
+        {
+          "name": "specLocation",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Where the user says the spec is.",
+          "src": "ask the user where the spec is",
+          "example": "specs/export-csv.md"
+        },
+        {
+          "name": "axes",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "standards",
+                "spec"
+              ]
+            }
+          },
+          "description": "The axes to review: spec only when there is a spec.",
+          "src": "If the spec is missing, skip the Spec sub-agent",
+          "example": [
+            "standards",
+            "spec"
+          ]
+        },
+        {
+          "name": "conventionalFiles",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Every CODING_STANDARDS.md and CONTRIBUTING.md path in the repository, possibly none.",
+          "src": "When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists",
+          "example": [
+            "CODING_STANDARDS.md",
+            "CONTRIBUTING.md"
+          ]
+        },
+        {
+          "name": "standardsFiles",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The paths of the files documenting how code should be written, possibly none.",
+          "src": "every file that documents how code should be written",
+          "example": [
+            "CODING_STANDARDS.md",
+            "CONTRIBUTING.md"
+          ]
+        },
+        {
+          "name": "review.md",
+          "kind": "file",
+          "description": "The review: the Standards and Spec reports, then a one-line summary.",
+          "headings": [
+            "Standards",
+            "Spec"
+          ],
+          "result": true,
+          "src": "Present the two reports under `## Standards` and `## Spec` headings"
+        }
+      ],
+      "steps": [
+        {
+          "id": "FixedPoint",
+          "kind": "decision",
+          "src": "If they didn't specify one, ask for it",
+          "description": "Take the fixed point the user named, if any.",
+          "outcome": "base holds the fixed point the user named and diffCommand the diff from it; without one the user is asked.",
+          "reads": [
+            "fixedPoint"
+          ],
+          "writes": [
+            "base",
+            "diffCommand"
+          ],
+          "branches": [
+            {
+              "event": "fixedPointGiven",
+              "description": "The decision read a fixed point in the request.",
+              "when": "trim(vars.fixedPoint) != \"\"",
+              "set": {
+                "base": "trim(vars.fixedPoint)",
+                "diffCommand": "\"git diff \" + trim(vars.fixedPoint) + \"...HEAD\""
+              },
+              "example": {
+                "fixedPoint": "main"
+              }
+            },
+            {
+              "event": "fixedPointMissing",
+              "description": "The decision read no fixed point in the request.",
+              "when": "true",
+              "example": {
+                "fixedPoint": ""
+              }
+            }
+          ],
+          "next": {
+            "fixedPointGiven": "Pin",
+            "fixedPointMissing": "AskFixedPoint"
+          }
+        },
+        {
+          "id": "AskFixedPoint",
+          "kind": "form",
+          "role": "user",
+          "src": "If they didn't specify one, ask for it",
+          "description": "Name the fixed point to review since.",
+          "outcome": "base holds the fixed point and diffCommand the diff from it.",
+          "writes": [
+            "base",
+            "diffCommand"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Review the changes since which fixed point?",
+            "fields": [
+              {
+                "name": "fixedPoint",
+                "type": "string",
+                "description": "A commit SHA, branch name, tag, main, HEAD~5, etc.",
+                "example": "main"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "fixedPointNamed",
+              "description": "The user named the fixed point.",
+              "require": [
+                "fixedPoint"
+              ],
+              "message": "Name a commit, branch or tag.",
+              "set": {
+                "base": "trim(answer.fixedPoint)",
+                "diffCommand": "\"git diff \" + trim(answer.fixedPoint) + \"...HEAD\""
+              }
+            },
+            {
+              "event": "noFixedPoint",
+              "declined": true,
+              "description": "The review has no fixed point that resolves."
+            }
+          ],
+          "next": {
+            "fixedPointNamed": "Pin",
+            "noFixedPoint": "noFixedPoint"
+          }
+        },
+        {
+          "id": "Pin",
+          "kind": "agent",
+          "role": "coordinator",
+          "src": "confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty",
+          "description": "Confirm the fixed point resolves and the diff is non-empty, and note the commits.",
+          "outcome": "fixedCommit and commits hold the pinned commit and the commit list of a non-empty diff, or problem says why there is none.",
+          "reads": [
+            "repository",
+            "base",
+            "diffCommand"
+          ],
+          "writes": [
+            "fixedCommit",
+            "commits",
+            "problem"
+          ],
+          "tools": [
+            "Bash"
+          ],
+          "brief": "In the repository folder, run `git rev-parse <base>`: when it does not resolve, claim noFixedPoint with what git printed in problem. Run diffCommand (three dots: against the merge-base): when it prints nothing, claim emptyDiff and say so in problem. Else return the commit rev-parse printed in fixedCommit and the output of `git log <base>..HEAD --oneline` in commits. Pass base as one quoted shell argument.",
+          "outcomes": [
+            {
+              "event": "pinned",
+              "description": "The coordinator found the fixed point resolves and the diff is non-empty.",
+              "requires": [
+                "fixedCommit",
+                "commits"
+              ]
+            },
+            {
+              "event": "noFixedPoint",
+              "description": "The review has no fixed point that resolves.",
+              "requires": [
+                "problem"
+              ]
+            },
+            {
+              "event": "emptyDiff",
+              "description": "The coordinator found the diff empty.",
+              "requires": [
+                "problem"
+              ]
+            }
+          ],
+          "next": {
+            "pinned": "FindSpec",
+            "noFixedPoint": "noFixedPoint",
+            "emptyDiff": "emptyDiff"
+          }
+        },
+        {
+          "id": "FindSpec",
+          "kind": "agent",
+          "role": "coordinator",
+          "src": "Look for the originating spec, in this order",
+          "description": "Find the originating spec and fetch its contents.",
+          "outcome": "spec.md holds the spec and specSource where it was found, or searched says where it was looked for.",
+          "reads": [
+            "repository",
+            "commits",
+            "specPath",
+            "trackerDoc",
+            "specLocation?"
+          ],
+          "writes": [
+            "spec.md",
+            "specSource",
+            "searched"
+          ],
+          "tools": [
+            "Bash",
+            "WebFetch"
+          ],
+          "brief": "When specLocation is set, the user said where the spec is: fetch that one; when it cannot be read, claim specNotFound and say in searched that this location could not be read. Else look in this order and stop at the first found: (1) issue references in commits (`#123`, `Closes #45`, GitLab `!67`, etc.), fetched with the workflow in trackerDoc; when trackerDoc is empty, skip this and say so in searched; (2) the path in specPath, when set; (3) a spec file under `docs/`, `specs/` or `.scratch/` of the repository matching the branch name or feature. Copy the spec's contents unchanged into spec.md and name its source in specSource. When nothing is found or it cannot be read, claim specNotFound and list in searched where you looked and what failed.",
+          "outcomes": [
+            {
+              "event": "specFound",
+              "description": "The coordinator's copy of the spec passed the check.",
+              "requires": [
+                "spec.md",
+                "specSource"
+              ],
+              "set": {
+                "axes": "[\"standards\", \"spec\"]"
+              }
+            },
+            {
+              "event": "specNotFound",
+              "description": "The coordinator found no spec it could read.",
+              "requires": [
+                "searched"
+              ],
+              "reason": "outputs.searched"
+            }
+          ],
+          "next": {
+            "specFound": "FindStandards",
+            "specNotFound": "AskSpec"
+          }
+        },
+        {
+          "id": "AskSpec",
+          "kind": "form",
+          "role": "user",
+          "src": "If nothing is found, ask the user where the spec is",
+          "description": "Say where the spec is, or that there is none.",
+          "outcome": "specLocation holds where the spec is, or axes holds the Standards axis alone.",
+          "reads": [
+            "searched"
+          ],
+          "writes": [
+            "specLocation",
+            "axes"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "No spec was found for these changes:\n\n${vars.searched}\n\nWhere is the spec?",
+            "fields": [
+              {
+                "name": "spec",
+                "type": "string",
+                "enum": [
+                  "given",
+                  "none"
+                ],
+                "description": "given: you say where it is; none: there isn't one."
+              },
+              {
+                "name": "location",
+                "type": "string",
+                "required": false,
+                "description": "The spec's path, issue or URL, when there is one.",
+                "example": "specs/export-csv.md"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "specNamed",
+              "description": "The user said where the spec is.",
+              "when": {
+                "spec": "given"
+              },
+              "require": [
+                "location"
+              ],
+              "message": "Say where the spec is.",
+              "set": {
+                "specLocation": "trim(answer.location)"
+              },
+              "reason": "answer.location"
+            },
+            {
+              "event": "noSpec",
+              "description": "The user gave no spec.",
+              "when": {
+                "spec": "none"
+              },
+              "set": {
+                "axes": "[\"standards\"]"
+              }
+            },
+            {
+              "event": "noSpec",
+              "declined": true,
+              "description": "The user gave no spec.",
+              "set": {
+                "axes": "[\"standards\"]"
+              }
+            }
+          ],
+          "next": {
+            "specNamed": "FindSpec",
+            "noSpec": "FindStandards"
+          }
+        },
+        {
+          "id": "FindStandards",
+          "kind": "agent",
+          "role": "coordinator",
+          "src": "Search the repo for every file that documents how code should be written",
+          "description": "List every file that documents how code should be written.",
+          "outcome": "standardsFiles lists the standards files, every one of conventionalFiles among them.",
+          "reads": [
+            "repository"
+          ],
+          "writes": [
+            "conventionalFiles",
+            "standardsFiles"
+          ],
+          "tools": [
+            "Bash",
+            "Grep",
+            "Glob"
+          ],
+          "brief": "Search the repository for every file that documents how code should be written. Return in conventionalFiles the path of every `CODING_STANDARDS.md` and `CONTRIBUTING.md` that exists, and in standardsFiles the paths of all standards files, those included. Return an empty list when there is none.",
+          "outcomes": [
+            {
+              "event": "standardsListed",
+              "description": "The coordinator's list of standards files passed the check.",
+              "check": "has(outputs.conventionalFiles) && has(outputs.standardsFiles) && outputs.conventionalFiles.all(f, f in outputs.standardsFiles)",
+              "message": "Return both lists; standardsFiles must hold every path of conventionalFiles.",
+              "example": {
+                "conventionalFiles": [
+                  "CODING_STANDARDS.md"
+                ],
+                "standardsFiles": [
+                  "CODING_STANDARDS.md"
+                ]
+              }
+            }
+          ],
+          "next": {
+            "standardsListed": "ReviewAxes"
+          }
+        },
+        {
+          "id": "ReviewAxes",
+          "kind": "spawn",
+          "src": "Issue both sub-agent calls together",
+          "description": "Review each axis in its own sub-agent, at the same time.",
+          "outcome": "Each axis's report is in the shared data, results/<axis>.md, and its count and worst issue in results/<axis>-summary.md; for an axis whose reviewer returned none, both say so.",
+          "reads": [
+            "axes",
+            "repository",
+            "diffCommand",
+            "commits",
+            "standardsFiles?",
+            "spec.md?",
+            "wordLimit"
+          ],
+          "spawn": {
+            "process": "AxisReview",
+            "forEach": "vars.axes.filter(a, a != \"spec\" || files[\"spec.md\"] != \"\")",
+            "itemKey": "item",
+            "parameters": {
+              "axis": "item",
+              "repository": "params.repository",
+              "diffCommand": "vars.diffCommand",
+              "commits": "vars.commits",
+              "standardsFiles": "vars.standardsFiles",
+              "spec": "files[\"spec.md\"]",
+              "wordLimit": "params.wordLimit"
+            },
+            "join": {
+              "event": "axesFinished",
+              "description": "Every axis's reviewer is finished.",
+              "ends": [
+                "reported",
+                "noReport"
+              ]
+            },
+            "missing": {
+              "event": "axisMissing",
+              "description": "An axis's reviewer ended without saying whether it has a report."
+            }
+          },
+          "next": {
+            "axesFinished": "Aggregate",
+            "axisMissing": "Aggregate"
+          }
+        },
+        {
+          "id": "Aggregate",
+          "kind": "write",
+          "src": "Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned",
+          "description": "Put the two reports side by side, unmerged, and end with a one-line summary.",
+          "outcome": "review.md holds both reports verbatim under their headings, the missing spec noted, and a last line with each axis's total findings and worst issue.",
+          "reads": [
+            "axes",
+            "trackerDoc"
+          ],
+          "writes": [
+            "review.md"
+          ],
+          "files": [
+            {
+              "path": "review.md",
+              "content": "${trim(params.trackerDoc) == \"\" ? \"No issue tracker was provided: run `/setup-matt-pocock-skills`.\\n\\n\" : \"\"}## Standards\n\n${\"results/standards.md\" in shared ? shared[\"results/standards.md\"] : \"The Standards sub-agent returned no report.\"}\n\n## Spec\n\n${!(\"spec\" in vars.axes) ? \"no spec available\" : (\"results/spec.md\" in shared ? shared[\"results/spec.md\"] : \"The Spec sub-agent returned no report.\")}\n\nSummary: Standards: ${\"results/standards-summary.md\" in shared ? shared[\"results/standards-summary.md\"] : \"no report\"}; Spec: ${!(\"spec\" in vars.axes) ? \"no spec available\" : (\"results/spec-summary.md\" in shared ? shared[\"results/spec-summary.md\"] : \"no report\")}.\n"
+            }
+          ],
+          "event": "reviewed",
+          "eventDescription": "The handler wrote review.md.",
+          "next": {
+            "reviewed": "reviewed"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "reviewed",
+          "description": "review.md holds the review.",
+          "success": true,
+          "src": "reports them side by side"
+        },
+        {
+          "event": "noFixedPoint",
+          "description": "The review has no fixed point that resolves.",
+          "success": false,
+          "src": "A bad ref or empty diff should fail here"
+        },
+        {
+          "event": "emptyDiff",
+          "description": "The diff since the fixed point is empty.",
+          "success": false,
+          "src": "A bad ref or empty diff should fail here"
+        }
+      ]
+    },
+    {
+      "name": "AxisReview",
+      "description": "Review the diff along one axis in a fresh context and hand its report to the parent.",
+      "outcome": "results/<axis>.md in the shared data holds the axis's report, and results/<axis>-summary.md its count and worst issue. When its reviewer returned no usable report, both files say so.",
+      "src": "Both axes run as **parallel sub-agents**",
+      "parameters": [
+        {
+          "name": "axis",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "standards",
+              "spec"
+            ]
+          },
+          "description": "The axis to review.",
+          "src": "along two axes",
+          "example": "standards"
+        },
+        {
+          "name": "repository",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The folder of the git repository under review.",
+          "src": "Search the repo"
+        },
+        {
+          "name": "diffCommand",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The diff command to run in the repository.",
+          "src": "The full diff command and commit list",
+          "example": "git diff main...HEAD"
+        },
+        {
+          "name": "commits",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The commit list.",
+          "src": "The full diff command and commit list",
+          "example": "a1b2c3d Export tables to CSV (Closes #45)"
+        },
+        {
+          "name": "standardsFiles",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The standards files' paths, possibly none.",
+          "src": "The list of standards-source files",
+          "example": [
+            "CODING_STANDARDS.md"
+          ]
+        },
+        {
+          "name": "spec",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The spec's contents; empty when there is none.",
+          "src": "The path or fetched contents of the spec",
+          "example": "- The export has a header row."
+        },
+        {
+          "name": "wordLimit",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The report stays under this many words.",
+          "src": "Under 400 words",
+          "example": 400,
+          "default": 400
+        }
+      ],
+      "cells": [
+        {
+          "name": "report.md",
+          "kind": "file",
+          "description": "The axis's report.",
+          "src": "the reports they return"
+        },
+        {
+          "name": "standardsFindings",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "basis",
+                "severity",
+                "citation",
+                "finding"
+              ],
+              "properties": {
+                "basis": {
+                  "type": "string",
+                  "enum": [
+                    "documented",
+                    "smell"
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "hard",
+                    "judgement"
+                  ]
+                },
+                "citation": {
+                  "type": "string"
+                },
+                "finding": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The report's Standards findings, one item each; citation is the standard's file and rule, or the smell's name and the quoted hunk.",
+          "src": "Distinguish hard violations from judgement calls"
+        },
+        {
+          "name": "specFindings",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "specLine",
+                "finding"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "missing",
+                    "scopeCreep",
+                    "wrong"
+                  ]
+                },
+                "specLine": {
+                  "type": "string"
+                },
+                "finding": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The report's Spec findings, one item each, with the spec line quoted.",
+          "src": "Quote the spec line for each finding"
+        },
+        {
+          "name": "findingCount",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The number of findings in the report.",
+          "src": "total findings per axis"
+        },
+        {
+          "name": "worst",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The worst issue within this axis, in one line; empty when there are no findings.",
+          "src": "the worst issue _within each axis_ (if any)"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Axis",
+          "kind": "decision",
+          "src": "along two axes",
+          "description": "Route to the axis's reviewer.",
+          "outcome": "The standards axis goes to its reviewer, the spec axis to its own.",
+          "reads": [
+            "axis"
+          ],
+          "branches": [
+            {
+              "event": "specAxis",
+              "description": "The decision read the spec axis.",
+              "when": "vars.axis == \"spec\"",
+              "example": {
+                "axis": "spec"
+              }
+            },
+            {
+              "event": "standardsAxis",
+              "description": "The decision read the standards axis.",
+              "when": "true",
+              "example": {
+                "axis": "standards"
+              }
+            }
+          ],
+          "next": {
+            "specAxis": "CheckSpec",
+            "standardsAxis": "CheckStandards"
+          }
+        },
+        {
+          "id": "CheckStandards",
+          "kind": "agent",
+          "role": "standards reviewer",
+          "src": "every place the diff violates a documented standard",
+          "description": "Report where the diff breaks a documented standard or shows a baseline smell.",
+          "outcome": "report.md holds the report, standardsFindings its findings with their citations, findingCount their number and worst the worst one.",
+          "reads": [
+            "repository",
+            "diffCommand",
+            "commits",
+            "standardsFiles",
+            "wordLimit",
+            "report.md?"
+          ],
+          "writes": [
+            "report.md",
+            "standardsFindings",
+            "worst"
+          ],
+          "tools": [
+            "Bash"
+          ],
+          "brief": "In the repository folder, run diffCommand and read every file of standardsFiles. Report in report.md, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls (\"possible Feature Envy\"), and a documented repo standard overrides the baseline: where it endorses something the baseline would flag, suppress the smell. Skip anything tooling enforces. Stay under wordLimit words. List the same findings in standardsFindings (empty when none) and the worst one in worst (empty when none).\n\nThe smell baseline, which applies even when the repo documents nothing; each smell reads what it is → how to fix; match it against the diff:\n\n- **Mysterious Name**: a function, variable, or type whose name doesn't reveal what it does or holds. → rename it; if no honest name comes, the design's murky.\n- **Duplicated Code**: the same logic shape appears in more than one hunk or file in the change. → extract the shared shape, call it from both.\n- **Feature Envy**: a method that reaches into another object's data more than its own. → move the method onto the data it envies.\n- **Data Clumps**: the same few fields or params keep travelling together (a type wanting to be born). → bundle them into one type, pass that.\n- **Primitive Obsession**: a primitive or string standing in for a domain concept that deserves its own type. → give the concept its own small type.\n- **Repeated Switches**: the same `switch`/`if`-cascade on the same type recurs across the change. → replace with polymorphism, or one map both sites share.\n- **Shotgun Surgery**: one logical change forces scattered edits across many files in the diff. → gather what changes together into one module.\n- **Divergent Change**: one file or module is edited for several unrelated reasons. → split so each module changes for one reason.\n- **Speculative Generality**: abstraction, parameters, or hooks added for needs the spec doesn't have. → delete it; inline back until a real need shows.\n- **Message Chains**: long `a.b().c().d()` navigation the caller shouldn't depend on. → hide the walk behind one method on the first object.\n- **Middle Man**: a class or function that mostly just delegates onward. → cut it, call the real target direct.\n- **Refused Bequest**: a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.",
+          "outcomes": [
+            {
+              "event": "standardsChecked",
+              "description": "The Standards reviewer's report passed the check.",
+              "requires": [
+                "report.md"
+              ],
+              "check": "has(outputs.worst) && has(outputs.standardsFindings) && outputs.standardsFindings.all(f, trim(f.citation) != \"\" && (f.basis != \"smell\" || f.severity == \"judgement\")) && (size(outputs.standardsFindings) == 0 || trim(outputs.worst) != \"\") && size(normalize(files[\"report.md\"]).split(\" \")) < int(params.wordLimit)",
+              "message": "Cite the standard or the smell in every finding, mark every smell a judgement call, name the worst finding when there is one, and keep report.md under the word limit.",
+              "set": {
+                "findingCount": "size(outputs.standardsFindings)"
+              },
+              "example": {
+                "report.md": "src/export.ts: toCsv has no explicit return type (CODING_STANDARDS.md: exported functions have an explicit return type). Hard violation.\n",
+                "standardsFindings": [
+                  {
+                    "basis": "documented",
+                    "severity": "hard",
+                    "citation": "CODING_STANDARDS.md: exported functions have an explicit return type",
+                    "finding": "toCsv has no explicit return type"
+                  }
+                ],
+                "worst": "toCsv has no explicit return type"
+              }
+            }
+          ],
+          "next": {
+            "standardsChecked": "Publish",
+            "checkFailed": "NoteMissing",
+            "failed": "NoteMissing"
+          }
+        },
+        {
+          "id": "CheckSpec",
+          "kind": "agent",
+          "role": "spec reviewer",
+          "src": "requirements the spec asked for that are missing or partial",
+          "description": "Report where the diff departs from the spec.",
+          "outcome": "report.md holds the report, specFindings its findings with the spec line quoted, findingCount their number and worst the worst one.",
+          "reads": [
+            "repository",
+            "diffCommand",
+            "commits",
+            "spec",
+            "wordLimit",
+            "report.md?"
+          ],
+          "writes": [
+            "report.md",
+            "specFindings",
+            "worst"
+          ],
+          "tools": [
+            "Bash"
+          ],
+          "brief": "In the repository folder, run diffCommand and compare the diff with spec. Report in report.md: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Stay under wordLimit words. List the same findings in specFindings (empty when none) and the worst one in worst (empty when none).",
+          "outcomes": [
+            {
+              "event": "specChecked",
+              "description": "The Spec reviewer's report passed the check.",
+              "requires": [
+                "report.md"
+              ],
+              "check": "has(outputs.worst) && has(outputs.specFindings) && outputs.specFindings.all(f, trim(f.specLine) != \"\") && (size(outputs.specFindings) == 0 || trim(outputs.worst) != \"\") && size(normalize(files[\"report.md\"]).split(\" \")) < int(params.wordLimit)",
+              "message": "Quote the spec line in every finding, name the worst finding when there is one, and keep report.md under the word limit.",
+              "set": {
+                "findingCount": "size(outputs.specFindings)"
+              },
+              "example": {
+                "report.md": "Missing: \"The export has a header row.\" toCsv writes the rows only.\n",
+                "specFindings": [
+                  {
+                    "kind": "missing",
+                    "specLine": "The export has a header row.",
+                    "finding": "toCsv writes the rows only"
+                  }
+                ],
+                "worst": "The header row is missing"
+              }
+            }
+          ],
+          "next": {
+            "specChecked": "Publish",
+            "checkFailed": "NoteMissing",
+            "failed": "NoteMissing"
+          }
+        },
+        {
+          "id": "Publish",
+          "kind": "write",
+          "src": "(engine) a child hands its result back through the shared data",
+          "description": "Put the report, its count and its worst issue in the run's shared data.",
+          "outcome": "results/<axis>.md holds the report verbatim and results/<axis>-summary.md its count and worst issue.",
+          "reads": [
+            "axis",
+            "report.md",
+            "findingCount",
+            "worst?"
+          ],
+          "files": [
+            {
+              "path": "results/${params.axis}.md",
+              "content": "${files[\"report.md\"]}",
+              "shared": true
+            },
+            {
+              "path": "results/${params.axis}-summary.md",
+              "content": "${string(int(vars.findingCount))} finding(s)${int(vars.findingCount) > 0 && has(vars.worst) ? \", worst: \" + trim(vars.worst) : \"\"}",
+              "shared": true
+            }
+          ],
+          "event": "reported",
+          "eventDescription": "The handler wrote the axis's report to the shared data.",
+          "next": {
+            "reported": "reported"
+          }
+        },
+        {
+          "id": "NoteMissing",
+          "kind": "write",
+          "src": "(engine) an axis without a report must not read as an axis without findings",
+          "description": "Record in the run's shared data that this axis has no report.",
+          "outcome": "results/<axis>.md and results/<axis>-summary.md say that the sub-agent returned no report.",
+          "reads": [
+            "axis"
+          ],
+          "files": [
+            {
+              "path": "results/${params.axis}.md",
+              "content": "The ${params.axis} sub-agent returned no usable report: this axis was not reviewed.",
+              "shared": true
+            },
+            {
+              "path": "results/${params.axis}-summary.md",
+              "content": "no report",
+              "shared": true
+            }
+          ],
+          "event": "noReport",
+          "eventDescription": "The handler recorded that the axis has no report.",
+          "next": {
+            "noReport": "noReport"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "reported",
+          "description": "The axis's report is in the shared data.",
+          "success": true,
+          "src": "aggregate the reports they return"
+        },
+        {
+          "event": "noReport",
+          "description": "The axis's reviewer returned no usable report.",
+          "success": false,
+          "src": "(assumed) a sub-agent may return no usable report"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "trackerMissing",
+      "question": "When no issue tracker was provided, does the review stop, or go on without fetching issues?",
+      "options": [
+        "go on, and tell the user in the report to run /setup-matt-pocock-skills",
+        "stop before the review and tell the user to run /setup-matt-pocock-skills"
+      ],
+      "default": "go on, and tell the user in the report to run /setup-matt-pocock-skills",
+      "src": "If not, tell the user to run `/setup-matt-pocock-skills`"
+    },
+    {
+      "id": "specUnreadable",
+      "question": "When the spec the user points at cannot be read, what happens?",
+      "options": [
+        "ask the user again",
+        "review without a spec",
+        "stop the review"
+      ],
+      "default": "ask the user again",
+      "src": "ask the user where the spec is"
+    },
+    {
+      "id": "specDeclined",
+      "question": "When the user dismisses the question about the spec without answering, what happens?",
+      "options": [
+        "review the Standards axis only, as if there were no spec",
+        "stop the review"
+      ],
+      "default": "review the Standards axis only, as if there were no spec",
+      "src": "If they say there isn't one"
+    },
+    {
+      "id": "axisFailed",
+      "question": "When one sub-agent returns no usable report, what happens?",
+      "options": [
+        "report the other axis and say this one has no report",
+        "stop without a report"
+      ],
+      "default": "report the other axis and say this one has no report",
+      "src": "aggregate the reports they return"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Each reviewer returns its findings as a list and names its worst issue; the summary line is composed from them.",
+      "why": "The totals and the worst issue per axis then come from the axis's own reviewer, and nothing ranks across axes.",
+      "src": "total findings per axis, and the worst issue _within each axis_ (if any)"
+    },
+    {
+      "what": "Uncommitted changes are not reviewed.",
+      "why": "The diff command the source fixes compares commits up to HEAD.",
+      "src": "`git diff <fixed-point>...HEAD`"
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "The section Why two axes",
+      "why": "It explains the separation; the model keeps it by never merging the reports.",
+      "src": "Reporting them separately stops one axis from masking the other"
+    }
+  ],
+  "answers": [
+    {
+      "id": "trackerMissing",
+      "question": "When no issue tracker was provided, does the review stop, or go on without fetching issues?",
+      "answer": "go on, and tell the user in the report to run /setup-matt-pocock-skills. The text says to \"tell the user\" but not to stop, and the Standards axis, plus a Spec axis fed by a path or spec file, can run without a tracker. Issues cannot be fetched, so fall through to the other spec sources.",
+      "kind": "assume",
+      "applied": "CodeReview.FindSpec's brief (an empty trackerDoc skips the issue references and goes on to the other sources) and CodeReview.Aggregate (review.md tells the user to run /setup-matt-pocock-skills)"
+    },
+    {
+      "id": "specUnreadable",
+      "question": "When the spec the user points at cannot be read, what happens?",
+      "answer": "ask the user again. This is practice, extending \"ask the user where the spec is\": say that the path could not be read, and if they then say there is no spec, skip the Spec axis and report \"no spec available\".",
+      "kind": "fact",
+      "applied": "CodeReview.FindSpec's specNotFound → AskSpec, whose message shows searched (the location that could not be read); its noSpec answer leaves the Standards axis alone"
+    },
+    {
+      "id": "specDeclined",
+      "question": "When the user dismisses the question about the spec without answering, what happens?",
+      "answer": "review the Standards axis only, as if there were no spec, and note in the report that no spec was available. The text skips only the Spec axis when there is no spec (\"If the spec is missing, skip the Spec sub-agent and note this in the final report\"). Treating a dismissal the same way is a judgement, since the text covers only the user saying there isn't one.",
+      "kind": "assume",
+      "applied": "CodeReview.AskSpec's declined answer sends noSpec and sets axes to standards only; Aggregate writes \"no spec available\""
+    },
+    {
+      "id": "axisFailed",
+      "question": "When one sub-agent returns no usable report, what happens?",
+      "answer": "report the other axis and say this one has no report. This is practice, not text: the axes are deliberately separate, so one failing should not discard the other. A missing report must not be presented as zero findings.",
+      "kind": "fact",
+      "applied": "AxisReview.NoteMissing (a reviewer that failed, or whose report never passed its check, is recorded as having no report); CodeReview.ReviewAxes waits for both axes, and Aggregate shows that note beside the other axis's report"
+    }
+  ]
+}

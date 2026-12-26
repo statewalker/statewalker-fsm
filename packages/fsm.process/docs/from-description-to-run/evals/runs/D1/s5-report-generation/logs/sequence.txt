@@ -1,0 +1,39 @@
+%% Report
+sequenceDiagram
+  participant Report as Report
+  actor Person
+  participant Report_agent as Report agent
+  participant Shared as Run's shared data
+  participant Section as Section
+  participant Section_agent as Section agent
+  Report->>Person: Brief: asks brief
+  Person-->>Report: answers brief
+  Report->>Report_agent: Outline (audience, outlineComments, questions, reportTitle, sections, subject)
+  Report_agent-->>Report: Outline_rounds, reportTitle, sections
+  Report->>Person: ApproveOutline: asks approveOutline
+  Person-->>Report: answers approveOutline
+  Shared-->>Report: Sections reads sections/*.md
+  loop each item of vars.sections
+    Report->>+Section: Sections spawns Section (id, question, heading, points, subject, audience, reportTitle, changes, previous)
+      Section->>Section_agent: Draft (section.md, reviewNotes)
+      Section_agent-->>Section: section.md, Draft_rounds
+      Section->>Section_agent: Review (section.md, fixRounds)
+      Section_agent-->>Section: Review_rounds, fixRounds, remainingNotes, reviewNotes
+      Section->>Shared: Publish writes sections/*.md
+      Section->>Shared: Publish writes notes/*.md
+      Note over Section: again: Review —acceptedAsIs→ Publish
+      Note over Section: again: Review —fixesNeeded→ Draft
+      Note over Section: again: RetryDraft —retryDraft→ Draft
+      Note over Section: again: RetryReview —retryReview→ Review
+    Section-->>-Report: checkFailed | accepted | failed (Sections joins)
+  end
+  Note over Report: Assembly
+  Shared-->>Report: Join reads sections/*.md
+  Report->>Report_agent: Frame (body.md, conclusion.md, introduction.md, audience, reportTitle, subject)
+  Report_agent-->>Report: conclusion.md, introduction.md, Frame_rounds
+  Shared-->>Report: Assemble reads notes/*.md
+  Report->>Person: FinalApproval: asks finalApproval
+  Person-->>Report: answers finalApproval
+  Note over Report: again: ApproveOutline —outlineSentBack→ Outline
+  Note over Report: again: NamedSections —sectionsNamed→ Sections
+  Note over Report: again: NamedSections —sectionUnknown→ FinalApproval

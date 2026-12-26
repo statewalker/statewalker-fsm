@@ -118,7 +118,7 @@ function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
 }
 
 /** The cheapest route from a node to an edge that `goal` accepts. */
-function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, child: boolean, maxLen = 40): { hops: Hop[]; node: Node } | undefined {
+function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, child: boolean, maxLen = 40, allow?: (e: Edge) => boolean): { hops: Hop[]; node: Node } | undefined {
   type Item = { node: Node; hops: Hop[]; c: number };
   const queue: Item[] = [{ node: from, hops: [], c: 0 }];
   const best = new Map<string, number>();
@@ -132,7 +132,7 @@ function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, chi
     const s = stepOf(p, it.node.step);
     if (!s) continue;
     for (const e of edgesOf(p, s)) {
-      if (!usable(p, e, child)) continue;
+      if (!usable(p, e, child) || (allow && !allow(e))) continue;
       const nx = stepNext(p, it.node, e);
       if (!nx) continue;
       const hops = [...it.hops, { e, visit: (it.node.visits[s.id] ?? 0) + 1 }];
@@ -144,7 +144,7 @@ function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, chi
   return undefined;
 }
 
-export type Route = { name: string; why: string; hops: Hop[]; end: string; repeat?: boolean };
+export type Route = { name: string; why: string; hops: Hop[]; end: string; repeat?: boolean; child?: Record<string, Hop[]> };
 
 /** Covering routes of a root process: one per end, one through each loop, one exhausting each bound. */
 export function coveringRoutes(p: Process): Route[] {
@@ -193,15 +193,19 @@ export function coveringRoutes(p: Process): Route[] {
     const r = twice && node2 ? concat({ ...twice, node: node2 }, toEnd(node2)) : concat(a, toEnd(a.node));
     if (r) { add(`${kebab(s.id)}-${kebab(e.event)}`, `\`${s.id}\` sends \`${e.event}\` back to \`${t}\`${twice && node2 ? " twice, the second round with the same answers" : " once"}`, r); if (twice && node2) routes[routes.length - 1].repeat = true; }
   }
+  // every agent step's check failing once, then the work going on: the send-back and its reason
+  for (const s of p.steps) if (s.kind === "agent") {
+    const a = search(p, start, (x) => x.step === s.id && x.how === "revise", false);
+    if (a && a.node.step) add(`${kebab(s.id)}-revised`, `\`${s.id}\`'s check sends a malformed answer back once`, concat(a, toEnd(a.node)));
+  }
   // every decision branch and form answer not yet taken
   for (const s of p.steps) for (const e of edgesOf(p, s)) {
     if (!["branch", "answer", "outcome", "decline"].includes(e.how)) continue;
     if (routes.some((r) => r.hops.some((h) => h.e.step === s.id && h.e.event === e.event))) continue;
-    if (e.how === "decline" && routes.some((r) => r.end === (e.end ?? "") && r.hops.some((h) => h.e.how === "decline"))) continue;
     const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
     if (a) add(`${kebab(s.id)}-${kebab(e.event)}`, `\`${s.id}\` sends \`${e.event}\``, a.node.step ? concat(a, toEnd(a.node)) : a);
   }
-  return routes.slice(0, 14);
+  return routes;
 }
 
 /** The node a list of hops leads to, or undefined when a hop is not allowed there (a bound spent). */
@@ -211,10 +215,33 @@ function replay(p: Process, start: Node, hops: Hop[]): Node | undefined {
   return n;
 }
 
-/** A child's route to one of the ends its parent joins on, through forms and first outcomes only. */
-export function childRoute(c: Process, ends: string[]): Hop[] | undefined {
+/** Routes of a child through each of its loops, bounds and branches that its default route does not take, each to an end the parent joins on. */
+export function childCovering(c: Process, ends: string[]): { why: string; hops: Hop[] }[] {
   const start: Node = { step: entryStep(c, c.start ?? c.steps[0].id)!, counts: {}, visits: {} };
-  return search(c, start, (e) => !e.to && ends.includes(e.end ?? e.event), true)?.hops;
+  const base = childRoute(c, ends) ?? [];
+  const taken = (hs: Hop[], e: Edge) => hs.some((h) => h.e.step === e.step && h.e.event === e.event);
+  const out: { why: string; hops: Hop[] }[] = [];
+  const toJoin = (n: Node) => search(c, n, (e) => !e.to && ends.includes(e.end ?? e.event), false);
+  for (const l of c.loops ?? []) {
+    const a = search(c, start, (e, n) => e.how === "exhausted" && e.loop?.id === l.id && (n.counts[l.id] ?? 0) >= l.bound, false);
+    const b = a && (a.node.step ? toJoin(a.node) : { hops: [] });
+    if (a && b) out.push({ why: `in each ${c.name}, loop \`${l.id}\` taken ${l.bound} time(s), then \`${l.exhausted.event}\``, hops: [...a.hops, ...b.hops] });
+  }
+  for (const s of c.steps) for (const e of edgesOf(c, s)) {
+    if (!["branch", "answer", "outcome"].includes(e.how) || taken(base, e) || out.some((o) => taken(o.hops, e))) continue;
+    const a = search(c, start, (x) => x.step === s.id && x.event === e.event, false);
+    const b = a && (a.node.step ? toJoin(a.node) : undefined);
+    if (a && b) out.push({ why: `in each ${c.name}, \`${s.id}\` sends \`${e.event}\``, hops: [...a.hops, ...b.hops] });
+  }
+  return out;
+}
+
+/** A child's route to one of the ends its parent joins on, through forms and first outcomes only. */
+export function childRoute(c: Process, ends: string[], decide?: (step: string) => string | undefined): Hop[] | undefined {
+  const start: Node = { step: entryStep(c, c.start ?? c.steps[0].id)!, counts: {}, visits: {} };
+  // a decision on the child's parameters goes the way they decide (each item its own branch)
+  const allow = decide ? (e: Edge) => { if (stepOf(c, e.step)?.kind !== "decision") return true; const d = decide(e.step); return d === undefined || d === e.event; } : undefined;
+  return search(c, start, (e) => !e.to && ends.includes(e.end ?? e.event), true, 40, allow)?.hops;
 }
 
 export { endOf };

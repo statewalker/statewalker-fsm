@@ -1,0 +1,85 @@
+%% Followup
+sequenceDiagram
+  participant Followup as Followup
+  participant Followup_agent as Followup agent
+  participant Lane as Lane
+  participant Lane_agent as Lane agent
+  participant Shared as Run's shared data
+  actor Person
+  participant Release as Release
+  participant Release_agent as Release agent
+  Followup->>Followup_agent: Collect
+  Followup_agent-->>Followup: Collect_rounds, queue, rootTicket, setAside
+  Followup->>Followup_agent: Claim (queue)
+  Followup_agent-->>Followup: Claim_rounds, claims
+  Followup->>Followup_agent: Prepare (queue)
+  Followup_agent-->>Followup: Prepare_rounds, repositories
+  Followup->>Followup_agent: Brief (lane-brief.md, queue, repositories)
+  Followup_agent-->>Followup: lane-brief.md, Brief_rounds, lanes
+  loop each item of vars.lanes
+    Followup->>+Lane: Lanes spawns Lane (repo, checkout, branch, issues, mechanics, brief, workspace)
+      Lane->>Lane_agent: Fix (issue, newBranch)
+      Lane_agent-->>Lane: Fix_rounds, awaited, filed, handbackKind, headSha, passes, pullRequest, result, reviewedSha, risk
+      Lane->>Lane_agent: VersionPr
+      Lane_agent-->>Lane: VersionPr_rounds, filed, handbackKind, headSha, laneState, newPackages, passes, pullRequest, reviewedSha, risk
+      Lane->>Lane_agent: Review (findings.md, headSha, pullRequest, reviewedSha, risk)
+      Lane_agent-->>Lane: findings.md, Review_rounds, reviewedSha
+      Lane->>Shared: Publish writes lanes/*.md
+      Lane->>Lane_agent: Judge (findings.md, verdict.md, fixes, handbackKind, headSha, passes, pullRequest)
+      Lane_agent-->>Lane: verdict.md, Judge_rounds, decision, fixes, passes
+      Lane->>Lane_agent: ApplyFix (verdict.md, fixes, pullRequest)
+      Lane_agent-->>Lane: ApplyFix_rounds, headSha
+      Lane->>Lane_agent: PostWaiting (filed, handbackKind, issue, pullRequest)
+      Lane_agent-->>Lane: PostWaiting_rounds, filed, result, waitingLine, waitingUrl
+      Lane->>Person: AskBranch: asks askBranch
+      Person-->>Lane: answers askBranch
+      Lane->>Lane_agent: Merge (verdict.md, filed, fixes, headSha, issue, pullRequest)
+      Lane_agent-->>Lane: Merge_rounds, filed, mergeCommit, recordUrl, result
+      Note over Lane: again: VersionPr —versionHandedBack→ Review
+      Note over Lane: again: Judge —criticalFix→ ApplyFix
+      Note over Lane: again: Judge —needsHuman→ PostWaiting
+      Note over Lane: again: RestOfLane —laneGoesOn→ NextIssue
+      Note over Lane: again: RestOfLane —versionWaits→ Publish
+      Note over Lane: again: RestOfLane —noIssueRemains→ VersionPr
+      Note over Lane: again: AfterGate —firstPublishNeeded→ Publish
+      Note over Lane: again: AfterGate —versionCleared→ Publish
+      Note over Lane: again: PostWaiting —waitPosted→ LogIssue
+      Note over Lane: again: AskBranch —branchGiven→ NextIssue
+      Note over Lane: again: Merge —merged→ LogIssue
+      Note over Lane: again: AfterFix —reverify→ Review
+      Note over Lane: again: AfterFix —fixedAndCleared→ AfterGate
+      Note over Lane: again: LogUnstarted —restLogged→ VersionPr
+    Lane-->>-Followup: checkFailed | failed | waitingOnHuman | handedBack (Lanes joins)
+  end
+  Shared-->>Followup: Gather reads lanes/*.md
+  loop each item of ["all"]
+    Followup->>+Release: ReleaseAll spawns Release (id, lanes, results, workspace)
+      Shared-->>Release: TakeRelease reads lanes/*.md
+      Release->>Shared: PublishReleases writes releases/*.md
+      Release->>Release_agent: DraftHold (hold.md, release.md, publishNotes, queue, releaseState, releasing)
+      Release_agent-->>Release: hold.md, DraftHold_rounds, heldNow
+      Release->>Release_agent: MergeVersion (release.md, releasing)
+      Release_agent-->>Release: MergeVersion_rounds, publishNotes, releaseState, versions
+      Release->>Release_agent: PostHold (hold.md, release.md, releasing)
+      Release_agent-->>Release: PostHold_rounds, holdUrl
+      Note over Release: again: MergeVersion —published→ LogRelease
+      Note over Release: again: MergeVersion —publisherMissing→ DraftHold
+      Note over Release: again: MergeVersion —notServed→ DraftHold
+      Note over Release: again: LogRelease —releaseLogged→ NextRelease
+      Note over Release: again: PostHold —holdPosted→ LogRelease
+    Release-->>-Followup: checkFailed | failed | releasesDone (ReleaseAll joins)
+  end
+  Shared-->>Followup: GatherReleases reads releases/all.md
+  Followup->>Followup_agent: DraftCheckpoint (lanes.md, progress.md, releases.md, setAside)
+  Followup_agent-->>Followup: progress.md, DraftCheckpoint_rounds, waitingList
+  Followup->>Followup_agent: PostCheckpoint (progress.md, rootTicket)
+  Followup_agent-->>Followup: PostCheckpoint_rounds, progressUrl
+  Followup->>Followup_agent: WriteNote (handoff.md, lanes.md, progress.md, releases.md, waitingList)
+  Followup_agent-->>Followup: handoff.md, WriteNote_rounds, noteUrl
+  Followup->>Followup_agent: CommitNote (handoff.md, rootTicket)
+  Followup_agent-->>Followup: CommitNote_rounds, noteComment, noteUrl
+  Followup->>Followup_agent: MarkTicket (rootTicket, waitingList)
+  Followup_agent-->>Followup: MarkTicket_rounds, ticketMark
+  Note over Followup: again: Lanes —laneStopped→ Gather
+  Note over Followup: again: PostCheckpoint —checkpointed→ WriteNote
+  Note over Followup: again: CommitNote —noteCommitted→ WaitsLeft

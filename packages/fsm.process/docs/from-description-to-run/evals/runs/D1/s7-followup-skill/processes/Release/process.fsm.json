@@ -1,0 +1,1406 @@
+{
+  "key": "Release",
+  "description": "Release the repositories one by one, lowest layer first.",
+  "outcome": "releases/<id>.md in the shared data says, for each repository, the versions npm serves or what its release waits for.",
+  "roles": [
+    "human",
+    "session"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "lanes.md",
+        "description": "What every lane handed back: its issues, pull requests, waiting lines and release state."
+      },
+      {
+        "path": "release.md",
+        "description": "What the lane of the repository being released handed back: its version pull request, head SHA and gate record."
+      },
+      {
+        "path": "hold.md",
+        "description": "The comment telling the human what the release waits for."
+      },
+      {
+        "path": "releases.md",
+        "description": "One line per repository: released, or held and why."
+      }
+    ],
+    "variables": [
+      {
+        "name": "queue",
+        "description": "The lanes to release, lowest layer first.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": "string"
+              },
+              "checkout": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "mechanics": {
+                "type": "string"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "batch": {
+                      "type": "integer"
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "batch",
+                    "notes"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "repo",
+              "checkout",
+              "branch",
+              "mechanics",
+              "issues"
+            ]
+          }
+        }
+      },
+      {
+        "name": "releasing",
+        "description": "The lane whose repository is being released.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string"
+            },
+            "checkout": {
+              "type": "string"
+            },
+            "branch": {
+              "type": "string"
+            },
+            "mechanics": {
+              "type": "string"
+            },
+            "issues": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "batch": {
+                    "type": "integer"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "batch",
+                  "notes"
+                ]
+              }
+            }
+          },
+          "required": [
+            "repo",
+            "checkout",
+            "branch",
+            "mechanics",
+            "issues"
+          ]
+        }
+      },
+      {
+        "name": "releaseState",
+        "description": "Where the repository's release stands.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "firstPublish",
+            "held",
+            "none",
+            "published",
+            "publisherMissing",
+            "notServed"
+          ]
+        }
+      },
+      {
+        "name": "versions",
+        "description": "The versions npm serves, package@version.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "publishNotes",
+        "description": "What the publish job and npm view showed when the versions are not served.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "holdUrl",
+        "description": "The posted release comment's address.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "heldRepos",
+        "description": "The repositories whose release depends on versions npm does not serve.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "heldNow",
+        "description": "The repositories this held release holds back; empty when none depends on it.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "StartRelease"
+    ],
+    [
+      "StartRelease",
+      "releaseStarted",
+      "NextRelease"
+    ],
+    [
+      "NextRelease",
+      "repositoryLeft",
+      "TakeRelease"
+    ],
+    [
+      "NextRelease",
+      "allVisited",
+      "PublishReleases"
+    ],
+    [
+      "TakeRelease",
+      "releaseTaken",
+      "ReleaseReady"
+    ],
+    [
+      "ReleaseReady",
+      "firstPublish",
+      "DraftHold"
+    ],
+    [
+      "ReleaseReady",
+      "ready",
+      "MergeVersion"
+    ],
+    [
+      "ReleaseReady",
+      "notReleasable",
+      "LogRelease"
+    ],
+    [
+      "MergeVersion",
+      "published",
+      "LogRelease"
+    ],
+    [
+      "MergeVersion",
+      "publisherMissing",
+      "DraftHold"
+    ],
+    [
+      "MergeVersion",
+      "notServed",
+      "DraftHold"
+    ],
+    [
+      "MergeVersion",
+      "revise",
+      "MergeVersion"
+    ],
+    [
+      "MergeVersion",
+      "checkFailed",
+      ""
+    ],
+    [
+      "MergeVersion",
+      "failed",
+      ""
+    ],
+    [
+      "DraftHold",
+      "holdDrafted",
+      "PostHold"
+    ],
+    [
+      "DraftHold",
+      "revise",
+      "DraftHold"
+    ],
+    [
+      "DraftHold",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftHold",
+      "failed",
+      ""
+    ],
+    [
+      "PostHold",
+      "holdPosted",
+      "LogRelease"
+    ],
+    [
+      "PostHold",
+      "revise",
+      "PostHold"
+    ],
+    [
+      "PostHold",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PostHold",
+      "failed",
+      ""
+    ],
+    [
+      "LogRelease",
+      "releaseLogged",
+      "NextRelease"
+    ],
+    [
+      "PublishReleases",
+      "releasesDone",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "StartRelease",
+      "description": "Start the release list and log.",
+      "outcome": "queue holds the lanes in layer order, lanes.md their results; releases.md is started.",
+      "outputs": {
+        "files": [
+          {
+            "path": "lanes.md",
+            "description": "What every lane handed back: its issues, pull requests, waiting lines and release state.",
+            "required": false,
+            "creates": true
+          },
+          {
+            "path": "releases.md",
+            "description": "One line per repository: released, or held and why.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "queue",
+            "description": "The lanes to release, lowest layer first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "mechanics": {
+                    "type": "string"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "batch": {
+                          "type": "integer"
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "batch",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "checkout",
+                  "branch",
+                  "mechanics",
+                  "issues"
+                ]
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "heldRepos",
+            "description": "The repositories whose release depends on versions npm does not serve.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "heldNow",
+            "description": "The repositories this held release holds back; empty when none depends on it.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lanes.md\"",
+          "content": "string(params.results)"
+        },
+        {
+          "path": "\"releases.md\"",
+          "content": "\"# Releases\\n\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "releaseStarted",
+          "description": "The handler started releases.md.",
+          "when": "true",
+          "set": {
+            "queue": "has(params.lanes) ? params.lanes : []",
+            "heldRepos": "[]",
+            "heldNow": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "NextRelease",
+      "description": "Take the next repository to release, lowest layer first.",
+      "outcome": "releasing holds the next lane in layer order, until none is left.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "queue",
+            "description": "The lanes to release, lowest layer first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "mechanics": {
+                    "type": "string"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "batch": {
+                          "type": "integer"
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "batch",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "checkout",
+                  "branch",
+                  "mechanics",
+                  "issues"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The lane whose repository is being released.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "checkout": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "mechanics": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "batch",
+                      "notes"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repo",
+                "checkout",
+                "branch",
+                "mechanics",
+                "issues"
+              ]
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "repositoryLeft",
+          "description": "The decision read a repository not yet visited for release.",
+          "when": "state.visit <= size(vars.queue)",
+          "set": {
+            "releasing": "vars.queue[state.visit - 1]"
+          }
+        },
+        {
+          "event": "allVisited",
+          "description": "The decision read that every repository was visited for release.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "TakeRelease",
+      "description": "Take what the repository's lane handed back and read where its release stands.",
+      "outcome": "release.md holds the lane's result; releaseState is firstPublish, ready, held or none.",
+      "inputs": {
+        "files": [
+          {
+            "path": "lanes.md",
+            "description": "What every lane handed back: its issues, pull requests, waiting lines and release state."
+          }
+        ],
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The lane whose repository is being released.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "checkout": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "mechanics": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "batch",
+                      "notes"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repo",
+                "checkout",
+                "branch",
+                "mechanics",
+                "issues"
+              ]
+            }
+          },
+          {
+            "name": "heldRepos",
+            "description": "The repositories whose release depends on versions npm does not serve.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "release.md",
+            "description": "What the lane of the repository being released handed back: its version pull request, head SHA and gate record.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "releaseState",
+            "description": "Where the repository's release stands.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready",
+                "firstPublish",
+                "held",
+                "none",
+                "published",
+                "publisherMissing",
+                "notServed"
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "heldNow",
+            "description": "The repositories this held release holds back; empty when none depends on it.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"release.md\"",
+          "content": "string((\"lanes/\" + slug(vars.releasing.repo) + \".md\") in shared ? shared[\"lanes/\" + slug(vars.releasing.repo) + \".md\"] : files[\"lanes.md\"])"
+        }
+      ],
+      "events": [
+        {
+          "event": "releaseTaken",
+          "description": "The handler wrote release.md.",
+          "when": "true",
+          "set": {
+            "heldNow": "[]",
+            "releaseState": "(\"lanes.md\" in files && files[\"lanes.md\"].contains(\"Release \" + (has(vars.releasing.repo) ? vars.releasing.repo : \"\") + \": first publish\")) ? \"firstPublish\" : !(\"lanes.md\" in files && files[\"lanes.md\"].contains(\"Release \" + (has(vars.releasing.repo) ? vars.releasing.repo : \"\") + \": ready\")) ? \"none\" : vars.heldRepos.exists(h, h == (has(vars.releasing.repo) ? vars.releasing.repo : \"\")) ? \"held\" : \"ready\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReleaseReady",
+      "description": "Route the repository by the state of its version pull request.",
+      "outcome": "A gated version pull request goes to its merge; one with a brand-new package waits for its first publish; one that depends on versions not served is held; a repository with none is passed over.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "releaseState",
+            "description": "Where the repository's release stands.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready",
+                "firstPublish",
+                "held",
+                "none",
+                "published",
+                "publisherMissing",
+                "notServed"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "firstPublish",
+          "description": "The decision read a brand-new package in the version pull request.",
+          "when": "vars.releaseState == \"firstPublish\""
+        },
+        {
+          "event": "ready",
+          "description": "The decision read a version pull request that passed the gate.",
+          "when": "vars.releaseState == \"ready\""
+        },
+        {
+          "event": "notReleasable",
+          "description": "The decision read no version pull request to merge now.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "MergeVersion",
+      "description": "Merge the gated version pull request and confirm its release on npm.",
+      "outcome": "versions holds the versions npm serves, or publishNotes what stopped them.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "release.md",
+            "description": "What the lane of the repository being released handed back: its version pull request, head SHA and gate record."
+          }
+        ],
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The lane whose repository is being released.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "checkout": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "mechanics": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "batch",
+                      "notes"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repo",
+                "checkout",
+                "branch",
+                "mechanics",
+                "issues"
+              ]
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "published: The session saw npm serve every new version. publisherMissing: The session saw a 404 for a package that already exists. notServed: The session saw npm not serve the new versions for another cause.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published",
+                "publisherMissing",
+                "notServed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "versions",
+            "description": "The versions npm serves, package@version.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "publishNotes",
+            "description": "What the publish job and npm view showed when the versions are not served.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The session saw npm serve every new version.",
+          "when": "outputs.event == \"published\" && has(outputs.versions) && size(outputs.versions) > 0 && (size(outputs.versions) > 0)",
+          "message": "Return each new version npm view confirmed.",
+          "set": {
+            "releaseState": "\"published\""
+          }
+        },
+        {
+          "event": "publisherMissing",
+          "description": "The session saw a 404 for a package that already exists.",
+          "when": "outputs.event == \"publisherMissing\" && has(outputs.publishNotes) && trim(outputs.publishNotes) != \"\"",
+          "message": "Return event publisherMissing with publishNotes (string).",
+          "set": {
+            "releaseState": "\"publisherMissing\""
+          }
+        },
+        {
+          "event": "notServed",
+          "description": "The session saw npm not serve the new versions for another cause.",
+          "when": "outputs.event == \"notServed\" && has(outputs.publishNotes) && trim(outputs.publishNotes) != \"\"",
+          "message": "Return event notServed with publishNotes (string).",
+          "set": {
+            "releaseState": "\"notServed\""
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftHold",
+      "description": "Draft the comment telling the human what this release waits for.",
+      "outcome": "hold.md holds a Waiting on human line and the exact steps. heldNow lists the repositories that depend on the versions not served.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "release.md",
+            "description": "What the lane of the repository being released handed back: its version pull request, head SHA and gate record."
+          },
+          {
+            "path": "hold.md",
+            "description": "The comment telling the human what the release waits for.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The lane whose repository is being released.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "checkout": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "mechanics": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "batch",
+                      "notes"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repo",
+                "checkout",
+                "branch",
+                "mechanics",
+                "issues"
+              ]
+            }
+          },
+          {
+            "name": "releaseState",
+            "description": "Where the repository's release stands.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready",
+                "firstPublish",
+                "held",
+                "none",
+                "published",
+                "publisherMissing",
+                "notServed"
+              ]
+            }
+          },
+          {
+            "name": "publishNotes",
+            "description": "What the publish job and npm view showed when the versions are not served.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "queue",
+            "description": "The lanes to release, lowest layer first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "mechanics": {
+                    "type": "string"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "batch": {
+                          "type": "integer"
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "batch",
+                        "notes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repo",
+                  "checkout",
+                  "branch",
+                  "mechanics",
+                  "issues"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "hold.md",
+            "description": "The comment telling the human what the release waits for.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "holdDrafted: The session's release comment passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "holdDrafted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "heldNow",
+            "description": "The repositories this held release holds back; empty when none depends on it.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "holdDrafted",
+          "description": "The session's release comment passed the check.",
+          "when": "outputs.event == \"holdDrafted\" && files[\"hold.md\"] != \"\" && (size(outputs.heldNow) >= 0 && (files[\"hold.md\"].contains(\"Waiting on human:\") && (vars.releaseState != \"firstPublish\" || files[\"hold.md\"].contains(\"first publish of\")) && (vars.releaseState != \"publisherMissing\" || (files[\"hold.md\"].contains(\"npm trust github\") && files[\"hold.md\"].contains(\"re-run the failed publish job\")))))",
+          "message": "hold.md needs `Waiting on human:` and the words its releaseState asks for: `first publish of <package>`, or the `npm trust github` commands and `re-run the failed publish job`. Always return heldNow, empty when no repository is held back."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PostHold",
+      "description": "Post the release comment on the version pull request.",
+      "outcome": "holdUrl holds the posted comment's address.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "hold.md",
+            "description": "The comment telling the human what the release waits for."
+          },
+          {
+            "path": "release.md",
+            "description": "What the lane of the repository being released handed back: its version pull request, head SHA and gate record."
+          }
+        ],
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The lane whose repository is being released.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "checkout": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "mechanics": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "batch",
+                      "notes"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repo",
+                "checkout",
+                "branch",
+                "mechanics",
+                "issues"
+              ]
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "holdPosted: The session posted the release comment.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "holdPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "holdUrl",
+            "description": "The posted release comment's address.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "holdPosted",
+          "description": "The session posted the release comment.",
+          "when": "outputs.event == \"holdPosted\" && has(outputs.holdUrl) && trim(outputs.holdUrl) != \"\"",
+          "message": "Return event holdPosted with holdUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "LogRelease",
+      "description": "Log how the repository's release ended.",
+      "outcome": "releases.md has one more line; heldRepos gains the repositories held back.",
+      "inputs": {
+        "files": [
+          {
+            "path": "releases.md",
+            "description": "One line per repository: released, or held and why."
+          }
+        ],
+        "variables": [
+          {
+            "name": "releasing",
+            "description": "The lane whose repository is being released.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "checkout": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "mechanics": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "batch": {
+                        "type": "integer"
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "batch",
+                      "notes"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repo",
+                "checkout",
+                "branch",
+                "mechanics",
+                "issues"
+              ]
+            }
+          },
+          {
+            "name": "releaseState",
+            "description": "Where the repository's release stands.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ready",
+                "firstPublish",
+                "held",
+                "none",
+                "published",
+                "publisherMissing",
+                "notServed"
+              ]
+            }
+          },
+          {
+            "name": "versions",
+            "description": "The versions npm serves, package@version.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "holdUrl",
+            "description": "The posted release comment's address.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "heldRepos",
+            "description": "The repositories whose release depends on versions npm does not serve.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "heldNow",
+            "description": "The repositories this held release holds back; empty when none depends on it.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "releases.md",
+            "description": "One line per repository: released, or held and why.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "heldRepos",
+            "description": "The repositories whose release depends on versions npm does not serve.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases.md\"",
+          "content": "string(files[\"releases.md\"]) + \"- \" + string(vars.releasing.repo) + \": \" + string(vars.releaseState == \"published\" ? \"released \" + join(vars.versions, \", \") : vars.releaseState == \"none\" ? \"no version pull request to release\" : vars.releaseState == \"held\" ? \"Waiting on human: held until the versions it depends on are served\" : \"Waiting on human (\" + vars.releaseState + \"): \" + vars.holdUrl) + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "releaseLogged",
+          "description": "The handler added a line to releases.md.",
+          "when": "true",
+          "set": {
+            "heldRepos": "vars.heldRepos + vars.heldNow"
+          }
+        }
+      ]
+    },
+    {
+      "key": "PublishReleases",
+      "description": "Hand the releases back through the shared data.",
+      "outcome": "releases/<id>.md is in the shared data.",
+      "inputs": {
+        "files": [
+          {
+            "path": "releases.md",
+            "description": "One line per repository: released, or held and why."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + string(params.id) + \".md\"",
+          "content": "string(files[\"releases.md\"])",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "releasesDone",
+          "description": "The handler wrote the releases to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

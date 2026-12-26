@@ -1,0 +1,45 @@
+{
+  "scenario": "s1-purchase-request",
+  "iteration": "D1",
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 23,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Compiler D: a generated path claims what it does not test. MAPPING.md and RESULT.md say path edit-request-edited repeats the loop \"twice, the second round with the same answers\", but its second edit changes amount from 450 to 1000 (paths/edit-request-edited.json). The witness for the withinThreshold branch (example amount 1000) overwrites the last writer of the cell, which is the repeated round. The unchanged-resubmission path the expectations ask for is therefore missing. The chart itself handles it (the evaluator's own path passes).",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts: in generatePaths/witness, keep the cell's value when it already satisfies the branch and no earlier one; otherwise put the witness in the first writer and carry it through the repeated round. After witnesses are applied, compare the two rounds and only then write \"the same answers\" in the route's why (compiler/routes.ts)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler D: a decline's reason cannot be used, so the owner's answer (\"ideally with the reason noted\") was dropped and recorded as the departure \"a decline carries no fields\". That is false for the engine: every form has a \"Reason (when declining)\" field and tables read forms.<id>.reason. model.ts rejects answer.reason (\"reads answer.reason, which the form does not have\"), and chart.ts would compile it to forms.order.value.reason. With the generated chart patched to set notOrderedReason from forms.order.reason, the declined order ended rejected with notOrderedReason \"no\".",
+      "fix": "alternatives/D-compiler/compiler/model.ts: allow answer.reason on a declined answer; compiler/chart.ts: compile it there to forms.<id>.reason; writer/GUIDE.md and model.schema.json: say that a declined answer may set a cell from answer.reason."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler D: compile.ts --check accepts a model whose event to an end has another name than the end, and the guide does not state the rule. The writer sent givenUp and orderDeclined to the end rejected; --check printed model: ok, and the fault appeared only as fsm/M2 warnings in the first check.sh. Writer: \"The event must carry the end's name, so I'll send `rejected` from those steps.\" It cost the only failed check run. Reproduced: a model with givenUp -> rejected still gets model: ok.",
+      "fix": "alternatives/D-compiler/compiler/model.ts: report an event whose next is an end of another name, naming the rename to make (or have chart.ts emit the end's name in the event table too); state the rule under steps/next in writer/GUIDE.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Compiler D: declines after the first form are not run. coveringRoutes skips a decline when another decline already reaches the same end, so Order:rejected and EditRequest:rejected are unproved, although two of the three owner questions were about them. The evaluator's order-declined, edit-declined and manager-declined paths pass.",
+      "fix": "alternatives/D-compiler/compiler/routes.ts: in the last loop of coveringRoutes, skip a decline only when that step's own decline is covered, at least for steps an owner question names."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Compiler D: no check pins form defaults. With EditRequest's defaults removed from the chart, all six paths still pass, so a requester would reopen a blank form unnoticed. A removed amount write and a >= threshold are both caught.",
+      "fix": "Add a defaults check to the path format (the skill's scripts/trace.mjs and check.sh) and generate it in alternatives/D-compiler/compiler/artifacts.ts for forms with defaults."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "cli sequence prints \"again: FinanceReview —approved→ Order\", a forward edge. reachOrder counts every edge to an already seen state as a loop, so two branches joining at one step look like a repeat (logs/sequence.txt, RESULT.md).",
+      "fix": "packages/fsm.process/src/definitions/scopes.ts, reachOrder: list an edge as back only when its source is reachable from its target."
+    }
+  ]
+}

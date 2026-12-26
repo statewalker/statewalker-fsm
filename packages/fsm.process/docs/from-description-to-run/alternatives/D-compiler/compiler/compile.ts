@@ -11,13 +11,15 @@ import { fileURLToPath } from "node:url";
 import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.ts";
 import { answerValue, defaultRows, fixtures, generatePaths, promptOf } from "./artifacts.ts";
 import { mappingMd, senderOf } from "./docs.ts";
-import { type Json, type Model, cellOf, edgesOf, modelProblems } from "./model.ts";
+import { type Json, type Model, cellOf, edgesOf, modelProblems, normalizeEvents } from "./model.ts";
 import { mustWritten } from "./routes.ts";
+import { decider, loadEngine, simulate } from "./simulate.ts";
 import { validateSchema } from "./schema-check.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SKILL_SCRIPTS = join(here, "../../../../../../../.claude/skills/fsm-process-from-description/scripts");
+const SKILL_SCRIPTS = process.env.D_SKILL_SCRIPTS ?? join(here, "../../../../../../../.claude/skills/fsm-process-from-description/scripts");
 const json = (x: Json) => `${JSON.stringify(x, null, 2)}\n`;
+let simFindings: string[] = [];
 
 export function loadModel(file: string): { model?: Model; problems: string[] } {
   let model: Model;
@@ -57,18 +59,28 @@ function writeTree(root: string, files: Record<string, string>) {
   }
 }
 
-export function compile(m0: Model, work: string, source: string): { files: Record<string, string>; problems: string[]; notes: string[] } {
+export async function compile(m0: Model, work: string, source: string): Promise<{ files: Record<string, string>; problems: string[]; notes: string[] }> {
   const problems: string[] = [];
   const pruned: string[] = [];
-  const m: Model = { ...m0, processes: m0.processes.map((p) => { const r = prunePhases(p); pruned.push(...r.dropped); return r.p; }) };
+  const m: Model = { ...m0, processes: m0.processes.map((p) => { const n = normalizeEvents(p); const r = prunePhases(n.p); pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`)); return r.p; }) };
   const files: Record<string, string> = {};
   const player = readFileSync(join(SKILL_SCRIPTS, "standins.ts"), "utf8");
   const root = m.processes[0];
-  const gen = generatePaths(m, root);
+  const raw: Record<string, { chart: Json; manifest: Json }> = {};
   for (const p of m.processes) {
     const { manifest, chart } = compileProcess(m, p, problems);
+    raw[p.name] = { chart, manifest };
     files[`processes/${p.name}/process.json`] = json(manifest);
     files[`processes/${p.name}/process.fsm.json`] = json(chart);
+  }
+  if (problems.length) return { files, problems, notes: [] };
+  // the generated paths, each replayed through the engine's tables: only realizable ones are kept
+  const engine = await loadEngine(SKILL_SCRIPTS, join(work, ".home/_cli"));
+  const proposed = generatePaths(m, root, decider(engine, raw));
+  const sim = simulate(engine, m, raw, proposed.paths);
+  const gen = { ...proposed, paths: sim.kept, notes: [...proposed.notes, ...sim.notes] };
+  simFindings = sim.findings;
+  for (const p of m.processes) {
     const agents = p.steps.filter((s) => s.kind === "agent");
     if (agents.length) {
       const rows: Json = {};
@@ -92,8 +104,9 @@ export function compile(m0: Model, work: string, source: string): { files: Recor
   // the rules layer's hand cases: each decision branch's example, which must give that branch
   const cases: Json = {};
   for (const p of m.processes) for (const s of p.steps) for (const b of s.branches ?? []) {
-    const vars = Object.fromEntries(Object.entries(b.example ?? {}).filter(([k]) => cellOf(p, k)));
-    if (!Object.keys(vars).length || Object.keys(b.example ?? {}).some((k) => !cellOf(p, k))) continue;
+    // a parameter is a variable of the run too: a case's vars set it
+    const vars = Object.fromEntries(Object.entries(b.example ?? {}).filter(([k]) => cellOf(p, k) || (p.parameters ?? []).some((x) => x.name === k)));
+    if (!Object.keys(vars).length || Object.keys(vars).length < Object.keys(b.example ?? {}).length) continue;
     (cases[`${p.name}/${s.id}`] ??= []).push({ name: `the model's example of ${b.event}`, vars, expect: b.event });
   }
   // and each form answer the generated paths give, with a bounded loop's count below and at its bound
@@ -125,7 +138,7 @@ export function compile(m0: Model, work: string, source: string): { files: Recor
     generatedFiles: Object.keys(files).length + 1,
     generatedLines: Object.values(files).reduce((n, t) => n + t.split("\n").length - 1, 0),
   };
-  files["logs/compile.json"] = json({ stats, problems, notes, data: [...pruned, ...dataFindings(m)], routes: gen.routes.map((r) => ({ name: r.name, why: r.why, end: r.end, hops: r.hops.map((h) => `${h.e.step}:${h.e.event}`) })) });
+  files["logs/compile.json"] = json({ stats, problems, notes, data: [...pruned, ...simFindings, ...dataFindings(m)], routes: gen.routes.map((r) => ({ name: r.name, why: r.why, end: r.end, hops: r.hops.map((h) => `${h.e.step}:${h.e.event}`) })) });
   return { files, problems, notes };
 }
 
@@ -203,15 +216,15 @@ if (args[0] === "--check") {
   if (problems.length) { for (const p of problems) console.log(p); console.log(`model: ${problems.length} problem(s); nothing written`); process.exit(1); }
   const source = args[2] ?? "source.md";
   let out: ReturnType<typeof compile>;
-  try { out = compile(model!, work, source); }
+  try { out = await compile(model!, work, source); }
   catch (e) { console.log(`compiler error (a bug of the compiler, not of the model; work around it if you can): ${(e as Error).stack?.split("\n").slice(0, 3).join(" ")}`); process.exit(1); }
   if (out.problems.length) { for (const p of out.problems) console.log(p); console.log(`model: ${out.problems.length} problem(s); nothing written`); process.exit(1); }
   clean(work);
   writeTree(work, out.files);
   const c = JSON.parse(out.files["logs/compile.json"]);
-  const data = c.data.filter((d: string) => d.startsWith("DATA"));
+  const data = c.data.filter((d: string) => /^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE)/.test(d));
   writeFileSync(join(work, "logs/data.txt"), data.join("\n") + (data.length ? "\n" : ""));
-  writeFileSync(join(work, "logs/phases.txt"), c.data.filter((d: string) => !d.startsWith("DATA")).join("\n") + "\n");
+  writeFileSync(join(work, "logs/phases.txt"), c.data.filter((d: string) => !/^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE)/.test(d)).join("\n") + "\n");
   for (const d of c.data) console.log(d);
   console.log(`compiled: ${c.stats.processes} process(es), ${c.stats.leaves} leaves, ${c.stats.paths} paths, ${c.stats.generatedFiles} files (${relative(process.cwd(), work) || "."})`);
 } else {

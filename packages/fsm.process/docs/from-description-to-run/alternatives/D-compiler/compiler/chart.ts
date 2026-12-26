@@ -34,8 +34,11 @@ export function templateToCel(t: string): string {
   return parts.join(" + ") || '""';
 }
 
+/** files["p"] → ("p" in files ? files["p"] : ""): an absent file is no key of `files` (reading it fails the rule). */
+export const guardFiles = (x: string) => x.replace(/(?<!"\s*in\s*)\bfiles\[\s*"([^"]+)"\s*\]/g, (_m, f) => `((${JSON.stringify(f)} in files) ? files[${JSON.stringify(f)}] : "")`);
+
 /** answer.<field> → forms.<id>.value.<field> */
-export const answerCel = (s: Step, x: string) => x.replace(/\banswer\.(\w+)/g, (_, f) => `forms.${askIdOf(s)}.value.${f}`);
+export const answerCel = (s: Step, x: string) => guardFiles(x).replace(/\banswer\.(\w+)/g, (_, f) => `forms.${askIdOf(s)}.value.${f}`);
 
 const lit = (v: Json) => (typeof v === "string" ? q(v) : JSON.stringify(v));
 
@@ -73,7 +76,7 @@ const counter = (id: string) => `(has(vars.${id}) ? int(vars.${id}) : 0)`;
 function nonBlank(p: Process, name: string, via: "outputs" | "vars"): string[] {
   const c = cellOf(p, name);
   if (!c) return [];
-  if (c.kind === "file") return [`files[${q(name)}] != ""`, ...(c.headings ?? []).map((h) => `hasHeading(files[${q(name)}], ${q(h)})`)];
+  if (c.kind === "file") return [`${q(name)} in files`, `files[${q(name)}] != ""`, ...(c.headings ?? []).map((h) => `hasHeading(files[${q(name)}], ${q(h)})`)];
   const t = c.schema?.type;
   const acc = `${via}.${name}`;
   if (t === "string") return [`has(${acc})`, `trim(${acc}) != ""`];
@@ -88,7 +91,7 @@ function describeNeed(p: Process, name: string): string {
 }
 
 /** A rule list for a step, before loops. */
-function rulesOf(p: Process, s: Step): Json[] {
+function rulesOf(m: Model, p: Process, s: Step): Json[] {
   const id = askIdOf(s);
   const rules: Json[] = [];
   if (s.kind === "form") {
@@ -117,44 +120,50 @@ function rulesOf(p: Process, s: Step): Json[] {
       rules.push(rule);
     }
     if (s.deadline) rules.push({ event: s.deadline.event, description: s.deadline.description, when: `forms.${id}.status == "expired"` });
+    const declineCel = (x: string) => answerCel(s, x.replace(/\banswer\.reason\b/g, `forms.${id}.reason`));
     for (const a of (s.answers ?? []).filter((x) => x.declined)) {
       const rule: Json = { event: a.event, description: a.description, when: `forms.${id}.status == "declined"` };
-      if (a.set) rule.set = Object.fromEntries(Object.entries(a.set).map(([k, v]) => [k, answerCel(s, v)]));
-      if (a.reason) rule.reason = answerCel(s, a.reason);
+      if (a.set) rule.set = Object.fromEntries(Object.entries(a.set).map(([k, v]) => [k, declineCel(v)]));
+      if (a.reason) rule.reason = declineCel(a.reason);
       rules.push(rule);
     }
   } else if (s.kind === "agent") {
     for (const o of s.outcomes ?? []) {
       const conds = [`outputs.event == ${q(o.event)}`];
       for (const r of o.requires ?? []) conds.push(...nonBlank(p, r, "outputs"));
-      if (o.check) conds.push(`(${o.check})`);
+      if (o.check) conds.push(`(${guardFiles(o.check)})`);
       const rule: Json = { event: o.event, description: o.description, when: conds.join(" && ") };
       const needs = (o.requires ?? []).map((r) => describeNeed(p, r));
       rule.message = o.message ?? `Return event ${o.event}${needs.length ? ` with ${needs.join(", ")}` : ""}${o.check ? `, so that ${o.check}` : ""}.`;
-      if (o.set) rule.set = { ...o.set };
-      if (o.reason) rule.reason = o.reason;
+      if (o.set) rule.set = Object.fromEntries(Object.entries(o.set).map(([k, v]) => [k, guardFiles(v)]));
+      if (o.reason) rule.reason = guardFiles(o.reason);
       rules.push(rule);
     }
   } else if (s.kind === "decision") {
     for (const b of s.branches ?? []) {
-      const rule: Json = { event: b.event, description: b.description, when: b.when };
-      if (b.set) rule.set = { ...b.set };
+      const rule: Json = { event: b.event, description: b.description, when: guardFiles(b.when) };
+      if (b.set) rule.set = Object.fromEntries(Object.entries(b.set).map(([k, v]) => [k, guardFiles(v)]));
       rules.push(rule);
     }
   } else if (s.kind === "spawn") {
     const sp = s.spawn!;
     const ends = JSON.stringify(sp.join.ends);
-    const join: Json = { event: sp.join.event, description: sp.join.description, when: `children.all(c, c.status == "done" && c.end in ${ends})` };
-    if (sp.join.set) join.set = { ...sp.join.set };
+    // a join on every end the child can stop on tests only that each child is done
+    const child = m.processes.find((x) => x.name === sp.process);
+    const childEnds = child ? [...new Set(child.steps.flatMap((cs) => edgesOf(child, cs).filter((e) => !e.to && !["failed", "childFailed"].includes(e.end ?? e.event)).map((e) => e.end ?? e.event)))] : [];
+    const all = childEnds.length > 0 && childEnds.every((e) => sp.join.ends.includes(e));
+    const join: Json = { event: sp.join.event, description: sp.join.description, when: all ? `children.all(c, c.status == "done")` : `children.all(c, c.status == "done" && c.end in ${ends})` };
+    if (sp.join.set) join.set = Object.fromEntries(Object.entries(sp.join.set).map(([k, v]) => [k, guardFiles(v)]));
     rules.push(join);
     if (sp.missing) {
-      const miss: Json = { event: sp.missing.event, description: sp.missing.description, when: `children.exists(c, c.status == "done" && !(c.end in ${ends}))` };
+      // every child ends first, so one child stopping cancels no other child's work
+      const miss: Json = { event: sp.missing.event, description: sp.missing.description, when: `children.all(c, c.status == "done") && children.exists(c, !(c.end in ${ends}))` };
       if (sp.missing.set) miss.set = { ...sp.missing.set };
       rules.push(miss);
     }
   } else if (s.kind === "write") {
     const rule: Json = { event: s.event ?? "written", description: s.eventDescription ?? `The handler wrote ${(s.files ?? []).map((f) => f.path).join(", ")}.`, when: "true" };
-    if (s.set) rule.set = { ...s.set };
+    if (s.set) rule.set = Object.fromEntries(Object.entries(s.set).map(([k, v]) => [k, guardFiles(v)]));
     rules.push(rule);
   }
   // bounded loops: the exhausted event, before the event it bounds, once the count reaches the bound
@@ -164,7 +173,7 @@ function rulesOf(p: Process, s: Step): Json[] {
     if (at < 0) continue;
     const r = rules[at];
     const ex: Json = { event: l.exhausted.event, description: l.exhausted.description, when: `${r.when} && ${counter(l.id)} >= ${l.bound}` };
-    if (l.exhausted.set || r.set) ex.set = { ...(l.exhausted.set ?? {}) };
+    if (l.exhausted.set || r.set) ex.set = Object.fromEntries(Object.entries(l.exhausted.set ?? {}).map(([k, v]) => [k, guardFiles(v)]));
     r.when = `${r.when} && ${counter(l.id)} < ${l.bound}`;
     r.set = { ...(r.set ?? {}), [l.id]: `${counter(l.id)} + 1` };
     rules.splice(at, 0, ex);
@@ -185,7 +194,7 @@ function formAsk(m: Model, s: Step): Json {
   const f = s.form!;
   const ask: Json = { kind: f.kind };
   if (s.role) ask.addressee = { roles: [s.role] };
-  ask.message = f.message;
+  ask.message = guardFiles(f.message);
   if (f.kind === "questions") {
     const props: Json = {};
     const req: string[] = [];
@@ -199,7 +208,7 @@ function formAsk(m: Model, s: Step): Json {
     ask.schema = { type: "object", properties: props, required: req };
   }
   if (f.kind === "choice") ask.options = f.options;
-  if (f.defaults) ask.defaults = { ...f.defaults };
+  if (f.defaults) ask.defaults = Object.fromEntries(Object.entries(f.defaults).map(([k, v]) => [k, guardFiles(v)]));
   if (f.display) ask.display = { kind: "file", path: f.display };
   return ask;
 }
@@ -344,12 +353,12 @@ export function compileProcess(m: Model, p: Process, problems: string[]): { mani
     if (s.kind === "spawn") {
       const sp = s.spawn!;
       j.spawns = [sp.process];
-      j.spawn = { forEach: sp.forEach, key: `${q(kebab(sp.process) + "-")} + string(${sp.itemKey}) + "-v" + string(state.visit)`, process: sp.process, parameters: { ...(sp.parameters ?? {}) } };
-      if (sp.skipIf) j.spawn.skipIf = sp.skipIf;
+      j.spawn = { forEach: guardFiles(sp.forEach), key: `${q(kebab(sp.process) + "-")} + string(${guardFiles(sp.itemKey)}) + "-v" + string(state.visit)`, process: sp.process, parameters: Object.fromEntries(Object.entries(sp.parameters ?? {}).map(([k, v]) => [k, guardFiles(v)])) };
+      if (sp.skipIf) j.spawn.skipIf = guardFiles(sp.skipIf);
       if (sp.into) j.spawn.into = sp.into;
     }
-    if (s.kind === "write") j.write = (s.files ?? []).map((f) => ({ path: f.path.includes("${") ? templateToCel(f.path) : q(f.path), content: templateToCel(f.content), ...(f.when ? { when: f.when } : {}), ...(f.shared ? { shared: true } : {}) }));
-    j.events = rulesOf(p, s);
+    if (s.kind === "write") j.write = (s.files ?? []).map((f) => ({ path: f.path.includes("${") ? templateToCel(f.path) : q(f.path), content: guardFiles(templateToCel(f.content)), ...(f.when ? { when: guardFiles(f.when) } : {}), ...(f.shared ? { shared: true } : {}) }));
+    j.events = rulesOf(m, p, s);
     if (isAgent) j.rounds = { max: s.rounds ?? 3, onExhausted: "checkFailed" };
     return j;
   };

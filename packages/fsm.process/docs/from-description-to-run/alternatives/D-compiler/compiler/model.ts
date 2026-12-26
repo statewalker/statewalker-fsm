@@ -2,7 +2,7 @@
 // checks: what the schema cannot say (targets exist, cells are declared, events leave a phase once).
 export type Json = any;
 export type Role = { id: string; kind: "person" | "agent" | "system"; description: string; starts?: boolean; tier?: string; effort?: string; assumed?: boolean; src: string; fake?: Fake };
-export type Fake = { tool?: string; param?: string; at?: string; responses?: { match: string; stdout?: string; exit?: number }[]; files?: Record<string, string>; git?: string };
+export type Fake = { tool?: string; param?: string; at?: string; responses?: { match: string; stdout?: string; exit?: number; when?: string; unless?: string; sets?: string; once?: boolean }[]; files?: Record<string, string>; git?: string; commits?: { branch?: string; message: string; files?: Record<string, string> }[] };
 export type Param = { name: string; schema: Json; default?: Json; example?: Json; description: string; src?: string };
 export type Cell = { name: string; kind: "var" | "file"; schema?: Json; description: string; headings?: string[]; example?: Json; result?: boolean; src?: string };
 export type Phase = { id: string; description: string; outcome: string; steps: string[]; tier?: string; effort?: string; src?: string };
@@ -14,7 +14,7 @@ export type Outcome = { event: string; description: string; requires?: string[];
 export type Branch = { event: string; description: string; when: string; example?: Record<string, Json>; set?: Record<string, string> };
 export type Step = {
   id: string; kind: "form" | "agent" | "decision" | "spawn" | "write"; description: string; outcome: string; role?: string;
-  reads?: string[]; writes?: string[]; src: string; next: Record<string, string>;
+  reads?: string[]; writes?: string[]; uses?: string[]; src: string; next: Record<string, string>;
   form?: { kind: "questions" | "approval" | "choice"; message: string; fields?: Field[]; options?: { value: string; label: string }[]; defaults?: Record<string, string>; display?: string };
   answers?: FormAnswer[]; deadline?: { after?: string; at?: string; event: string; description: string };
   brief?: string; tools?: string[]; ask?: boolean; timeout?: string; tier?: string; effort?: string; rounds?: number; outcomes?: Outcome[];
@@ -139,6 +139,7 @@ export function modelProblems(m: Model): string[] {
     for (const c of p.cells ?? []) if (params.has(c.name)) out.push(`${at("")}: ${c.name} is both a cell and a parameter`);
     for (const c of p.cells ?? []) if (c.kind === "var" && !c.schema) out.push(`${at("")}: var ${c.name} needs a schema`);
     const ends = new Set(p.ends.map((e) => e.event));
+    if (p === m.processes[0]) for (const prm of p.parameters ?? []) if (prm.default === undefined && prm.example === undefined) out.push(`${at("")}: the start parameter ${prm.name} has no default: give it an example (a realistic value the generated paths and the real-agent run start from)`);
     if (p.start && !ids.has(p.start)) out.push(`${at("")}: start ${p.start} is no step or phase`);
     const placed = new Map<string, string>();
     for (const ph of p.phases ?? []) for (const x of ph.steps) {
@@ -149,6 +150,7 @@ export function modelProblems(m: Model): string[] {
     const known = (name: string) => cells.has(name) || params.has(name);
     for (const s of p.steps) {
       if (s.role && !roles.has(s.role)) out.push(`${at(s.id)}: role ${s.role} is not in roles`);
+      for (const u of s.uses ?? []) if (m.roles.find((r) => r.id === u)?.kind !== "system") out.push(`${at(s.id)}: uses ${u}, which is no system role`);
       if (s.kind === "agent" && s.role && m.roles.find((r) => r.id === s.role)?.kind === "person") out.push(`${at(s.id)}: an agent step with a person's role ${s.role}`);
       if (s.kind === "form" && !s.role) out.push(`${at(s.id)}: a form needs the role of the person asked`);
       for (const r of s.reads ?? []) if (!known(bare(r))) out.push(`${at(s.id)}: reads ${bare(r)}, which is no cell or parameter`);
@@ -179,7 +181,7 @@ export function modelProblems(m: Model): string[] {
         for (const a of s.answers ?? []) {
           if (a.when && typeof a.when === "object") for (const k of Object.keys(a.when)) if (!names.has(k)) out.push(`${at(s.id)}: answer ${a.event} tests ${k}, which the form does not have (${[...names].join(", ")})`);
           for (const k of a.require ?? []) if (!names.has(k)) out.push(`${at(s.id)}: answer ${a.event} requires ${k}, which the form does not have`);
-          for (const x of [a.when, a.reason, ...Object.values(a.set ?? {})]) if (typeof x === "string") for (const mm of x.matchAll(/\banswer\.(\w+)/g)) if (!names.has(mm[1])) out.push(`${at(s.id)}: answer ${a.event} reads answer.${mm[1]}, which the form does not have`);
+          for (const x of [a.when, a.reason, ...Object.values(a.set ?? {})]) if (typeof x === "string") for (const mm of x.matchAll(/\banswer\.(\w+)/g)) if (!names.has(mm[1]) && !(a.declined && mm[1] === "reason")) out.push(`${at(s.id)}: answer ${a.event} reads answer.${mm[1]}, which the form does not have`);
         }
       }
       if (s.kind === "agent") {
@@ -196,6 +198,11 @@ export function modelProblems(m: Model): string[] {
         const child = m.processes.find((x) => x.name === s.spawn!.process);
         if (child) {
           for (const e of s.spawn.join.ends) if (!child.ends.some((x) => x.event === e)) out.push(`${at(s.id)}: join waits for end ${e}, which ${child.name} does not have`);
+          // the ends a child can stop on (a failed child sends childFailed instead: it is not an end the join sees)
+          const childEnds = new Set(child.steps.flatMap((cs) => edgesOf(child, cs).filter((e) => !e.to && !["failed", "childFailed"].includes(e.end ?? e.event)).map((e) => e.end ?? e.event)));
+          const other = [...childEnds].filter((e) => !s.spawn!.join.ends.includes(e));
+          if (s.spawn.missing && !other.length) out.push(`${at(s.id)}: missing can never fire: ${child.name} ends only on ${[...childEnds].join(", ")}, all joined on (a failed child sends childFailed: route that with next)`);
+          if (!s.spawn.missing && other.length) out.push(`${at(s.id)}: ${child.name} can also end ${other.join(", ")}, which the join does not wait for: give spawn.missing (and route it), or join on those ends too`);
           for (const prm of child.parameters ?? []) if (prm.default === undefined && !(prm.name in (s.spawn.parameters ?? {}))) out.push(`${at(s.id)}: ${child.name}'s parameter ${prm.name} is not bound`);
           for (const k of Object.keys(s.spawn.parameters ?? {})) if (!(child.parameters ?? []).some((x) => x.name === k)) out.push(`${at(s.id)}: binds ${k}, which ${child.name} has no parameter for`);
         }
@@ -231,4 +238,28 @@ export function insidePhase(p: Process, id: string, phase: string): boolean {
   const ph = phaseOf(p, phase);
   if (!ph) return false;
   return ph.steps.some((x) => x === id || insidePhase(p, id, x));
+}
+
+/**
+ * An event sent straight to an end of another name is sent under the end's name (the engine leaves a process
+ * with the event itself): `next: { givenUp: "rejected" }` makes the step send `rejected`.
+ */
+export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } {
+  const p: Process = structuredClone(p0);
+  const renamed: string[] = [];
+  for (const s of p.steps) {
+    for (const [ev, to] of Object.entries({ ...s.next })) {
+      const isEnd = !!endOf(p, to) || ENGINE_EVENTS.includes(to);
+      if (!isEnd || to === ev) continue;
+      const r = (x: { event: string } | undefined) => { if (x && x.event === ev) x.event = to; };
+      (s.answers ?? []).forEach(r); (s.outcomes ?? []).forEach(r); (s.branches ?? []).forEach(r);
+      r(s.spawn?.join); r(s.spawn?.missing); r(s.deadline);
+      if (s.event === ev) s.event = to;
+      for (const l of p.loops ?? []) if (l.step === s.id) { if (l.event === ev) l.event = to; if (l.exhausted.event === ev) l.exhausted.event = to; }
+      delete s.next[ev];
+      s.next[to] = to;
+      renamed.push(`${p.name}/${s.id}: ${ev} → the end ${to}: sent as ${to}`);
+    }
+  }
+  return { p, renamed };
 }
