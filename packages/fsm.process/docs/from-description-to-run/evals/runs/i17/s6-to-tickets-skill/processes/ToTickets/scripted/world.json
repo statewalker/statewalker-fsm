@@ -1,0 +1,37 @@
+{
+  "codebase": {
+    "CONTEXT.md": "# Shop: domain glossary\n\n- **Customer**: a person with an account who places orders.\n- **Account**: the login a customer holds; its id is `customer_id` today.\n- **Order**: one checkout of a basket; it has a placed date and a status (placed, shipped, delivered, cancelled).\n- **Order history**: the list of a customer's past orders, newest first.\n- **Money**: amounts are integer cents, never floats.\n",
+    "docs/adr/0001-money-in-cents.md": "# ADR 0001: Money in integer cents\n\nStatus: accepted\n\nEvery amount is stored and sent as integer cents. Formatting happens in the UI only.\n",
+    "docs/adr/0002-read-models-per-screen.md": "# ADR 0002: One read model per screen\n\nStatus: accepted\n\nScreens read from a query built for them, never from the write repository. New lists get a read model of their own.\n",
+    "src/orders/repository.ts": "// Orders: writes and every read, in one place.\nexport async function saveOrder(db, order) { await db.insert('orders', order); }\nexport async function findOrders(db, customer_id, opts) {\n  // used by checkout, billing and the admin screen alike\n  const rows = await db.select('orders', { customer_id });\n  return opts?.newestFirst ? rows.sort((a, b) => b.placed - a.placed) : rows;\n}\n",
+    "src/billing/invoices.ts": "import { findOrders } from '../orders/repository';\nexport async function invoicesFor(db, customer_id) { return (await findOrders(db, customer_id)).map((o) => ({ order: o.id, cents: o.totalCents })); }\n",
+    "src/api/orders.ts": "import { findOrders } from '../orders/repository';\nexport const getOrders = (db) => async (req) => findOrders(db, req.user.customer_id);\n",
+    "src/ui/AccountPage.tsx": "export function AccountPage({ customer }) { return <main><h1>{customer.name}</h1></main>; }\n",
+    "tests/orders.test.ts": "import { saveOrder, findOrders } from '../src/orders/repository';\n// one test per repository function\n",
+    "docs/specs/order-history.md": "# Spec: Order history\n\nCustomers want to see their past orders on their account page, newest first, with each order's date, status and total.\nThey also want to filter the list by date range and by status.\nOut of scope: reordering from the history.\n"
+  },
+  "exploration": {
+    "glossary": ["Customer", "Account", "Order", "Order history", "Money (integer cents)"],
+    "adrs": ["ADR 0001: money in integer cents: totals stay cents until the UI", "ADR 0002: one read model per screen: the history needs its own query, not the write repository"],
+    "prefactoring": ["Split the reads out of src/orders/repository.ts into a query module, so the order history gets a read model of its own (ADR 0002)"]
+  },
+  "trackers": {
+    "acme/shop": {
+      "native": true,
+      "next": 13,
+      "labels": ["ready-for-agent", "needs-triage", "bug"],
+      "issues": {
+        "12": {
+          "title": "Order history for customers",
+          "body": "Customers keep asking support for their past orders. Show the order history on the account page, newest first, with date, status and total. Let them filter it by date range and by status.",
+          "comments": [
+            {"author": "pm-ana", "body": "Totals must match the invoices exactly."},
+            {"author": "dev-li", "body": "Please do not add another read to the orders repository; it is already used by billing."}
+          ]
+        }
+      }
+    },
+    "acme/legacy": {"native": false, "next": 40, "labels": ["ready-for-agent", "needs-triage"], "issues": {}},
+    "acme/strict": {"native": true, "next": 70, "labels": ["ready-for-agent"], "issues": {}, "rejectTitle": "Contract"}
+  }
+}

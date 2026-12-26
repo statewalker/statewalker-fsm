@@ -1,0 +1,365 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "Explored"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "Explored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Mode"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "github",
+   "from": [
+    "ToTickets",
+    "Mode"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Setup": 1,
+  "Gather": 1,
+  "Explored": 1,
+  "Explore": 1,
+  "Draft": 1,
+  "Quiz": 1,
+  "Mode": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "context.md": "## Request\n\nBreak the order history work into tickets.\n\n## Reference\n\nCustomers keep asking support for their past orders. Show the order history on the account page, newest first, with date, status and total. Let them filter it by date range and by status.\n\n## Comments\n\npm-ana:\n\nTotals must match the invoices exactly.\n\ndev-li:\n\nPlease do not add another read to the orders repository; it is already used by billing.\n",
+  "exploration.md": "## Glossary\n\n- **Customer**: a person with an account who places orders.\n- **Account**: the login a customer holds; its id is `customer_id` today. The account page is `AccountPage` (`src/ui/AccountPage.tsx`), which currently shows only the customer's name.\n- **Order**: one checkout of a basket; it has a placed date (`placed` in the code) and a status.\n- **Status**: the state of an order, one of placed, shipped, delivered, cancelled.\n- **Order history**: the list of a customer's past orders, newest first. Reordering from it is out of scope (`docs/specs/order-history.md`).\n- **Money**: amounts are integer cents, never floats.\n- **Total**: an order's amount, `totalCents` in the code; not in `CONTEXT.md`. Invoices take their `cents` directly from it, so the order history must use the same value to match them exactly.\n- **Invoice**: billing's view of an order (order id and cents), built by `invoicesFor` (`src/billing/invoices.ts`); not in `CONTEXT.md`.\n- **Read model**: a query built for one screen, separate from the write repository (term from ADR 0002).\n\n## ADRs\n\n- ADR 0001: Money in integer cents (accepted). Every amount is stored and sent as integer cents; the order history query and API return the total in cents, and only the UI formats it.\n- ADR 0002: One read model per screen (accepted). Screens read from a query built for them, never from the write repository; the order history, a new list, needs its own read model. This agrees with dev-li's comment: add no read to `src/orders/repository.ts`.\n\n## Prefactoring\n\n- Introduce an order history read model, in its own module outside `src/orders/repository.ts`, that returns a customer's orders (placed date, status, `totalCents`) newest first, and move `getOrders` (`src/api/orders.ts`) onto it. Today `getOrders` calls the repository's `findOrders`, against ADR 0002, and does not ask for `newestFirst`. With this in place, the page, the date range filter and the status filter can be added without touching the repository or billing. Check for consumers of `getOrders` first: no caller is visible in the repo, and its result order and shape would change.\n",
+  "published.md": "1. Introduce the order history read model → #13\n2. Show the order history on the account page → #14\n3. Filter the order history by date range → #15\n4. Filter the order history by status → #16\nEdges: native\nParent: #12\n",
+  "fixtures/.server/gh.mjs": "// A fake of the GitHub CLI for the issues this process reads and writes. State in state.json beside it,\n// every call logged to log.jsonl. Only what the process needs: issue view/list/create/edit/close/comment,\n// label list, and `gh api` for issues, sub-issues and blocking links (dependencies).\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst argv = process.argv.slice(2);\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(entry)}\\n`);\nconst save = () => writeFileSync(stateFile, JSON.stringify(state, null, 1));\nconst die = (msg, code = 1) => { process.stderr.write(`${msg}\\n`); process.exit(code); };\n\n// Flags: --x v, --x=v, -x v; repeated ones collected.\nconst flags = {}; const rest = [];\nconst ALIAS = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", X: \"method\", c: \"comments\", q: \"jq\", s: \"state\", L: \"limit\" };\nconst BOOL = new Set([\"comments\", \"web\", \"paginate\", \"include\", \"silent\"]);\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  if (a.startsWith(\"-\") && a !== \"-\") {\n    let [k, v] = a.replace(/^--?/, \"\").split(/=(.*)/s);\n    if (!(argv[0] === \"api\" && (k === \"F\" || k === \"f\"))) k = ALIAS[k] ?? k; // gh api: -F/-f are fields\n    if (v === undefined && !BOOL.has(k)) v = argv[++i];\n    (flags[k] ??= []).push(v ?? true);\n  } else rest.push(a);\n}\nconst one = (k) => flags[k]?.[flags[k].length - 1];\nconst repoOf = (name) => state.repos[name] ?? die(`GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`);\nconst url = (repo, n) => `https://github.com/${repo}/issues/${n}`;\nconst numberOf = (ref) => Number(String(ref ?? \"\").replace(/^#/, \"\").replace(/.*\\/issues\\//, \"\").replace(/\\/$/, \"\"));\nconst shape = (i) => ({ id: i.id, number: i.number, title: i.title, body: i.body, state: i.state, labels: i.labels.map((name) => ({ name })), url: undefined });\nfunction jq(value, expr) {\n  if (!expr) return JSON.stringify(value);\n  const m = /^\\.(\\[\\])?\\.?([A-Za-z_]*)$/.exec(expr.trim());\n  if (!m) return JSON.stringify(value);\n  const pick = (v) => (m[2] ? v?.[m[2]] : v);\n  const out = m[1] ? (value ?? []).map(pick) : [pick(value)];\n  return out.map((v) => (typeof v === \"string\" ? v : JSON.stringify(v))).join(\"\\n\");\n}\nconst fields = (obj, list) => (list ? Object.fromEntries(String(list).split(\",\").map((f) => [f, obj[f]])) : obj);\nconst out = (text) => process.stdout.write(`${text}\\n`);\n\nconst [group, cmd, arg] = rest;\nif (group === \"auth\" && cmd === \"status\") { out(\"github.com\\n  ✓ Logged in to github.com account fake (keyring)\"); process.exit(0); }\nif (group === \"issue\" || group === \"label\") {\n  const repoName = one(\"repo\");\n  if (!repoName) die(\"no repository given: run gh in a repository or pass -R owner/name\");\n  const repo = repoOf(repoName);\n  log({ op: `${group}-${cmd}`, repo: repoName, args: argv });\n  if (group === \"label\" && cmd === \"list\") { out(repo.labels.map((l) => `${l}\\t\\t`).join(\"\\n\")); process.exit(0); }\n  if (cmd === \"view\") {\n    const i = repo.issues[numberOf(arg)] ?? die(`GraphQL: Could not resolve to an issue or pull request with the number of ${numberOf(arg)}. (repository.issue)`);\n    if (one(\"json\")) { const o = { ...shape(i), url: url(repoName, i.number), comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })) }; out(jq(fields(o, one(\"json\")), one(\"jq\"))); process.exit(0); }\n    out(`title:\\t${i.title}\\nstate:\\t${i.state}\\nnumber:\\t${i.number}\\nlabels:\\t${i.labels.join(\", \")}\\n--\\n${i.body}\\n`);\n    if (one(\"comments\")) for (const c of i.comments) out(`author:\\t${c.author}\\n--\\n${c.body}\\n--`);\n    process.exit(0);\n  }\n  if (cmd === \"list\") {\n    const list = Object.values(repo.issues).sort((a, b) => b.number - a.number).map((i) => ({ ...shape(i), url: url(repoName, i.number) }));\n    if (one(\"json\")) out(jq(list.map((o) => fields(o, one(\"json\"))), one(\"jq\")));\n    else out(list.map((i) => `${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.map((l) => l.name).join(\", \")}`).join(\"\\n\"));\n    process.exit(0);\n  }\n  if (cmd === \"create\") {\n    const title = one(\"title\") ?? die(\"must provide `--title` and `--body` when not running interactively\");\n    let body = one(\"body\");\n    if (one(\"body-file\")) body = readFileSync(one(\"body-file\") === \"-\" ? 0 : one(\"body-file\"), \"utf8\");\n    if (body === undefined) die(\"must provide `--title` and `--body` when not running interactively\");\n    if (repo.rejectTitle && title.includes(repo.rejectTitle)) die(\"HTTP 422: Validation Failed (https://api.github.com/repos/\" + repoName + \"/issues)\\nIssue title was rejected by a repository rule\");\n    const labels = (flags.label ?? []).flatMap((l) => String(l).split(\",\")).map((l) => l.trim()).filter(Boolean);\n    for (const l of labels) if (!repo.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    const n = repo.next++;\n    repo.issues[n] = { number: n, id: 1000000 + n, title, body, state: \"OPEN\", labels, comments: [] };\n    save(); log({ op: \"create\", repo: repoName, number: n, title, labels });\n    out(url(repoName, n)); process.exit(0);\n  }\n  if (cmd === \"edit\" || cmd === \"close\" || cmd === \"comment\" || cmd === \"reopen\" || cmd === \"delete\") {\n    const n = numberOf(arg); const i = repo.issues[n] ?? die(`no issue ${n}`);\n    if (cmd === \"edit\") { if (one(\"body\") !== undefined) i.body = one(\"body\"); if (one(\"body-file\")) i.body = readFileSync(one(\"body-file\"), \"utf8\"); if (one(\"title\")) i.title = one(\"title\");\n      for (const l of flags[\"add-label\"] ?? []) if (!i.labels.includes(l)) i.labels.push(l); }\n    if (cmd === \"close\") i.state = \"CLOSED\";\n    if (cmd === \"comment\") i.comments.push({ author: \"fake\", body: one(\"body\") ?? \"\" });\n    save(); log({ op: cmd, repo: repoName, number: n });\n    out(url(repoName, n)); process.exit(0);\n  }\n  die(`unknown command \"${cmd}\" for \"gh issue\"`);\n}\nif (group === \"api\") {\n  const endpoint = String(cmd ?? \"\").replace(/^\\//, \"\");\n  const params = {};\n  for (const kv of [...(flags.f ?? []), ...(flags.field ?? []), ...(flags[\"raw-field\"] ?? [])]) { const [k, v] = String(kv).split(/=(.*)/s); params[k] = v; }\n  for (const kv of flags.F ?? []) { const [k, v] = String(kv).split(/=(.*)/s); params[k] = /^\\d+$/.test(v) ? Number(v) : v; }\n  const method = String(one(\"method\") ?? (Object.keys(params).length ? \"POST\" : \"GET\")).toUpperCase();\n  log({ op: \"api\", method, endpoint, params });\n  const m = /^repos\\/([^/]+\\/[^/]+)\\/issues(?:\\/(\\d+))?(?:\\/(sub_issues|dependencies\\/blocked_by|comments))?$/.exec(endpoint);\n  if (!m) die(`gh: Not Found (HTTP 404)`);\n  const [, repoName, num, sub] = m; const repo = repoOf(repoName);\n  const issue = num ? repo.issues[num] ?? die(\"gh: Not Found (HTTP 404)\") : undefined;\n  const byId = (id) => Object.values(repo.issues).find((i) => i.id === Number(id) || i.number === Number(id));\n  if (!num) { out(jq(Object.values(repo.issues).map(shape), one(\"jq\"))); process.exit(0); }\n  if (!sub) {\n    if (method === \"PATCH\") { if (params.body !== undefined) issue.body = params.body; if (params.title) issue.title = params.title; if (params.state) issue.state = params.state.toUpperCase();\n      save(); log({ op: params.state === \"closed\" ? \"close\" : \"edit\", repo: repoName, number: issue.number }); }\n    out(jq(shape(issue), one(\"jq\"))); process.exit(0);\n  }\n  if (sub === \"comments\") { out(jq(issue.comments.map((c) => ({ user: { login: c.author }, body: c.body })), one(\"jq\"))); process.exit(0); }\n  if (sub === \"sub_issues\") {\n    const list = repo.links.sub[num] ??= [];\n    if (method === \"POST\") { const child = byId(params.sub_issue_id) ?? die(\"HTTP 422: Validation Failed: sub_issue_id does not name an issue of this repository\");\n      if (child.id !== Number(params.sub_issue_id)) die(\"HTTP 422: Validation Failed: sub_issue_id must be the issue's id, not its number\");\n      if (!list.includes(child.number)) list.push(child.number); save(); log({ op: \"sub_issue\", repo: repoName, parent: Number(num), child: child.number }); out(jq(shape(issue), one(\"jq\"))); process.exit(0); }\n    out(jq(list.map((n) => shape(repo.issues[n])), one(\"jq\"))); process.exit(0);\n  }\n  if (sub === \"dependencies/blocked_by\") {\n    if (!repo.native) die(\"gh: Not Found (HTTP 404)\");\n    const list = repo.links.blocked[num] ??= [];\n    if (method === \"POST\") { const b = byId(params.issue_id) ?? die(\"HTTP 422: Validation Failed: issue_id does not name an issue of this repository\");\n      if (b.id !== Number(params.issue_id)) die(\"HTTP 422: Validation Failed: issue_id must be the blocking issue's id, not its number\");\n      if (!list.includes(b.number)) list.push(b.number); save(); log({ op: \"blocked_by\", repo: repoName, issue: Number(num), blocker: b.number }); out(jq(shape(issue), one(\"jq\"))); process.exit(0); }\n    out(jq(list.map((n) => shape(repo.issues[n])), one(\"jq\"))); process.exit(0);\n  }\n}\ndie(`unknown command \"${group ?? \"\"}\" for \"gh\"`);\n",
+  "fixtures/.server/log.jsonl": "{\"op\":\"issue-view\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"view\",\"12\",\"-R\",\"acme/shop\"]}\n{\"op\":\"issue-view\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"view\",\"12\",\"-R\",\"acme/shop\",\"--comments\"]}\n{\"op\":\"issue-list\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"list\",\"-R\",\"acme/shop\",\"--state\",\"all\",\"--json\",\"number,title,labels,state\"]}\n{\"op\":\"label-list\",\"repo\":\"acme/shop\",\"args\":[\"label\",\"list\",\"-R\",\"acme/shop\"]}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/12\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/12/dependencies/blocked_by\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/12/sub_issues\",\"params\":{}}\n{\"op\":\"issue-create\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"create\",\"-R\",\"acme/shop\",\"--title\",\"Introduce the order history read model\",\"--body-file\",\"scratch/1.md\",\"--label\",\"ready-for-agent\"]}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":13,\"title\":\"Introduce the order history read model\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/13\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/12/sub_issues\",\"params\":{\"sub_issue_id\":1000013}}\n{\"op\":\"sub_issue\",\"repo\":\"acme/shop\",\"parent\":12,\"child\":13}\n{\"op\":\"issue-create\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"create\",\"-R\",\"acme/shop\",\"--title\",\"Show the order history on the account page\",\"--body-file\",\"scratch/2.md\",\"--label\",\"ready-for-agent\"]}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":14,\"title\":\"Show the order history on the account page\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/14\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/14/dependencies/blocked_by\",\"params\":{\"issue_id\":1000013}}\n{\"op\":\"blocked_by\",\"repo\":\"acme/shop\",\"issue\":14,\"blocker\":13}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/12/sub_issues\",\"params\":{\"sub_issue_id\":1000014}}\n{\"op\":\"sub_issue\",\"repo\":\"acme/shop\",\"parent\":12,\"child\":14}\n{\"op\":\"issue-create\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"create\",\"-R\",\"acme/shop\",\"--title\",\"Filter the order history by date range\",\"--body-file\",\"scratch/3.md\",\"--label\",\"ready-for-agent\"]}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":15,\"title\":\"Filter the order history by date range\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/15\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/15/dependencies/blocked_by\",\"params\":{\"issue_id\":1000014}}\n{\"op\":\"blocked_by\",\"repo\":\"acme/shop\",\"issue\":15,\"blocker\":14}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/12/sub_issues\",\"params\":{\"sub_issue_id\":1000015}}\n{\"op\":\"sub_issue\",\"repo\":\"acme/shop\",\"parent\":12,\"child\":15}\n{\"op\":\"issue-create\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"create\",\"-R\",\"acme/shop\",\"--title\",\"Filter the order history by status\",\"--body-file\",\"scratch/4.md\",\"--label\",\"ready-for-agent\"]}\n{\"op\":\"create\",\"repo\":\"acme/shop\",\"number\":16,\"title\":\"Filter the order history by status\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/16\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/16/dependencies/blocked_by\",\"params\":{\"issue_id\":1000014}}\n{\"op\":\"blocked_by\",\"repo\":\"acme/shop\",\"issue\":16,\"blocker\":14}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/16/dependencies/blocked_by\",\"params\":{\"issue_id\":1000015}}\n{\"op\":\"blocked_by\",\"repo\":\"acme/shop\",\"issue\":16,\"blocker\":15}\n{\"op\":\"api\",\"method\":\"POST\",\"endpoint\":\"repos/acme/shop/issues/12/sub_issues\",\"params\":{\"sub_issue_id\":1000016}}\n{\"op\":\"sub_issue\",\"repo\":\"acme/shop\",\"parent\":12,\"child\":16}\n{\"op\":\"issue-list\",\"repo\":\"acme/shop\",\"args\":[\"issue\",\"list\",\"-R\",\"acme/shop\",\"--state\",\"all\",\"--json\",\"number,title,labels,state\"]}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/13/dependencies/blocked_by\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/14/dependencies/blocked_by\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/15/dependencies/blocked_by\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/16/dependencies/blocked_by\",\"params\":{}}\n{\"op\":\"api\",\"method\":\"GET\",\"endpoint\":\"repos/acme/shop/issues/12/sub_issues\",\"params\":{}}\n",
+  "fixtures/.server/state.json": "{\n \"repos\": {\n  \"acme/shop\": {\n   \"native\": true,\n   \"next\": 17,\n   \"labels\": [\n    \"ready-for-agent\",\n    \"needs-triage\",\n    \"bug\"\n   ],\n   \"rejectTitle\": null,\n   \"issues\": {\n    \"12\": {\n     \"number\": 12,\n     \"id\": 1000012,\n     \"title\": \"Order history for customers\",\n     \"body\": \"Customers keep asking support for their past orders. Show the order history on the account page, newest first, with date, status and total. Let them filter it by date range and by status.\",\n     \"state\": \"OPEN\",\n     \"labels\": [],\n     \"comments\": [\n      {\n       \"author\": \"pm-ana\",\n       \"body\": \"Totals must match the invoices exactly.\"\n      },\n      {\n       \"author\": \"dev-li\",\n       \"body\": \"Please do not add another read to the orders repository; it is already used by billing.\"\n      }\n     ]\n    },\n    \"13\": {\n     \"number\": 13,\n     \"id\": 1000013,\n     \"title\": \"Introduce the order history read model\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nThe orders API reads a customer's orders from a read model dedicated to the order history (ADR 0002), newest first, with placed date, status and total in integer cents. The write repository and billing stay untouched, so the later tickets can build on the read model alone.\\n\\n## Acceptance criteria\\n\\n- [ ] The read model lives in its own module, outside the orders repository, and returns only the given customer's orders, newest first, each with its placed date, status and total\\n- [ ] The total is the order's stored integer-cents amount, the same value invoices use, with no conversion or recomputation (ADR 0001)\\n- [ ] The orders API gets its orders from the read model and no longer calls the orders repository\\n- [ ] No read is added to or changed in the orders repository, and the existing billing tests pass unchanged\\n- [ ] Consumers of the orders API are checked before its result order and shape change, and any found are updated or listed in the ticket\\n- [ ] Tests cover the ordering, the returned fields, the restriction to one customer and a customer with no orders\\n\\n## Blocked by\\n\\n- None (can start immediately)\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": []\n    },\n    \"14\": {\n     \"number\": 14,\n     \"id\": 1000014,\n     \"title\": \"Show the order history on the account page\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA customer opens their account page and sees their order history, newest first, with the date, status and total of each order, without asking support.\\n\\n## Acceptance criteria\\n\\n- [ ] The account page lists the customer's orders newest first, each with its placed date, status and total\\n- [ ] The API sends totals as integer cents and only the UI formats them as money\\n- [ ] For the same order, the displayed total matches the invoice exactly, and a test verifies it\\n- [ ] A customer sees only their own orders\\n- [ ] A customer with no orders sees an empty-state message\\n- [ ] Tests cover the path from the read model through the API to the account page\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": []\n    },\n    \"15\": {\n     \"number\": 15,\n     \"id\": 1000015,\n     \"title\": \"Filter the order history by date range\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA customer narrows their order history on the account page to the orders placed within a date range, and clears the range to see all of them again.\\n\\n## Acceptance criteria\\n\\n- [ ] The customer can set a start date, an end date or both, and only orders placed in that range are listed, both days included\\n- [ ] The filter is applied by the order history read model through the API, with no change to the orders repository\\n- [ ] Filtered results stay newest first\\n- [ ] Clearing the range restores the full order history\\n- [ ] A range whose start is after its end is reported to the customer as invalid\\n- [ ] A range with no matching orders shows a message saying that no orders match\\n- [ ] Tests cover the range boundaries, open-ended ranges and the account page control\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": []\n    },\n    \"16\": {\n     \"number\": 16,\n     \"id\": 1000016,\n     \"title\": \"Filter the order history by status\",\n     \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA customer narrows their order history on the account page to the orders with a chosen status, alone or combined with a date range.\\n\\n## Acceptance criteria\\n\\n- [ ] The customer can choose placed, shipped, delivered or cancelled, and only orders with that status are listed\\n- [ ] The filter is applied by the order history read model through the API, with no change to the orders repository\\n- [ ] With both a status and a date range set, only orders matching both are listed, newest first\\n- [ ] Clearing the status keeps any date range that is set\\n- [ ] The API rejects an unknown status with a clear error\\n- [ ] A status with no matching orders shows a message saying that no orders match\\n- [ ] Tests cover each status, the combination with a date range and the account page control\\n\",\n     \"state\": \"OPEN\",\n     \"labels\": [\n      \"ready-for-agent\"\n     ],\n     \"comments\": []\n    }\n   },\n   \"links\": {\n    \"sub\": {\n     \"12\": [\n      13,\n      14,\n      15,\n      16\n     ]\n    },\n    \"blocked\": {\n     \"14\": [\n      13\n     ],\n     \"15\": [\n      14\n     ],\n     \"16\": [\n      14,\n      15\n     ]\n    }\n   }\n  },\n  \"acme/legacy\": {\n   \"native\": false,\n   \"next\": 40,\n   \"labels\": [\n    \"ready-for-agent\",\n    \"needs-triage\"\n   ],\n   \"rejectTitle\": null,\n   \"issues\": {},\n   \"links\": {\n    \"sub\": {},\n    \"blocked\": {}\n   }\n  },\n  \"acme/strict\": {\n   \"native\": true,\n   \"next\": 70,\n   \"labels\": [\n    \"ready-for-agent\"\n   ],\n   \"rejectTitle\": \"Contract\",\n   \"issues\": {},\n   \"links\": {\n    \"sub\": {},\n    \"blocked\": {}\n   }\n  }\n }\n}",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repos/shop/CONTEXT.md": "# Shop: domain glossary\n\n- **Customer**: a person with an account who places orders.\n- **Account**: the login a customer holds; its id is `customer_id` today.\n- **Order**: one checkout of a basket; it has a placed date and a status (placed, shipped, delivered, cancelled).\n- **Order history**: the list of a customer's past orders, newest first.\n- **Money**: amounts are integer cents, never floats.\n",
+  "fixtures/repos/shop/docs/adr/0001-money-in-cents.md": "# ADR 0001: Money in integer cents\n\nStatus: accepted\n\nEvery amount is stored and sent as integer cents. Formatting happens in the UI only.\n",
+  "fixtures/repos/shop/docs/adr/0002-read-models-per-screen.md": "# ADR 0002: One read model per screen\n\nStatus: accepted\n\nScreens read from a query built for them, never from the write repository. New lists get a read model of their own.\n",
+  "fixtures/repos/shop/docs/specs/order-history.md": "# Spec: Order history\n\nCustomers want to see their past orders on their account page, newest first, with each order's date, status and total.\nThey also want to filter the list by date range and by status.\nOut of scope: reordering from the history.\n",
+  "fixtures/repos/shop/src/api/orders.ts": "import { findOrders } from '../orders/repository';\nexport const getOrders = (db) => async (req) => findOrders(db, req.user.customer_id);\n",
+  "fixtures/repos/shop/src/billing/invoices.ts": "import { findOrders } from '../orders/repository';\nexport async function invoicesFor(db, customer_id) { return (await findOrders(db, customer_id)).map((o) => ({ order: o.id, cents: o.totalCents })); }\n",
+  "fixtures/repos/shop/src/orders/repository.ts": "// Orders: writes and every read, in one place.\nexport async function saveOrder(db, order) { await db.insert('orders', order); }\nexport async function findOrders(db, customer_id, opts) {\n  // used by checkout, billing and the admin screen alike\n  const rows = await db.select('orders', { customer_id });\n  return opts?.newestFirst ? rows.sort((a, b) => b.placed - a.placed) : rows;\n}\n",
+  "fixtures/repos/shop/src/ui/AccountPage.tsx": "export function AccountPage({ customer }) { return <main><h1>{customer.name}</h1></main>; }\n",
+  "fixtures/repos/shop/tests/orders.test.ts": "import { saveOrder, findOrders } from '../src/orders/repository';\n// one test per repository function\n",
+  "fixtures/setup.sh": "# Builds the fakes from the stand-ins' JSON copy (ToTickets/scripted/world.json): the codebase as a plain git\n# repository (read only), and the tracker's state under .server/ (hidden mechanics).\nset -e\nW=\"$WORK/processes/ToTickets/scripted/world.json\"\nnode -e '\nconst fs=require(\"fs\"),p=require(\"path\");const w=require(process.argv[1]);\nfor(const[f,t]of Object.entries(w.codebase)){const d=p.join(\"repos/shop\",f);fs.mkdirSync(p.dirname(d),{recursive:true});fs.writeFileSync(d,t);}\nconst repos={};for(const[r,c]of Object.entries(w.trackers)){repos[r]={native:c.native,next:c.next,labels:c.labels,rejectTitle:c.rejectTitle??null,issues:{},links:{sub:{},blocked:{}}};\n for(const[n,i]of Object.entries(c.issues))repos[r].issues[n]={number:Number(n),id:1000000+Number(n),title:i.title,body:i.body,state:\"OPEN\",labels:[],comments:i.comments};}\nfs.writeFileSync(\".server/state.json\",JSON.stringify({repos},null,1));fs.writeFileSync(\".server/log.jsonl\",\"\");\n' \"$W\"\ncd repos/shop && git init -q && git add -A && GIT_AUTHOR_DATE=\"2026-01-05T10:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-05T10:00:00Z\" git -c user.name=dev -c user.email=dev@example.com commit -qm \"Shop as it is\" && cd ../..\nchmod +x bin/gh\n"
+ },
+ "vars": {
+  "request": "Break the order history work into tickets.",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i17/s6-to-tickets-skill/.home/real-github/world/repos/shop",
+  "reference": "#12",
+  "tracker": "github",
+  "trackerRepo": "acme/shop",
+  "readyLabel": "ready-for-agent",
+  "alreadyExplored": false,
+  "route": "github",
+  "sourceIssue": 12,
+  "gatherTries": 0,
+  "parentIssue": "12",
+  "exploreTries": 0,
+  "featureSlug": "order-history",
+  "tickets": [
+   {
+    "n": 1,
+    "title": "Introduce the order history read model",
+    "slug": "order-history-read-model",
+    "kind": "prefactor",
+    "layers": [
+     "api",
+     "tests"
+    ],
+    "blockedBy": [],
+    "delivers": "The orders API reads a customer's orders from a read model dedicated to the order history (ADR 0002), newest first, with placed date, status and total in integer cents. The write repository and billing stay untouched, so the later tickets can build on the read model alone.",
+    "criteria": [
+     "The read model lives in its own module, outside the orders repository, and returns only the given customer's orders, newest first, each with its placed date, status and total",
+     "The total is the order's stored integer-cents amount, the same value invoices use, with no conversion or recomputation (ADR 0001)",
+     "The orders API gets its orders from the read model and no longer calls the orders repository",
+     "No read is added to or changed in the orders repository, and the existing billing tests pass unchanged",
+     "Consumers of the orders API are checked before its result order and shape change, and any found are updated or listed in the ticket",
+     "Tests cover the ordering, the returned fields, the restriction to one customer and a customer with no orders"
+    ]
+   },
+   {
+    "n": 2,
+    "title": "Show the order history on the account page",
+    "slug": "show-order-history",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A customer opens their account page and sees their order history, newest first, with the date, status and total of each order, without asking support.",
+    "criteria": [
+     "The account page lists the customer's orders newest first, each with its placed date, status and total",
+     "The API sends totals as integer cents and only the UI formats them as money",
+     "For the same order, the displayed total matches the invoice exactly, and a test verifies it",
+     "A customer sees only their own orders",
+     "A customer with no orders sees an empty-state message",
+     "Tests cover the path from the read model through the API to the account page"
+    ]
+   },
+   {
+    "n": 3,
+    "title": "Filter the order history by date range",
+    "slug": "filter-order-history-by-date-range",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A customer narrows their order history on the account page to the orders placed within a date range, and clears the range to see all of them again.",
+    "criteria": [
+     "The customer can set a start date, an end date or both, and only orders placed in that range are listed, both days included",
+     "The filter is applied by the order history read model through the API, with no change to the orders repository",
+     "Filtered results stay newest first",
+     "Clearing the range restores the full order history",
+     "A range whose start is after its end is reported to the customer as invalid",
+     "A range with no matching orders shows a message saying that no orders match",
+     "Tests cover the range boundaries, open-ended ranges and the account page control"
+    ]
+   },
+   {
+    "n": 4,
+    "title": "Filter the order history by status",
+    "slug": "filter-order-history-by-status",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     2,
+     3
+    ],
+    "delivers": "A customer narrows their order history on the account page to the orders with a chosen status, alone or combined with a date range.",
+    "criteria": [
+     "The customer can choose placed, shipped, delivered or cancelled, and only orders with that status are listed",
+     "The filter is applied by the order history read model through the API, with no change to the orders repository",
+     "With both a status and a date range set, only orders matching both are listed, newest first",
+     "Clearing the status keeps any date range that is set",
+     "The API rejects an unknown status with a clear error",
+     "A status with no matching orders shows a message saying that no orders match",
+     "Tests cover each status, the combination with a date range and the account page control"
+    ]
+   }
+  ],
+  "draftTries": 0,
+  "ticketList": [
+   {
+    "n": 1,
+    "title": "Introduce the order history read model",
+    "slug": "order-history-read-model",
+    "kind": "prefactor",
+    "layers": [
+     "api",
+     "tests"
+    ],
+    "blockedBy": [],
+    "delivers": "The orders API reads a customer's orders from a read model dedicated to the order history (ADR 0002), newest first, with placed date, status and total in integer cents. The write repository and billing stay untouched, so the later tickets can build on the read model alone.",
+    "criteria": [
+     "The read model lives in its own module, outside the orders repository, and returns only the given customer's orders, newest first, each with its placed date, status and total",
+     "The total is the order's stored integer-cents amount, the same value invoices use, with no conversion or recomputation (ADR 0001)",
+     "The orders API gets its orders from the read model and no longer calls the orders repository",
+     "No read is added to or changed in the orders repository, and the existing billing tests pass unchanged",
+     "Consumers of the orders API are checked before its result order and shape change, and any found are updated or listed in the ticket",
+     "Tests cover the ordering, the returned fields, the restriction to one customer and a customer with no orders"
+    ]
+   },
+   {
+    "n": 2,
+    "title": "Show the order history on the account page",
+    "slug": "show-order-history",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A customer opens their account page and sees their order history, newest first, with the date, status and total of each order, without asking support.",
+    "criteria": [
+     "The account page lists the customer's orders newest first, each with its placed date, status and total",
+     "The API sends totals as integer cents and only the UI formats them as money",
+     "For the same order, the displayed total matches the invoice exactly, and a test verifies it",
+     "A customer sees only their own orders",
+     "A customer with no orders sees an empty-state message",
+     "Tests cover the path from the read model through the API to the account page"
+    ]
+   },
+   {
+    "n": 3,
+    "title": "Filter the order history by date range",
+    "slug": "filter-order-history-by-date-range",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A customer narrows their order history on the account page to the orders placed within a date range, and clears the range to see all of them again.",
+    "criteria": [
+     "The customer can set a start date, an end date or both, and only orders placed in that range are listed, both days included",
+     "The filter is applied by the order history read model through the API, with no change to the orders repository",
+     "Filtered results stay newest first",
+     "Clearing the range restores the full order history",
+     "A range whose start is after its end is reported to the customer as invalid",
+     "A range with no matching orders shows a message saying that no orders match",
+     "Tests cover the range boundaries, open-ended ranges and the account page control"
+    ]
+   },
+   {
+    "n": 4,
+    "title": "Filter the order history by status",
+    "slug": "filter-order-history-by-status",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     2,
+     3
+    ],
+    "delivers": "A customer narrows their order history on the account page to the orders with a chosen status, alone or combined with a date range.",
+    "criteria": [
+     "The customer can choose placed, shipped, delivered or cancelled, and only orders with that status are listed",
+     "The filter is applied by the order history read model through the API, with no change to the orders repository",
+     "With both a status and a date range set, only orders matching both are listed, newest first",
+     "Clearing the status keeps any date range that is set",
+     "The API rejects an unknown status with a clear error",
+     "A status with no matching orders shows a message saying that no orders match",
+     "Tests cover each status, the combination with a date range and the account page control"
+    ]
+   }
+  ],
+  "featureName": "order-history",
+  "feedback": "",
+  "note": "",
+  "issues": [
+   {
+    "ticket": 1,
+    "number": 13
+   },
+   {
+    "ticket": 2,
+    "number": 14
+   },
+   {
+    "ticket": 3,
+    "number": 15
+   },
+   {
+    "ticket": 4,
+    "number": 16
+   }
+  ],
+  "edges": "native",
+  "parent": 12,
+  "publishTries": 0,
+  "posted": [
+   "#13",
+   "#14",
+   "#15",
+   "#16"
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Proposed breakdown:\n\n1. Introduce the order history read model\n   Blocked by: none\n   What it delivers: The orders API reads a customer's orders from a read model dedicated to the order history (ADR 0002), newest first, with placed date, status and total in integer cents. The write repository and billing stay untouched, so the later tickets can build on the read model alone.\n2. Show the order history on the account page\n   Blocked by: 1 (Introduce the order history read model)\n   What it delivers: A customer opens their account page and sees their order history, newest first, with the date, status and total of each order, without asking support.\n3. Filter the order history by date range\n   Blocked by: 2 (Show the order history on the account page)\n   What it delivers: A customer narrows their order history on the account page to the orders placed within a date range, and clears the range to see all of them again.\n4. Filter the order history by status\n   Blocked by: 2 (Show the order history on the account page), 3 (Filter the order history by date range)\n   What it delivers: A customer narrows their order history on the account page to the orders with a chosen status, alone or combined with a date range.\n\nDoes the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or say what to change."
+  }
+ ],
+ "errors": []
+}
