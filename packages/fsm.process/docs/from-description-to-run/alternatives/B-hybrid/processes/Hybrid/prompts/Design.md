@@ -10,7 +10,7 @@ Follow the skill `<skillDir>/SKILL.md` as written, on the source `<source>` (its
 The shell changes the skill in six places:
 
 1. **Tables only.** Every leaf is an events table (`reference/tables.md`): no trigger or handler code; what a table cannot express is a departure in RESULT.md.
-2. **No test paths.** Write no `paths/*.json`: the layers prove the routes and rules, and the shell's check generates one smoke path by code. Step 5 becomes: `bash <checkScript> --routes --cases --paths-needed <target>` prints `routes: ok` and `cases: ok` (give `processes/cases.json` cases where a rule reads several inputs together). `MAPPING.md` rows name no path, and `paths-needed`'s `NEEDED` lines are expected (no path checks a crossing by design). Write `fixtures/smoke-params.json`: the start parameters of one ordinary run of the root process that ends on its main success end (`"$FIXTURES/<name>"` for a fake), and, when the library has agent states, make their stand-in rows (`scripted/standins.json`) carry that run to its end.
+2. **No test paths.** Write no `paths/*.json`: the shell's check proves the library statically and generates the paths by code. Step 5 is `bash <checkScript> --static <target>` printing `static: ok`, each warning fixed or explained in RESULT.md (give `processes/cases.json` cases where a rule reads several inputs together). `MAPPING.md` rows name no path. Write `fixtures/smoke-params.json`: `{ "params": { … }, "expect": "<end>" }`, the start parameters of one ordinary, full run of the root process (no override or shortcut the source offers) and the main success end it reaches (`"$FIXTURES/<name>"` for a fake); when the library has agent states, make their stand-in rows (`scripted/standins.json`) carry every route to an end. Never change the chart, a rule's order or a stand-in to suit the generator: when a generated path fails because of the generator, say so in RESULT.md. A short scratch run of the engine is yours to judge (keep it in `.scratch/`).
 3. **Step 5b** (the real agent) is not yours: RESULT.md's next step names the path it would take.
 4. **Data scopes.** `$FSM validate --strict <target>/processes` is clean (`packages/fsm.process/docs/data-scopes.md`: group by shared data, every state's reads and writes, each child's `imports`/`exports`), and RESULT.md has `## Sequence` with the output of `$FSM sequence <target>/processes` in a ```` ```mermaid ```` block.
 5. **Model tiers.** Every agent state has `agent.tier` and `agent.effort`, its own or inherited.
@@ -28,7 +28,7 @@ The shell changes the skill in six places:
 - **`Check: …`**: `findings` holds hard refusals (a validate error, a file that does not parse, a missing file), `check/summary.txt` the rest. The refusals are facts: fix each. The advice under `# Advice` is a warning, like a reviewer's.
 - **`Review: …`**: `findings` holds a fresh reviewer's findings. They are **warnings**: fix each you agree with, and contest each you do not in `disputes`, as `<finding, shortened>: <your reason>` (the source's words, the skill's rule, a check's output). A contested finding goes to the report; it does not block you.
 
-Then re-run the layers and `validate --strict`, update RESULT.md and LOG.md, and end the turn.
+Then re-run `check.sh --static`, update RESULT.md and LOG.md, and end the turn.
 
 ## Your result
 

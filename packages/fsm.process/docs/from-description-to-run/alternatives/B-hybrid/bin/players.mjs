@@ -47,19 +47,17 @@ async function Check({ vars, dir }) {
       hard.push(`PARSE ${relative(work, f)}: ${String(e.message).split("\n")[0]}`);
     }
   if (existsSync(join(work, "processes"))) {
-    const v = sh("node", [cli, "validate", "--strict", join(work, "processes")], { env });
-    const lines = v.out.split("\n");
-    for (const l of lines) if (/^error\b/.test(l)) hard.push(`VALIDATE ${l}`);
-    section("validate --strict", lines.filter((l) => !/^error\b/.test(l)).join("\n"));
-    section("layers (check.sh --routes --cases --paths-needed)", sh("bash", [checkScript, "--routes", "--cases", "--paths-needed", work], { env }).out);
+    // the shared static check (check.sh --static): validate --strict, reachability with witnesses, triggers, data
+    // flow; its ERROR lines are certain (hard), its warnings advice. Then the generated paths (--paths when the
+    // skill's check.sh has it, else --smoke), run once by code: advice.
+    const st = sh("bash", [checkScript, "--static", work], { env });
+    for (const l of st.out.split("\n")) if (/^ERROR\b/.test(l)) hard.push(`STATIC ${l.replace(/^ERROR\s+/, "")}`);
+    section("static (check.sh --static)", st.out.split("\n").filter((l) => !/^ERROR\b/.test(l)).join("\n"));
     section("mapping lint (check.sh --mapping)", sh("bash", [checkScript, "--mapping", work], { env }).out);
-    section("data flow on every route (flow.mjs)", sh("node", [join(here, "flow.mjs"), work], { env }).out);
-    const g = sh("node", [join(here, "smoke.mjs"), work], { env });
-    if (g.code === 0 && existsSync(join(work, "paths", "smoke.json"))) {
-      const r = sh("bash", [checkScript, work, "smoke"], { env: { ...env, CHECK_LIMIT: "120", CHECK_LAYERS: "0", CHECK_JOBS: "1" }, timeout: 10 * 60 * 1000 });
-      const keep = r.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|VALIDATE|BUILD|  )/.test(l)).slice(0, 40).join("\n");
-      section("smoke run (smoke.mjs, then check.sh <work> smoke)", `${g.out}\n${keep || r.out.slice(-2000)}`);
-    } else section("smoke run (smoke.mjs)", `no smoke path: ${g.out}`);
+    const hasPaths = /--paths(?![-\w])/.test(readFileSync(checkScript, "utf8"));
+    const gen = sh("bash", [checkScript, "--static", hasPaths ? "--paths" : "--smoke", work], { env: { ...env, CHECK_LIMIT: "30", CHECK_JOBS: "2" }, timeout: 15 * 60 * 1000 });
+    const keep = gen.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|smoke|paths|  )/.test(l)).slice(0, 60).join("\n");
+    section(`generated paths (check.sh --static ${hasPaths ? "--paths" : "--smoke"})`, keep || gen.out.slice(-3000));
   }
   const summary = ["# Hard refusals", ...(hard.length ? hard : ["none"]), "", "# Advice", "", ...advice].join("\n");
   put(dir, "check/summary.txt", `${summary}\n`);
