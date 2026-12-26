@@ -1,0 +1,1849 @@
+{
+  "key": "PullRequest",
+  "description": "The merge gate for one pull request, an issue's or a repository's version pull request: CI green on the head, one fresh reviewer per pass, the session's verdict, the lane's fixes.",
+  "outcome": "The pull request passed the gate (an issue's is merged with its record posted and its issue closed), or it is left open with Waiting on human and the exact steps; gates/<id>.json in the shared data says which.",
+  "roles": [
+    "session",
+    "lane",
+    "reviewer",
+    "CI"
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "head",
+        "description": "The head SHA the gate works on now."
+      },
+      {
+        "name": "pass",
+        "description": "The review pass this is: 1 for the first review, at most 3."
+      },
+      {
+        "name": "attempts",
+        "description": "How many CI repairs, re-runs and refused merges this pull request has used, at most 3."
+      },
+      {
+        "name": "afterCi",
+        "description": "What a green head gets next: review, or merge when the verdict was merge after a fix."
+      },
+      {
+        "name": "outcome",
+        "description": "How the gate ended: merged, passed or waitingOnHuman."
+      },
+      {
+        "name": "fixed",
+        "description": "The gate findings fixed before merging, one text each."
+      },
+      {
+        "name": "filed",
+        "description": "Issues filed along the way, one text each (owner/repo#n: title)."
+      },
+      {
+        "name": "records",
+        "description": "The gate records of the passes so far, one text each, each ending with its gate line."
+      },
+      {
+        "name": "lastReviewed",
+        "description": "The last reviewed commit, or empty before the first review."
+      },
+      {
+        "name": "reproduceRequest",
+        "description": "What the reviewer must reproduce through the shipped dependencies, or empty."
+      },
+      {
+        "name": "reproduced",
+        "description": "Whether this pass has already asked for a reproduction."
+      },
+      {
+        "name": "mergeCommit",
+        "description": "The merge commit, or empty."
+      },
+      {
+        "name": "ci",
+        "description": "What CI says of the head: { state, headSha, failingJobs, detail }."
+      },
+      {
+        "name": "filedIssues",
+        "description": "The issues you filed in this step, each \"owner/repo#n: title\"; an empty list when none."
+      },
+      {
+        "name": "verdict",
+        "description": "Every finding with its judged severity and reason, whether it is fixed here, and the record row of each fix."
+      },
+      {
+        "name": "risk",
+        "description": "The risk the change carries, in one or two sentences."
+      },
+      {
+        "name": "riskAreas",
+        "description": "The areas the reviewer must try to break."
+      },
+      {
+        "name": "findings",
+        "description": "The reviewer's findings, each with its evidence."
+      },
+      {
+        "name": "triedToBreak",
+        "description": "What the reviewer did to try to break the change, one text per attempt."
+      },
+      {
+        "name": "reproduction",
+        "description": "The reproduction through the shipped dependencies: the head SHA, then what was run and seen; empty when none was asked."
+      },
+      {
+        "name": "waiting",
+        "description": "The Waiting on human comment: { url, why, steps }."
+      }
+    ]
+  },
+  "constants": {
+    "passes": 3,
+    "attempts": 3
+  },
+  "agent": {
+    "tier": "small",
+    "effort": "low"
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "OpenGate"
+    ],
+    [
+      "OpenGate",
+      "opened",
+      "WaitForCi"
+    ],
+    [
+      "WaitForCi",
+      "readyForReview",
+      "NameRisk"
+    ],
+    [
+      "WaitForCi",
+      "readyToMerge",
+      "RouteByKind"
+    ],
+    [
+      "WaitForCi",
+      "red",
+      "RepairCi"
+    ],
+    [
+      "WaitForCi",
+      "flaked",
+      "RerunFailedJobs"
+    ],
+    [
+      "WaitForCi",
+      "expired",
+      "MarkWaiting"
+    ],
+    [
+      "WaitForCi",
+      "attemptsSpent",
+      "MarkWaiting"
+    ],
+    [
+      "WaitForCi",
+      "timedOut",
+      "MarkWaiting"
+    ],
+    [
+      "WaitForCi",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "WaitForCi",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "WaitForCi",
+      "revise",
+      "WaitForCi"
+    ],
+    [
+      "RepairCi",
+      "repaired",
+      "WaitForCi"
+    ],
+    [
+      "RepairCi",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "RepairCi",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "RepairCi",
+      "revise",
+      "RepairCi"
+    ],
+    [
+      "RerunFailedJobs",
+      "rerun",
+      "WaitForCi"
+    ],
+    [
+      "RerunFailedJobs",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "RerunFailedJobs",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "RerunFailedJobs",
+      "revise",
+      "RerunFailedJobs"
+    ],
+    [
+      "NameRisk",
+      "riskNamed",
+      "ReviewPullRequest"
+    ],
+    [
+      "NameRisk",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "NameRisk",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "NameRisk",
+      "revise",
+      "NameRisk"
+    ],
+    [
+      "ReviewPullRequest",
+      "reviewed",
+      "JudgeFindings"
+    ],
+    [
+      "ReviewPullRequest",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "ReviewPullRequest",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "ReviewPullRequest",
+      "revise",
+      "ReviewPullRequest"
+    ],
+    [
+      "JudgeFindings",
+      "merge",
+      "RouteByKind"
+    ],
+    [
+      "JudgeFindings",
+      "mergeAfterFix",
+      "FixFindings"
+    ],
+    [
+      "JudgeFindings",
+      "reverify",
+      "FixFindings"
+    ],
+    [
+      "JudgeFindings",
+      "reproduce",
+      "ReviewPullRequest"
+    ],
+    [
+      "JudgeFindings",
+      "waitingOnHuman",
+      "MarkWaiting"
+    ],
+    [
+      "JudgeFindings",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "JudgeFindings",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "JudgeFindings",
+      "revise",
+      "JudgeFindings"
+    ],
+    [
+      "FixFindings",
+      "fixed",
+      "WaitForCi"
+    ],
+    [
+      "FixFindings",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "FixFindings",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "FixFindings",
+      "revise",
+      "FixFindings"
+    ],
+    [
+      "RouteByKind",
+      "issuePullRequest",
+      "MergePullRequest"
+    ],
+    [
+      "RouteByKind",
+      "versionPullRequest",
+      "PostRecord"
+    ],
+    [
+      "PostRecord",
+      "recordPosted",
+      "HandBack"
+    ],
+    [
+      "PostRecord",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "PostRecord",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "PostRecord",
+      "revise",
+      "PostRecord"
+    ],
+    [
+      "MergePullRequest",
+      "merged",
+      "HandBack"
+    ],
+    [
+      "MergePullRequest",
+      "headMoved",
+      "WaitForCi"
+    ],
+    [
+      "MergePullRequest",
+      "attemptsSpent",
+      "MarkWaiting"
+    ],
+    [
+      "MergePullRequest",
+      "failed",
+      "MarkWaiting"
+    ],
+    [
+      "MergePullRequest",
+      "checkFailed",
+      "MarkWaiting"
+    ],
+    [
+      "MergePullRequest",
+      "revise",
+      "MergePullRequest"
+    ],
+    [
+      "MarkWaiting",
+      "marked",
+      "HandBack"
+    ],
+    [
+      "MarkWaiting",
+      "failed",
+      "HandBack"
+    ],
+    [
+      "MarkWaiting",
+      "checkFailed",
+      "HandBack"
+    ],
+    [
+      "MarkWaiting",
+      "revise",
+      "MarkWaiting"
+    ],
+    [
+      "HandBack",
+      "merged",
+      ""
+    ],
+    [
+      "HandBack",
+      "passed",
+      ""
+    ],
+    [
+      "HandBack",
+      "waitingOnHuman",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "OpenGate",
+      "description": "Start the gate on the head handed back.",
+      "outcome": "The pass is 1, no attempt is used, and the head is the one handed back.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "headSha",
+            "description": "The head SHA handed back."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "pass",
+            "description": "The review pass this is: 1 for the first review, at most 3."
+          },
+          {
+            "name": "attempts",
+            "description": "How many CI repairs, re-runs and refused merges this pull request has used, at most 3."
+          },
+          {
+            "name": "afterCi",
+            "description": "What a green head gets next: review, or merge when the verdict was merge after a fix."
+          },
+          {
+            "name": "outcome",
+            "description": "How the gate ended: merged, passed or waitingOnHuman."
+          },
+          {
+            "name": "fixed",
+            "description": "The gate findings fixed before merging, one text each.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "Issues filed along the way, one text each (owner/repo#n: title).",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "records",
+            "description": "The gate records of the passes so far, one text each, each ending with its gate line.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "lastReviewed",
+            "description": "The last reviewed commit, or empty before the first review."
+          },
+          {
+            "name": "reproduceRequest",
+            "description": "What the reviewer must reproduce through the shipped dependencies, or empty."
+          },
+          {
+            "name": "reproduced",
+            "description": "Whether this pass has already asked for a reproduction."
+          },
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit, or empty."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "opened",
+          "description": "The decision opened the gate on the head handed back.",
+          "when": "true",
+          "set": {
+            "head": "params.headSha",
+            "pass": "1",
+            "attempts": "0",
+            "afterCi": "\"review\"",
+            "outcome": "\"waitingOnHuman\"",
+            "fixed": "[]",
+            "filed": "[]",
+            "records": "[]",
+            "lastReviewed": "\"\"",
+            "reproduceRequest": "\"\"",
+            "reproduced": "false",
+            "mergeCommit": "\"\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "WaitForCi",
+      "description": "Wait for the check runs on the head, at most 60 minutes, and read what they say.",
+      "outcome": "ci says whether the head is green, red (with the failing jobs), failing on a known flake, or still running after 60 minutes.",
+      "roles": [
+        "CI",
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "afterCi",
+            "description": "What a green head gets next: review, or merge when the verdict was merge after a fix."
+          },
+          {
+            "name": "attempts",
+            "description": "How many CI repairs, re-runs and refused merges this pull request has used, at most 3."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "ci",
+            "description": "What CI says of the head: { state, headSha, failingJobs, detail }.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "green",
+                    "red",
+                    "flaked",
+                    "expired"
+                  ]
+                },
+                "headSha": {
+                  "type": "string"
+                },
+                "failingJobs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "headSha",
+                "failingJobs",
+                "detail"
+              ]
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "65m",
+      "events": [
+        {
+          "event": "readyForReview",
+          "description": "CI is green on a head whose review is due.",
+          "when": "outputs.ci.state == \"green\" && outputs.ci.headSha == vars.head && vars.afterCi == \"review\"",
+          "message": "ci.headSha must be the head variable, the SHA whose check runs you read; state is green, red, flaked or expired; a red or flaked head names its failingJobs."
+        },
+        {
+          "event": "readyToMerge",
+          "description": "CI is green on a head whose verdict was merge after a fix.",
+          "when": "outputs.ci.state == \"green\" && outputs.ci.headSha == vars.head && vars.afterCi == \"merge\""
+        },
+        {
+          "event": "expired",
+          "description": "CI did not finish within 60 minutes.",
+          "when": "outputs.ci.state == \"expired\" && outputs.ci.detail != \"\"",
+          "message": "Say in detail which checks still run, with the link.",
+          "reason": "\"CI on \" + vars.head + \" did not finish within 60 minutes: \" + outputs.ci.detail"
+        },
+        {
+          "event": "attemptsSpent",
+          "description": "CI failed again after three attempts to bring it to green.",
+          "when": "outputs.ci.state in [\"red\", \"flaked\"] && outputs.ci.headSha == vars.head && size(outputs.ci.failingJobs) > 0 && outputs.ci.detail != \"\" && int(vars.attempts) >= int(constants.attempts)",
+          "reason": "\"CI still fails after three attempts: \" + join(outputs.ci.failingJobs, \", \") + \". \" + outputs.ci.detail"
+        },
+        {
+          "event": "red",
+          "description": "CI failed on the head because of the change.",
+          "when": "outputs.ci.state == \"red\" && outputs.ci.headSha == vars.head && size(outputs.ci.failingJobs) > 0 && int(vars.attempts) < int(constants.attempts)",
+          "set": {
+            "attempts": "int(vars.attempts) + 1"
+          }
+        },
+        {
+          "event": "flaked",
+          "description": "CI failed on the head because of a flake.",
+          "when": "outputs.ci.state == \"flaked\" && outputs.ci.headSha == vars.head && size(outputs.ci.failingJobs) > 0 && int(vars.attempts) < int(constants.attempts)",
+          "set": {
+            "attempts": "int(vars.attempts) + 1"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "RepairCi",
+      "description": "The lane repairs what CI found on the pull request's head.",
+      "outcome": "repairedHead is a new pushed head that repairs every failing job, named in repairedJobs.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The lane's checkout of the repository."
+          },
+          {
+            "name": "branch",
+            "description": "The branch of the pull request."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "issue",
+            "description": "The ticket the pull request resolves; for a version pull request, the pull request itself."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "ci",
+            "description": "What CI says of the head: { state, headSha, failingJobs, detail }."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "repairedHead",
+            "description": "The new head SHA after the CI repair.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repairedJobs",
+            "description": "The failing jobs the repair is for, by name.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues you filed in this step, each \"owner/repo#n: title\"; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "events": [
+        {
+          "event": "repaired",
+          "description": "The lane pushed a head that repairs the failing jobs.",
+          "when": "outputs.repairedHead != \"\" && outputs.repairedHead != vars.head && vars.ci.failingJobs.all(j, j in outputs.repairedJobs)",
+          "message": "repairedHead must be the new pushed SHA, not the red one, and repairedJobs must name every failing job of ci.",
+          "set": {
+            "head": "outputs.repairedHead",
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "RerunFailedJobs",
+      "description": "The lane re-runs only the failed jobs and files the flake in the project's tracker.",
+      "outcome": "rerun names the failed jobs re-run and the flake's issue; when the same flake fails on main and skips a deploy, raisedOn is the comment that raises it on that issue.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "ci",
+            "description": "What CI says of the head: { state, headSha, failingJobs, detail }."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "rerun",
+            "description": "The re-run: { jobs, flakeIssue, deploySkippedOnMain, raisedOn }.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "jobs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "flakeIssue": {
+                  "type": "string"
+                },
+                "deploySkippedOnMain": {
+                  "type": "boolean"
+                },
+                "raisedOn": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "jobs",
+                "flakeIssue",
+                "deploySkippedOnMain",
+                "raisedOn"
+              ]
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues you filed in this step, each \"owner/repo#n: title\"; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "events": [
+        {
+          "event": "rerun",
+          "description": "The lane re-ran the failed jobs, with the flake filed.",
+          "when": "size(outputs.rerun.jobs) > 0 && outputs.rerun.jobs.all(j, j in vars.ci.failingJobs) && outputs.rerun.flakeIssue != \"\" && (!outputs.rerun.deploySkippedOnMain || outputs.rerun.raisedOn != \"\")",
+          "message": "Do not re-run anything again: read what was done and correct the record. rerun.jobs holds only failing jobs of ci, flakeIssue the flake's issue, raisedOn the comment on it when the flake skipped a deploy on main.",
+          "set": {
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "NameRisk",
+      "description": "The session names the risk the change carries, for a fresh reviewer to attack.",
+      "outcome": "risk says what could go wrong with this change and riskAreas the areas to try to break; on a re-verification they are those of the fix diff.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for a repository's version pull request."
+          },
+          {
+            "name": "issue",
+            "description": "The ticket the pull request resolves; for a version pull request, the pull request itself."
+          },
+          {
+            "name": "riskNote",
+            "description": "The risk to watch, as the session noted it when it started the lane."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "pass",
+            "description": "The review pass this is: 1 for the first review, at most 3."
+          },
+          {
+            "name": "lastReviewed",
+            "description": "The last reviewed commit, or empty before the first review."
+          },
+          {
+            "name": "verdict",
+            "description": "Every finding with its judged severity and reason, whether it is fixed here, and the record row of each fix.",
+            "required": false
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "risk",
+            "description": "The risk the change carries, in one or two sentences.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "riskAreas",
+            "description": "The areas the reviewer must try to break.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "identity and credentials",
+                  "revocation",
+                  "storage formats (class c)",
+                  "published APIs (class b)",
+                  "release path (class e)",
+                  "production deploys",
+                  "behaviour of the change"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "events": [
+        {
+          "event": "riskNamed",
+          "description": "The session named the risk of the change.",
+          "when": "trim(outputs.risk) != \"\" && size(outputs.riskAreas) > 0",
+          "message": "Name the risk in risk and at least one area in riskAreas."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReviewPullRequest",
+      "description": "One fresh reviewer tries to break the change, starting from the named risk; a re-verification pass reviews only the fix diff since the last reviewed commit.",
+      "outcome": "findings holds every finding with its evidence, triedToBreak what was attempted, reviewedHead the head read; when a reproduction was asked, reproduction shows the fix through the shipped dependencies.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for a repository's version pull request."
+          },
+          {
+            "name": "issue",
+            "description": "The ticket the pull request resolves; for a version pull request, the pull request itself."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "pass",
+            "description": "The review pass this is: 1 for the first review, at most 3."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries, in one or two sentences."
+          },
+          {
+            "name": "riskAreas",
+            "description": "The areas the reviewer must try to break."
+          },
+          {
+            "name": "lastReviewed",
+            "description": "The last reviewed commit, or empty before the first review."
+          },
+          {
+            "name": "records",
+            "description": "The gate records of the passes so far, one text each, each ending with its gate line."
+          },
+          {
+            "name": "reproduceRequest",
+            "description": "What the reviewer must reproduce through the shipped dependencies, or empty."
+          },
+          {
+            "name": "reviewerBrief",
+            "description": "The path of the reviewer brief under projectRoot."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with its evidence.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "string"
+                  },
+                  "failsOpen": {
+                    "type": "boolean"
+                  },
+                  "grantsNewAuthority": {
+                    "type": "boolean"
+                  },
+                  "bypassesProductionPath": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "evidence",
+                  "failsOpen",
+                  "grantsNewAuthority",
+                  "bypassesProductionPath"
+                ]
+              }
+            }
+          },
+          {
+            "name": "reviewedHead",
+            "description": "The head SHA the reviewer read.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "triedToBreak",
+            "description": "What the reviewer did to try to break the change, one text per attempt.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "reproduction",
+            "description": "The reproduction through the shipped dependencies: the head SHA, then what was run and seen; empty when none was asked.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues you filed in this step, each \"owner/repo#n: title\"; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer returned findings on the current head.",
+          "when": "outputs.reviewedHead == vars.head && size(outputs.triedToBreak) > 0 && outputs.findings.all(f, f.id != \"\" && f.evidence != \"\") && (vars.reproduceRequest == \"\" || outputs.reproduction.startsWith(vars.head))",
+          "message": "reviewedHead must be the head variable, triedToBreak must say what you attempted, every finding needs an id and evidence, and an asked reproduction starts with the head SHA.",
+          "set": {
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "JudgeFindings",
+      "description": "The session judges every finding by the rubric and sends the lane the verdict: merge, merge after a fix, re-verify after a critical fix, or Waiting on human.",
+      "outcome": "verdict gives every finding its severity and reason, and each fix its record row; record and gateLine are what the lane posts; decision is the way on, with no critical finding fixed without a new pass and none open after pass 3 but Waiting on human.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for a repository's version pull request."
+          },
+          {
+            "name": "issue",
+            "description": "The ticket the pull request resolves; for a version pull request, the pull request itself."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "pass",
+            "description": "The review pass this is: 1 for the first review, at most 3."
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with its evidence."
+          },
+          {
+            "name": "triedToBreak",
+            "description": "What the reviewer did to try to break the change, one text per attempt."
+          },
+          {
+            "name": "reproduction",
+            "description": "The reproduction through the shipped dependencies: the head SHA, then what was run and seen; empty when none was asked."
+          },
+          {
+            "name": "reproduced",
+            "description": "Whether this pass has already asked for a reproduction."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries, in one or two sentences."
+          },
+          {
+            "name": "records",
+            "description": "The gate records of the passes so far, one text each, each ending with its gate line."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The session's decision on the pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "mergeAfterFix",
+                "reverify",
+                "reproduce",
+                "waitingOnHuman"
+              ]
+            }
+          },
+          {
+            "name": "verdict",
+            "description": "Every finding with its judged severity and reason, whether it is fixed here, and the record row of each fix.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "belowGate"
+                    ]
+                  },
+                  "rubricClass": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "boolean"
+                  },
+                  "recordRow": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "finding",
+                  "summary",
+                  "severity",
+                  "rubricClass",
+                  "reason",
+                  "fix",
+                  "recordRow"
+                ]
+              }
+            }
+          },
+          {
+            "name": "gateLine",
+            "description": "The <!-- gate: ... --> line of the record.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "record",
+            "description": "The gate record to post, whole.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toReproduce",
+            "description": "What the reviewer must reproduce through the shipped dependencies; empty when the decision is another.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues you filed in this step, each \"owner/repo#n: title\"; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "high"
+      },
+      "events": [
+        {
+          "event": "reproduce",
+          "description": "The session found that the evidence for the fix bypasses the production path.",
+          "when": "outputs.decision == \"reproduce\" && !vars.reproduced && outputs.toReproduce != \"\"",
+          "message": "A reproduction is asked once per pass, with toReproduce saying what to run. It was already asked in this pass: a fix still unproven is a critical finding.",
+          "set": {
+            "reproduceRequest": "outputs.toReproduce",
+            "reproduced": "true"
+          }
+        },
+        {
+          "event": "merge",
+          "description": "The session found nothing to fix.",
+          "when": "outputs.decision == \"merge\" && !outputs.verdict.exists(v, v.fix || v.severity in [\"critical\", \"high\"]) && (!vars.findings.exists(f, f.bypassesProductionPath) || vars.reproduced) && vars.findings.all(f, outputs.verdict.exists_one(v, v.finding == f.id && v.reason != \"\")) && outputs.verdict.all(v, !v.fix || v.recordRow != \"\") && vars.findings.all(f, outputs.verdict.all(v, v.finding != f.id || ((!f.failsOpen || v.severity != \"belowGate\") && (!f.grantsNewAuthority || v.rubricClass == \"d\")))) && outputs.gateLine.startsWith(\"<!-- gate:\") && trim(outputs.record).endsWith(trim(outputs.gateLine))",
+          "message": "Judge every finding once, with a reason: a finding that fails open is at least high, one that newly grants authority is class d, every fix has its record row, gateLine starts with \"<!-- gate:\", record is the record to post and ends with gateLine. merge is for a verdict with nothing to fix; evidence that bypasses the production path is reproduced first.",
+          "set": {
+            "records": "vars.records + [outputs.record]",
+            "lastReviewed": "vars.head",
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed"
+          }
+        },
+        {
+          "event": "mergeAfterFix",
+          "description": "The session asked for fixes, none of them critical.",
+          "when": "outputs.decision == \"mergeAfterFix\" && outputs.verdict.exists(v, v.fix) && !outputs.verdict.exists(v, v.severity == \"critical\") && outputs.verdict.all(v, v.severity != \"high\" || v.fix) && (!vars.findings.exists(f, f.bypassesProductionPath) || vars.reproduced) && vars.findings.all(f, outputs.verdict.exists_one(v, v.finding == f.id && v.reason != \"\")) && outputs.verdict.all(v, !v.fix || v.recordRow != \"\") && vars.findings.all(f, outputs.verdict.all(v, v.finding != f.id || ((!f.failsOpen || v.severity != \"belowGate\") && (!f.grantsNewAuthority || v.rubricClass == \"d\")))) && outputs.gateLine.startsWith(\"<!-- gate:\") && trim(outputs.record).endsWith(trim(outputs.gateLine))",
+          "message": "Judge every finding once, with a reason: a finding that fails open is at least high, one that newly grants authority is class d, every fix has its record row, gateLine starts with \"<!-- gate:\", record is the record to post and ends with gateLine. mergeAfterFix needs at least one fix, every high finding fixed, and no critical one.",
+          "set": {
+            "records": "vars.records + [outputs.record]",
+            "lastReviewed": "vars.head",
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed",
+            "afterCi": "\"merge\""
+          }
+        },
+        {
+          "event": "reverify",
+          "description": "The session asked for a critical fix, to be reviewed again.",
+          "when": "outputs.decision == \"reverify\" && outputs.verdict.exists(v, v.severity == \"critical\") && outputs.verdict.all(v, v.severity == \"belowGate\" || v.fix) && int(vars.pass) < int(constants.passes) && vars.findings.all(f, outputs.verdict.exists_one(v, v.finding == f.id && v.reason != \"\")) && outputs.verdict.all(v, !v.fix || v.recordRow != \"\") && vars.findings.all(f, outputs.verdict.all(v, v.finding != f.id || ((!f.failsOpen || v.severity != \"belowGate\") && (!f.grantsNewAuthority || v.rubricClass == \"d\")))) && outputs.gateLine.startsWith(\"<!-- gate:\") && trim(outputs.record).endsWith(trim(outputs.gateLine))",
+          "message": "Judge every finding once, with a reason: a finding that fails open is at least high, one that newly grants authority is class d, every fix has its record row, gateLine starts with \"<!-- gate:\", record is the record to post and ends with gateLine. reverify is for a critical finding, every critical and high finding fixed, before pass 3; a critical finding still open on pass 3 is waitingOnHuman.",
+          "set": {
+            "records": "vars.records + [outputs.record]",
+            "lastReviewed": "vars.head",
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed",
+            "pass": "int(vars.pass) + 1",
+            "afterCi": "\"review\"",
+            "reproduceRequest": "\"\"",
+            "reproduced": "false"
+          }
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The session found that the pull request must wait for a human.",
+          "when": "outputs.decision == \"waitingOnHuman\" && vars.findings.all(f, outputs.verdict.exists_one(v, v.finding == f.id && v.reason != \"\")) && outputs.verdict.all(v, !v.fix || v.recordRow != \"\") && vars.findings.all(f, outputs.verdict.all(v, v.finding != f.id || ((!f.failsOpen || v.severity != \"belowGate\") && (!f.grantsNewAuthority || v.rubricClass == \"d\")))) && outputs.gateLine.startsWith(\"<!-- gate:\") && trim(outputs.record).endsWith(trim(outputs.gateLine))",
+          "message": "Judge every finding once, with a reason: a finding that fails open is at least high, one that newly grants authority is class d, every fix has its record row, gateLine starts with \"<!-- gate:\", record is the record to post and ends with gateLine.",
+          "set": {
+            "records": "vars.records + [outputs.record]",
+            "lastReviewed": "vars.head",
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed"
+          },
+          "reason": "\"The verdict of pass \" + string(int(vars.pass)) + \" is Waiting on human: \" + join(outputs.verdict.filter(v, v.severity == \"critical\").map(v, v.summary + \" (\" + v.reason + \")\"), \"; \")"
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FixFindings",
+      "description": "The lane applies the verdict's fixes on the same pull request.",
+      "outcome": "fixedHead is a new pushed head, and fixedIds holds every finding the verdict marks as a fix.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The lane's checkout of the repository."
+          },
+          {
+            "name": "branch",
+            "description": "The branch of the pull request."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "issue",
+            "description": "The ticket the pull request resolves; for a version pull request, the pull request itself."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "verdict",
+            "description": "Every finding with its judged severity and reason, whether it is fixed here, and the record row of each fix."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "fixedHead",
+            "description": "The new head SHA after the fixes.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixedIds",
+            "description": "The ids of the findings fixed on the new head.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues you filed in this step, each \"owner/repo#n: title\"; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The lane pushed a head with every fix of the verdict.",
+          "when": "outputs.fixedHead != \"\" && outputs.fixedHead != vars.head && vars.verdict.all(v, !v.fix || v.finding in outputs.fixedIds)",
+          "message": "fixedHead must be the new pushed SHA, and fixedIds must hold every finding of the verdict with fix true.",
+          "set": {
+            "head": "outputs.fixedHead",
+            "filed": "has(outputs.filedIssues) ? vars.filed + outputs.filedIssues.filter(f, !(f in vars.filed)) : vars.filed",
+            "fixed": "vars.fixed + vars.verdict.filter(v, v.fix).map(v, v.severity + \": \" + v.summary)"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "RouteByKind",
+      "description": "Send an issue's pull request to its merge, and a version pull request to the posting of its record.",
+      "outcome": "kind issue goes to the merge; kind version goes to the record alone, its merge being the release's.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for a repository's version pull request."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "issuePullRequest",
+          "description": "The gate passed an issue's pull request.",
+          "when": "params.kind == \"issue\""
+        },
+        {
+          "event": "versionPullRequest",
+          "description": "The gate passed a version pull request.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "PostRecord",
+      "description": "The session posts the gate record on the version pull request, which stays unmerged until the release's own checks.",
+      "outcome": "recordUrl is the address of the posted record, whose last line is the <!-- gate: ... --> line; the pull request is still open.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "records",
+            "description": "The gate records of the passes so far, one text each, each ending with its gate line."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "recordUrl",
+            "description": "The address of the posted gate record.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "events": [
+        {
+          "event": "recordPosted",
+          "description": "The session posted the version pull request's gate record.",
+          "when": "outputs.recordUrl != \"\"",
+          "message": "Do not post again: read the pull request's comments and return the address of the record you posted.",
+          "set": {
+            "outcome": "\"passed\""
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "MergePullRequest",
+      "description": "The lane posts the gate record, merges with the expected head SHA and closes the issue.",
+      "outcome": "merge names the merge commit, the posted record and the closed issue; or the merge was refused because the head is another, named in currentHeadSha.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "issue",
+            "description": "The ticket the pull request resolves; for a version pull request, the pull request itself."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "records",
+            "description": "The gate records of the passes so far, one text each, each ending with its gate line."
+          },
+          {
+            "name": "attempts",
+            "description": "How many CI repairs, re-runs and refused merges this pull request has used, at most 3."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "The event you claim, one of this state's events."
+          },
+          {
+            "name": "merge",
+            "description": "The merge: { expectedHeadSha, mergeCommit, recordUrl, issueClosed, currentHeadSha }.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "expectedHeadSha": {
+                  "type": "string"
+                },
+                "mergeCommit": {
+                  "type": "string"
+                },
+                "recordUrl": {
+                  "type": "string"
+                },
+                "issueClosed": {
+                  "type": "boolean"
+                },
+                "currentHeadSha": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expectedHeadSha",
+                "mergeCommit",
+                "recordUrl",
+                "issueClosed",
+                "currentHeadSha"
+              ]
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "events": [
+        {
+          "event": "merged",
+          "description": "The lane merged the pull request with its record posted.",
+          "when": "outputs.event == \"merged\" && outputs.merge.expectedHeadSha == vars.head && outputs.merge.mergeCommit != \"\" && outputs.merge.recordUrl != \"\" && outputs.merge.issueClosed",
+          "message": "Do not merge or post again: read the pull request and the issue, and correct the record. merged needs mergeCommit, recordUrl, the issue closed, and expectedHeadSha equal to head.",
+          "set": {
+            "mergeCommit": "outputs.merge.mergeCommit",
+            "outcome": "\"merged\""
+          }
+        },
+        {
+          "event": "headMoved",
+          "description": "The code host refused the merge because the head moved.",
+          "when": "outputs.event == \"headMoved\" && outputs.merge.currentHeadSha != \"\" && outputs.merge.currentHeadSha != vars.head && int(vars.attempts) < int(constants.attempts)",
+          "message": "headMoved needs currentHeadSha, the pull request's head now.",
+          "set": {
+            "head": "outputs.merge.currentHeadSha",
+            "afterCi": "\"review\"",
+            "reproduceRequest": "\"\"",
+            "reproduced": "false",
+            "attempts": "int(vars.attempts) + 1"
+          }
+        },
+        {
+          "event": "attemptsSpent",
+          "description": "The head moved again after three attempts.",
+          "when": "outputs.event == \"headMoved\" && outputs.merge.currentHeadSha != vars.head && int(vars.attempts) >= int(constants.attempts)",
+          "reason": "\"The head keeps moving: the merge expected \" + vars.head + \" and found \" + outputs.merge.currentHeadSha"
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "MarkWaiting",
+      "description": "Leave the pull request open and comment Waiting on human on its issue, with the exact steps.",
+      "outcome": "waiting holds the comment's address, why the pull request waits (the failing job and what was tried, or the open finding) and the exact steps the human must take.",
+      "roles": [
+        "lane",
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for a repository's version pull request."
+          },
+          {
+            "name": "issue",
+            "description": "The ticket the pull request resolves; for a version pull request, the pull request itself."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "ci",
+            "description": "What CI says of the head: { state, headSha, failingJobs, detail }.",
+            "required": false
+          },
+          {
+            "name": "verdict",
+            "description": "Every finding with its judged severity and reason, whether it is fixed here, and the record row of each fix.",
+            "required": false
+          },
+          {
+            "name": "records",
+            "description": "The gate records of the passes so far, one text each, each ending with its gate line."
+          },
+          {
+            "name": "attempts",
+            "description": "How many CI repairs, re-runs and refused merges this pull request has used, at most 3."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The folder that holds docs/process and docs/agents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "waiting",
+            "description": "The Waiting on human comment: { url, why, steps }.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "url",
+                "why",
+                "steps"
+              ]
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "events": [
+        {
+          "event": "marked",
+          "description": "The Waiting on human comment is posted on the issue.",
+          "when": "outputs.waiting.url != \"\" && outputs.waiting.why != \"\" && size(outputs.waiting.steps) > 0",
+          "message": "Do not comment again: read the comment you posted and correct the record. waiting needs its url, why, and at least one step."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "HandBack",
+      "description": "Write the gate's result to the shared data for the lane.",
+      "outcome": "gates/<id>.json holds the outcome, the merge commit, the findings fixed, the issues filed and, when a human is needed, why and the steps.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "id",
+            "description": "The gate's id: its result is gates/<id>.json."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request, owner/repo#n."
+          },
+          {
+            "name": "head",
+            "description": "The head SHA the gate works on now."
+          },
+          {
+            "name": "outcome",
+            "description": "How the gate ended: merged, passed or waitingOnHuman."
+          },
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit, or empty."
+          },
+          {
+            "name": "fixed",
+            "description": "The gate findings fixed before merging, one text each."
+          },
+          {
+            "name": "filed",
+            "description": "Issues filed along the way, one text each (owner/repo#n: title)."
+          },
+          {
+            "name": "waiting",
+            "description": "The Waiting on human comment: { url, why, steps }.",
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + params.id + \".json\"",
+          "shared": true,
+          "content": "join([{\"outcome\": dyn(vars.outcome), \"pullRequest\": dyn(params.pullRequest), \"headSha\": dyn(vars.head), \"mergeCommit\": dyn(vars.mergeCommit), \"fixed\": dyn(vars.fixed), \"filed\": dyn(vars.filed), \"url\": dyn(has(vars.waiting) ? vars.waiting.url : \"\"), \"why\": dyn(has(vars.waiting) ? vars.waiting.why : (vars.outcome == \"waitingOnHuman\" ? \"The gate stopped and its comment could not be posted.\" : \"\")), \"steps\": dyn(has(vars.waiting) ? vars.waiting.steps : (vars.outcome == \"waitingOnHuman\" ? [\"Read \" + params.pullRequest + \" at \" + vars.head + \" and decide whether to merge it.\"] : []))}], \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "merged",
+          "description": "The issue's pull request is merged with its record posted.",
+          "when": "vars.outcome == \"merged\""
+        },
+        {
+          "event": "passed",
+          "description": "The version pull request passed the gate.",
+          "when": "vars.outcome == \"passed\""
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The pull request is left open, waiting on a human.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

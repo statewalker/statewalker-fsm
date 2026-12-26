@@ -146,7 +146,8 @@ const answersFor = (pname, route) => {
     if (s && ex && !s.asks && !s.agent && !s.spawn)
       for (const r of (s.table ?? []).filter((r) => r.event === steps[k].ev)) {
         for (const m of String(r.when).matchAll(/vars\.(\w+)/g)) if (ex.vars?.[m[1]] !== undefined) for (let j = 0; j < k; j++) wanted[j][m[1]] ??= ex.vars[m[1]];
-        for (const m of String(r.when).matchAll(/params\.(\w+)/g)) if (ex.vars?.[m[1]] !== undefined) wantedParams[m[1]] ??= ex.vars[m[1]];
+        // a decision on a start parameter: the path starts with the case's value, or without it when the case had none
+        for (const m of String(r.when).matchAll(/params\.(\w+)/g)) if (!(m[1] in wantedParams)) wantedParams[m[1]] = ex.vars?.[m[1]] === undefined || ex.vars?.[m[1]] === null ? null : ex.vars[m[1]];
       }
     // an agent step: the stand-in row that plays this event on this visit, and the inputs its `when` asks for
     if (s?.agent || lib[pname].prompts.includes(steps[k].key)) {
@@ -170,6 +171,11 @@ const answersFor = (pname, route) => {
         const refs = [...String(expr).matchAll(/forms\.(\w+)\.value\.(\w+)/g)];
         const m = refs.length === 1 && /^\s*(?:(?:trim|double|int|string|lowerAscii|upperAscii)\(\s*)*forms\.\w+\.value\.\w+\s*\)*\s*$/.test(String(expr)) ? refs[0] : undefined;
         if (m && wanted[k][v] !== undefined && value[m[1]]?.value) value[m[1]].value[m[2]] = wanted[k][v];
+        // the whole form value copied into a variable a later decision reads by field: the decision case's fields
+        const whole = /^\s*forms\.(\w+)\.value\s*$/.exec(String(expr));
+        const w = wanted[k][v];
+        if (whole && w && typeof w === "object" && !Array.isArray(w) && value[whole[1]]?.value)
+          for (const [f, x] of Object.entries(w)) if (x !== undefined && x !== null && (typeof x !== "string" || x !== "")) value[whole[1]].value[f] = x;
       }
     for (const [id, f] of Object.entries(value)) {
       const schema = states[key]?.asks?.[id]?.schema;
@@ -233,6 +239,7 @@ for (const pname of tops) {
     wantedParams = {};
     const routeAnswers = [...answersFor(pname, rt), ...kids(pname, new Set([pname]))];
     const params = { ...(handParams[pname] ?? {}), ...Object.fromEntries(Object.entries(wantedParams).filter(([k, v]) => !(typeof v === "string" && v.startsWith("/fixtures")) && !(k in (handParams[pname] ?? {}) && typeof handParams[pname][k] === "string" && handParams[pname][k].includes("$FIXTURES")))) };
+    for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
     const path = {
       process: pname,
       expect: end,

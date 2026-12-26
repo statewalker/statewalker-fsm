@@ -1,0 +1,50 @@
+validate --strict: 0 error(s), 0 warning(s)
+build: ok
+routes: ok (PurchaseRequest 18 pairs, 8 covering routes)
+cases: ok (6 table leaves, 314 cases, 23 from cases.json)
+paths-needed: 4 crossings, 4 no path checks
+dataflow: ok (15 required reads checked on every route)
+covering routes of PurchaseRequest (8; 9 smoke paths):
+  FillRequest:submitted → ReviewRequest:approved → CheckAmount:financeNeeded → ApproveFinance:approved → PlaceOrder:ordered
+  FillRequest:submitted → ReviewRequest:sentBack → AnswerQuestion:resubmitted → ReviewRequest:rejected
+  FillRequest:reask → FillRequest:rejected
+  FillRequest:submitted → ReviewRequest:sentBack → AnswerQuestion:reask → AnswerQuestion:rejected
+  FillRequest:submitted → ReviewRequest:approved → CheckAmount:financeNeeded → ApproveFinance:reask → ApproveFinance:rejected
+  FillRequest:submitted → ReviewRequest:approved → CheckAmount:withinLimit → PlaceOrder:rejected
+  FillRequest:submitted → ReviewRequest:reask → ReviewRequest:rejected
+  FillRequest:submitted → ReviewRequest:approved → CheckAmount:withinLimit → PlaceOrder:reask → PlaceOrder:ordered
+rule cases (one per leaf and event):
+  PurchaseRequest/FillRequest:submitted ← request answered {"item":"x","reason":"x","amount":1}
+  PurchaseRequest/FillRequest:rejected ← request declined
+  PurchaseRequest/FillRequest:reask ← request answered {"item":"  ","reason":"x","amount":1}
+  PurchaseRequest/ReviewRequest:approved ← review answered {"decision":"approve","question":""}
+  PurchaseRequest/ReviewRequest:rejected ← review declined
+  PurchaseRequest/ReviewRequest:reask ← review answered {"decision":"sendBack","question":""}
+  PurchaseRequest/ReviewRequest:sentBack ← review answered {"decision":"sendBack","question":"x"}
+  PurchaseRequest/AnswerQuestion:resubmitted ← edit answered {"item":"x","reason":"x","amount":1}
+  PurchaseRequest/AnswerQuestion:rejected ← edit declined
+  PurchaseRequest/AnswerQuestion:reask ← edit answered {"item":"  ","reason":"x","amount":1}
+  PurchaseRequest/CheckAmount:withinLimit ← {"financeThreshold":1000,"amount":999}
+  PurchaseRequest/CheckAmount:financeNeeded ← {"financeThreshold":1000,"amount":1001}
+  PurchaseRequest/ApproveFinance:approved ← finance answered {"decision":"approve"}
+  PurchaseRequest/ApproveFinance:rejected ← finance declined
+  PurchaseRequest/PlaceOrder:ordered ← order answered {"orderNumber":"x"}
+  PurchaseRequest/PlaceOrder:rejected ← order declined
+  PurchaseRequest/PlaceOrder:reask ← order answered {"orderNumber":"  "}
+smoke: 9 path(s) generated: smoke-PurchaseRequest-ordered, smoke-PurchaseRequest-rejected, smoke-PurchaseRequest-rejected-2, smoke-PurchaseRequest-rejected-3, smoke-PurchaseRequest-rejected-4, smoke-PurchaseRequest-rejected-5, smoke-PurchaseRequest-rejected-6, smoke-PurchaseRequest-ordered-2, smoke-PurchaseRequest-rejected-7
+  NEEDED      PurchaseRequest: var item (FillRequest, AnswerQuestion → ReviewRequest, AnswerQuestion, ApproveFinance, PlaceOrder): no path checks it where it is used
+  NEEDED      PurchaseRequest: var reason (FillRequest, AnswerQuestion → ReviewRequest, AnswerQuestion, ApproveFinance, PlaceOrder): no path checks it where it is used
+  NEEDED      PurchaseRequest: var amount (FillRequest, AnswerQuestion → ReviewRequest, AnswerQuestion, CheckAmount, ApproveFinance, PlaceOrder): no path checks it where it is used
+  NEEDED      PurchaseRequest: var question (ReviewRequest → AnswerQuestion): no path checks it where it is used
+PASS       smoke-PurchaseRequest-ordered-2 (ordered)
+PASS       smoke-PurchaseRequest-ordered (ordered)
+PASS       smoke-PurchaseRequest-rejected-2 (rejected)
+PASS       smoke-PurchaseRequest-rejected-3 (rejected)
+PASS       smoke-PurchaseRequest-rejected-4 (rejected)
+PASS       smoke-PurchaseRequest-rejected-5 (rejected)
+PASS       smoke-PurchaseRequest-rejected-6 (rejected)
+PASS       smoke-PurchaseRequest-rejected-7 (rejected)
+PASS       smoke-PurchaseRequest-rejected (rejected)
+mapping: ok
+hard: 0
+advisory: 0

@@ -38,7 +38,7 @@ log "ended: $(grep -aoE '^run [0-9a-f-]+: .*' "$out" | tail -1)"
 node "${C_TOOLS:-$C/tools}/metrics-c.mjs" "$H" "$run" "$W" > "$W/metrics.json"
 P=$E/runs/$tag/$sc; rm -rf "$P"; mkdir -p "$P/logs"
 [ -d "$WORK" ] && (cd "$WORK" && tar --exclude=.home -cf - .) | (cd "$P" && tar -xf -)
-inst=$(find "$H/runs/$run" -maxdepth 3 -type d -name files | head -1); [ -n "$inst" ] && cp -r "$inst" "$P/logs/engine-files" 2>/dev/null
+[ -d "$H/runs/$run/instances/root/data" ] && cp -r "$H/runs/$run/instances/root/data" "$P/logs/engine-files" 2>/dev/null
 node "$CLI" inspect "$run" --home "$H" --history > "$P/logs/engine-history.txt" 2>&1 || true
 cat "$W"/cli-*.txt > "$P/logs/engine-run.txt"
 cp "$W"/expert/r*-questions.md "$W"/expert/r*-answers.json "$W/metrics.json" "$W/driver.log" "$W/params.json" "$P/logs/" 2>/dev/null

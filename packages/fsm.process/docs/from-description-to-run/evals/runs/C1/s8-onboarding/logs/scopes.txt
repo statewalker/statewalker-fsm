@@ -1,0 +1,55 @@
+process Onboarding
+cell               scope       readers                                                                writers
+var buddy          Onboarding  MeetNewHire,ReplaceBuddy                                               BeforeDayOne,ReplaceBuddy
+var cancelReason   Onboarding  TellTeamsCancelled                                                     BeforeDayOne
+var newHireName    Onboarding  AnswerSurvey,HoldFollowUp,MeetNewHire,ReplaceBuddy,TellTeamsCancelled  BeforeDayOne
+var rating         Onboarding  CheckRating,HoldFollowUp                                               AnswerSurvey
+var startDate      Onboarding  MeetNewHire                                                            BeforeDayOne
+var surveyComment  Onboarding  HoldFollowUp                                                           AnswerSurvey
+var team           Onboarding  MeetNewHire,ReplaceBuddy                                               BeforeDayOne
+var weekEndAt      Onboarding  WaitForWeekEnd                                                         MeetNewHire
+imports: shared tracks/preparation/day-one.json, tracks/preparation/request.json
+exports: shared outbox/cancellation.md; ends cancelled, completed
+Onboarding: shares buddy, cancelReason, newHireName, rating, startDate, surveyComment, team, weekEndAt; reads from outside -; writes up -
+
+process Preparation
+cell                  scope                    readers                                                                                                                  writers
+var approved          Preparation              SendWelcomeEmail                                                                                                         ReviewWelcomeEmail,WriteWelcomeEmail
+var buddy             Preparation              CheckBuddy,FillRequest,WaitForDayOne                                                                                     AssignBuddy,FillRequest
+var changeRounds      Preparation              ReviewWelcomeEmail,WriteWelcomeEmail                                                                                     PrepareStart,ReviewWelcomeEmail
+var contractFile      Preparation              FillRequest,PrepareStart                                                                                                 FillRequest
+var dayOneAt          Preparation              WaitForDayOne                                                                                                            PrepareStart
+var deskNumber        Preparation              WriteWelcomeEmail                                                                                                        PrepareStart
+var emailText         Preparation              ReviewWelcomeEmail,SendWelcomeEmail                                                                                      WriteWelcomeEmail
+var emailTo           Preparation              SendWelcomeEmail,WriteWelcomeEmail                                                                                       WriteWelcomeEmail
+var laptop            Preparation              CheckRequest,FillRequest,PrepareStart                                                                                    FillRequest
+var missingNote       Preparation              FillRequest                                                                                                              CheckRequest
+var newHireName       Preparation              AssignBuddy,CheckRequest,CloseEscalation,FillRequest,PrepareStart,ReviewWelcomeEmail,SendWelcomeEmail,WriteWelcomeEmail  FillRequest
+var receptionContact  local WriteWelcomeEmail  WriteWelcomeEmail                                                                                                        WriteWelcomeEmail
+var requestedChanges  Preparation              WriteWelcomeEmail                                                                                                        PrepareStart,ReviewWelcomeEmail
+var role              Preparation              CheckRequest,FillRequest,PrepareStart                                                                                    FillRequest
+var schedule          local WriteWelcomeEmail  WriteWelcomeEmail                                                                                                        WriteWelcomeEmail
+var sendAt            Preparation              ReviewWelcomeEmail,WaitForSendDate                                                                                       PrepareStart
+var startDate         Preparation              CheckRequest,CloseEscalation,FillRequest,PrepareStart,WaitForDayOne,WriteWelcomeEmail                                    FillRequest,PrepareStart
+var startTime         local WriteWelcomeEmail  WriteWelcomeEmail                                                                                                        WriteWelcomeEmail
+var team              Preparation              AssignBuddy,CheckRequest,FillRequest,PrepareStart                                                                        FillRequest
+var track             Preparation (import)     ChooseTrack,CloseEscalation,SendWelcomeEmail,WaitForDayOne                                                               -
+imports: parameters track; shared lines/facilities.json, lines/startDate.json
+exports: shared tracks/*/request.json (by track), outbox/*/escalation-closed.md (by track), outbox/*/welcome-email.md (by track), outbox/*/sent-without-approval.md (by track), tracks/*/day-one.json (by track); ends offerWithdrawn, abandoned, headCancelled, dayOne
+Preparation: shares approved, buddy, changeRounds, contractFile, dayOneAt, deskNumber, emailText, emailTo, laptop, missingNote, newHireName, requestedChanges, role, sendAt, startDate, team, track; reads from outside -; writes up -
+
+process PreparationLine
+cell              scope                        readers                                                                                                    writers
+var confirmation  PreparationLine              RecordConfirmation                                                                                         EquipNewHire,PrepareBadgeAndDesk,RegisterContract
+var contractFile  PreparationLine (import)     CheckContract,RegisterContract                                                                             ProvideContract
+var deadlineAt    PreparationLine              WaitForConfirmationDeadline                                                                                ChooseLine,DecideEscalation
+var laptop        PreparationLine (import)     ChooseLaptop,EquipNewHire                                                                                  ChooseLaptop
+var line          PreparationLine (import)     ChooseLine,DecideEscalation,RecordConfirmation,WaitForConfirmationDeadline                                 -
+var newHireName   PreparationLine (import)     ChooseLaptop,DecideEscalation,EquipNewHire,PrepareBadgeAndDesk,ProvideContract,RegisterContract            -
+var retryAt       PreparationLine              WaitForStock                                                                                               PlanRetry
+var role          local EquipNewHire (import)  EquipNewHire                                                                                               -
+var startDate     PreparationLine (import)     ChooseLine,DecideEscalation,EquipNewHire,PrepareBadgeAndDesk,RegisterContract,WaitForConfirmationDeadline  DecideEscalation
+var team          PreparationLine (import)     EquipNewHire,PrepareBadgeAndDesk                                                                           -
+imports: parameters line, newHireName, role, team, startDate, laptop, contractFile; shared lines/*.json, lines/startDate.json
+exports: shared lines/*.json (by line); ends confirmed, headCancelled
+PreparationLine: shares confirmation, contractFile, deadlineAt, laptop, line, newHireName, retryAt, startDate, team; reads from outside -; writes up -
