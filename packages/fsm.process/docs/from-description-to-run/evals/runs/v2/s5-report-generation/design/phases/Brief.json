@@ -1,0 +1,91 @@
+{
+  "id": "Brief",
+  "purpose": "The requester gives the subject, the audience and 1 to 8 questions; an incomplete brief is refused with the reason and given again until it is complete.",
+  "needs": ["request"],
+  "handsOn": ["subject", "audience", "questions"],
+  "start": "GiveBrief",
+  "states": [
+    {
+      "name": "GiveBrief",
+      "actor": "requester",
+      "does": "The requester gives the subject, the audience and the questions the report must answer; when the brief was refused, the requester sees the reason and gives the brief again.",
+      "reads": ["request", "refusalReason"],
+      "writes": ["subject", "audience", "questions"],
+      "waits": "Without limit, until the requester gives the brief.",
+      "events": [
+        {
+          "name": "given",
+          "when": "The requester has given the brief.",
+          "to": "CheckBrief"
+        }
+      ],
+      "source": { "from": 5, "to": 5 }
+    },
+    {
+      "name": "CheckBrief",
+      "actor": "rule",
+      "does": "Checks that the brief has a subject, an audience and 1 to 8 questions; when it does not, records every reason for the refusal.",
+      "reads": ["subject", "audience", "questions"],
+      "writes": ["refusalReason"],
+      "events": [
+        {
+          "name": "complete",
+          "when": "The subject and the audience are given and there are 1 to 8 questions.",
+          "to": "end:briefGiven"
+        },
+        {
+          "name": "refused",
+          "when": "The subject or the audience is missing, or there are no questions or more than 8.",
+          "to": "GiveBrief"
+        }
+      ],
+      "source": { "from": 5, "to": 5, "answers": ["q3"] }
+    }
+  ],
+  "rules": [
+    {
+      "state": "CheckBrief",
+      "order": 1,
+      "if": "the subject is missing, or the audience is missing, or the number of questions is 0 or more than 8",
+      "event": "refused",
+      "sets": "refusalReason = every one of these faults that applies",
+      "answers": ["q3"]
+    },
+    {
+      "state": "CheckBrief",
+      "order": 2,
+      "if": "otherwise: the subject and the audience are given and the number of questions is 1 to 8",
+      "event": "complete",
+      "sets": "refusalReason = empty",
+      "answers": ["q3"]
+    }
+  ],
+  "loops": [
+    {
+      "name": "brief given again",
+      "states": ["GiveBrief", "CheckBrief"],
+      "limit": null,
+      "until": "the brief is complete",
+      "answers": ["q3"]
+    }
+  ],
+  "variables": [
+    {
+      "name": "refusalReason",
+      "startsAs": "",
+      "note": "Why the last brief was refused; used only inside this phase."
+    }
+  ],
+  "ends": [
+    {
+      "name": "briefGiven",
+      "from": "CheckBrief.complete",
+      "handsOn": ["subject", "audience", "questions"]
+    }
+  ],
+  "subProcess": "",
+  "assumptions": [
+    "The brief is checked by a fixed rule, not by a person or an AI agent: only the presence of the subject and the audience and the number of questions are checked, not their quality.",
+    "The brief may be refused any number of times: the owner's answer to q3 has it given again until it is complete, so the default loop limit is not applied."
+  ]
+}
