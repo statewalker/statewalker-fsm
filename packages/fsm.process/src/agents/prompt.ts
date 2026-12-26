@@ -1,6 +1,21 @@
 // The prompt builder: an agent state's prompt from what the chart declares (as process-with-history
 // built it), and its declared output variables as a JSON Schema.
-import { type DataSpecs, isPathPattern, type JsonSchema, type StateInfo } from "../core/index.ts";
+import {
+  type DataSpecs,
+  isPathPattern,
+  type JsonSchema,
+  type SpawnOrigin,
+  type StateInfo,
+} from "../core/index.ts";
+
+/** A composite state above an agent state: what the prompt's "Where this state sits" shows of it. */
+export type AncestorInfo = {
+  key: string;
+  description?: string;
+  outcome?: string;
+  /** Its declared inputs: inherited by every state inside it (values and presence shown). */
+  inputs?: DataSpecs;
+};
 
 export type PromptInput = {
   state: StateInfo;
@@ -17,6 +32,15 @@ export type PromptInput = {
   previousReason?: string;
   /** On a first visit, the reason the step that entered the state gave (#342). */
   enteredReason?: string;
+  /** The process: its name and its manifest's description. */
+  process?: { name: string; description?: string };
+  /**
+   * The states above this one, from the chart's root (the process) down to its parent: their
+   * descriptions, outcomes and declared inputs reach the call (state hierarchies, authoring.md).
+   */
+  ancestors?: AncestorInfo[];
+  /** A child instance's origin: the parent's process and the state that spawned it. */
+  spawnedBy?: SpawnOrigin;
 };
 
 /** The state's declared input variables with their values (copies): a call's `inputs`. */
@@ -36,6 +60,8 @@ export function buildPrompt(input: PromptInput): string {
   if (state.description) lines.push(state.description, "");
   if (state.outcome) lines.push(`Expected outcome: ${state.outcome}`, "");
   lines.push("Every path below is relative to the folder of files you are given.", "");
+
+  lines.push(...whereItSits(input));
 
   lines.push("## Inputs", "");
   const inputs = state.inputs ?? {};
@@ -104,6 +130,74 @@ export function buildPrompt(input: PromptInput): string {
 }
 
 const about = (description: string | undefined) => (description ? ` — ${description}` : "");
+
+/** ` — <description> Expected outcome: <outcome>`, of what is given. */
+const aboutState = (description: string | undefined, outcome: string | undefined) => {
+  const parts = [description, outcome ? `Expected outcome: ${outcome}` : undefined].filter(Boolean);
+  return parts.length ? ` — ${parts.join(" ")}` : "";
+};
+
+/**
+ * The "Where this state sits" section: a spawned child's origin, the process, then each composite
+ * state above this one (outermost first) with its description, outcome and the inputs it declares
+ * that this state does not (their values and presence). Empty when there is nothing to say.
+ */
+function whereItSits(input: PromptInput): string[] {
+  const { state, variables, present } = input;
+  const ancestors = input.ancestors ?? [];
+  const ownFiles = new Set((state.inputs?.files ?? []).map((f) => f.path));
+  const ownVariables = new Set((state.inputs?.variables ?? []).map((v) => v.name));
+  const shownFiles = new Set<string>();
+  const shownVariables = new Set<string>();
+  /** The inputs an ancestor declares that this state, or an ancestor before it, does not. */
+  const inherited = (inputs: DataSpecs | undefined): string[] => {
+    const out: string[] = [];
+    for (const f of inputs?.files ?? []) {
+      if (ownFiles.has(f.path) || shownFiles.has(f.path)) continue;
+      shownFiles.add(f.path);
+      const kind = f.required ? "required" : "optional";
+      const status = present[f.path] ? "present" : f.required ? "MISSING" : "absent";
+      out.push(`  - \`${f.path}\` (${kind}; ${status})${about(f.description)}`);
+    }
+    for (const v of inputs?.variables ?? []) {
+      if (ownVariables.has(v.name) || shownVariables.has(v.name)) continue;
+      shownVariables.add(v.name);
+      const value = JSON.stringify(variables[v.name] ?? null);
+      out.push(`  - variable \`${v.name}\` = ${value}${about(v.description)}`);
+    }
+    return out;
+  };
+
+  const lines: string[] = [];
+  const origin = input.spawnedBy;
+  if (origin) {
+    const parent = aboutState(origin.processDescription, origin.processOutcome);
+    lines.push(`- Part of the process ${origin.process}${parent}`);
+    const spawning = aboutState(origin.description, origin.outcome);
+    lines.push(`- Started by its state ${origin.path.join(" › ")}${spawning}`);
+  }
+  const [root, ...composites] = ancestors;
+  if (root || input.process) {
+    const name = input.process?.name ?? root?.key ?? "";
+    const description = root?.description ?? input.process?.description;
+    const rootInputs = inherited(root?.inputs);
+    const text = aboutState(description, root?.outcome);
+    if (text || rootInputs.length) lines.push(`- Process ${name}${text}`, ...rootInputs);
+  }
+  for (let i = 0; i < composites.length; i++) {
+    const a = composites[i];
+    const own = inherited(a.inputs);
+    const text = aboutState(a.description, a.outcome);
+    if (!text && !own.length) continue;
+    const path = ancestors
+      .slice(0, i + 2)
+      .map((s) => s.key)
+      .join(" › ");
+    lines.push(`- Inside ${path}${text}`, ...own);
+  }
+  if (!lines.length) return [];
+  return ["## Where this state sits", "", ...lines, ""];
+}
 
 /** The declared output variables as an object schema: what an agent call returns. */
 export function outputSchema(outputs: DataSpecs | undefined): JsonSchema {

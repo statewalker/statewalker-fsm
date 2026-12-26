@@ -139,6 +139,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | B3 | no spawn cycles |
 | B4 | the code bundles into one module (checked by `fsm-process build` only, not by `validate`) |
 | C1 | the root's `continue` events are valid |
+| O1 | each output a composite (or the root) declares is produced inside it: declared as an output by a state inside, `set` by a table there (or a `spawn`'s `into`), assigned by a trigger there, or written by a table `write` there; a composite with a handler is not checked ([State hierarchies](../authoring.md#state-hierarchies)) |
 
 The engine events `failed`, `childFailed`, `timedOut` and `cancel` are declared on the root by the build, so routing them needs no declaration of your own.
 

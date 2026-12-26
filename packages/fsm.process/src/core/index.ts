@@ -206,6 +206,7 @@ export {
 export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { type GuardedInputs, guardInputs, guardInputsSource } from "./stand-in-inputs.ts";
+export { stateChainOf, statePathOf } from "./state-chain.ts";
 export {
   remoteStepWith,
   STEP_HOST,
