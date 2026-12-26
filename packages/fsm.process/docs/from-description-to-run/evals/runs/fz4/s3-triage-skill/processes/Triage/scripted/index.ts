@@ -1,0 +1,21 @@
+// The agent states' stand-ins: the fixed player (lib/standins.ts) plays scripted/standins.json. Written by Formalize.
+import { play } from "../lib/standins.ts";
+export const TellSetup = play("TellSetup");
+export const Interpret = play("Interpret");
+export const ListAttention = play("ListAttention");
+export const ReadItem = play("ReadItem");
+export const ApplyOverride = play("ApplyOverride");
+export const StartTriage = play("StartTriage");
+export const ResumeNotes = play("ResumeNotes");
+export const Gather = play("Gather");
+export const Recommend = play("Recommend");
+export const Verify = play("Verify");
+export const Grill = play("Grill");
+export const PostAgentBrief = play("PostAgentBrief");
+export const PostHumanBrief = play("PostHumanBrief");
+export const PostTriageNotes = play("PostTriageNotes");
+export const ApplyNeedsTriage = play("ApplyNeedsTriage");
+export const CloseImplemented = play("CloseImplemented");
+export const CloseRejectedBug = play("CloseRejectedBug");
+export const RecordRejection = play("RecordRejection");
+export const CloseRejectedEnhancement = play("CloseRejectedEnhancement");
