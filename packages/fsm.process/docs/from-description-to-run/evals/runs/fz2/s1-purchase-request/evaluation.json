@@ -1,0 +1,19 @@
+{ "scenario": "s1-purchase-request", "iteration": 2, "run": "fz2",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 3, "C5": 2, "C6": 3, "C7": 3, "C8": 2 }, "total": 22, "C9": "n/a",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "Formalize: the chart's event lint (mapping.mjs 'joins two facts', run only inside check.sh) first fires at Verify, after Code and Paths are done. Verify round 1 had every path PASS but sent back toChart for 'processes/PurchaseRequest/process.fsm.json: Rejected.rejected …' (formalize-history.txt:147 'The paths all pass, but t…', :156), and Chart's 'drawn' sets redo [code, paths], so Chart + WriteCode x2 + WritePaths x2 + Verify ran again for a one-line event text (~6 agent calls, ~2.5 min, ~$1.5 of $4.35).",
+      "fix": "Run the event-text lint of scripts/mapping.mjs inside Chart's own check (formalize/processes/Formalize/triggers/formalize.ts chartProblems, Chart trigger at :288) and name the rule in prompts/Chart.md; and let Verify route a chart-text-only lint to a Chart revise that keeps Code/Paths (redo: [] when the edit touches only descriptions) instead of rebuilding both children." },
+    { "target": "skill", "severity": "high",
+      "text": "Formalize Code stage contradicts itself: prompts/WriteCode.md:44 makes the agent write out/logs/validate.txt and :46 says 'Return the variable written: every file you wrote', while triggers/code.ts:38 refuses any written path outside out/processes/<Name>/{triggers,handlers,prompts,scripted}/. Both Build rounds paid a revise: 'Check: written names out/logs/validate.txt, outside out/processes…' (formalize-history.txt:498, :609) — 2 of the 4 reworkCalls.",
+      "fix": "In Code/triggers/code.ts codeProblems accept (or silently drop) out/logs/validate.txt, or in Code/prompts/WriteCode.md:46 say 'every file under out/processes/ you wrote (not out/logs/validate.txt)'." },
+    { "target": "skill", "severity": "medium",
+      "text": "Formalize re-runs all four analyses after an answer round even when every answer is about one of them: the only question was cast:who-orders, yet ListRoles, ListSystems, ListData and ListStates each ran twice (metrics.json perStage calls 2 each; ~$0.95, 98 s of agent time for the second round).",
+      "fix": "In Formalize/handlers/main/formalize.ts Analyse (:84-107) spawn only the analyses whose kind prefixes a fresh answer id (cast:, data:, outside:, states:) plus States when cast or data changed; reuse the others' model/<kind>.json." },
+    { "target": "skill", "severity": "low",
+      "text": "CheckAmount's event texts and outcome hard-code '1000 euros' (process.fsm.json:134,137,138) although the limit was moved to the parameter financeThreshold; under path custom-limit (limit 500) aboveLimit's description states a false fact.",
+      "fix": "Chart prompt (Formalize/prompts/Chart.md): when a value is moved to a parameter, event texts and outcomes name the parameter, never the default; a lint in mapping.mjs can flag a parameter's default literal in event texts." },
+    { "target": "skill", "severity": "low",
+      "text": "RESULT.md quotes a stale check summary ('MAPPING.md: missing or empty', a Goals lint) and says the question's own text 'is not kept in the model'; the export has no r1-questions.md (the text survives only in formalize-run.txt).",
+      "fix": "Formalize Report stage: rerun check.sh (or the mapping lint) after writing MAPPING.md and quote that summary; keep the questions in model/questions.json and export r<n>-questions.md." }
+  ] }
