@@ -6,7 +6,7 @@ Read the source whole, then `MAPPING.md`, each `process.fsm.json`, the prompts a
 
 Judge against this rubric:
 - **C1 valid and built**: validate --strict clean, the build passing (from the summary).
-- **C2 every end and loop**: each end and loop the source names is reachable (the static check's witnesses), and the generated paths end as expected (a failure the generator causes is not the library's).
+- **C2 every end and loop**: each end and loop the source names is reachable (the static check's witnesses), and the paths in `paths/` end as expected. Each end and person loop the source names needs a path that reaches it and passes, generated (`gen-*`) or a trial path the session kept; where the generator could not make one, the session supplies a trial path: send that back.
 - **C3 fidelity**: every stage, decision, person, wait and parallel group of the source is in the chart, and nothing is invented; a sentence marked out of scope with its reason is no omission.
 - **C4 primitives**: people are `asks`; data decisions are tables; per-item or simultaneous work is spawned children whose results reach the parent; agent work has a prompt, a stand-in and the tools it needs; waits are timers; composites only where states share cells; each agent state's `agent.tier`/`agent.effort` fits its work (small/low extraction and checks, normal/medium writing and judging, big/high design and code across files).
 - **C5 goals and events**: descriptions are imperatives, outcomes checkable facts, each event one fact; each composite's outcome is produced by its children; each owner answer in RESULT.md is honoured by the chart.
