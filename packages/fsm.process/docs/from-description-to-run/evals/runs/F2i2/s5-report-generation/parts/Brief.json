@@ -1,0 +1,56 @@
+{
+  "key": "Brief",
+  "description": "Get the subject, the audience and the questions of the report from the requester.",
+  "outcome": "brief holds the subject, the audience and one to eight questions.",
+  "roles": ["requester"],
+  "outputs": {
+    "variables": [
+      {
+        "name": "brief",
+        "required": false,
+        "creates": true,
+        "description": "{ subject, audience, questions }.",
+        "schema": {
+          "type": "object",
+          "required": ["subject", "audience", "questions"],
+          "properties": {
+            "subject": { "type": "string" },
+            "audience": { "type": "string" },
+            "questions": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8 }
+          }
+        }
+      }
+    ]
+  },
+  "asks": {
+    "brief": {
+      "kind": "questions",
+      "message": "What should the report be about, who is it for, and which questions must it answer?",
+      "schema": {
+        "type": "object",
+        "required": ["subject", "audience", "questions"],
+        "properties": {
+          "subject": { "type": "string", "title": "Subject", "minLength": 1 },
+          "audience": { "type": "string", "title": "Audience", "minLength": 1 },
+          "questions": { "type": "string", "title": "Questions", "description": "One question per line, ${string(int(constants.maxQuestions))} at most.", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "briefed",
+      "description": "The requester gave the brief.",
+      "when": "forms.brief.status == \"answered\" && trim(forms.brief.value.subject) != \"\" && trim(forms.brief.value.audience) != \"\" && lines(forms.brief.value.questions).exists(q, trim(q) != \"\") && size(lines(forms.brief.value.questions).filter(q, trim(q) != \"\")) <= int(constants.maxQuestions)",
+      "message": "Give a subject, an audience, and between one and eight questions, one per line.",
+      "set": {
+        "brief": "{\"subject\": trim(forms.brief.value.subject), \"audience\": trim(forms.brief.value.audience), \"questions\": lines(forms.brief.value.questions).map(q, trim(q)).filter(q, q != \"\")}"
+      }
+    },
+    {
+      "event": "abandoned",
+      "description": "The requester cancelled the report.",
+      "when": "forms.brief.status == \"declined\""
+    }
+  ]
+}

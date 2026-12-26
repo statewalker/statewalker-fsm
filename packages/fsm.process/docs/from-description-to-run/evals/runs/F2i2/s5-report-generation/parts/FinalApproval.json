@@ -1,0 +1,54 @@
+{
+  "key": "FinalApproval",
+  "description": "Ask the requester to approve the report, or to name the sections to change.",
+  "outcome": "The requester approved report.md, or redo names the sections to change and changes says what to change, or the requester cancelled.",
+  "roles": ["requester"],
+  "inputs": {
+    "files": [{ "path": "report.md", "description": "The assembled report." }],
+    "variables": [{ "name": "outline", "description": "The outline: its sections' ids and headings." }]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "redo", "required": false, "description": "The ids of the sections to change.", "schema": { "type": "array", "items": { "type": "string" } } },
+      { "name": "changes", "required": false, "description": "What to change in them.", "schema": { "type": "string" } }
+    ]
+  },
+  "asks": {
+    "report": {
+      "kind": "questions",
+      "message": "Approve the report, or name the sections to change (decline to cancel the report).\n\n${files[\"report.md\"]}",
+      "schema": {
+        "type": "object",
+        "required": ["decision"],
+        "properties": {
+          "decision": { "type": "string", "title": "Decision", "enum": ["approve", "changes"] },
+          "sections": { "type": "string", "title": "Sections to change", "description": "Their ids, separated by commas: ${join(vars.outline.sections.map(s, s.id + \" (\" + s.heading + \")\"), \", \")}." },
+          "changes": { "type": "string", "title": "Changes", "description": "What to change in those sections." }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "approved",
+      "description": "The requester approved the report.",
+      "when": "forms.report.status == \"answered\" && forms.report.value.decision == \"approve\""
+    },
+    {
+      "event": "changesAsked",
+      "description": "The requester asked for changes to named sections.",
+      "when": "forms.report.status == \"answered\" && forms.report.value.decision == \"changes\" && has(forms.report.value.changes) && trim(forms.report.value.changes) != \"\" && has(forms.report.value.sections) && forms.report.value.sections.split(\",\").exists(t, trim(t) != \"\") && forms.report.value.sections.split(\",\").all(t, trim(t) == \"\" || vars.outline.sections.exists(s, s.id == slug(t)))",
+      "message": "Name the sections to change by their ids, separated by commas, with what to change in them.",
+      "reason": "\"The requester asks: \" + trim(forms.report.value.changes)",
+      "set": {
+        "redo": "forms.report.value.sections.split(\",\").map(t, slug(t)).filter(t, t != \"\")",
+        "changes": "trim(forms.report.value.changes)"
+      }
+    },
+    {
+      "event": "abandoned",
+      "description": "The requester cancelled the report.",
+      "when": "forms.report.status == \"declined\""
+    }
+  ]
+}

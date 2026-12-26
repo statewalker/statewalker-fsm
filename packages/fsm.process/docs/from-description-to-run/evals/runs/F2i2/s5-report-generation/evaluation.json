@@ -1,0 +1,33 @@
+{
+  "scenario": "s5-report-generation",
+  "iteration": "F2i2",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A spawn leaf written as tables.md 'Fan-out' shows leaves a child ending `failed` uncovered: cases.mjs reports GAP, `--static` passes with a warning, then the full check.sh stops with LAYERS FAILED. The session settled it with a `childFailed` rule on Sections (TechnicalReport/process.fsm.json:549) whose `set: missing` never applies at run time, because the engine ends the state on childFailed first. That leaves a dead rule written only to satisfy the checker, and a source requirement ('naming the section') that silently goes unmet on the crash path. FRICTION: \"a `spawn` leaf written as `tables.md` (\"Fan-out\") shows leaves the case \"a child is done, its end `failed`\" to the engine. `--static` only warns (`GAP`), then `check.sh` stops on it (`LAYERS FAILED`). The skill does not say how to settle it.\"",
+      "fix": "In .claude/skills/fsm-process-from-description/reference/tables.md ('Fan-out'), say that the engine ends the spawning state on `childFailed` before its table is read, so no rule is needed and no `set` can run there. In scripts/cases.mjs, treat a `done`/`failed` child of a spawn leaf as covered by the engine's `childFailed` (no GAP), so `--static` and the full check agree. Also make `--static` fail on any GAP that the full check treats as fatal."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "F2's step 3 asks for `static: ok` after each part is spliced. It does not say to write the part's prompts and stand-in rows in the same splice, and it does not name processes/cases.json, which multi-input rules need to get past NO CASE. Together these caused 3 of the 10 static checks to fail (logs/09, 10, 12). FRICTION: \"prompts and stand-ins for a part not yet spliced are `P3` errors ... The skill does not say to write them with their part.\" FRICTION: \"a rule reading a form and an earlier variable together ... is `NO CASE` ... until `processes/cases.json` holds a case. The F2 skill never names that file\".",
+      "fix": "In packages/fsm.process/docs/from-description-to-run/alternatives/F2-fractal-skill/SKILL.md step 3, add: 'write each agent leaf's prompt and its stand-in rows in the same splice as the leaf, never ahead of it', and 'a rule that combines a form with an earlier variable needs a case in processes/cases.json (see testing.md, layer 2)'."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The contract tooling distorts the hierarchy. (a) stub.md says `params.*` reads are listed as `param:x`, but `$K show` listed none for the stub Write, so the parameters had to be declared as inputs and repeated on Draft and Review. (b) The rule that a child root holds one stub forces a one-part wrapper (ReportSection > Write), which has no `outputs` of its own. (c) Advisory AMBIGUOUS lines make check.sh exit 1 even with 16/16 PASS, and the generated gen-* paths carry only a route, so 4 of them are AMBIGUOUS with hand paths. FRICTION: \"`$K show` listed none for the stub `Write`, whose form reads four of them\"; \"a composite child root with a single part keeps an extra level (`ReportSection` > `Write`)\"; \"`testing.md` describes `AMBIGUOUS` as a failure to fix; F2 says it is advisory\".",
+      "fix": "In F2-fractal-skill/scripts/contract.mjs, list `params.*` reads from forms, spawn parameters and write paths. In F2-fractal-skill/reference/stub.md, allow a child process whose only part is one composite to be refined in place, without the wrapper. In check.sh, have the `--paths` generator pin `visits` for the looped state so a gen-* path rules out extra loops. Make the two documents agree on whether AMBIGUOUS between a gen-* path and a hand path is advisory, and if it is, don't let it set check.sh's exit status."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "On `childFailed` the parent's table is not read, so a join rule cannot record which child failed (`missing` is unset on section-fails). RESULT.md 'Known limits' records this.",
+      "fix": "Either expose the failed child (its key and parameters) as an engine fact on the `childFailed` end, or let the spawning table's `set` run before the engine's end."
+    }
+  ]
+}

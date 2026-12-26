@@ -1,0 +1,122 @@
+{
+  "key": "Outline",
+  "description": "Agree on an outline with the requester: a title and one section per question of the brief.",
+  "outcome": "outline holds a title and one section per question, each with a heading and two or three points; the requester approved it.",
+  "roles": ["assistant", "requester"],
+  "inputs": { "variables": [{ "name": "brief", "description": "The requester's brief: { subject, audience, questions }." }] },
+  "outputs": {
+    "variables": [{ "name": "outline", "required": false, "description": "The outline, its sections with their ids: { title, sections: [{ id, heading, points }] }." }]
+  },
+  "cells": {
+    "variables": [{ "name": "outlineComment", "description": "What the requester asks to change in the outline." }]
+  },
+  "transitions": [
+    ["", "*", "ProposeOutline"],
+    ["ProposeOutline", "proposed", "ApproveOutline"],
+    ["ProposeOutline", "revise", "ProposeOutline"],
+    ["ProposeOutline", "checkFailed", ""],
+    ["ProposeOutline", "failed", ""],
+    ["ApproveOutline", "outlineApproved", ""],
+    ["ApproveOutline", "sentBack", "ProposeOutline"],
+    ["ApproveOutline", "abandoned", ""]
+  ],
+  "states": [
+    {
+      "key": "ProposeOutline",
+      "description": "Propose the report's outline, following the requester's comments when it was sent back.",
+      "outcome": "proposal holds a title and one section per question of the brief, in their order, each with a heading and two or three points.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data"] },
+      "inputs": {
+        "variables": [
+          { "name": "brief", "description": "The requester's brief: { subject, audience, questions }." },
+          { "name": "outline", "required": false, "description": "The outline sent back." },
+          { "name": "outlineComment", "required": false, "description": "What the requester asks to change in it." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "proposed once the outline is ready." },
+          {
+            "name": "proposal",
+            "description": "{ title, sections: [{ heading, points }] }.",
+            "schema": {
+              "type": "object",
+              "required": ["title", "sections"],
+              "properties": {
+                "title": { "type": "string", "minLength": 1 },
+                "sections": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "required": ["heading", "points"],
+                    "properties": {
+                      "heading": { "type": "string", "minLength": 1 },
+                      "points": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string", "minLength": 1 } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "proposed",
+          "description": "The assistant's outline passed the check.",
+          "when": "outputs.event == \"proposed\" && trim(outputs.proposal.title) != \"\" && size(outputs.proposal.sections) == size(vars.brief.questions) && outputs.proposal.sections.all(s, trim(s.heading) != \"\" && size(s.points) >= 2 && size(s.points) <= 3)",
+          "message": "proposal needs a title and exactly one section per question of the brief, in their order, each with a heading and two or three points.",
+          "set": {
+            "outline": "{\"title\": trim(outputs.proposal.title), \"sections\": [0, 1, 2, 3, 4, 5, 6, 7].filter(i, i < size(outputs.proposal.sections)).map(i, {\"id\": \"s\" + string(i + 1), \"heading\": trim(outputs.proposal.sections[i].heading), \"points\": outputs.proposal.sections[i].points})}"
+          }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ApproveOutline",
+      "description": "Ask the requester to approve the outline, or to send it back with comments.",
+      "outcome": "The requester approved the outline, or outlineComment says what to change, or the requester cancelled.",
+      "roles": ["requester"],
+      "inputs": { "variables": [{ "name": "outline", "description": "The proposed outline." }] },
+      "outputs": { "variables": [{ "name": "outlineComment", "required": false, "description": "What the requester asks to change.", "schema": { "type": "string" } }] },
+      "asks": {
+        "outline": {
+          "kind": "questions",
+          "message": "Approve this outline, or send it back with comments (decline to cancel the report).\n\n# ${vars.outline.title}\n\n${join(vars.outline.sections.map(s, \"## \" + s.heading + \"\\n- \" + join(s.points, \"\\n- \")), \"\\n\\n\")}",
+          "schema": {
+            "type": "object",
+            "required": ["decision"],
+            "properties": {
+              "decision": { "type": "string", "title": "Decision", "enum": ["approve", "sendBack"] },
+              "comments": { "type": "string", "title": "Comments", "description": "What to change, when you send it back." }
+            }
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "outlineApproved",
+          "description": "The requester approved the outline.",
+          "when": "forms.outline.status == \"answered\" && forms.outline.value.decision == \"approve\""
+        },
+        {
+          "event": "sentBack",
+          "description": "The requester sent the outline back with comments.",
+          "when": "forms.outline.status == \"answered\" && forms.outline.value.decision == \"sendBack\" && has(forms.outline.value.comments) && trim(forms.outline.value.comments) != \"\"",
+          "message": "Say in the comments what to change in the outline.",
+          "reason": "\"The requester asks: \" + trim(forms.outline.value.comments)",
+          "set": { "outlineComment": "trim(forms.outline.value.comments)" }
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester cancelled the report.",
+          "when": "forms.outline.status == \"declined\""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "key": "Assemble",
+  "description": "Assemble the report from its accepted sections.",
+  "outcome": "report.md holds the title, an introduction, every section in outline order, a conclusion and, when a reviewer's notes remain, an appendix listing them.",
+  "roles": ["assistant"],
+  "inputs": {
+    "variables": [
+      { "name": "brief", "description": "The requester's brief: { subject, audience, questions }." },
+      { "name": "outline", "description": "The approved outline: { title, sections: [{ id, heading, points }] }." }
+    ]
+  },
+  "outputs": { "files": [{ "path": "report.md", "required": false, "description": "The report, in Markdown." }] },
+  "cells": {
+    "files": [{ "path": "body.md", "description": "The sections, each under its heading, in outline order." }],
+    "variables": [
+      { "name": "introduction", "description": "The introduction's text, without a heading." },
+      { "name": "conclusion", "description": "The conclusion's text, without a heading." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "JoinSections"],
+    ["JoinSections", "joined", "Introduce"],
+    ["Introduce", "introduced", "Compose"],
+    ["Introduce", "revise", "Introduce"],
+    ["Introduce", "checkFailed", ""],
+    ["Introduce", "failed", ""],
+    ["Compose", "assembled", ""]
+  ],
+  "states": [
+    {
+      "key": "JoinSections",
+      "description": "Join the accepted sections in the outline's order.",
+      "outcome": "body.md holds every section of the outline under its heading, in its order.",
+      "inputs": { "variables": [{ "name": "outline", "description": "The approved outline." }] },
+      "outputs": { "files": [{ "path": "body.md", "description": "The joined sections." }] },
+      "write": [
+        {
+          "path": "\"body.md\"",
+          "content": "join(vars.outline.sections.map(s, \"## \" + s.heading + \"\\n\\n\" + trim(shared[\"sections/\" + s.id + \".md\"]) + \"\\n\"), \"\\n\")"
+        }
+      ],
+      "events": [{ "event": "joined", "description": "The handler wrote body.md.", "when": "files[\"body.md\"] != \"\"" }]
+    },
+    {
+      "key": "Introduce",
+      "description": "Write the report's introduction and its conclusion from its sections.",
+      "outcome": "introduction and conclusion hold their texts for the report's audience.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Read"] },
+      "inputs": {
+        "files": [{ "path": "body.md", "description": "The report's sections, in order." }],
+        "variables": [
+          { "name": "brief", "description": "The requester's brief: { subject, audience, questions }." },
+          { "name": "outline", "description": "The approved outline." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "introduced once both texts are written." },
+          { "name": "introduction", "description": "The introduction's text, without a heading.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "conclusion", "description": "The conclusion's text, without a heading.", "schema": { "type": "string", "minLength": 1 } }
+        ]
+      },
+      "events": [
+        {
+          "event": "introduced",
+          "description": "The assistant's introduction and conclusion passed the check.",
+          "when": "outputs.event == \"introduced\" && trim(outputs.introduction) != \"\" && trim(outputs.conclusion) != \"\" && !hasHeading(outputs.introduction, \"Introduction\") && !hasHeading(outputs.conclusion, \"Conclusion\")",
+          "message": "introduction and conclusion must both hold text, without the headings \"Introduction\" and \"Conclusion\", which are added for you."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Compose",
+      "description": "Compose the report under its title, with the reviewers' remaining notes in an appendix.",
+      "outcome": "report.md holds the title, the introduction, the sections, the conclusion and, when notes remain, the appendix.",
+      "inputs": {
+        "files": [{ "path": "body.md", "description": "The joined sections." }],
+        "variables": [
+          { "name": "outline", "description": "The approved outline." },
+          { "name": "introduction", "description": "The introduction." },
+          { "name": "conclusion", "description": "The conclusion." }
+        ]
+      },
+      "outputs": { "files": [{ "path": "report.md", "description": "The report, in Markdown." }] },
+      "write": [
+        {
+          "path": "\"report.md\"",
+          "content": "\"# \" + vars.outline.title + \"\\n\\n## Introduction\\n\\n\" + trim(vars.introduction) + \"\\n\\n\" + files[\"body.md\"] + \"\\n## Conclusion\\n\\n\" + trim(vars.conclusion) + \"\\n\" + (vars.outline.sections.exists(s, trim(shared[\"notes/\" + s.id + \".md\"]) != \"\") ? \"\\n## Appendix: remaining reviewer notes\\n\\n\" + join(vars.outline.sections.filter(s, trim(shared[\"notes/\" + s.id + \".md\"]) != \"\").map(s, \"### \" + s.heading + \"\\n\\n\" + trim(shared[\"notes/\" + s.id + \".md\"]) + \"\\n\"), \"\\n\") : \"\")"
+        }
+      ],
+      "events": [{ "event": "assembled", "description": "The handler wrote report.md.", "when": "files[\"report.md\"] != \"\"" }]
+    }
+  ]
+}

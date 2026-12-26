@@ -1,0 +1,38 @@
+%% TechnicalReport
+sequenceDiagram
+  participant TechnicalReport as TechnicalReport
+  actor role_requester as requester
+  participant TechnicalReport_agent as TechnicalReport agent
+  participant Shared as Run's shared data
+  participant ReportSection as ReportSection
+  participant ReportSection_agent as ReportSection agent
+  TechnicalReport->>role_requester: Brief: asks brief
+  role_requester-->>TechnicalReport: answers brief
+  Note over TechnicalReport: Outline
+  TechnicalReport->>TechnicalReport_agent: ProposeOutline (brief, outline, outlineComment)
+  TechnicalReport_agent-->>TechnicalReport: ProposeOutline_rounds, outline, proposal
+  TechnicalReport->>role_requester: ApproveOutline: asks outline
+  role_requester-->>TechnicalReport: answers outline
+  Note over TechnicalReport: again: ApproveOutline —sentBack→ ProposeOutline
+  Shared-->>TechnicalReport: Sections reads sections/*.md
+  loop each item of vars.outline.sections
+    TechnicalReport->>+ReportSection: Sections spawns ReportSection (id, heading, points, audience, changes, previous)
+      Note over ReportSection: Write
+      ReportSection->>ReportSection_agent: Draft (section.md, audience, changes, heading, notes, points, previous)
+      ReportSection_agent-->>ReportSection: section.md, Draft_rounds
+      ReportSection->>ReportSection_agent: Review (section.md, audience, changes, heading, points)
+      ReportSection_agent-->>ReportSection: Review_rounds, notes, remaining
+      ReportSection->>Shared: Publish writes sections/*.md
+      ReportSection->>Shared: Publish writes notes/*.md
+      Note over ReportSection: again: Rounds —again→ Draft
+      Note over ReportSection: again: Rounds —acceptedAsIs→ Publish
+    ReportSection-->>-TechnicalReport: written | checkFailed | failed (Sections joins)
+  end
+  Note over TechnicalReport: Assemble
+  Shared-->>TechnicalReport: JoinSections reads sections/*.md
+  TechnicalReport->>TechnicalReport_agent: Introduce (body.md, brief, outline)
+  TechnicalReport_agent-->>TechnicalReport: Introduce_rounds, conclusion, introduction
+  Shared-->>TechnicalReport: Compose reads notes/*.md
+  TechnicalReport->>role_requester: FinalApproval: asks report
+  role_requester-->>TechnicalReport: answers report
+  Note over TechnicalReport: again: FinalApproval —changesAsked→ Sections
