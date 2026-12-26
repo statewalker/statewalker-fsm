@@ -76,7 +76,10 @@ ${r.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED)/.test(l)).join
     const hasPaths = /--paths(?![-\w])/.test(readFileSync(checkScript, "utf8"));
     const gen = sh("bash", [checkScript, "--static", hasPaths ? "--paths" : "--smoke", work], { env: { ...env, CHECK_LIMIT: "30", CHECK_JOBS: "2" }, timeout: 15 * 60 * 1000 });
     const keep = gen.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|smoke|paths|  )/.test(l)).slice(0, 60).join("\n");
-    section(`generated paths (check.sh --static ${hasPaths ? "--paths" : "--smoke"})`, keep || gen.out.slice(-3000));
+    // a generated path that fails is dropped from paths/ (named here), as a failing trial path is: the library keeps only paths that pass
+    const failedGen = [...gen.out.matchAll(/^\s*(?:FAIL|NOT ENDED|REFUSED)\s+paths\/(gen-[\w-]+)\.json/gm)].map((m) => m[1]);
+    for (const n of failedGen) rmSync(join(work, "paths", `${n}.json`), { force: true });
+    section(`generated paths (check.sh --static ${hasPaths ? "--paths" : "--smoke"})`, `${keep || gen.out.slice(-3000)}${failedGen.length ? `\ndropped (did not pass): ${failedGen.join(", ")}` : ""}`);
     // every path of paths/ once, scripted, as the evaluator runs it: its FAIL, NOT ENDED and AMBIGUOUS lines are advice
     if (existsSync(join(work, "paths"))) {
       const full = sh("bash", [checkScript, work], { env: { ...env, CHECK_LIMIT: "60", CHECK_JOBS: "2" }, timeout: 20 * 60 * 1000 });
