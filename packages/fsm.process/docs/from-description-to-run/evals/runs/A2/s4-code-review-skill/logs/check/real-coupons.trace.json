@@ -1,0 +1,262 @@
+{
+ "end": "reviewed",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckPoint"
+   ],
+   "event": "trackerGiven",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "AskPoint"
+   ],
+   "event": "pointMissing",
+   "from": [
+    "CodeReview",
+    "CheckPoint"
+   ]
+  },
+  {
+   "entered": [
+    "PinPoint"
+   ],
+   "event": "pointNamed",
+   "from": [
+    "CodeReview",
+    "AskPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "specFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Review"
+   ],
+   "event": "standardsListed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "axesReported",
+   "from": [
+    "CodeReview",
+    "Review"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "CheckPoint": 1,
+  "AskPoint": 1,
+  "PinPoint": 1,
+  "FindSpec": 1,
+  "FindStandards": 1,
+  "Review": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 2
+ },
+ "files": {
+  "review.md": "## Standards\n\n### `src/cart.js`\n\n1. **Hard**, `sumItemsWithCoupon` (line 16). CODING_STANDARDS.md: \"Money is an integer number of cents. Never store or return an amount of money as a decimal number.\" The trailing `/ 100` returns a decimal when a coupon is set, while line 15 returns cents, so the unit differs between branches.\n2. **Hard**, `sumItemsWithCoupon`. CONTRIBUTING.md: \"Every new exported function has a test in `test/`.\" It has none.\n3. **Judgement call**, lines 14–16: possible **Duplicated Code**. The reduce repeats `sumItems`, and the discount formula repeats `discount`; call both instead.\n   ```js\n   const totalCents = cart.items.reduce((sum, item) => sum + item.priceCents, 0);\n   return Math.round(totalCents - (totalCents * cart.coupon.percent) / 100) / 100;\n   ```\n\n### `src/coupon.js`\n\n4. **Hard**, `discount` (line 6). CODING_STANDARDS.md: \"Money is an integer number of cents. Never store or return an amount of money as a decimal number.\" The trailing `/ 100` returns a decimal.\n5. **Hard**, line 1. CODING_STANDARDS.md: \"Named exports only: no `export default`.\"\n6. **Hard**, `doIt` (line 1). CODING_STANDARDS.md: \"Function names are verbs that say what the function does.\" `doIt` does not say it sets the cart's coupon; `applyCoupon` would.\n7. **Hard**, `doIt`, `discount`, `exportCouponsToCsv`. CONTRIBUTING.md: \"Every new exported function has a test in `test/`.\" None has one.\n8. **Judgement call**, `exportCouponsToCsv`: possible **Speculative Generality**. Nothing in the diff calls it, and CSV export goes beyond the commit's \"Add coupons to the cart\". Drop it unless the issue asks for it.\n   ```js\n   export function exportCouponsToCsv(coupons) {\n   ```\n\n## Spec\n\n### Missing or partial\n\n1. **Expiry is not implemented** (`src/coupon.js:1`, `doIt`). Spec: \"A coupon has an expiry date; an expired coupon is refused with an error.\" `doIt` stores any coupon without reading a date or throwing, and neither total function checks expiry. Expired coupons still discount the cart.\n\n### Scope creep\n\n2. **CSV export of coupons** (`src/coupon.js:9`, `exportCouponsToCsv`). Nearest spec line: \"Customers get coupons by email and want to use them in the cart.\" Nothing asks for exporting coupons.\n\n### Implemented wrongly\n\n3. **Discounted total is 100 times too small** (`src/cart.js:16`, `sumItemsWithCoupon`). Spec: \"A coupon takes a percentage off the cart's total.\" The result is divided by 100 again after rounding: 1000 cents at 10% off returns `9`, not `900`. Without a coupon the same function returns cents. `discount` (`src/coupon.js:6`) has the same error.\n\n4. **Rounds to nearest, not down** (`src/cart.js:16`, `sumItemsWithCoupon`). Spec: \"The discounted total is rounded down to a whole cent.\" `Math.round` turns 995 cents at 10% off (895.5) into 896 before the division, where 895 is required. `discount` (`src/coupon.js:6`) does the same.\n\nStandards: 8 findings, worst: src/cart.js:16 sumItemsWithCoupon returns a decimal amount when a coupon is set (and cents otherwise), breaking the integer-cents rule. Spec: 4 findings, worst: The discounted total is 100 times too small (src/cart.js:16): 1000 cents at 10% off returns 9 instead of 900.\n",
+  "spec.md": "# 12: Coupons in the cart\n\nStatus: open\n\nCustomers get coupons by email and want to use them in the cart.\n\n- A coupon takes a percentage off the cart's total.\n- The discounted total is rounded down to a whole cent.\n- A coupon has an expiry date; an expired coupon is refused with an error.\n- One coupon per cart: a second one replaces the first.\n",
+  "root.1/report.md": "### `src/cart.js`\n\n1. **Hard**, `sumItemsWithCoupon` (line 16). CODING_STANDARDS.md: \"Money is an integer number of cents. Never store or return an amount of money as a decimal number.\" The trailing `/ 100` returns a decimal when a coupon is set, while line 15 returns cents, so the unit differs between branches.\n2. **Hard**, `sumItemsWithCoupon`. CONTRIBUTING.md: \"Every new exported function has a test in `test/`.\" It has none.\n3. **Judgement call**, lines 14–16: possible **Duplicated Code**. The reduce repeats `sumItems`, and the discount formula repeats `discount`; call both instead.\n   ```js\n   const totalCents = cart.items.reduce((sum, item) => sum + item.priceCents, 0);\n   return Math.round(totalCents - (totalCents * cart.coupon.percent) / 100) / 100;\n   ```\n\n### `src/coupon.js`\n\n4. **Hard**, `discount` (line 6). CODING_STANDARDS.md: \"Money is an integer number of cents. Never store or return an amount of money as a decimal number.\" The trailing `/ 100` returns a decimal.\n5. **Hard**, line 1. CODING_STANDARDS.md: \"Named exports only: no `export default`.\"\n6. **Hard**, `doIt` (line 1). CODING_STANDARDS.md: \"Function names are verbs that say what the function does.\" `doIt` does not say it sets the cart's coupon; `applyCoupon` would.\n7. **Hard**, `doIt`, `discount`, `exportCouponsToCsv`. CONTRIBUTING.md: \"Every new exported function has a test in `test/`.\" None has one.\n8. **Judgement call**, `exportCouponsToCsv`: possible **Speculative Generality**. Nothing in the diff calls it, and CSV export goes beyond the commit's \"Add coupons to the cart\". Drop it unless the issue asks for it.\n   ```js\n   export function exportCouponsToCsv(coupons) {\n   ```\n",
+  "root.2/report.md": "### Missing or partial\n\n1. **Expiry is not implemented** (`src/coupon.js:1`, `doIt`). Spec: \"A coupon has an expiry date; an expired coupon is refused with an error.\" `doIt` stores any coupon without reading a date or throwing, and neither total function checks expiry. Expired coupons still discount the cart.\n\n### Scope creep\n\n2. **CSV export of coupons** (`src/coupon.js:9`, `exportCouponsToCsv`). Nearest spec line: \"Customers get coupons by email and want to use them in the cart.\" Nothing asks for exporting coupons.\n\n### Implemented wrongly\n\n3. **Discounted total is 100 times too small** (`src/cart.js:16`, `sumItemsWithCoupon`). Spec: \"A coupon takes a percentage off the cart's total.\" The result is divided by 100 again after rounding: 1000 cents at 10% off returns `9`, not `900`. Without a coupon the same function returns cents. `discount` (`src/coupon.js:6`) has the same error.\n\n4. **Rounds to nearest, not down** (`src/cart.js:16`, `sumItemsWithCoupon`). Spec: \"The discounted total is rounded down to a whole cent.\" `Math.round` turns 995 cents at 10% off (895.5) into 896 before the division, where 895 is required. `discount` (`src/coupon.js:6`) does the same.\n",
+  "shared/reviews/spec.md": "### Missing or partial\n\n1. **Expiry is not implemented** (`src/coupon.js:1`, `doIt`). Spec: \"A coupon has an expiry date; an expired coupon is refused with an error.\" `doIt` stores any coupon without reading a date or throwing, and neither total function checks expiry. Expired coupons still discount the cart.\n\n### Scope creep\n\n2. **CSV export of coupons** (`src/coupon.js:9`, `exportCouponsToCsv`). Nearest spec line: \"Customers get coupons by email and want to use them in the cart.\" Nothing asks for exporting coupons.\n\n### Implemented wrongly\n\n3. **Discounted total is 100 times too small** (`src/cart.js:16`, `sumItemsWithCoupon`). Spec: \"A coupon takes a percentage off the cart's total.\" The result is divided by 100 again after rounding: 1000 cents at 10% off returns `9`, not `900`. Without a coupon the same function returns cents. `discount` (`src/coupon.js:6`) has the same error.\n\n4. **Rounds to nearest, not down** (`src/cart.js:16`, `sumItemsWithCoupon`). Spec: \"The discounted total is rounded down to a whole cent.\" `Math.round` turns 995 cents at 10% off (895.5) into 896 before the division, where 895 is required. `discount` (`src/coupon.js:6`) does the same.\n",
+  "shared/reviews/spec.summary.txt": "Spec: 4 findings, worst: The discounted total is 100 times too small (src/cart.js:16): 1000 cents at 10% off returns 9 instead of 900.",
+  "shared/reviews/standards.md": "### `src/cart.js`\n\n1. **Hard**, `sumItemsWithCoupon` (line 16). CODING_STANDARDS.md: \"Money is an integer number of cents. Never store or return an amount of money as a decimal number.\" The trailing `/ 100` returns a decimal when a coupon is set, while line 15 returns cents, so the unit differs between branches.\n2. **Hard**, `sumItemsWithCoupon`. CONTRIBUTING.md: \"Every new exported function has a test in `test/`.\" It has none.\n3. **Judgement call**, lines 14–16: possible **Duplicated Code**. The reduce repeats `sumItems`, and the discount formula repeats `discount`; call both instead.\n   ```js\n   const totalCents = cart.items.reduce((sum, item) => sum + item.priceCents, 0);\n   return Math.round(totalCents - (totalCents * cart.coupon.percent) / 100) / 100;\n   ```\n\n### `src/coupon.js`\n\n4. **Hard**, `discount` (line 6). CODING_STANDARDS.md: \"Money is an integer number of cents. Never store or return an amount of money as a decimal number.\" The trailing `/ 100` returns a decimal.\n5. **Hard**, line 1. CODING_STANDARDS.md: \"Named exports only: no `export default`.\"\n6. **Hard**, `doIt` (line 1). CODING_STANDARDS.md: \"Function names are verbs that say what the function does.\" `doIt` does not say it sets the cart's coupon; `applyCoupon` would.\n7. **Hard**, `doIt`, `discount`, `exportCouponsToCsv`. CONTRIBUTING.md: \"Every new exported function has a test in `test/`.\" None has one.\n8. **Judgement call**, `exportCouponsToCsv`: possible **Speculative Generality**. Nothing in the diff calls it, and CSV export goes beyond the commit's \"Add coupons to the cart\". Drop it unless the issue asks for it.\n   ```js\n   export function exportCouponsToCsv(coupons) {\n   ```\n",
+  "shared/reviews/standards.summary.txt": "Standards: 8 findings, worst: src/cart.js:16 sumItemsWithCoupon returns a decimal amount when a coupon is set (and cents otherwise), breaking the integer-cents rule.",
+  "fixtures/repos/shop/CODING_STANDARDS.md": "# Coding standards\n\n- Named exports only: no `export default`.\n- Money is an integer number of cents. Never store or return an amount of money as a decimal number.\n- Function names are verbs that say what the function does.\n\nFormatting is Prettier's job (`npm run format`, run on every commit): do not discuss it in reviews.\n",
+  "fixtures/repos/shop/CONTRIBUTING.md": "# Contributing\n\n- Every new exported function has a test in `test/`.\n- One branch per issue; the commit message names the issue (`Closes #<number>`).\n",
+  "fixtures/repos/shop/README.md": "# Shop\n\nA small cart library. Run the tests with `npm test`.\n",
+  "fixtures/repos/shop/package.json": "{\n  \"name\": \"shop\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"format\": \"prettier --write .\",\n    \"test\": \"node --test\"\n  }\n}\n",
+  "fixtures/repos/shop/src/cart.js": "export function createCart() {\n  return { items: [] };\n}\n\nexport function addItem(cart, item) {\n  cart.items.push(item);\n}\n\nexport function sumItems(cart) {\n  return cart.items.reduce((sum, item) => sum + item.priceCents, 0);\n}\n\nexport function sumItemsWithCoupon(cart) {\n  const totalCents = cart.items.reduce((sum, item) => sum + item.priceCents, 0);\n  if (!cart.coupon) return totalCents;\n  return Math.round(totalCents - (totalCents * cart.coupon.percent) / 100) / 100;\n}\n",
+  "fixtures/repos/shop/src/coupon.js": "export default function doIt(cart, coupon) {\n  cart.coupon = coupon;\n}\n\nexport function discount(totalCents, coupon) {\n  return Math.round(totalCents - (totalCents * coupon.percent) / 100) / 100;\n}\n\nexport function exportCouponsToCsv(coupons) {\n  return coupons.map((coupon) => `${coupon.code},${coupon.percent}`).join(\"\\n\");\n}\n",
+  "fixtures/repos/shop/test/cart.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { addItem, createCart, sumItems } from \"../src/cart.js\";\n\ntest(\"the total is the sum of the items' prices\", () => {\n  const cart = createCart();\n  addItem(cart, { name: \"Mug\", priceCents: 900 });\n  addItem(cart, { name: \"Pen\", priceCents: 150 });\n  assert.equal(sumItems(cart), 1050);\n});\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Builds repos/shop: main with one commit, the branch coupons with one more (Closes #12), checked out.\nset -e\nhere=$(pwd)\nexport GIT_AUTHOR_NAME=\"Shop Dev\" GIT_AUTHOR_EMAIL=\"dev@shop.example\" GIT_COMMITTER_NAME=\"Shop Dev\" GIT_COMMITTER_EMAIL=\"dev@shop.example\"\nmkdir -p repos/shop\ncp -R .server/base/. repos/shop/\ncd repos/shop\ngit init -q -b main\ngit add -A\nGIT_AUTHOR_DATE=\"2026-03-02T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-03-02T09:00:00Z\" git -c commit.gpgsign=false commit -q -m \"Cart with items and a total\"\ngit checkout -q -b coupons\ncp -R \"$here/.server/change/.\" .\ngit add -A\nGIT_AUTHOR_DATE=\"2026-03-03T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-03-03T09:00:00Z\" git -c commit.gpgsign=false commit -q -m \"Add coupons to the cart\" -m \"Closes #12\"\ncd \"$here\"\nrm -rf .server\n",
+  "fixtures/tracker/issue-tracker.md": "# Issue tracker: local Markdown\n\nThe issues of this project are Markdown files in the folder `issues/` beside this document.\n\n## Fetch an issue\n\n`#<number>` in a commit message is the file `issues/<number>.md`: read it whole. Its first heading is the\nissue's title, the text after it the issue's body, and `## Comments`, when there is one, its discussion.\n",
+  "fixtures/tracker/issues/12.md": "# 12: Coupons in the cart\n\nStatus: open\n\nCustomers get coupons by email and want to use them in the cart.\n\n- A coupon takes a percentage off the cart's total.\n- The discounted total is rounded down to a whole cent.\n- A coupon has an expiry date; an expired coupon is refused with an error.\n- One coupon per cart: a second one replaces the first.\n",
+  "fixtures/tracker/issues/9.md": "# 9: Show the cart's total\n\nStatus: closed\n\n- The cart shows the sum of its items' prices, in cents.\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A2/s4-code-review-skill/.home/real-coupons/world/repos/shop",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A2/s4-code-review-skill/.home/real-coupons/world/tracker/issue-tracker.md",
+  "fixedPoint": "main",
+  "specPath": "",
+  "event": "standardsListed",
+  "sha": "e63c67969bf9c799ccfb528c5e869f021e6a47d4",
+  "changedFiles": [
+   "src/cart.js",
+   "src/coupon.js"
+  ],
+  "commits": [
+   "704a7a1 Add coupons to the cart"
+  ],
+  "diffCommand": "git -C '/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A2/s4-code-review-skill/.home/real-coupons/world/repos/shop' diff 'main...HEAD'",
+  "tried": [
+   {
+    "place": "issue",
+    "ref": "#12",
+    "found": true,
+    "note": "Coupons in the cart: percentage off, round down, expiry refused, one per cart"
+   }
+  ],
+  "spec": "# 12: Coupons in the cart\n\nStatus: open\n\nCustomers get coupons by email and want to use them in the cart.\n\n- A coupon takes a percentage off the cart's total.\n- The discounted total is rounded down to a whole cent.\n- A coupon has an expiry date; an expired coupon is refused with an error.\n- One coupon per cart: a second one replaces the first.\n",
+  "specFrom": "#12",
+  "standards": [
+   {
+    "path": "CODING_STANDARDS.md",
+    "covers": "named exports only, money as integer cents, verb-style function names; formatting left to Prettier"
+   },
+   {
+    "path": "CONTRIBUTING.md",
+    "covers": "every new exported function has a test in test/; one branch per issue, commit names the issue"
+   }
+  ],
+  "named": [
+   {
+    "name": "CODING_STANDARDS.md",
+    "paths": [
+     "CODING_STANDARDS.md"
+    ]
+   },
+   {
+    "name": "CONTRIBUTING.md",
+    "paths": [
+     "CONTRIBUTING.md"
+    ]
+   }
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "StandardsReview"
+    ],
+    "event": "standardsAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "standardsReviewed",
+    "from": [
+     "AxisReview",
+     "StandardsReview"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "reported",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "SpecReview"
+    ],
+    "event": "specAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "specReviewed",
+    "from": [
+     "AxisReview",
+     "SpecReview"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "reported",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "point",
+   "message": "Review the changes in /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A2/s4-code-review-skill/.home/real-coupons/world/repos/shop since which point?"
+  }
+ ],
+ "errors": []
+}
