@@ -9,4 +9,5 @@ Write the library's report, then export it. Read `source.md`, `rough.json`, `que
    - `## Ambiguities`: each question with the answer used, and each assumption a part recorded (notes, residue).
    - `## Departures`: the residue, or none.
    - `## Sequence`: `out/logs/sequence.md` as it is.
-3. Export: `mkdir -p "<target>" && cp -r out/. "<target>/" && mkdir -p "<target>/logs/f1" && cp rough.json questions.json proposals.json revision.json "<target>/logs/f1/" 2>/dev/null; true`. Return `exportedTo`: the target.
+3. Check the mapping with code: `bash "<checkScript>" --mapping out > out/logs/mapping.txt`; fix `MAPPING.md` for each line it prints (every event of each state named in its row, `failed` and `checkFailed` under Goals where they end the run) and run it again until it prints `MAPPING.md: ok`. Quote a "not generated" line as the generator's report, not as a fact you checked.
+4. Export: `mkdir -p "<target>" && cp -r out/. "<target>/" && mkdir -p "<target>/logs/f1" && cp rough.json questions.json proposals.json revision.json "<target>/logs/f1/" 2>/dev/null; true`. Return `exportedTo`: the target.

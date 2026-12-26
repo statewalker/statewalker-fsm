@@ -108,6 +108,10 @@ export async function Merge(ctx: Ctx) {
     restarts.push(...list(f.restarts));
   }
   const merged = mergeLibrary(asPlan(rough), fragments);
+  // The parts' hand cases (cases.json, keyed by leaf) for the rules no generated case makes hold.
+  const cases: Record<string, any> = {};
+  for (const f of Object.values(fragments)) Object.assign(cases, parse(f.files["cases.json"]) ?? {});
+  if (Object.keys(cases).length) merged.files["out/processes/cases.json"] = pretty(cases);
   const name = String(rough.process ?? "Process");
   const rootPath = `out/processes/${name}/process.fsm.json`;
   const root = parse(merged.files[rootPath]);
@@ -128,13 +132,15 @@ export async function Merge(ctx: Ctx) {
 export async function Verify(ctx: Ctx) {
   const v = ctx.variables;
   const summary = (await ctx.files.read("out/logs/check/summary.txt")) ?? "";
-  const { errors, advisories } = staticFindings(summary);
+  const { errors, gaps, advisories } = staticFindings(summary);
   const parts = [...new Set(Object.values((v.stateToPart ?? {}) as Record<string, string>).map(String))];
   const rounds = Number(v.verifyRounds ?? 0);
-  v.advisories = [...new Set([...list(v.advisories), ...advisories])];
-  if (errors.length && rounds < 2 && parts.length) {
-    const by = faultsByPhase(errors, v.stateToPart ?? {}, parts);
-    v.faultReasons = Object.fromEntries(Object.entries(by).map(([id, ps]) => [id, `The merged library's static check found (fix the states these lines name, as the source says): ${ps.slice(0, 8).join("; ")}`]));
+  v.advisories = [...new Set([...list(v.advisories), ...advisories, ...(rounds >= 1 ? gaps : [])])];
+  // Ends the path generator could not reach go back once: the part can make its data generable.
+  const faults = [...errors, ...(rounds === 0 ? gaps : [])];
+  if (faults.length && rounds < 2 && parts.length) {
+    const by = faultsByPhase(faults, v.stateToPart ?? {}, parts);
+    v.faultReasons = Object.fromEntries(Object.entries(by).map(([id, ps]) => [id, `The merged library's final check found (fix the states these lines name, as the source says; for "not generated end" lines, make the route generable: a parameter's default or examples, a has() guard in a set, cases.json for a rule reading several inputs): ${ps.slice(0, 8).join("; ")}`]));
     v.verifyRounds = rounds + 1;
     v.verdict = "fault";
   } else {

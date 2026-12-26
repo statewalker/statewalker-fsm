@@ -1,0 +1,1133 @@
+{
+  "key": "ToTickets",
+  "description": "Turn the source material into tickets the user approves, and publish them to the configured tracker.",
+  "outcome": "When the user approved the breakdown, every approved ticket is published once, blockers first, as a local file or a tracker issue naming its blockers; otherwise no ticket is published.",
+  "roles": [
+    "user",
+    "agent"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "conversation",
+        "description": "The plan, spec or discussion already in the conversation; may be absent."
+      },
+      {
+        "name": "reference",
+        "description": "The spec path, issue number or issue URL the user passed; may be absent."
+      },
+      {
+        "name": "tracker",
+        "description": "The configured issue tracker; absent when the setup has not been run."
+      },
+      {
+        "name": "triageLabels",
+        "description": "The configured triage labels; absent when the setup has not been run."
+      },
+      {
+        "name": "codebase",
+        "description": "The path of the project's codebase."
+      },
+      {
+        "name": "localTicketsRoot",
+        "description": "The folder local tickets are written under."
+      },
+      {
+        "name": "readyLabel",
+        "description": "The triage label or status each published ticket gets."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "ReadSetup"
+    ],
+    [
+      "ReadSetup",
+      "setupRead",
+      "CheckSetup"
+    ],
+    [
+      "CheckSetup",
+      "missing",
+      "TellSetup"
+    ],
+    [
+      "CheckSetup",
+      "configured",
+      "Gather"
+    ],
+    [
+      "TellSetup",
+      "setupMissing",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "Explore"
+    ],
+    [
+      "Gather",
+      "unreadable",
+      "AskSource"
+    ],
+    [
+      "Gather",
+      "revise",
+      "Gather"
+    ],
+    [
+      "Gather",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "failed",
+      ""
+    ],
+    [
+      "AskSource",
+      "provided",
+      "Gather"
+    ],
+    [
+      "AskSource",
+      "cancelled",
+      ""
+    ],
+    [
+      "Explore",
+      "explored",
+      "Draft"
+    ],
+    [
+      "Explore",
+      "revise",
+      "Explore"
+    ],
+    [
+      "Explore",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Explore",
+      "failed",
+      ""
+    ],
+    [
+      "Draft",
+      "drafted",
+      "Quiz"
+    ],
+    [
+      "Draft",
+      "revise",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Draft",
+      "failed",
+      ""
+    ],
+    [
+      "Quiz",
+      "approved",
+      "ChooseTracker"
+    ],
+    [
+      "Quiz",
+      "changesRequested",
+      "Draft"
+    ],
+    [
+      "Quiz",
+      "cancelled",
+      ""
+    ],
+    [
+      "ChooseTracker",
+      "localFiles",
+      "WriteFiles"
+    ],
+    [
+      "ChooseTracker",
+      "issueTracker",
+      "PublishIssue"
+    ],
+    [
+      "WriteFiles",
+      "published",
+      ""
+    ],
+    [
+      "WriteFiles",
+      "revise",
+      "WriteFiles"
+    ],
+    [
+      "WriteFiles",
+      "checkFailed",
+      ""
+    ],
+    [
+      "WriteFiles",
+      "failed",
+      ""
+    ],
+    [
+      "PublishIssue",
+      "issuePublished",
+      "PublishIssue"
+    ],
+    [
+      "PublishIssue",
+      "published",
+      ""
+    ],
+    [
+      "PublishIssue",
+      "revise",
+      "PublishIssue"
+    ],
+    [
+      "PublishIssue",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PublishIssue",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "ReadSetup",
+      "description": "Read from the setup the tracker's kind and the number of triage labels.",
+      "outcome": "trackerKind and labelCount hold what the setup provided, empty and zero when it provided nothing.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tracker",
+            "description": "The configured issue tracker."
+          },
+          {
+            "name": "triageLabels",
+            "description": "The configured triage labels."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "trackerKind",
+            "description": "The configured tracker's kind; empty when no tracker was provided.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "labelCount",
+            "description": "The number of configured triage labels.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "setupRead",
+          "description": "The decision read what the setup provided.",
+          "when": "true",
+          "set": {
+            "trackerKind": "has(params.tracker) && has(params.tracker.kind) ? trim(params.tracker.kind) : \"\"",
+            "labelCount": "has(params.triageLabels) ? size(params.triageLabels) : 0"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CheckSetup",
+      "description": "Check that the issue tracker and the triage label vocabulary were provided.",
+      "outcome": "The setup is known to be configured or missing.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "trackerKind",
+            "description": "The configured tracker's kind; empty when none."
+          },
+          {
+            "name": "labelCount",
+            "description": "The number of configured triage labels."
+          },
+          {
+            "name": "reference",
+            "description": "The reference the user passed."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "workingReference",
+            "description": "The reference to fetch; empty when there is none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "pasted",
+            "description": "Source content the user pasted instead of a reference; empty when there is none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "feedback",
+            "description": "What the user asked to change in the breakdown; empty before the first quiz.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "configured",
+          "description": "The tracker and the triage labels were provided.",
+          "when": "vars.trackerKind != \"\" && vars.labelCount > 0",
+          "set": {
+            "workingReference": "has(params.reference) ? trim(params.reference) : \"\"",
+            "pasted": "\"\"",
+            "feedback": "\"\""
+          }
+        },
+        {
+          "event": "missing",
+          "description": "The decision found the setup incomplete.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "TellSetup",
+      "description": "Tell the user to run /setup-matt-pocock-skills.",
+      "outcome": "The user was told to run /setup-matt-pocock-skills and no ticket was published.",
+      "asks": {
+        "notice": {
+          "kind": "questions",
+          "message": "The issue tracker or the triage label vocabulary was not provided, so no tickets can be published. Run /setup-matt-pocock-skills, then run this again.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "understood": {
+                "type": "boolean",
+                "title": "Understood"
+              }
+            }
+          },
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "setupMissing",
+          "description": "The user closed the notice about the missing setup.",
+          "when": "forms.notice.status in [\"answered\", \"declined\", \"expired\"]"
+        }
+      ]
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the source material from the conversation and from the passed reference, with its full body and comments.",
+      "outcome": "source-context.md holds the source material, or the reference is reported as unreadable.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "conversation",
+            "description": "The plan, spec or discussion already in the conversation."
+          },
+          {
+            "name": "workingReference",
+            "description": "The reference to fetch; empty when there is none."
+          },
+          {
+            "name": "pasted",
+            "description": "Source content the user pasted."
+          },
+          {
+            "name": "tracker",
+            "description": "The tracker, with the doc on how to read issues."
+          }
+        ]
+      },
+      "agent": {
+        "tier": "normal",
+        "effort": "low",
+        "tools": [
+          "read_data",
+          "Read",
+          "Glob",
+          "Grep",
+          "Write",
+          "Bash",
+          "WebFetch"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source-context.md",
+            "description": "The source material, under a heading ## Source, with a heading ## Comments when a reference was fetched.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "gathered or unreadable.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sourceIssue",
+            "description": "The existing tracker issue the source came from; empty when it did not come from an issue.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "problem",
+            "description": "What could not be read, and why.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "gathered",
+          "description": "The agent wrote the source material in full.",
+          "when": "outputs.event == \"gathered\" && has(outputs.sourceIssue) && hasHeading(files[\"source-context.md\"], \"Source\") && (vars.workingReference == \"\" || hasHeading(files[\"source-context.md\"], \"Comments\"))",
+          "message": "source-context.md needs a heading ## Source and, when a reference was fetched, a heading ## Comments; return sourceIssue (empty when the source is not an existing issue). If the reference cannot be read, return event unreadable with the problem."
+        },
+        {
+          "event": "unreadable",
+          "description": "The agent reported that it has no readable source.",
+          "when": "outputs.event == \"unreadable\" && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "With event unreadable, say in problem what could not be read and why."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AskSource",
+      "description": "Tell the user the source cannot be read and ask for a working reference or the pasted content.",
+      "outcome": "The user gave a working reference or content, or stopped.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "problem",
+            "description": "What could not be read, and why."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "workingReference",
+            "description": "The new reference; empty when content was pasted.",
+            "required": false
+          },
+          {
+            "name": "pasted",
+            "description": "The pasted content; empty when a reference was given.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "source": {
+          "kind": "questions",
+          "message": "The source could not be read: ${vars.problem}\n\nGive a working reference or paste the content. Decline to stop without publishing anything.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string",
+                "title": "Reference",
+                "description": "A spec path, an issue number or an issue URL."
+              },
+              "content": {
+                "type": "string",
+                "title": "Content",
+                "description": "The plan or spec itself, pasted."
+              }
+            }
+          },
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "provided",
+          "description": "The user gave a source.",
+          "when": "forms.source.status == \"answered\" && ((has(forms.source.value.reference) && trim(forms.source.value.reference) != \"\") || (has(forms.source.value.content) && trim(forms.source.value.content) != \"\"))",
+          "message": "Give a working reference or paste the content, or decline to stop.",
+          "set": {
+            "workingReference": "has(forms.source.value.reference) ? trim(forms.source.value.reference) : \"\"",
+            "pasted": "has(forms.source.value.content) ? forms.source.value.content : \"\""
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The user declined to give a source.",
+          "when": "forms.source.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Explore",
+      "description": "Explore the codebase, unless already explored, for its current state, domain glossary, ADRs and prefactoring opportunities.",
+      "outcome": "exploration.md records the current code, the glossary terms, the relevant ADRs and the prefactoring opportunities.",
+      "inputs": {
+        "files": [
+          {
+            "path": "source-context.md",
+            "description": "The source material."
+          }
+        ],
+        "variables": [
+          {
+            "name": "codebase",
+            "description": "The path of the project's codebase."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Glob",
+          "Grep",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "exploration.md",
+            "description": "What the exploration found, under headings ## Current state, ## Glossary, ## ADRs and ## Prefactoring."
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "explored.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "explored",
+          "description": "The agent recorded what the codebase holds for this work.",
+          "when": "outputs.event == \"explored\" && hasHeading(files[\"exploration.md\"], \"Current state\") && hasHeading(files[\"exploration.md\"], \"Glossary\") && hasHeading(files[\"exploration.md\"], \"ADRs\") && hasHeading(files[\"exploration.md\"], \"Prefactoring\")",
+          "message": "exploration.md needs the headings ## Current state, ## Glossary, ## ADRs and ## Prefactoring (write None under one that has nothing), and event explored."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Draft",
+      "description": "Draft the breakdown into tracer-bullet vertical slices with their blocking edges, or redraft it as the user asked.",
+      "outcome": "breakdown.md and tickets hold the same numbered breakdown, blockers numbered before the tickets they block.",
+      "inputs": {
+        "files": [
+          {
+            "path": "source-context.md",
+            "description": "The source material."
+          },
+          {
+            "path": "exploration.md",
+            "description": "What the exploration found."
+          }
+        ],
+        "variables": [
+          {
+            "name": "feedback",
+            "description": "What the user asked to change; empty on the first draft."
+          }
+        ]
+      },
+      "agent": {
+        "tier": "big",
+        "effort": "high",
+        "tools": [
+          "read_data",
+          "Read",
+          "Glob",
+          "Grep",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "breakdown.md",
+            "description": "The breakdown as a numbered list: each ticket's title, blockers and what it delivers."
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "drafted.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tickets",
+            "description": "The drafted tickets, numbered from 1 in dependency order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "slug": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "build": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "n",
+                  "title",
+                  "slug",
+                  "blockedBy",
+                  "build",
+                  "criteria"
+                ]
+              }
+            }
+          },
+          {
+            "name": "featureSlug",
+            "description": "The feature's slug, naming its local tickets folder.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The agent drafted a breakdown whose numbering follows its blocking edges.",
+          "when": "outputs.event == \"drafted\" && size(outputs.tickets) > 0 && outputs.featureSlug.matches(\"^[a-z0-9]+(-[a-z0-9]+)*$\") && outputs.tickets.all(t, t.n >= 1 && t.n <= size(outputs.tickets) && size(outputs.tickets.filter(u, u.n == t.n)) == 1 && t.blockedBy.all(b, b >= 1 && b < t.n) && t.slug.matches(\"^[a-z0-9]+(-[a-z0-9]+)*$\") && containsLoose(files[\"breakdown.md\"], t.title))",
+          "message": "Number the tickets 1 to N without gaps or repeats, so that every blocker has a smaller number than the ticket it blocks; make each slug and featureSlug lower-case words joined by hyphens; name every ticket by its title in breakdown.md; return event drafted."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Quiz",
+      "description": "Quiz the user on the proposed breakdown until they approve it, ask for changes or stop.",
+      "outcome": "The user approved the breakdown, gave feedback on it, or stopped.",
+      "inputs": {
+        "files": [
+          {
+            "path": "breakdown.md",
+            "description": "The proposed breakdown."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "feedback",
+            "description": "What the user asked to change.",
+            "required": false
+          },
+          {
+            "name": "issues",
+            "description": "The issues published so far, each with its ticket number and tracker reference.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer"
+                  },
+                  "ref": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "breakdown": {
+          "kind": "questions",
+          "message": "Proposed breakdown:\n\n${files[\"breakdown.md\"]}\n\nDoes the granularity feel right (too coarse or too fine)? Are the blocking edges correct: does each ticket depend only on tickets that really gate it? Should any tickets be merged or split further?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "title": "Decision",
+                "enum": [
+                  "approve",
+                  "revise",
+                  "stop"
+                ]
+              },
+              "feedback": {
+                "type": "string",
+                "title": "What to change",
+                "description": "With revise: what to change, or why the breakdown is rejected."
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          },
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The user approved the breakdown.",
+          "when": "forms.breakdown.status == \"answered\" && forms.breakdown.value.decision == \"approve\" && (!has(forms.breakdown.value.feedback) || trim(forms.breakdown.value.feedback) == \"\")",
+          "message": "To change anything, choose revise; to approve the breakdown as it is, leave the feedback empty.",
+          "set": {
+            "issues": "[]"
+          }
+        },
+        {
+          "event": "changesRequested",
+          "description": "The user did not accept the breakdown.",
+          "when": "forms.breakdown.status == \"answered\" && forms.breakdown.value.decision == \"revise\"",
+          "set": {
+            "feedback": "has(forms.breakdown.value.feedback) && trim(forms.breakdown.value.feedback) != \"\" ? forms.breakdown.value.feedback : \"The user rejected the breakdown without saying why: draft a different one.\""
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The user stopped before approving a breakdown.",
+          "when": "forms.breakdown.status == \"declined\" || (forms.breakdown.status == \"answered\" && forms.breakdown.value.decision == \"stop\")"
+        }
+      ]
+    },
+    {
+      "key": "ChooseTracker",
+      "description": "Choose how to publish by the configured tracker's kind.",
+      "outcome": "Publishing goes to local files or to the issue tracker.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "trackerKind",
+            "description": "The configured tracker's kind."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "localFiles",
+          "description": "The tracker is local files.",
+          "when": "vars.trackerKind == \"local\""
+        },
+        {
+          "event": "issueTracker",
+          "description": "The tracker is a real issue tracker.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "WriteFiles",
+      "description": "Write one file per approved ticket under the feature's local issues folder, blockers first.",
+      "outcome": "Every approved ticket has its own file, <root>/<feature-slug>/issues/<NN>-<slug>.md.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The approved tickets."
+          },
+          {
+            "name": "featureSlug",
+            "description": "The feature's slug."
+          },
+          {
+            "name": "codebase",
+            "description": "The path of the project's codebase."
+          },
+          {
+            "name": "localTicketsRoot",
+            "description": "The folder local tickets are written under."
+          },
+          {
+            "name": "readyLabel",
+            "description": "The status each local ticket gets."
+          }
+        ]
+      },
+      "agent": {
+        "tier": "small",
+        "effort": "low",
+        "tools": [
+          "read_data",
+          "Read",
+          "Glob",
+          "Write"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "published.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "localFiles",
+            "description": "The file written for each ticket.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "n",
+                  "path"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The agent wrote one file for every approved ticket.",
+          "when": "outputs.event == \"published\" && size(outputs.localFiles) == size(vars.tickets) && vars.tickets.all(t, outputs.localFiles.exists(f, f.n == t.n && f.path == params.localTicketsRoot + \"/\" + vars.featureSlug + \"/issues/\" + (t.n < 10 ? \"0\" : \"\") + string(t.n) + \"-\" + t.slug + \".md\"))",
+          "message": "Return event published and, in localFiles, one entry per ticket with path <localTicketsRoot>/<featureSlug>/issues/<NN>-<slug>.md, NN being the ticket number on two digits."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PublishIssue",
+      "description": "Publish the next approved ticket as one tracker issue naming its blockers, never closing or modifying a parent issue.",
+      "outcome": "The next ticket in dependency order has one issue, recorded in issues.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The approved tickets."
+          },
+          {
+            "name": "issues",
+            "description": "The issues published so far."
+          },
+          {
+            "name": "sourceIssue",
+            "description": "The existing issue the source came from; may be empty."
+          },
+          {
+            "name": "tracker",
+            "description": "The tracker, with the doc on how to create and link issues."
+          },
+          {
+            "name": "triageLabels",
+            "description": "The tracker's triage labels."
+          },
+          {
+            "name": "readyLabel",
+            "description": "The triage label each published issue gets."
+          }
+        ]
+      },
+      "agent": {
+        "tier": "normal",
+        "effort": "low",
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash",
+          "WebFetch"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "issuePublished while tickets remain after this one, published for the last one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issue",
+            "description": "The issue of the ticket just published.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "n",
+                "ref"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "issuePublished",
+          "description": "The agent published the next ticket and more remain.",
+          "when": "outputs.event in [\"issuePublished\", \"published\"] && outputs.issue.n == size(vars.issues) + 1 && trim(outputs.issue.ref) != \"\" && size(vars.issues) + 1 < size(vars.tickets)",
+          "message": "Publish only the ticket whose number is one more than the count of issues, and return issue { n, ref } with event issuePublished while tickets remain, published for the last one.",
+          "set": {
+            "issues": "vars.issues + [outputs.issue]"
+          }
+        },
+        {
+          "event": "published",
+          "description": "The agent published the last remaining ticket.",
+          "when": "outputs.event in [\"issuePublished\", \"published\"] && outputs.issue.n == size(vars.issues) + 1 && trim(outputs.issue.ref) != \"\" && size(vars.issues) + 1 == size(vars.tickets)",
+          "set": {
+            "issues": "vars.issues + [outputs.issue]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    }
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "featureSlug",
+        "description": "The feature's slug, naming its local tickets folder.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "feedback",
+        "description": "What the user asked to change in the breakdown; empty before the first quiz.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "issues",
+        "description": "The issues published so far, each with its ticket number and tracker reference.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "n": {
+                "type": "integer"
+              },
+              "ref": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "labelCount",
+        "description": "The number of configured triage labels.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      {
+        "name": "pasted",
+        "description": "Source content the user pasted instead of a reference; empty when there is none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "problem",
+        "description": "What could not be read, and why.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "sourceIssue",
+        "description": "The existing tracker issue the source came from; empty when it did not come from an issue.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "tickets",
+        "description": "The drafted tickets, numbered from 1 in dependency order.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "n": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "slug": {
+                "type": "string",
+                "minLength": 1
+              },
+              "blockedBy": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "build": {
+                "type": "string",
+                "minLength": 1
+              },
+              "criteria": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "n",
+              "title",
+              "slug",
+              "blockedBy",
+              "build",
+              "criteria"
+            ]
+          }
+        }
+      },
+      {
+        "name": "trackerKind",
+        "description": "The configured tracker's kind; empty when no tracker was provided.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "workingReference",
+        "description": "The reference to fetch; empty when there is none.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  }
+}

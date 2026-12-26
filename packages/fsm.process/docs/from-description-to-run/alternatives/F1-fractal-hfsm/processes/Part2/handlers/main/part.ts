@@ -91,6 +91,7 @@ export async function Assemble(ctx: Ctx) {
   const restarts = [...list(v.restarts)];
   const residue: any[] = list(parse(files["residue.json"])?.states);
   const notes: string[] = files["notes.md"] ? [files["notes.md"]] : [];
+  const cases: Record<string, any> = { ...(parse(files["cases.json"]) ?? {}) };
   for (const h of placeholdersOf(frag.state)) {
     const f = parse((await ctx.shared.read(`parts/${h}.json`))?.content);
     const sf = f?.files ? parse(f.files["phase.json"]) : undefined;
@@ -101,6 +102,7 @@ export async function Assemble(ctx: Ctx) {
     if (placeholdersOf(sf.state).length) for (const [p, t] of Object.entries(stubPrompts(theirs))) files[p] ??= t;
     for (const [p, t] of Object.entries(f.files as Record<string, string>)) if (/^(prompts|children)\//.test(p)) files[p] ??= t;
     residue.push(...list(parse(f.files["residue.json"])?.states));
+    Object.assign(cases, parse(f.files["cases.json"]) ?? {});
     if (f.files["notes.md"]) notes.push(`${h}: ${f.files["notes.md"]}`);
     levels.push(...list(f.levels));
     restarts.push(...list(f.restarts));
@@ -116,6 +118,7 @@ export async function Assemble(ctx: Ctx) {
   } else delete files["subparts.json"];
   files["phase.json"] = pretty(frag);
   if (residue.length) files["residue.json"] = pretty({ states: residue });
+  if (Object.keys(cases).length) files["cases.json"] = pretty(cases);
   if (notes.length) files["notes.md"] = notes.join("\n");
   v.fragment = { round: v.round, depth: v.depth, files, levels, restarts, checkFailed: v.draftFailed === true };
 }

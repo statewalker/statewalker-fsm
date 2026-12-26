@@ -1,0 +1,41 @@
+{
+  "process": "Incident",
+  "description": "Handle an incident raised by a monitoring alert, from paging the on-call engineer to its resolution.",
+  "outcome": "The incident ended as resolved, false alarm or escalated.",
+  "roles": ["on-call engineer", "backup engineer", "engineering manager", "incident commander", "assistant"],
+  "parts": [
+    {
+      "id": "HandleIncident",
+      "purpose": "Page the on-call engineer, then the backup, and escalate to the engineering manager when neither acknowledges within 15 minutes of being paged; diagnose the alert; let the engineer who acknowledged choose mitigate, false alarm or rediagnose, with only mitigate and false alarm left once the rediagnoses are used up; record the mitigation and have the service confirmed back (by the incident commander for SEV1, by the engineer for SEV2 and SEV3), returning to the mitigation with the earlier notes kept, without a limit on rounds, while it is not confirmed; draft the postmortem for SEV1 and SEV2.",
+      "outcome": "The incident is resolved with the service confirmed back, the mitigation notes recorded and, for SEV1 and SEV2, postmortem.md written; or it is closed by the engineer as a false alarm; or it is escalated to the engineering manager because nobody acknowledged.",
+      "sourceLines": [[3, 11]],
+      "roles": ["on-call engineer", "backup engineer", "engineering manager", "incident commander", "assistant"],
+      "inputs": ["alert", "maxRediagnoses"],
+      "outputs": [],
+      "exits": [
+        { "event": "resolved", "meaning": "the incident was resolved", "to": "" },
+        { "event": "falseAlarm", "meaning": "the engineer closed the incident as a false alarm", "to": "" },
+        { "event": "escalated", "meaning": "the incident was escalated to the engineering manager", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      { "name": "alert", "schema": { "type": "object" }, "description": "The alert raised by monitoring, as monitoring sent it." },
+      { "name": "maxRediagnoses", "schema": { "type": "integer", "minimum": 0 }, "description": "How many times the assistant may diagnose again after the first diagnosis.", "default": 2 }
+    ],
+    "variables": []
+  },
+  "transitions": [
+    ["", "*", "HandleIncident"],
+    ["HandleIncident", "resolved", ""],
+    ["HandleIncident", "falseAlarm", ""],
+    ["HandleIncident", "escalated", ""]
+  ],
+  "ends": [
+    { "name": "resolved", "requires": "diagnosis.md and the mitigation notes exist, the service is confirmed back by the incident commander for SEV1 or by the engineer for SEV2 and SEV3, and postmortem.md exists for SEV1 and SEV2" },
+    { "name": "falseAlarm", "requires": "diagnosis.md exists and the engineer who acknowledged chose false alarm" },
+    { "name": "escalated", "requires": "neither the on-call engineer nor the backup engineer acknowledged in time and the engineering manager was notified" }
+  ],
+  "agent": { "tier": "normal", "effort": "medium" }
+}

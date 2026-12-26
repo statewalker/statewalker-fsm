@@ -1,0 +1,38 @@
+process Incident
+cell                     scope                  readers                                               writers
+file diagnosis.md        Incident               Decide,DecideFinal,Diagnose,Postmortem                Diagnose
+file escalation.md       local Escalate         -                                                     Escalate
+file postmortem.md       local Postmortem       Postmortem                                            Postmortem
+var alert                Incident (import)      Diagnose,Postmortem                                   -
+var confirmationComment  Incident › Mitigation  Mitigate                                              CommanderConfirm,EngineerConfirm
+var diagnosisFeedback    Incident › Diagnosis   Diagnose                                              Decide
+var engineer             Incident               Decide,DecideFinal,EngineerConfirm,Mitigate           PageBackup,PageOnCall
+var mitigationNotes      Incident               CommanderConfirm,EngineerConfirm,Mitigate,Postmortem  Mitigate
+var rediagnoses          Incident › Diagnosis   CountRediagnoses,Decide                               Decide
+var severity             Incident               EngineerConfirm,Mitigate,Postmortem                   Diagnose
+imports: parameters alert, maxRediagnoses
+exports: ends escalated, falseAlarm, failed, checkFailed, resolved
+Incident: shares diagnosis.md, alert, engineer, mitigationNotes, severity; reads from outside -; writes up -
+Incident › Diagnosis: shares diagnosisFeedback, rediagnoses; reads from outside diagnosis.md, alert, engineer; writes up diagnosis.md, severity
+Incident › Mitigation: shares confirmationComment; reads from outside engineer, mitigationNotes, severity; writes up mitigationNotes
+flow Diagnose -> Decide: file diagnosis.md
+flow Diagnose -> DecideFinal: file diagnosis.md
+flow Diagnose -> Postmortem: file diagnosis.md
+flow CommanderConfirm -> Mitigate: variable confirmationComment
+flow EngineerConfirm -> Mitigate: variable confirmationComment
+flow Decide -> Diagnose: variable diagnosisFeedback
+flow PageBackup -> Decide: variable engineer
+flow PageBackup -> DecideFinal: variable engineer
+flow PageBackup -> EngineerConfirm: variable engineer
+flow PageBackup -> Mitigate: variable engineer
+flow PageOnCall -> Decide: variable engineer
+flow PageOnCall -> DecideFinal: variable engineer
+flow PageOnCall -> EngineerConfirm: variable engineer
+flow PageOnCall -> Mitigate: variable engineer
+flow Mitigate -> CommanderConfirm: variable mitigationNotes
+flow Mitigate -> EngineerConfirm: variable mitigationNotes
+flow Mitigate -> Postmortem: variable mitigationNotes
+flow Decide -> CountRediagnoses: variable rediagnoses
+flow Diagnose -> EngineerConfirm: variable severity
+flow Diagnose -> Mitigate: variable severity
+flow Diagnose -> Postmortem: variable severity

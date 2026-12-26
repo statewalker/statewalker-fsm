@@ -52,7 +52,7 @@ export const Check = observe({ watch: ["file:/out/logs/check/summary.txt", "var:
   bounded(/^static: /m.test(text(d.get("file:/out/logs/check/summary.txt"))) ? [] : ["out/logs/check/summary.txt holds no static: line: run bash tools/final-check.sh <fsmCli> <checkScript>"], d.get("var:triesCheck"), "triesCheck", "checked"),
 );
 export const Verify = observe({ watch: ["var:verdict"] }, (d) => (d.get("var:verdict") === "fault" ? "fault" : d.get("var:verdict") ? "verified" : undefined));
-export const Report = observe({ watch: ["file:/out/RESULT.md", "file:/out/MAPPING.md", "file:/out/logs/check/summary.txt", "var:exportedTo", "var:triesReport"] }, (d) => {
+export const Report = observe({ watch: ["file:/out/RESULT.md", "file:/out/MAPPING.md", "file:/out/logs/mapping.txt", "file:/out/logs/check/summary.txt", "var:exportedTo", "var:triesReport"] }, (d) => {
   const result = text(d.get("file:/out/RESULT.md"));
   const st = /^static: .*$/m.exec(text(d.get("file:/out/logs/check/summary.txt")))?.[0];
   const problems = [
@@ -60,6 +60,7 @@ export const Report = observe({ watch: ["file:/out/RESULT.md", "file:/out/MAPPIN
     ...(result.trim() ? [] : ["out/RESULT.md is missing"]),
     ...(st && result.trim() && !result.includes(st.slice(0, 40)) ? [`RESULT.md does not quote the final check's line "${st.slice(0, 80)}"`] : []),
     ...(["## Restarts", "## Hierarchy", "## Verification"].filter((h) => result.trim() && !result.includes(h)).map((h) => `RESULT.md has no section ${h}`)),
+    ...(/MAPPING\.md: ok/.test(text(d.get("file:/out/logs/mapping.txt"))) ? [] : ["advisory: out/logs/mapping.txt does not say MAPPING.md: ok: run the mapping check and fix MAPPING.md"]),
     ...(d.get("var:exportedTo") ? [] : ["exportedTo is not set: copy out/ to the target and return its path"]),
   ];
   return bounded(problems, d.get("var:triesReport"), "triesReport", "reported");

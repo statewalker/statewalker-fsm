@@ -259,14 +259,68 @@ export function flattenD5(root: any, params: Set<string>): string[] {
   visit(root);
   // Cells declared at a lifted composite are gone with it: declare again where the users now meet.
   declareSharedCells(root, params);
+  declareSharedFiles(root);
   return lifted;
 }
 
-/** The static check's findings, by kind: errors (validate, reach, rule, data, failing generated paths) and the rest. */
-export function staticFindings(summary: string): { errors: string[]; advisories: string[] } {
-  const lines = String(summary ?? "").split("\n");
-  const errors = lines.filter((l) => /^\s*ERROR\s/.test(l) && !/\bD\d\b|\bX\d\b|\(strict\)/.test(l)).map((l) => l.trim());
+/** The files one leaf uses: declared inputs and outputs, a write's path, and every files["p"] / "p" in files it names. */
+function leafFiles(s: any): Set<string> {
+  const out = new Set<string>();
+  for (const side of ["inputs", "outputs"]) for (const f of list(s?.[side]?.files)) if (f?.path) out.add(String(f.path));
+  for (const w of list(s?.write)) if (w?.path && !w?.shared) out.add(String(w.path));
+  const text = JSON.stringify(Object.fromEntries(Object.entries(s ?? {}).filter(([k]) => !["description", "outcome"].includes(k))));
+  for (const m of text.matchAll(/files\[\\"([^"\\]+)\\"\]/g)) out.add(m[1]);
+  return out;
+}
+/**
+ * Declares in a composite's cells every file two or more of its leaves use and nothing on the way up declares (D1 for
+ * files: merge.ts's declareSharedCells covers variables only). Changes `root` in place; returns what it declared.
+ */
+export function declareSharedFiles(root: any): string[] {
+  const users = new Map<string, string[][]>();
+  const walk = (s: any, path: string[]) => {
+    const here = [...path, String(s?.key)];
+    if (list(s?.states).length) for (const c of list(s.states)) walk(c, here);
+    else for (const f of leafFiles(s)) users.set(f, [...(users.get(f) ?? []), here]);
+  };
+  walk(root, []);
+  const added: string[] = [];
+  const byPath = (path: string[]) => {
+    let s = root;
+    for (const k of path.slice(1)) s = list(s?.states).find((x: any) => String(x?.key) === k);
+    return s;
+  };
+  const declares = (s: any, p: string) => ["cells", "inputs", "outputs"].some((side) => list(s?.[side]?.files).some((x: any) => String(x?.path) === p));
+  for (const [f, ps] of [...users].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (ps.length < 2) continue;
+    const parents = ps.map((p) => p.slice(0, -1));
+    const scope: string[] = [];
+    for (let i = 0; parents.every((p) => p[i] !== undefined && p[i] === parents[0][i]); i++) scope.push(parents[0][i]);
+    const chain = scope.map((_, i) => byPath(scope.slice(0, i + 1)));
+    const at = chain[chain.length - 1];
+    if (!at || !list(at.states).length || chain.some((s) => declares(s, f))) continue;
+    at.cells = { ...(at.cells ?? {}), files: [...list(at.cells?.files), { path: f, description: `Shared by ${[...new Set(ps.map((p) => p[p.length - 1]))].join(", ")}.` }] };
+    added.push(`${scope.join("/")}: ${f}`);
+  }
+  return added;
+}
+
+/**
+ * The final check's findings (out/logs/check/summary.txt: the static output, then "## default check"). errors: the
+ * static check's errors, failing generated paths, validator errors, and the strict data-scope errors when they stopped
+ * the paths; gaps: ends the generator could not reach (sent back once: the part can seed what the generator needs);
+ * advisories: warnings, the default check's failures and lint lines, other "not generated" lines.
+ */
+export function staticFindings(summary: string): { errors: string[]; gaps: string[]; advisories: string[] } {
+  const [stat, dflt = ""] = String(summary ?? "").split(/^## default check$/m);
+  const lines = stat.split("\n");
+  const blocked = /^paths: not generated \(validate --strict fails/m.test(stat);
+  const errors = lines.filter((l) => /^\s*ERROR\s/.test(l) && (blocked || !/\(strict\)/.test(l))).map((l) => l.trim());
   for (const l of lines) if (/^\s+FAIL\s+paths\//.test(l) || /^error\s/.test(l)) errors.push(l.trim());
-  const advisories = lines.filter((l) => (/^\s*(warn|WARN|ERROR)\b/.test(l) && !errors.includes(l.trim())) || /not generated|^warning\s/.test(l)).map((l) => l.trim());
-  return { errors: [...new Set(errors)], advisories: [...new Set(advisories)] };
+  const gaps = lines.filter((l) => /^\s+not generated end\s/.test(l)).map((l) => l.trim());
+  const advisories = [
+    ...lines.filter((l) => (/^\s*(warn|ERROR)\b/.test(l) || /not generated/.test(l)) && !errors.includes(l.trim()) && !gaps.includes(l.trim())).map((l) => l.trim()),
+    ...dflt.split("\n").filter((l) => /^(FAIL|NOT ENDED|REFUSED|AMBIGUOUS|LAYERS FAILED)\b|^\s*(ERROR|lint|NEEDED)\b|lacks:/.test(l)).map((l) => `default check: ${l.trim()}`),
+  ];
+  return { errors: [...new Set(errors)], gaps: [...new Set(gaps)], advisories: [...new Set(advisories)] };
 }
