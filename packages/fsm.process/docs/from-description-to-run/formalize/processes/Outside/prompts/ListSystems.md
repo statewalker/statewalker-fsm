@@ -33,8 +33,12 @@ Find everything **outside the run** that it reads or changes: a repository, a tr
       "fake": "a script standing in for the tracker's CLI, its state and log under a hidden folder"
     }
   ],
-  "questions": []
+  "questions": [
+    { "id": "outside:tracker-access", "about": "I7", "source": "the tracker", "question": "How does the run reach the tracker: its CLI or its web API?", "options": ["CLI", "web API"], "default": "CLI" }
+  ]
 }
 ```
+
+A question is exactly `{ "id", "about", "source", "question", "options", "default" }`: `about` is the id of the item, state, role or system it concerns (never `from` or `items`), `source` the source's words it is about, `options` the readings to choose from and `default` the one you recommend when nobody answers.
 
 Done when every `system` item of the inventory has an entry (by `from`), every writing action names its step item, and `questions` is present.

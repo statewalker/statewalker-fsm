@@ -25,14 +25,20 @@ function bounded(problems: string[], tries: unknown, ok: string) {
   return n >= 3 ? { event: CHECK_FAILED, facts: { reason } } : { event: REVISE, facts: { reason }, assign: { tries: n } };
 }
 
-// Questions every analysis may ask: { id, about, question, options? }, ids unique.
+// Questions every analysis may ask: { id, about, source?, question, options?, default? }, ids unique.
+// fz8 (small fixes): a refusal names each missing key, and a key written in about's place (fz4-fz7: from, items).
 function questionProblems(qs: unknown): string[] {
   if (qs === undefined) return ["questions is missing: give [] when nothing is open"];
   if (!Array.isArray(qs)) return ["questions is not a list"];
   const problems: string[] = [];
   const seen = new Set<string>();
   for (const q of qs) {
-    if (!norm(q?.id) || !norm(q?.question) || !norm(q?.about)) problems.push(`a question lacks id, about or question: ${JSON.stringify(q).slice(0, 80)}`);
+    const missing = ["id", "about", "question"].filter((k) => !norm(q?.[k]));
+    const instead = ["from", "items", "item", "refs", "ids"].filter((k) => q?.[k] !== undefined);
+    if (missing.length)
+      problems.push(
+        `question ${norm(q?.id) || JSON.stringify(q).slice(0, 60)} has no ${missing.join(", ")}${missing.includes("about") && instead.length ? ` (it gives ${instead.join(", ")}: the key is "about", the item, state, role or system id it concerns)` : ""}: each question is { "id", "about", "source", "question", "options", "default" }`,
+      );
     if (seen.has(String(q?.id))) problems.push(`question id ${q?.id} is used twice`);
     seen.add(String(q?.id));
     if (q?.options !== undefined && !Array.isArray(q.options)) problems.push(`question ${q?.id}'s options is not a list`);

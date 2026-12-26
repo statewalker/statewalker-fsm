@@ -69,8 +69,12 @@ A working step's `outcome` becomes the facts of the state it leads to. Two state
   "ends": [{ "name": "published", "from": ["I10"], "requires": "draft.md was accepted" }, { "name": "dropped", "from": ["I11"], "requires": "status names who declined" }],
   "loops": [{ "from": "Review", "back": "Draft", "bound": null, "item": "I5" }],
   "conflicts": [],
-  "questions": []
+  "questions": [
+    { "id": "states:bound:Draft", "about": "Draft", "source": "the author revises the draft", "question": "How many times may the draft's check send it back before the work ends?", "options": ["3", "5"], "default": "3" }
+  ]
 }
 ```
+
+A question is exactly `{ "id", "about", "source", "question", "options", "default" }`: `about` is the id of the item, state, role or system it concerns (never `from` or `items`), `source` the source's words it is about, `options` the readings to choose from and `default` the one you recommend when nobody answers.
 
 Done when every state has a `process` and `holds` with a label, no two states in sequence have the same `holds`, every `step`, `decision` and `wait` item has a state, every `end` item an end, every `loop` item a loop (with a whole-number bound unless a person can leave it or an answer says it has no limit), every non-code, non-decision state a role, and every `next.to` is a state or an end.

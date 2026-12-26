@@ -8,6 +8,7 @@ Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`
 
 ```
 validate: ok; build: ok
+PASS       ancestor-inputs (formalized)
 PASS       answer-proof (formalized)
 PASS       cast-bound (checkFailed)
 PASS       chart-fault (formalized)
@@ -19,6 +20,8 @@ PASS       computed-read (formalized)
 PASS       decline-after-approval (formalized)
 PASS       declines-generated (formalized)
 PASS       dedup-conflict (formalized)
+PASS       dedup-open (formalized)
+PASS       dedup-options (formalized)
 PASS       dedup (formalized)
 PASS       deep-grouping (formalized)
 PASS       detail-fails (childFailed)
@@ -37,6 +40,7 @@ PASS       missing-source (failed)
 PASS       one-phase (formalized)
 PASS       paths-bound (checkFailed)
 PASS       person-declines (formalized)
+PASS       person-events (formalized)
 PASS       person (formalized)
 PASS       plan-undriven (formalized)
 PASS       repeat-cover (formalized)
@@ -45,6 +49,7 @@ PASS       rerun-touched (formalized)
 PASS       residue (formalized)
 PASS       rounds-generated (formalized)
 PASS       seam-one-phase (formalized)
+PASS       sendback-visits (formalized)
 PASS       set-unread (formalized)
 PASS       stage-composite (formalized)
 PASS       standin-player (formalized)
@@ -58,7 +63,7 @@ PASS       unverified (unverified)
 PASS       verify-sendback (formalized)
 ```
 
-No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. After fz7's fixes from fz6 39 paths, 39 s (LOG.md, fz7 (fixes from fz6)); after fz7's tiers 35 paths, 40 s (LOG.md, fz7 (tiers)); after fz6's hierarchy change 34 paths (LOG.md, fz6 (hierarchy)); after the fz6 changes (33 paths): 31.8 s with `CHECK_JOBS` at its default (3 on this 4-CPU machine), 101.9 s with fz5's serial `check.sh`, the same lines; after fz5 28 paths; after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
+No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. After fz8's small fixes 53 paths (LOG.md, fz8 (small fixes)); after fz8 (top-down) 48 paths. After fz7's fixes from fz6 39 paths, 39 s (LOG.md, fz7 (fixes from fz6)); after fz7's tiers 35 paths, 40 s (LOG.md, fz7 (tiers)); after fz6's hierarchy change 34 paths (LOG.md, fz6 (hierarchy)); after the fz6 changes (33 paths): 31.8 s with `CHECK_JOBS` at its default (3 on this 4-CPU machine), 101.9 s with fz5's serial `check.sh`, the same lines; after fz5 28 paths; after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
 
 ## Paths
 
@@ -85,7 +90,7 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `inventory-bound` | `quoted.md` | `checkFailed` | Inventory's check fails three times (typographic quotes copied as straight ones) |
 | `cast-bound` | `anyone.md` | `checkFailed` | a child's bound: Cast keeps two starting roles; the join names it and its reason (`failures/cast.md`) |
 | `child-fails` | `unreadable.md` | `childFailed` | the States child's agent fails |
-| `dedup` | `dedup.md` | `formalized` | a question the Cast child and Gaps both ask is asked once and answered for both; Cast's round 1 has no `previous.json`, its round 2 one with its result and reason; the Paths child gets none |
+| `dedup` | `dedup.md` | `formalized` | a question the Cast child and Gaps both ask is asked once and answered for both; Cast's round 1 has no `previous.json`, its round 2 one with its result and reason; the Paths child gets none; fz8 (small fixes): RESULT.md lists them in one row (`cast:head-declines (also gap:no-decline:HeadApproval)`) |
 | `verify-sendback` | `sendback.md` | `formalized` | Verify sends back to Code once (`BuildCode` twice, Code twice, Paths once; the source has a residue line, so there is code to send back to) |
 | `unverified` | `offline.md` | `unverified` | Verify faults chart, paths, code; the rounds run out; Report still runs; fz4: no residue, so no Code child; a fixture only the first Paths round wrote is gone from `out/` |
 | `paths-bound` | `expires.md` | `checkFailed` | the Paths child's CheckPaths bound (the clock's end `expired` never gets a path) |
@@ -112,6 +117,11 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `code-style` | `sample.md`, `style: code` | `formalized` | fz6: the same run in code style: events as `{ name: fact }`, no `rounds` or `when`, every leaf in `residue.json` (kind `rule`), the Code child writes a trigger per leaf, `code-size.json` and `RESULT.md` say `code` (`formalized` says `tables`) |
 | `tier-lint` | `model.md` | `formalized` | fz7 (tiers): the first chart pins the agent states to `agent.model` with no tier or effort; `ChartTexts` `reword`, the second puts `normal`/`medium` on the root, inherited by both agent states (`code-size.json`: `byTier`, `byEffort`) |
 | `hierarchy-lint` | `hierarchy.md` | `formalized` | fz6 (hierarchy): the first chart groups the leaves in a composite `Handle` with no description or outcome, and its agent prompts read `teamSize`, which no state declares as an input; `ChartTexts` `reword`, the second chart gives `Handle` a description, an outcome, `teamSize` as an input and `items` as an output |
+| `dedup-options` | `dedup-options.md` | `formalized` | fz8 (small fixes, fz6/s3 finding 2): Cast and Data each ask two questions about the employee's item I1; one pair shares only the main actor (the starting role), the other also two words but other options: the four are asked apart (no `mergedWith`) |
+| `dedup-open` | `dedup-open.md` | `formalized` | fz8 (small fixes): Cast's and Data's questions on the head's refusal have the same options and are merged; the expert's answer names neither option, so `data:head-refusal` stays open and the second form asks it alone (`OwnerForm` twice, `Analyse` three times) |
+| `sendback-visits` | `seen.md` | `formalized` | fz8 (small fixes, fz6/s3 finding 1): the paths pin no visits, their traces say Draft ran twice; `sendback-draft` pins 3, and the source path and `draft-again` (same end, through Draft) get `"Draft": 2` |
+| `ancestor-inputs` | `ancestor.md` | `formalized` | fz8 (small fixes, fz6/s3 finding 5): the root declares `dates`, Draft does not; Draft's only stand-in row keys on `dates`, and the library's player (`ancestorInputs`) reads it from "Where this state sits" (the generated library is not run by the scripted Check: the player itself was tried by hand, LOG.md) |
+| `person-events` | `person-events.md` | `formalized` | fz8 (small fixes, fz7/s1 finding 4): the paths take neither `Review:done` nor `HeadApproval:done` and give no reason; `CheckPaths` `revise`, the second round writes `answer-review-done` and `answer-headapproval-done` |
 | `real-s1`, `real-s3` | the s1 and s3 `source.md` | `formalized` (expected) | for the real agent only; dry runs below |
 
 The sample source (`processes/Formalize/scripted/sources.json`, written to `$FIXTURES/sources/` by `fixtures/setup.sh`) is a leave request: the request's lifecycle (pending, signed by the lead, approved, booked; expired when nobody reviews it within two days) driven by a two-step approval workflow (lead, then head), with one agent step (a coverage note) and one send-back. Each variant adds one line that its stand-ins key on.

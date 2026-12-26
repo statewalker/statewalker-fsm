@@ -30,8 +30,20 @@ async function context(call: Call) {
   return { has: (line: string) => source.split("\n").includes(line), answered: (id: string) => answers.some((a) => a?.id === id) };
 }
 
+// fz8 (small fixes): questions Cast asks too. Under DATES both concern the employee (the main actor), one pair with no
+// options and one with other options: never merged. Under REFUSAL the same options as Cast's: merged, and left open
+// when the answer names neither option.
+const DATES = "The employee's dates are open to questions.";
+const REFUSAL = "The head's refusal is open to questions.";
 export async function ListData(call: Call) {
-  await context(call);
+  const { has, answered } = await context(call);
+  const questions: any[] = [];
+  if (has(DATES)) {
+    if (!answered("data:employee-reason")) questions.push({ id: "data:employee-reason", about: "I1", question: "Is the employee's reason free text?" });
+    if (!answered("data:dates-format")) questions.push({ id: "data:dates-format", about: "I1", question: "Does the employee give the dates as a range or as single days?", options: ["a range", "single days"] });
+  }
+  if (has(REFUSAL) && !answered("data:head-refusal"))
+    questions.push({ id: "data:head-refusal", about: "I15", question: "What happens to the request when the department head refuses it?", options: ["the request is closed", "it goes back to the lead"] });
   const data = {
     parameters: [
       { name: "dates", type: "string", from: "I2" },
@@ -46,7 +58,7 @@ export async function ListData(call: Call) {
       { path: "note.md", producedBy: ["I4"], usedBy: ["I9"], parts: ["a taker for each open task"] },
       { path: "calendar-entry.md", producedBy: ["I17"], usedBy: ["I18"], result: true },
     ],
-    questions: [],
+    questions,
   };
   await put(call, "/model/data.json", data);
   return { outputs: {}, summary: "Data listed." };

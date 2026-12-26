@@ -243,7 +243,13 @@ export async function Report(call: Call) {
     "",
     "| id | answer | kind | answered by |",
     "| --- | --- | --- | --- |",
-    ...answers.map((a) => `| ${a.id} | ${a.answer} | ${a.kind} | ${a.by === "expert" ? "expert" : "owner agent"} |`),
+    // a merged duplicate is listed once, in its kept question's row (Report.md)
+    ...answers
+      .filter((a) => !a.mergedWith)
+      .map((a) => {
+        const also = answers.filter((x) => x.mergedWith === a.id).map((x) => x.id);
+        return `| ${a.id}${also.length ? ` (also ${also.join(", ")})` : ""} | ${a.answer} | ${a.kind} | ${a.by === "expert" ? "expert" : "owner agent"} |`;
+      }),
     "",
     "## Code",
     "",

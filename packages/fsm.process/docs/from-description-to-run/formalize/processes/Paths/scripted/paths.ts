@@ -37,6 +37,12 @@ const FAULT = "The paths' stage finds the chart wrong once.";
 const INVENTED = "The lead re-edits the reason before sending it on.";
 const RESUBMIT = "The lead may resubmit the reason as it stands.";
 const PROOF = "The owner settles how the lead approves.";
+// fz8 (small fixes): the paths pin no visits; the check ran them, and their traces say how often Draft was entered.
+const SEEN = "The check counts the assistant's drafts.";
+// fz8 (small fixes): the root declares dates (Detail's stand-in); Draft's row is keyed on it, and every path gives it.
+const ANCESTOR = "The assistant drafts from the dates the request holds.";
+// fz8 (small fixes): every event a person can take needs a path or a reason; the stand-in gives neither at first.
+const PERSON_EVENTS = "Every answer of the lead and the head is taken by a path.";
 export async function WritePaths(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -58,13 +64,17 @@ export async function WritePaths(call: Call) {
     // With the rounds marker, the first end's path names the agent state it passes, so the stage writes its rounds paths.
     // fz6: its route names Draft only after a later state, its visits pinned at 2 (an implicit first visit).
     const route = source.includes(ROUNDS) && expect === ends[0] ? ["Review", "Draft:done"] : [];
-    if (route.length) extra = { visits: { Draft: 2 }, ...extra };
+    if (route.length && !source.includes(SEEN)) extra = { visits: { Draft: 2 }, ...extra };
+    if (route.length && source.includes(SEEN)) await put(call, `/out/logs/check/${name}.trace.json`, { end: expect, steps: [], visits: { Review: 1, Draft: 2 } });
     const answers = declines && expect === ends[0] ? [{ request: "review", answer: { reason: "Covered." } }] : undefined;
-    await put(call, `/${file}`, { process: "Leave", expect, route, ...(answers ? { answers } : {}), ...extra });
+    const params = source.includes(ANCESTOR) ? { params: { dates: "2027-01-04/2027-01-08" } } : {};
+    await put(call, `/${file}`, { process: "Leave", expect, ...params, route, ...(answers ? { answers } : {}), ...extra });
     index.push({ file, expect, covers });
     written.push(file);
   };
   for (const e of ends) await add(e, e, [e]);
+  // Under SEEN a second path through Draft to the same end, its route naming Draft once (its run enters it twice).
+  if (source.includes(ROUNDS) && source.includes(SEEN) && ends[0]) await add("draft-again", ends[0], []);
   // The stand-in's other blind spot, keyed by a line of the source: on its first visit the person loop's repeat
   // path is left out (the check sends it back, the reason naming the cover).
   const reason = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1] ?? "";
@@ -102,11 +112,13 @@ export async function WritePaths(call: Call) {
     const rows = Object.fromEntries(
       agents.map((s) => [
         s.id,
-        [
-          { when: { reason: { contains: "Name a taker" } }, outputs: { event: "done", items: ["Ana takes the release notes."] } },
-          { attempt: 1, outputs: { event: "done", items: [] } },
-          { outputs: { event: "done", items: ["Ana takes the release notes."] } },
-        ],
+        source.includes(ANCESTOR)
+          ? [{ when: { dates: "2027-01-04/2027-01-08" }, outputs: { event: "done", items: ["Ana takes the release notes."] } }]
+          : [
+              { when: { reason: { contains: "Name a taker" } }, outputs: { event: "done", items: ["Ana takes the release notes."] } },
+              { attempt: 1, outputs: { event: "done", items: [] } },
+              { outputs: { event: "done", items: ["Ana takes the release notes."] } },
+            ],
       ]),
     );
     await put(call, "/out/processes/Leave/scripted/standins.json", rows);
@@ -126,7 +138,21 @@ export async function WritePaths(call: Call) {
     await put(call, "/out/fixtures/calendar/team.json", { entries: [] });
     written.push("out/fixtures/calendar/team.json");
   }
-  await put(call, "/model/paths.json", { paths: index });
+  // fz8 (small fixes): the stand-in's paths name few routes, so it excuses every event a person can take (a form
+  // leaf's rule reading forms.*) in untaken; under PERSON_EVENTS it excuses none, and the check's refusal names the
+  // untaken ones, which the answer-* paths above then take.
+  const untaken: { pair: string; reason: string }[] = [];
+  if (!source.includes(PERSON_EVENTS))
+    for (const proc of ["Leave", "Task"]) {
+      const chart = await readJson(call, `/out/processes/${proc}/process.fsm.json`);
+      const walk = (st: any) => {
+        if (!st?.agent && Array.isArray(st?.events))
+          for (const r of st.events) if (/\bforms\./.test(String(r?.when ?? ""))) untaken.push({ pair: `${proc}/${st.key}:${r.event}`, reason: "the stand-in's paths take it without naming it in a route" });
+        for (const k of list(st?.states)) walk(k);
+      };
+      if (chart) walk(chart);
+    }
+  await put(call, "/model/paths.json", { paths: index, ...(untaken.length ? { untaken } : {}) });
   // fz6: on its first round the stand-in finds the chart at fault and proves the fix (the parent's Detail children make it).
   const chartFault =
     source.includes(FAULT) && !(await read(call, "/previous.json"))

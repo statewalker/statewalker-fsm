@@ -654,6 +654,10 @@ function reportProblems(mapping: string, result: string, lint: string, summary: 
     if (!named) problems.push(`MAPPING.md does not name the loop from ${l?.from} back to ${l?.back}`);
   }
   for (const a of list(answers)) if (!result.includes(String(a?.id))) problems.push(`RESULT.md does not list the question ${a?.id} with its answer, kind and who answered`);
+  // fz8 (small fixes, fz7/s1): a merged duplicate is listed once, in its kept question's row, never as a row of its own.
+  for (const a of list(answers))
+    if (a?.mergedWith && result.split("\n").some((l) => l.replace(/`/g, "").startsWith(`| ${a.id} |`)))
+      problems.push(`RESULT.md lists ${a.id} as a row of its own: it was merged with ${a.mergedWith}, so name it in that row's id cell (\`${a.mergedWith} (also ${a.id})\`)`);
   if (!/MAPPING\.md: ok/.test(lint)) problems.push(`out/logs/mapping.txt does not hold "MAPPING.md: ok": ${norm(lint).slice(0, 200) || "empty"}`);
   if (norm(exportedTo).replace(/\/+$/, "") !== norm(target).replace(/\/+$/, "")) problems.push(`exportedTo is "${norm(exportedTo)}", not the target`);
   return problems;

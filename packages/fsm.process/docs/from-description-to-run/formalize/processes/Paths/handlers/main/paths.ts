@@ -137,6 +137,13 @@ async function generateRounds(ctx: Ctx, written: string[]): Promise<string[]> {
         return typeof body.visits?.[key] === "number" && body.visits[key] > named;
       };
       const through = sources.filter((s) => s.body.process === name && s.body.route.some(at));
+      // How often a path's run entered the state: its pinned visits, else the trace of its last check run.
+      const seenIn = async (s: { file: string; body: any }): Promise<number | undefined> => {
+        if (typeof s.body.visits?.[key] === "number") return s.body.visits[key];
+        const trace = parse(await ctx.files.read(s.file.replace(/^out\/paths\/(.+)\.json$/, "out/logs/check/$1.trace.json")));
+        const n = trace?.visits?.[key];
+        return typeof n === "number" && n > 0 ? n : undefined;
+      };
       const src = through.find((s) => !implicitFirst(s.body)) ?? through[0];
       if (!src) continue;
       const cut = implicitFirst(src.body) ? 0 : src.body.route.findIndex(at);
@@ -188,10 +195,21 @@ async function generateRounds(ctx: Ctx, written: string[]): Promise<string[]> {
         const file = `out/paths/sendback-${slug}.json`;
         const route = [...src.body.route.slice(0, cut), `${key}:revise`, ...tail];
         // One more visit than the source path makes: an extra revise round fails the path (fz5/s5: sendback-* pinned nothing).
-        const seen = src.body.visits?.[key] ?? (src.body.route.filter(at).length === 1 ? 1 : undefined);
+        // fz8 (small fixes, fz6/s3): the visits the source path's run made (its trace, when the check ran it), not the
+        // route items naming the state (a loop path enters it more often than its route says).
+        const seen = (await seenIn(src)) ?? (src.body.route.filter(at).length === 1 ? 1 : undefined);
         const visits = typeof seen === "number" ? { visits: { ...(src.body.visits ?? {}), [key]: seen + 1 } } : {};
         await ctx.files.write(file, `${JSON.stringify({ ...base, expect: src.body.expect, route, ...visits }, null, 2)}\n`);
         made.push(file);
+        // Pin the state's visits in the source path and in every other base path through it with the same end, or
+        // each one's route also matches the send-back's longer run (AMBIGUOUS, one pair a round in fz6/s3).
+        for (const other of through.filter((s) => s.body.expect === src.body.expect && typeof s.body.visits?.[key] !== "number")) {
+          const n = other === src ? seen : ((await seenIn(other)) ?? (other.body.route.filter(at).length === 1 ? 1 : undefined));
+          if (typeof n !== "number") continue;
+          other.body.visits = { ...(other.body.visits ?? {}), [key]: n };
+          await ctx.files.write(other.file, `${JSON.stringify(other.body, null, 2)}\n`);
+          made.push(other.file);
+        }
         index.paths = index.paths.filter((p: any) => p?.file !== file).concat([{ file, expect: src.body.expect, covers: [], generated: true }]);
         if (!byAgent(`sendback-${slug}`)) added.push({ when: { path: `sendback-${slug}` }, attempt: 1, files, outputs, summary: `${key}: malformed once (generated).` });
       }
@@ -461,6 +479,19 @@ export async function CheckPaths(ctx: Ctx) {
   for (const pr of pairs)
     if (!runnable.some((b) => takes(b, pr.state, pr.event)))
       problems.push(`no path takes ${pr.proc}/${pr.state}:${pr.event}, which the answer ${pr.answer} decided: write a path whose route has "${pr.state}:${pr.event}"${declinesAnswered.has(`${pr.proc}/${pr.state}`) ? ` (for a decline, one of your paths answering the forms before ${pr.state} is enough: the decline path is then generated)` : ""}`);
+  // fz8 (small fixes, fz7/s1: AnswerQuestion:rejected untaken): every event a scripted person can take (a rule of a
+  // form leaf whose when reads forms.*) is in some path's route, or model/paths.json's untaken gives the reason
+  // ({ pair: "<Process>/<State>:<event>", reason }), which Report copies into RESULT.md's Coverage.
+  const excused = new Map(list(index?.untaken).map((u: any) => [String(u?.pair ?? ""), String(u?.reason ?? "").trim()]));
+  for (const { proc, st } of leaves) {
+    if (st?.agent || !Array.isArray(st?.events)) continue; // a form leaf: its rules read forms.* (asks, or the default form)
+    for (const r of st.events) {
+      if (!/\bforms\./.test(String(r?.when ?? ""))) continue;
+      const pair = `${proc}/${st.key}:${r.event}`;
+      if (runnable.some((b) => takes(b, String(st.key), String(r.event))) || excused.get(pair)) continue;
+      problems.push(`no path takes ${pair}, an event a person can take: write a path whose route has "${st.key}:${r.event}", or give the reason no path can in model/paths.json's untaken ({ "pair": "${pair}", "reason": "..." })`);
+    }
+  }
   // A form leaf whose rule tests a field's value is asked again when no rule holds (the engine's reask): one path
   // answers it blank or invalid and checks "<State>:reask" with the state visited twice.
   const bodies: any[] = [];

@@ -111,7 +111,7 @@ export async function Analyse(ctx: Ctx) {
 
 // --- Gaps: merge, then detect what is missing. Every gap is a question with a stable id, so an answer drops it.
 
-type Q = { id: string; about: string; question: string; options?: string[]; recommended?: string; merged?: string[] };
+type Q = { id: string; about: string; question: string; source?: string; options?: string[]; default?: string; recommended?: string; merged?: string[] };
 
 // The formalizer's own choice for a gap nobody answers (an expert's omission, a declined form).
 const RECOMMENDED: Record<string, string> = {
@@ -259,8 +259,12 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any; invent
 // --- Duplicates: a question another stage already asked (a child, or Gaps' own detection) is
 // merged into the first one asked. Two questions are one when they come from different stages,
 // concern a common item (an about naming a state, role or system stands for its items) and share a
-// role named in both, or at least two subject words. The kept question lists the others in
-// merged; Record gives their ids the same answer, and an answer to any of them closes all.
+// role named in both, or at least two subject words, and their options agree (the same choices, or
+// one of them gives none). fz8 (small fixes, fz6/s3: "what if the maintainer stops answering" merged
+// into "who is grilled"): the main actor (the role that starts the run, or one named in more than
+// half the questions) is no shared role, and its name is no subject word. The kept question lists
+// the others in merged (with their options in mergedOptions); Record gives a merged id the answer
+// only when the merged question has no options or the answer names one of them, else it stays open.
 // A conflict (gap:conflict:*) asks which of two sentences wins: it is never merged into another
 // stage's question, nor another into it (fz2/s3: an override's brief merged into who writes it).
 const CONFLICT = /^gap:conflict:/;
@@ -268,7 +272,7 @@ const STOP = new Set(
   "what which who whom whose when where why how does did done the and for with that this these those has have had are was were from into onto than then there their them they its not nor but any all each every some one two may can could should would will shall happens happen otherwise else step steps state states work run source say says said only also both other".split(" "),
 );
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, (m) => (w.length - m.length >= 3 ? "" : m));
-function subjectOf(q: Q, m: Record<string, any>) {
+function subjectOf(q: Q, m: Record<string, any>, main: Set<string> = new Set()) {
   const named = [...list(m.states?.states), ...list(m.cast?.roles), ...list(m.outside?.systems)];
   const about = String(q.about ?? "");
   const tokens = named.some((x) => String(x?.id ?? x?.name) === about) ? [about] : about.split(/[\s,+]+/).filter(Boolean);
@@ -283,26 +287,53 @@ function subjectOf(q: Q, m: Record<string, any>) {
     list(m.cast?.roles)
       .flatMap((r) => String(r?.name ?? "").split(/\s*\/\s*/))
       .map((r) => r.trim().toLowerCase())
-      .filter((r) => r && spaced.includes(` ${r} `)),
+      .filter((r) => r && spaced.includes(` ${r} `) && !main.has(r)),
   );
-  const words = new Set((text.match(/[a-z]+/g) ?? []).filter((w) => w.length >= 3 && !STOP.has(w)).map(stem));
+  const mainWords = new Set([...main].flatMap((r) => r.split(/[^a-z0-9]+/)).filter(Boolean).map(stem));
+  const words = new Set((text.match(/[a-z]+/g) ?? []).filter((w) => w.length >= 3 && !STOP.has(w)).map(stem).filter((w) => !mainWords.has(w)));
   return { items, roles, words };
 }
 const shares = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x)).length;
+// The main actor: the role that starts the run, and any role named in more than half of at least three questions.
+function mainActors(qs: Q[], m: Record<string, any>): Set<string> {
+  const names = (r: any) => String(r?.name ?? "").split(/\s*\/\s*/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const main = new Set<string>(list(m.cast?.roles).filter((r) => r?.starts === true).flatMap(names));
+  if (qs.length >= 3)
+    for (const n of list(m.cast?.roles).flatMap(names)) {
+      const named = qs.filter((q) => ` ${String(q.question ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `.includes(` ${n} `)).length;
+      if (named * 2 > qs.length) main.add(n);
+    }
+  return main;
+}
+const optionKey = (o: unknown) => String(o ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const optionsAgree = (a: Q, b: Q) => {
+  const x = list(a.options).map(optionKey).sort(), y = list(b.options).map(optionKey).sort();
+  return !x.length || !y.length || (x.length === y.length && x.every((o, i) => o === y[i]));
+};
+// An answer names an option when the option's words appear in it (an "assume: <option>" too).
+const namesOption = (answer: unknown, options: unknown[]) => {
+  const a = ` ${optionKey(answer)} `;
+  return options.map(optionKey).some((o) => o && a.includes(` ${o} `));
+};
 function dedupe(qs: (Q & { stage: string })[], m: Record<string, any>) {
-  const kept: (Q & { stage: string; merged?: string[] })[] = [];
+  const kept: (Q & { stage: string; merged?: string[]; mergedOptions?: Record<string, string[]> })[] = [];
+  const main = mainActors(qs, m);
   const subjects = new Map<string, ReturnType<typeof subjectOf>>();
-  const sub = (q: Q) => subjects.get(q.id) ?? (subjects.set(q.id, subjectOf(q, m)), subjects.get(q.id)!);
+  const sub = (q: Q) => subjects.get(q.id) ?? (subjects.set(q.id, subjectOf(q, m, main)), subjects.get(q.id)!);
   for (const q of qs) {
     if (kept.some((k) => k.id === q.id || list(k.merged).includes(q.id))) continue;
     const a = sub(q);
     const same = kept.find((k) => {
       if (k.stage === q.stage) return false;
       if (CONFLICT.test(k.id) || CONFLICT.test(q.id)) return false;
+      if (!optionsAgree(k, q)) return false;
       const b = sub(k);
       return shares(a.items, b.items) > 0 && (shares(a.roles, b.roles) > 0 || shares(a.words, b.words) >= 2);
     });
-    if (same) same.merged = [...list(same.merged), q.id];
+    if (same) {
+      same.merged = [...list(same.merged), q.id];
+      if (list(q.options).length) same.mergedOptions = { ...(same.mergedOptions ?? {}), [q.id]: list(q.options).map(String) };
+    }
     else kept.push({ ...q });
   }
   return kept;
@@ -322,10 +353,13 @@ export async function Gaps(ctx: Ctx) {
   const asked: (Q & { stage: string })[] = [];
   for (const [kind] of ANALYSES)
     for (const q of list(model[kind]?.questions))
-      if (q?.id && q?.question) asked.push({ ...q, id: String(q.id), about: String(q.about ?? kind), stage: kind });
+      if (q?.id && q?.question)
+        asked.push({ ...q, id: String(q.id), about: String(q.about ?? kind), ...(q.default !== undefined && q.recommended === undefined ? { recommended: String(q.default) } : {}), stage: kind });
   const all = [...asked, ...detectGaps(model as any).map((q) => ({ ...q, stage: "gaps" }))];
+  // Only unanswered questions are merged: a merged id an answer did not close (it named none of its options) is
+  // asked on its own, or merged with another open one, next round.
   const open: Q[] = [];
-  for (const { stage: _stage, ...q } of dedupe(all, model)) if (![q.id, ...list(q.merged)].some((id) => answered.has(id))) open.push(q);
+  for (const { stage: _stage, ...q } of dedupe(all.filter((q) => !answered.has(q.id)), model)) open.push(q);
   model.questions = open;
   await ctx.files.write("model/model.json", pretty(model));
   await ctx.files.write("model/questions.json", pretty({ questions: open }));
@@ -351,7 +385,7 @@ export async function OwnerForm(ctx: Ctx) {
     [
       `- id: ${q.id}`,
       `  about: ${q.about}`,
-      `  source: ${quoteOf(String(q.about))}`,
+      `  source: ${q.source && quoteOf(String(q.about)).startsWith("(") ? `"${q.source}"` : quoteOf(String(q.about))}`,
       `  question: ${q.question}`,
       ...(list(q.merged).length ? [`  also asked as: ${list(q.merged).join(", ")}`] : []),
       ...(list(q.options).length ? [`  options: ${list(q.options).join(" / ")}`] : []),
@@ -390,10 +424,16 @@ export async function Record(ctx: Ctx) {
       id: String(a.id), question: String(open.find((q) => String(q.id) === String(a.id))?.question ?? ""), answer: String(a.answer), kind: kindOf(a), ...(a.reason ? { reason: String(a.reason) } : {}), round: ctx.visit, by: "owner agent",
     }));
   }
-  // A merged question's answer is also the answer of each question merged into it.
+  // A merged question's answer is also the answer of each question merged into it, when that question has no
+  // options or the answer names one of them; otherwise it stays open and is asked next round (fz6/s3).
   for (const a of [...added]) {
     const q = open.find((o) => String(o.id) === a.id);
-    for (const id of list(q?.merged)) if (!added.some((x) => x.id === String(id))) added.push({ ...a, id: String(id), mergedWith: a.id });
+    for (const id of list(q?.merged)) {
+      if (added.some((x) => x.id === String(id))) continue;
+      const options = list(q?.mergedOptions?.[String(id)]);
+      if (options.length && !namesOption(a.answer, options)) continue;
+      added.push({ ...a, id: String(id), mergedWith: a.id });
+    }
   }
   const old = list(parse(await ctx.files.read("model/answers.json"))).filter((a) => a?.round !== ctx.visit); // a reload re-runs the visit
   const all = [...old, ...added];
@@ -555,6 +595,10 @@ async function chartTexts(ctx: Ctx) {
       if (st?.outcome) outcomes.push({ proc, state: String(st.key), text: String(st.outcome) });
       read(st?.outcome);
       for (const v of list(st?.inputs?.variables)) read(`vars.${v?.name}`); // an input (an agent's prompt input, a handler's)
+      // fz8 (small fixes, fz7/s1): a variable the root or a composite declares in its outputs is read by whoever
+      // uses that region's result (the run's caller, a later phase), so a set of it is no unread set. A leaf's own
+      // outputs say only what it writes, and do not count.
+      if (top || list(st?.states).length) for (const v of list(st?.outputs?.variables)) read(`vars.${v?.name}`);
       for (const r of Array.isArray(st?.events) ? st.events : []) {
         read(r?.when);
         read(r?.reason);
@@ -928,7 +972,10 @@ export async function Measure(ctx: Ctx) {
   }
   const taken = new Set(Object.values(paths).flat());
   const untaken = [...declared].filter((p) => !taken.has(p));
-  await ctx.files.write("out/logs/coverage.json", pretty({ paths, untaken, agentStates: agents, realPaths: real, untraced }));
+  // fz8 (small fixes): the reasons the paths' stage gave for person events no path takes (model/paths.json untaken).
+  const index = parse(await ctx.files.read("model/paths.json"));
+  const reasons = Object.fromEntries(list(index?.untaken).filter((u: any) => u?.pair && u?.reason).map((u: any) => [String(u.pair), String(u.reason)]));
+  await ctx.files.write("out/logs/coverage.json", pretty({ paths, untaken, ...(Object.keys(reasons).length ? { reasons } : {}), agentStates: agents, realPaths: real, untraced }));
   ctx.variables.untraced = untraced;
   ctx.variables.measured = true;
 }

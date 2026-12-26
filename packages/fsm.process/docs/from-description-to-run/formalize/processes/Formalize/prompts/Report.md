@@ -24,9 +24,9 @@ Name every file of the work folder as it will be in the export, without the `out
 
 - The check's summary (`out/logs/check/summary.txt` as rewritten above, quoted), and whether every path passed (`verified`); when not, the failing paths and their causes from `model/verify.json`.
 - Each path and the end it reaches.
-- `## Questions`: a table `| id | question | answer | kind | answered by |`, one row per answer of `model/answers.json` (its `question`), `kind` `fact` or `assume`, `answered by` `expert` when `by` is `expert`, else `owner agent`; then each question left open. Every `assume` is an assumption of the result: give its reason.
+- `## Questions`: a table `| id | question | answer | kind | answered by |`, one row per answer of `model/answers.json` (its `question`), except that an answer with `mergedWith` is no row of its own: its id goes in the `id` cell of the answer it was merged with (`cast:head-declines (also gap:no-decline:HeadApproval)`), so a duplicate question is listed once, `kind` `fact` or `assume`, `answered by` `expert` when `by` is `expert`, else `owner agent`; then each question left open. Every `assume` is an assumption of the result: give its reason.
 - Each outside resource and its fake; each ambiguity of the source and the decision taken.
-- `## Coverage`: the pairs `out/logs/coverage.json` lists as `untaken` (a route no path takes), each with why (a failure only a real agent or outside system gives, or a gap to fill).
+- `## Coverage`: the pairs `out/logs/coverage.json` lists as `untaken` (a route no path takes), each with why (a failure only a real agent or outside system gives, or a gap to fill; for a pair in its `reasons`, the reason the paths' stage gave).
 - `## Code`: first the line `Style: <style>` (`out/logs/code-size.json`'s `style`: `tables` or `code`), then from `out/logs/code-size.json`, per process the table leaves and rules, the `${}`, `spawn` and `write` uses, the agent states by tier and by effort (`byTier`, `byEffort`), and the lines of code left (triggers, handlers, coded stand-ins), with the residue's reasons when any.
 - The next step: only when `coverage.json` lists agent states and a `real-*` path, a run with the real agent (`check.sh <work> claude real-<path>`, naming that path); else none for agents.
 

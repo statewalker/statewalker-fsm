@@ -24,8 +24,12 @@ Find the run's **data**: what it is given at the start, and what each step produ
   "parameters": [{ "name": "brief", "type": "string", "from": "I1" }, { "name": "replyWindowMs", "type": "integer", "from": "I8", "default": 172800000 }],
   "variables": [{ "name": "verdict", "producedBy": ["I4"], "usedBy": ["I5"] }],
   "files": [{ "path": "draft.md", "producedBy": ["I2"], "usedBy": ["I4"], "result": true, "parts": ["a title", "a summary"] }],
-  "questions": [{ "id": "data:draft-format", "about": "I2", "question": "Is the draft a file, or text in the form?" }]
+  "questions": [
+    { "id": "data:draft-format", "about": "I2", "source": "the author writes a draft", "question": "Is the draft a file, or text in the form?", "options": ["a file", "text in the form"], "default": "a file" }
+  ]
 }
 ```
+
+A question is exactly `{ "id", "about", "source", "question", "options", "default" }`: `about` is the id of the item, state, role or system it concerns (never `from` or `items`), `source` the source's words it is about, `options` the readings to choose from and `default` the one you recommend when nobody answers.
 
 Done when every name or path used is produced or is a parameter, everything produced is used or a result, every `producedBy`/`usedBy` id is an item of the inventory, and `questions` is present (`[]` when nothing is open).

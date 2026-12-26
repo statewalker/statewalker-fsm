@@ -44,6 +44,7 @@ const CHILD_INPUTS = "Each task's child is told its task.";
 // the first round (a seam fault sent back to Booking alone), FAILS makes Booking's detail fail (childFailed).
 const TWO = "The review and the booking are two phases.";
 const SEAM = "The booking reads the request's dates.";
+const ANCESTOR = "The assistant drafts from the dates the request holds.";
 const FAILS = "The booking's detail fails.";
 // fz8: the review is a stage of the source (Draft and Review); the first visit leaves it flat (the merge's stage
 // check sends it back), the fix groups the two in a composite ReviewStage.
@@ -286,6 +287,9 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     outcome: "The request ends as one of the model's ends.",
     ...(has(FLAT) && !/declares no outputs/.test(reason ?? "") ? {} : { outputs: { files: [{ path: "calendar-entry.md", required: false }] } }),
     ...(pinned ? {} : { agent: { tier: "normal", effort: "medium" } }),
+    // fz8 (small fixes): under ANCESTOR the root declares dates, which the agent state Draft does not: the
+    // player keys Draft's row on it all the same (the prompt's "Where this state sits" shows it).
+    ...(has(ANCESTOR) ? { inputs: { variables: [{ name: "dates", description: "The leave's dates." }] } } : {}),
     constants: { calendar: "team" },
     transitions: [
       ["", "*", states[0]?.id ?? "Start"],

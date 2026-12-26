@@ -51,6 +51,8 @@ The engine's `rounds` (an agent's malformed answer sent back, `max` times then `
 
 A spawned child's agent calls see the spawning state through the engine (its description and outcome); a child takes as parameters only its item and, on a redo, its previous result and the reason: one path pins a child's part through its files (`root.1/<path>`) or the parent's `vars`.
 
+**Every event a person can take**: each event a form's answer or decline sends (a rule whose `when` reads `forms.*`) is in some path's `route`, the re-asked answer included (a finance reviewer's invalid answer, a requester's `rejected`). When no scripted path can take one, add `{ "pair": "<Process>/<State>:<event>", "reason": "..." }` to `untaken` in `model/paths.json`; the report lists it with that reason.
+
 **One path per expectation, at the least loop count**: each path checks what it is for and loops only as often as that needs (twice for a loop's twice, its bound for the bound, once elsewhere). Give only answers some form of the path asks (an answer no form asks is never played, and the check refuses it). When the library spawns children, one path ends a child on `failed` (item 6) and checks the parent's `childFailed`.
 
 **Tell paths apart**: two paths ending on one event need a check the other fails (name the inner state making the difference, or a `vars`/`files` value only one reaches).
@@ -69,7 +71,7 @@ One list of rows per agent state (every leaf with an `agent` block but those res
 
 - `when` (all must hold): an input variable's name, `reason` (how the previous visit ended: a send-back's or a person's comment), `file:<path>` (a run file); each a value (equal), `{ "contains": "…" }`, `{ "matches": "<regex>" }` or `{ "absent": true }`. `attempt`: the visit number (1, then 2 after a send-back). A row with no `when` and no `attempt` is the fallback: put it last, and never give one to a state whose result picks a branch (each path's row is chosen by what that path gives).
 - `files` the files the real agent writes, `outputs` the variables it returns (`event` one of the table's events); a row that should be sent back (a missing heading, an empty list) is how a path drives a send-back loop. `ask`: questions the agent puts to a person mid-turn, answered by the path as `agent-ask-1`…; `"{{ask.0.value.<field>}}"`, `"{{inputs.<name>}}"`, `"{{reason}}"`, `"{{visit}}"` fill strings. `fail`: the agent could not work (a missing resource): the visit fails.
-- Decide only from what the real agent also gets; every row a path relies on is reached by that path's inputs and answers. Key rows on inputs (`when` on a variable, `reason`, a file), never on a path's name (`path`): the generated paths reuse your paths' answers under their own names, so a row keyed on a path name does not play there. `path` is only for a generated path's own row.
+- Decide only from what the real agent also gets; every row a path relies on is reached by that path's inputs and answers. Key rows on inputs (`when` on a variable, the state's own or one an ancestor or the root declares, as the prompt's "Where this state sits" shows it; `reason`; a file), never on a path's name (`path`): the generated paths reuse your paths' answers under their own names, so a row keyed on a path name does not play there. `path` is only for a generated path's own row.
 
 ## Fixtures: `out/fixtures/`
 

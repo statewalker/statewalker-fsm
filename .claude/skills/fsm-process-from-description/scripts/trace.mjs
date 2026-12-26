@@ -264,17 +264,20 @@ if (command === "record") {
     ]),
   );
   let found = 0;
-  for (const n of names)
-    for (const m of names) {
-      if (n === m || paths[n].trace.end !== paths[m].trace.end) continue;
-      if (describe(paths[n].trace) === describe(paths[m].trace)) continue; // the same way with other data
-      if (mismatches(paths[n].path, paths[m].trace).length === 0) {
-        console.log(
-          `AMBIGUOUS  ${n}: its checks also pass on ${m} (a route matches in order with other steps allowed between, so it never rules out an extra loop: add "visits", a "!State" or "!State:event" step, or children, files, vars, forms)`,
-        );
-        found++;
-        break;
-      }
-    }
+  for (const n of names) {
+    // every other path the checks pass on, so one round names all the pairs
+    const also = names.filter(
+      (m) =>
+        m !== n &&
+        paths[n].trace.end === paths[m].trace.end &&
+        describe(paths[n].trace) !== describe(paths[m].trace) && // the same way with other data
+        mismatches(paths[n].path, paths[m].trace).length === 0,
+    );
+    if (also.length === 0) continue;
+    console.log(
+      `AMBIGUOUS  ${n}: its checks also pass on ${also.join(", ")} (a route matches in order with other steps allowed between, so it never rules out an extra loop: add "visits", a "!State" or "!State:event" step, or children, files, vars, forms)`,
+    );
+    found++;
+  }
   process.exit(found ? 1 : 0);
 }

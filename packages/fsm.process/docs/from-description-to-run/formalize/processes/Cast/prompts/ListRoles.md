@@ -32,9 +32,11 @@ Find the **Cast**: every role that acts in the run, decides, receives, or starts
     { "name": "printer", "kind": "service", "from": ["I9"], "outOfRun": true }
   ],
   "questions": [
-    { "id": "cast:who-proofs", "about": "I6", "question": "Who checks the proofs: the editor or an agent?", "options": ["editor", "agent"] }
+    { "id": "cast:who-proofs", "about": "I6", "source": "the proofs are checked", "question": "Who checks the proofs: the editor or an agent?", "options": ["editor", "agent"], "default": "agent" }
   ]
 }
 ```
+
+A question is exactly `{ "id", "about", "source", "question", "options", "default" }`: `about` is the id of the item, state, role or system it concerns (never `from` or `items`), `source` the source's words it is about, `options` the readings to choose from and `default` the one you recommend when nobody answers.
 
 Done when every `actor` item belongs to some role, exactly one role starts the run, and `questions` is present (`[]` when nothing is open).

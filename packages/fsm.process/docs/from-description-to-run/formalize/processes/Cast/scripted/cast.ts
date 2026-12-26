@@ -47,6 +47,13 @@ export async function ListRoles(call: Call) {
   // A question Gaps also asks (a decline at the head's step, gap:no-decline:HeadApproval): Gaps merges the two.
   if (has("The head may also refuse a request.") && !answered("cast:head-declines"))
     questions.push({ id: "cast:head-declines", about: "I15", question: "What happens when the department head declines the request?", options: ["the request is closed", "it goes back to the lead"] });
+  // fz8 (small fixes): questions Data asks too (Data's stand-in, DATES and REFUSAL).
+  if (has("The employee's dates are open to questions.")) {
+    if (!answered("cast:employee-withdraw")) questions.push({ id: "cast:employee-withdraw", about: "I1", question: "Can the employee withdraw the request?" });
+    if (!answered("cast:who-gives-dates")) questions.push({ id: "cast:who-gives-dates", about: "I1", question: "Does the employee give the dates themselves, or does the lead fill them in?", options: ["the employee", "the lead"] });
+  }
+  if (has("The head's refusal is open to questions.") && !answered("cast:head-refuses"))
+    questions.push({ id: "cast:head-refuses", about: "I15", question: "What happens when the department head refuses the request?", options: ["the request is closed", "it goes back to the lead"] });
   // A question of who signs first, which States also asks as a conflict (gap:conflict:I11+I15): never merged.
   if (has("The head may approve before the lead.") && !answered("cast:head-first"))
     questions.push({ id: "cast:head-first", about: "I15", question: "Does the department head approve before the team lead signs?", options: ["the lead signs first", "either order"] });

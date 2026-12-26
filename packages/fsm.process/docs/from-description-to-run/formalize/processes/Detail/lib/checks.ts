@@ -14,7 +14,8 @@ const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
 export const unquoted = (t: string) => t.replace(/"[^"]*"|“[^”]*”/g, '""');
 export const VERB = "(?:\\w+ed|left|gave|found|kept|wrote|said|made|took|chose|put|got|ran|told|saw|knew|built)";
-export const TWO_FACTS = new RegExp(`\\bor\\b|\\band (?!sent\\b)(?:(?:the|its|their|a|an|no) \\w+ )?${VERB}\\b`);
+// "or less", "or more", "or above", "or below" compare one value with a bound: one fact (fz7/s1: "1000 euros or less").
+export const TWO_FACTS = new RegExp(`\\bor\\b(?! (?:less|more|above|below)\\b)|\\band (?!sent\\b)(?:(?:the|its|their|a|an|no) \\w+ )?${VERB}\\b`);
 export const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const roleNames = (roles: any[]) =>
   new Set(roles.flatMap((r) => String(r?.name ?? "").split(/\s*[/,]\s*/)).map(squash).filter(Boolean));

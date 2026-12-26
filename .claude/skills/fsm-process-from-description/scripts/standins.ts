@@ -6,7 +6,8 @@
 //
 // The first row that applies is played:
 // - when: { <input variable>: <matcher>, "reason": <matcher>, "file:<path>": <matcher> }, every entry
-//   holding. A matcher is a value (equal as JSON), { "contains": text }, { "matches": regex } or
+//   holding. An input variable is the state's own or one an ancestor (a composite, the root) declares,
+//   as the prompt's "Where this state sits" shows it to the agent. A matcher is a value (equal as JSON), { "contains": text }, { "matches": regex } or
 //   { "absent": true }; "path" is the path check.sh runs (its file name, $CHECK_PATH). "reason" is how the previous visit ended (a check's send-back, a person's
 //   comment), else why the state was entered; "file:<path>" a file of the run's folder.
 // - attempt: the visit number (1 on the first visit, 2 after one send-back).
@@ -31,6 +32,7 @@ type Row = {
 };
 type Tool = { name: string; run(input: Record<string, unknown>, o: { signal: AbortSignal }): Promise<unknown> };
 type Call = {
+  prompt?: string;
   inputs: Record<string, unknown>;
   previousReason?: string;
   enteredReason?: string;
@@ -87,22 +89,44 @@ function fill(v: unknown, scope: Record<string, unknown>): unknown {
   return v;
 }
 
+// The inputs the ancestors declare, with their values, as the prompt's "Where this state sits" lists them
+// ("  - variable `name` = <JSON>[ — description]"); the state's own inputs win.
+function ancestorInputs(prompt: string | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const section = /## Where this state sits\n([\s\S]*?)(?:\n## |$)/.exec(prompt ?? "")?.[1] ?? "";
+  for (const line of section.split("\n")) {
+    const m = /^ {2}- variable `([^`]+)` = (.*)$/.exec(line);
+    if (!m) continue;
+    const rest = m[2];
+    const ends = [...rest.matchAll(/ — /g)].map((x) => x.index as number).concat(rest.length);
+    for (const at of ends)
+      try {
+        out[m[1]] = JSON.parse(rest.slice(0, at));
+        break;
+      } catch {
+        // a " — " inside the value: try the next one
+      }
+  }
+  return out;
+}
+
 export function play(state: string) {
   return async (call: Call, options: { signal: AbortSignal } = { signal: new AbortController().signal }) => {
     const reason = call.previousReason ?? call.enteredReason ?? "";
     const visit = Number(call.source?.visit ?? 1);
+    const inputs = { ...ancestorInputs(call.prompt), ...call.inputs };
     let row: Row | undefined;
     for (const r of table[state] ?? []) {
       if (r.attempt !== undefined && r.attempt !== visit) continue;
       let ok = true;
       for (const [key, matcher] of Object.entries(r.when ?? {})) {
-        const value = key === "reason" ? reason : key === "path" ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH : key.startsWith("file:") ? await readText(call, key.slice(5)) : call.inputs[key];
+        const value = key === "reason" ? reason : key === "path" ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH : key.startsWith("file:") ? await readText(call, key.slice(5)) : inputs[key];
         if (!holds(matcher, value)) { ok = false; break; }
       }
       if (ok) { row = r; break; }
     }
     if (!row) throw new Error(`standins.json has no row for ${state} (visit ${visit}, reason "${reason.slice(0, 80)}")`);
-    const scope: Record<string, unknown> = { inputs: call.inputs, reason, visit, ask: [] };
+    const scope: Record<string, unknown> = { inputs, reason, visit, ask: [] };
     if (row.fail) throw new Error(String(fill(row.fail, scope)));
     const ask = call.tools.find((t) => t.name === "ask");
     for (const q of row.ask ?? []) {
