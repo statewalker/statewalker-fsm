@@ -1,0 +1,69 @@
+{
+  "scenario": "s5-report-generation",
+  "alternative": "B-hybrid",
+  "iteration": 1,
+  "scores": { "C1": 3, "C2": 0, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 20,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The skill's own scripts spell a nested state two ways. routes.mjs prints covering routes and unproved pairs as `Assemble/Introduce:revise`, but trace.mjs refuses that spelling ('Assemble/JoinSections: no state of that name in the library'). So the only path in the folder (smoke.json, made from a routes.mjs covering route) FAILs even though its run ends `approved`. FRICTION: \"the smoke generator writes nested states as `Composite/State` and can take a route through an agent's `revise`; `trace.mjs` refuses the first and the stand-ins do not take the second.\"",
+      "fix": "In .claude/skills/fsm-process-from-description/scripts/trace.mjs, make the route matcher accept `Composite/State[:event]` (match on the last segment, or check the whole chain against the trace's nesting), the way routes.mjs prints it. Add a test in scripts/test/ that replays a routes.mjs covering route through a composite."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "trace.mjs:282 counts only pending, blocked and running agent jobs as live. The engine writes `started` for a running agent job, so a real-agent check.sh run ends 'NOT ENDED … waits on nothing' a few seconds in. The evaluator had to patch its frozen copy before C9 could pass.",
+      "fix": "In scripts/trace.mjs:282, add \"started\" to the live statuses (or use one list of live statuses taken from the engine). Add a scripts/test case with a job in status `started`."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "reference/testing.md:32 says a hand case's `expect` is `\"wait\"`, but scripts/cases.mjs:19 and :458 accept only `\"WAIT\"`. FRICTION: \"`testing.md` says a hand case expects `\\\"wait\\\"`; `cases.mjs` accepts only `\\\"WAIT\\\"`.\"",
+      "fix": "In reference/testing.md:32, write `\"WAIT\"`. Better: have cases.mjs accept either case."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "reference/tables.md:36 shows `export const Draft = play(\"Draft\");` but not its import, and the import must carry the `.ts` extension (validate 1 failed on P6). tables.md also never says that a variable an agent state's rule `set`s must not be declared as an agent output (A2), while chart.md asks for every write to be declared. FRICTION: \"`tables.md` shows `export const Draft = play(\\\"Draft\\\");` without its import, which must name `../lib/standins.ts` with the extension.\" and \"`tables.md` does not say that a variable an agent state's rule `set`s must stay undeclared there (A2)\".",
+      "fix": "In reference/tables.md:36, show the whole scripted/index.ts (`import { play } from \"../lib/standins.ts\";` plus one export per state). Add one sentence: a variable a rule's `set` writes goes in the composite's or root's `cells`, not in the agent state's `outputs` (A2)."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "reference/code.md clears a reviewer's outputs by assigning `undefined`, which a table cannot do, and the skill does not say what a table library does instead. FRICTION: \"`code.md` clears a reviewer's outputs by assigning `undefined`, which a table cannot do.\"",
+      "fix": "In reference/tables.md (agent loops), add the table idiom: a rule that requires the agent's own `outputs.event` (and `findings`) on each visit, so stale values never match."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Only Write.md tells its agent to invent no figure. In the C9 run the Outline agent put a made-up figure into a bullet point ('check and clean the filter about every three months'), and the writer then repeated it as fact.",
+      "fix": "In reference/agents.md, tell sessions that a no-invention rule given to one content agent goes into every agent prompt that produces content (outline, introduction), not only the writer's."
+    },
+    {
+      "target": "scenario",
+      "severity": "medium",
+      "text": "expectations.md asks for five paths (happy, outline sent back, two fix rounds, final change, cancel). The alternative-B brief forbids agent-written paths, so C2 scores 0 whatever the library does. The evaluator's own five paths on this library all PASS.",
+      "fix": "In criteria.md, say how C2 is scored for no-paths alternatives: count layer-proved covering routes plus generated paths. Or have the hybrid generate one path per end and loop named in expectations.md."
+    }
+  ],
+  "hybrid": {
+    "expert_answers": "none: 0 question rounds (metrics.json questionRounds 0, no r<n>-form.md), so there is no expert answer to honour",
+    "changes": [
+      {
+        "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/bin/smoke.mjs",
+        "change": "Line 193: write route steps by their leaf name (`State:event`, dropping the `Composite/` prefix) until trace.mjs accepts the prefix. Lines 63-65 (`pick`): prefer a covering route with no rounds send-back (`<agent state>:revise`), since stand-ins never take one. That alone turns the smoke line to PASS here."
+      },
+      {
+        "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/processes/Hybrid/prompts/Design.md",
+        "change": "Line 13: let the session keep the trial runs it already plays as `paths/*.json`, one per end and loop the source names. This session played two such runs, then deleted them ('Two trial runs … since removed'). Or have the Check stage generate one path per covering route that ends on a source-named end. C2 would go from 0 to 2-3."
+      },
+      {
+        "file": "packages/fsm.process/docs/from-description-to-run/alternatives/B-hybrid/processes/Hybrid/prompts/Verify.md",
+        "change": "Line 9: do not pass C2 on 'the failure is the smoke generator's'. Have the Check stage (prompts/Check.md:13) report the smoke run's `ended (<event>)` apart from the route check, and run step 5b, one `real-*` path with `--agent claude`. RESULT.md left 5b undone ('Step 5b … is not done'), yet Verify passed."
+      }
+    ]
+  }
+}

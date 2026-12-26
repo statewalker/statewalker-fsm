@@ -1,0 +1,285 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "FindPlan"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "inConversation",
+   "from": [
+    "ToTickets",
+    "FindPlan"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "ChooseTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "issueTracker",
+   "from": [
+    "ToTickets",
+    "ChooseTracker"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  },
+  {
+   "entered": [
+    "TellPublished"
+   ],
+   "event": "created",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "TellPublished"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "FindPlan": 1,
+  "CheckExplored": 1,
+  "Draft": 1,
+  "Quiz": 1,
+  "ChooseTracker": 1,
+  "PublishIssues": 2,
+  "TellPublished": 1
+ },
+ "children": {},
+ "files": {
+  "report.md": "# Tickets for Saved searches\n\n- 01 Read a search request in one place: #51 https://github.com/acme/bookshelf/issues/51\n- 02 Save a search under a name: #52 https://github.com/acme/bookshelf/issues/52\n- 03 Open a saved search: #53 https://github.com/acme/bookshelf/issues/53\n- 04 Delete a saved search: #54 https://github.com/acme/bookshelf/issues/54\n\n## Can start now\n\n- 01 Read a search request in one place\n\nWork the frontier: any ticket whose blockers are all done.\n",
+  "fixtures/repo/CONTEXT.md": "# Bookshelf: domain glossary\n\n- **Shelf**: a named list of books a reader keeps.\n- **Reader**: a person with an account.\n- **Search**: a query over the catalogue, made of a text and filters.\n- **Catalogue**: every book the library holds.\n",
+  "fixtures/repo/docs/adr/0001-server-side-search.md": "# ADR 1: searches run on the server\n\nStatus: accepted. A search is always run by the API; the UI never filters the catalogue itself.\n",
+  "fixtures/repo/docs/specs/saved-searches.md": "# Saved searches\n\nA reader can save a search under a name, open it again later, and delete it.\n\n- Saving keeps the text and the filters of the search.\n- Opening a saved search runs it again and shows today's results.\n- A reader sees only their own saved searches.\n",
+  "fixtures/repo/package.json": "{ \"name\": \"bookshelf\", \"type\": \"module\", \"scripts\": { \"test\": \"node --test tests/\" } }\n",
+  "fixtures/repo/src/api/search.js": "// The text and the filters are read from the request here and nowhere else.\nexport function search(books, request) {\n  const text = (request.query.text ?? \"\").toLowerCase();\n  const from = Number(request.query.from ?? 0);\n  return books.filter((b) => b.title.toLowerCase().includes(text) && b.year >= from);\n}\n",
+  "fixtures/repo/src/schema/tables.sql": "create table reader (id integer primary key, name text not null);\ncreate table shelf (id integer primary key, reader_id integer not null references reader (id), name text not null);\ncreate table book (id integer primary key, title text not null, year integer not null);\n",
+  "fixtures/repo/src/ui/search-page.js": "export const searchPage = (books) => `<ul>${books.map((b) => `<li>${b.title}</li>`).join(\"\")}</ul>`;\n",
+  "fixtures/repo/tests/search.test.mjs": "import assert from \"node:assert\";\nimport test from \"node:test\";\nimport { search } from \"../src/api/search.js\";\n\ntest(\"a search finds books by text and year\", () => {\n  const books = [{ title: \"Tides\", year: 1990 }, { title: \"Tide tables\", year: 2010 }];\n  assert.deepEqual(search(books, { query: { text: \"tide\", from: 2000 } }), [books[1]]);\n});\n",
+  "fixtures/smoke-params.json": "{\n  \"expect\": \"published\",\n  \"params\": {\n    \"conversation\": \"Plan: readers save a search under a name, open it again to see today's results, and delete it; a reader sees only their own. Explored: a search runs in the API (ADR 1: searches run on the server) and the search page shows it; a behaviour passes through the schema, the API, the UI and the tests; the text and the filters are read inside the search call, so keeping them needs one named value first. Glossary: reader, search, shelf, catalogue.\",\n    \"codebaseExplored\": true,\n    \"repo\": \"$FIXTURES/repo\",\n    \"tracker\": {\n      \"kind\": \"github\",\n      \"project\": \"acme/bookshelf\",\n      \"doc\": \"docs/issue-tracker.md\",\n      \"nativeBlocking\": true\n    },\n    \"labels\": {\n      \"ready-for-agent\": \"ready-for-agent\"\n    }\n  }\n}\n"
+ },
+ "vars": {
+  "conversation": "Plan: readers save a search under a name, open it again to see today's results, and delete it; a reader sees only their own. Explored: a search runs in the API (ADR 1: searches run on the server) and the search page shows it; a behaviour passes through the schema, the API, the UI and the tests; the text and the filters are read inside the search call, so keeping them needs one named value first. Glossary: reader, search, shelf, catalogue.",
+  "reference": "",
+  "codebaseExplored": true,
+  "labelInstead": "",
+  "repo": "/tmp/claude-0/s/447329204693/scratchpad/runs/B1/s6-to-tickets-skill/work/.home/smoke/world/repo",
+  "tracker": {
+   "kind": "github",
+   "project": "acme/bookshelf",
+   "doc": "docs/issue-tracker.md",
+   "nativeBlocking": true
+  },
+  "labels": {
+   "ready-for-agent": "ready-for-agent"
+  },
+  "tracksLocally": false,
+  "label": "ready-for-agent",
+  "parentIssue": "",
+  "feature": "Saved searches",
+  "layers": [
+   "schema",
+   "api",
+   "ui",
+   "tests"
+  ],
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Read a search request in one place",
+    "kind": "prefactor",
+    "refactor": "",
+    "branch": "",
+    "blockedBy": [],
+    "layers": [
+     "api",
+     "tests"
+    ],
+    "build": "A search behaves as today, and its text and filters are one named value that can be kept",
+    "criteria": [
+     "Every existing search gives the same results as before."
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Save a search under a name",
+    "kind": "slice",
+    "refactor": "",
+    "branch": "",
+    "blockedBy": [
+     1
+    ],
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "build": "A reader saves the search on the screen under a name and sees it in their list of saved searches",
+    "criteria": [
+     "A saved search keeps its text and its filters.",
+     "A reader sees only their own saved searches."
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Open a saved search",
+    "kind": "slice",
+    "refactor": "",
+    "branch": "",
+    "blockedBy": [
+     2
+    ],
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "build": "A reader opens a saved search and sees today's results for it",
+    "criteria": [
+     "Opening a saved search runs it again on the server."
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Delete a saved search",
+    "kind": "slice",
+    "refactor": "",
+    "branch": "",
+    "blockedBy": [
+     2
+    ],
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "build": "A reader deletes a saved search and no longer sees it in their list",
+    "criteria": [
+     "A deleted saved search is gone from the reader's list."
+    ]
+   }
+  ],
+  "event": "created",
+  "issues": [
+   {
+    "number": 1,
+    "id": "#51",
+    "url": "https://github.com/acme/bookshelf/issues/51",
+    "blockedBy": [],
+    "edges": "native",
+    "parent": "",
+    "label": "ready-for-agent"
+   },
+   {
+    "number": 2,
+    "id": "#52",
+    "url": "https://github.com/acme/bookshelf/issues/52",
+    "blockedBy": [
+     "#51"
+    ],
+    "edges": "native",
+    "parent": "",
+    "label": "ready-for-agent"
+   },
+   {
+    "number": 3,
+    "id": "#53",
+    "url": "https://github.com/acme/bookshelf/issues/53",
+    "blockedBy": [
+     "#52"
+    ],
+    "edges": "native",
+    "parent": "",
+    "label": "ready-for-agent"
+   },
+   {
+    "number": 4,
+    "id": "#54",
+    "url": "https://github.com/acme/bookshelf/issues/54",
+    "blockedBy": [
+     "#52"
+    ],
+    "edges": "native",
+    "parent": "",
+    "label": "ready-for-agent"
+   }
+  ],
+  "PublishIssues_rounds": 0
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Proposed tickets for \"Saved searches\":\n\n1. **Read a search request in one place**\n   - Blocked by: None (can start immediately)\n   - What it delivers: A search behaves as today, and its text and filters are one named value that can be kept\n2. **Save a search under a name**\n   - Blocked by: 01 Read a search request in one place\n   - What it delivers: A reader saves the search on the screen under a name and sees it in their list of saved searches\n3. **Open a saved search**\n   - Blocked by: 02 Save a search under a name\n   - What it delivers: A reader opens a saved search and sees today's results for it\n4. **Delete a saved search**\n   - Blocked by: 02 Save a search under a name\n   - What it delivers: A reader deletes a saved search and no longer sees it in their list"
+  }
+ ],
+ "errors": []
+}
