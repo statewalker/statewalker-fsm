@@ -9,6 +9,7 @@ import {
   compileTable,
   dataKey,
   evaluateTable,
+  evaluateWithShared,
   type ProcessBundle,
   type ProcessState,
   parseKey,
@@ -19,7 +20,15 @@ import { AGENT_JOB } from "./agent-jobs.ts";
 import type { LoadedTrigger } from "./triggers.ts";
 
 /** Who requested a job, and of what kind: what a table's `children` keeps. */
-export type JobOrigin = { kind: string; by: { state: string; visit: number } };
+export type JobOrigin = {
+  kind: string;
+  by: { state: string; visit: number };
+  /** The job's input (a spawn's: its process and parameters). */
+  input?: Record<string, unknown>;
+};
+
+/** Reads a file of the run's shared data (its text), for `shared["<path>"]`. */
+export type SharedReader = (path: string) => Promise<string | undefined>;
 
 const compiled = new WeakMap<ProcessBundle, Map<string, CompiledTable | string>>();
 
@@ -61,15 +70,21 @@ export function tableData(
   table: CompiledTable,
   input: TriggerInput,
   jobOf?: (key: string) => JobOrigin | undefined,
+  options: { children?: boolean } = {},
 ): TableData {
   const vars: Record<string, unknown> = {};
   const files: Record<string, string> = {};
   const forms: TableData["forms"] = {};
+  const shared: Record<string, string> = {};
   for (const [key, value] of Object.entries(input.values)) {
     let parsed: { kind: string; path: string };
     try {
       parsed = parseKey(key);
     } catch {
+      continue;
+    }
+    if (parsed.kind === "shared" && typeof value === "string") {
+      shared[parsed.path.replace(/^\/+/, "")] = value;
       continue;
     }
     if (parsed.kind === "var" && parsed.path.indexOf(".") < 0 && value !== undefined) {
@@ -93,7 +108,7 @@ export function tableData(
   }
   const visit = Number(input.state.visit ?? 0);
   const children: TableData["children"] = [];
-  if (table.roots.has("children")) {
+  if (options.children ?? table.roots.has("children")) {
     for (const { name } of input.lists[dataKey("job", "*")] ?? []) {
       const origin = jobOf?.(name);
       if (!origin || origin.kind === AGENT_JOB) continue;
@@ -103,10 +118,13 @@ export function tableData(
         | undefined;
       if (!view) continue;
       const outcome = view.outcome as { event?: unknown } | undefined;
+      const parameters = origin.input?.parameters;
       children.push({
         key: name,
         status: view.status ?? "pending",
         end: typeof outcome?.event === "string" ? outcome.event : "",
+        ...(typeof origin.input?.process === "string" ? { process: origin.input.process } : {}),
+        ...(parameters && typeof parameters === "object" ? { parameters } : {}),
         ...(view.outcome !== undefined ? { outcome: view.outcome } : {}),
         ...(view.error !== undefined ? { error: view.error } : {}),
       });
@@ -117,6 +135,7 @@ export function tableData(
     files,
     forms,
     children,
+    shared,
     state: {
       visit,
       enteredAt: Number(input.state.enteredAt ?? 0),
@@ -133,6 +152,7 @@ export function tableData(
 export function tableTrigger(
   table: CompiledTable | string,
   jobOf?: (key: string) => JobOrigin | undefined,
+  readShared?: SharedReader,
 ): LoadedTrigger {
   if (typeof table === "string") {
     return {
@@ -146,9 +166,29 @@ export function tableTrigger(
     watch: table.watch,
     kind: "observe",
     evaluate: async (input) => {
-      const outcome = evaluateTable(table, tableData(table, input, jobOf));
+      const data = tableData(table, input, jobOf);
+      const outcome = table.roots.has("shared")
+        ? await evaluateWithShared(
+            data,
+            (path) => readShared?.(path) ?? undefined,
+            (d) => evaluateTable(table, d),
+          )
+        : evaluateTable(table, data);
       if (outcome.failure) throw new Error(`no event of the table holds: ${outcome.failure}`);
       return { ...(outcome.proposal ? { proposal: outcome.proposal } : {}), wakes: [] };
     },
   };
+}
+
+/**
+ * What a table leaf's entry reads (its forms' texts, its spawn, its writes): every variable, its
+ * declared files, its forms and its jobs. Shared files are read as the expressions name them.
+ */
+export function entryWatch(table: CompiledTable): string[] {
+  return [
+    dataKey("var", "*"),
+    dataKey("job", "*"),
+    ...table.asks.map((id) => dataKey("form", id)),
+    ...table.files.map((path) => dataKey("file", path)),
+  ];
 }

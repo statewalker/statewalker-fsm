@@ -83,6 +83,11 @@ export type AskSpec = {
   message: string;
   schema: AnswerSchema;
   default?: Record<string, unknown>;
+  /**
+   * In a table leaf the engine opens (no handler): initial field values as CEL expressions,
+   * evaluated when the form opens; they win over `default` field by field (event-tables.ts).
+   */
+  defaults?: Record<string, string>;
   addressee?: Addressee;
   /** A choice's options. */
   options?: ChoiceOption[];
@@ -386,12 +391,21 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
     }
   }
   problems.push(...deadlineProblems(raw));
+  if (
+    raw.defaults !== undefined &&
+    (!isObject(raw.defaults) || Object.values(raw.defaults).some((v) => typeof v !== "string"))
+  ) {
+    problems.push("the defaults map fields to CEL expressions (strings)");
+  }
   if (problems.length || !schema) return { problems };
   const ask: AskSpec = {
     kind: kind as RequestKind,
     message: raw.message as string,
     schema,
     ...(raw.default !== undefined ? { default: raw.default as Record<string, unknown> } : {}),
+    ...(raw.defaults !== undefined
+      ? { defaults: { ...(raw.defaults as Record<string, string>) } }
+      : {}),
     ...(raw.addressee !== undefined ? { addressee: raw.addressee as Addressee } : {}),
     ...(options ? { options } : {}),
     ...(kind === "choice" && other ? { other: true } : {}),

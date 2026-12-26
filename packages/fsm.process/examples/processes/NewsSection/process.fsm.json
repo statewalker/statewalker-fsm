@@ -1,0 +1,75 @@
+{
+  "key": "NewsSection",
+  "description": "One section of a newsletter, written by a person and published to the run's shared data.",
+  "outcome": "sections/<id>.md in the run's shared data.",
+  "transitions": [
+    ["", "*", "Write"],
+    ["Write", "drafted", "Publish"],
+    ["Write", "dropped", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Write",
+      "description": "A person writes the section.",
+      "outcome": "text holds it.",
+      "outputs": {
+        "variables": [{ "name": "text", "description": "The section's text." }]
+      },
+      "asks": {
+        "text": {
+          "kind": "questions",
+          "message": "Write the section \"${params.heading}\" of \"${params.title}\".${params.note != \"\" ? \" The reviewer asks: \" + params.note : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "title": "Text",
+                "description": "A paragraph about ${params.heading}.",
+                "minLength": 1
+              }
+            },
+            "required": ["text"]
+          },
+          "defaults": { "text": "\"News about \" + params.heading + \".\"" }
+        }
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The section is written.",
+          "when": "forms.text.status == \"answered\"",
+          "set": { "text": "forms.text.value.text" }
+        },
+        {
+          "event": "dropped",
+          "description": "The writer declined, or the request expired.",
+          "when": "forms.text.status in [\"declined\", \"expired\"]"
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the section to the run's shared data, under its heading.",
+      "outcome": "sections/<id>.md holds it.",
+      "inputs": {
+        "variables": [{ "name": "text", "description": "The section's text." }]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + params.id + \".md\"",
+          "content": "\"## \" + params.heading + \"\\n\\n\" + trim(vars.text) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The section is in the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

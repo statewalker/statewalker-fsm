@@ -16,7 +16,7 @@
 // `integer` is CEL `int` (BigInt in, number out). Portable: no `node:` imports.
 import { type ASTNode, Environment, type ParseResult } from "@marcbachmann/cel-js";
 import { type DataKey, dataKey } from "./data-keys.ts";
-import { isPathPattern } from "./path-patterns.ts";
+import { isPathPattern, matchesPathPattern } from "./path-patterns.ts";
 import type { Proposal } from "./trigger-api.ts";
 import type {
   ChartEvent,
@@ -24,6 +24,8 @@ import type {
   JsonSchema,
   ProcessState,
   RoundsSpec,
+  TableSpawn,
+  TableWrite,
   VariableSpec,
 } from "./types.ts";
 
@@ -157,6 +159,79 @@ export function normalizeRounds(raw: unknown): { rounds?: RoundsSpec; problem?: 
   return { rounds: { ...(r as unknown as RoundsSpec) } };
 }
 
+const SPAWN_FIELDS = new Set(["forEach", "key", "process", "parameters", "skipIf", "into"]);
+const WRITE_FIELDS = new Set(["path", "content", "when", "shared"]);
+
+const isStringMap = (v: unknown) =>
+  typeof v === "object" &&
+  v !== null &&
+  !Array.isArray(v) &&
+  Object.entries(v).every(([k, x]) => !!k && typeof x === "string");
+
+/** A table leaf's `spawn`, well formed, or why it is not. */
+export function normalizeTableSpawn(raw: unknown): { value?: TableSpawn; problem?: string } {
+  const shape = "'spawn' must be { forEach, key, process, parameters?, skipIf?, into? }";
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { problem: shape };
+  const r = raw as Record<string, unknown>;
+  const unknown = Object.keys(r).find((k) => !SPAWN_FIELDS.has(k));
+  if (unknown) return { problem: `'spawn' has an unknown field "${unknown}"` };
+  for (const field of ["forEach", "key", "process"] as const) {
+    if (typeof r[field] !== "string" || !(r[field] as string).trim()) {
+      return { problem: `'spawn.${field}' must be a non-empty string` };
+    }
+  }
+  for (const field of ["skipIf", "into"] as const) {
+    if (r[field] !== undefined && (typeof r[field] !== "string" || !(r[field] as string).trim())) {
+      return { problem: `'spawn.${field}' must be a non-empty string` };
+    }
+  }
+  if (r.parameters !== undefined && !isStringMap(r.parameters)) {
+    return { problem: "'spawn.parameters' must be { <parameter>: <expression> }" };
+  }
+  const value: TableSpawn = {
+    forEach: r.forEach as string,
+    key: r.key as string,
+    process: r.process as string,
+  };
+  if (r.parameters !== undefined)
+    value.parameters = { ...(r.parameters as Record<string, string>) };
+  if (r.skipIf !== undefined) value.skipIf = r.skipIf as string;
+  if (r.into !== undefined) value.into = r.into as string;
+  return { value };
+}
+
+/** A table leaf's `write` list, well formed, or why it is not. */
+export function normalizeTableWrites(raw: unknown): { value?: TableWrite[]; problem?: string } {
+  if (!Array.isArray(raw)) {
+    return { problem: "'write' must be a list of { path, content, when?, shared? }" };
+  }
+  const value: TableWrite[] = [];
+  for (const [i, entry] of raw.entries()) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      return { problem: `write[${i}] must be an object { path, content, when?, shared? }` };
+    }
+    const e = entry as Record<string, unknown>;
+    const unknown = Object.keys(e).find((k) => !WRITE_FIELDS.has(k));
+    if (unknown) return { problem: `write[${i}] has an unknown field "${unknown}"` };
+    for (const field of ["path", "content"] as const) {
+      if (typeof e[field] !== "string" || !(e[field] as string).trim()) {
+        return { problem: `write[${i}].${field} must be a non-empty string (an expression)` };
+      }
+    }
+    if (e.when !== undefined && (typeof e.when !== "string" || !e.when.trim())) {
+      return { problem: `write[${i}].when must be a non-empty string (an expression)` };
+    }
+    if (e.shared !== undefined && typeof e.shared !== "boolean") {
+      return { problem: `write[${i}].shared must be true or false` };
+    }
+    const w: TableWrite = { path: e.path as string, content: e.content as string };
+    if (e.when !== undefined) w.when = e.when as string;
+    if (e.shared === true) w.shared = true;
+    value.push(w);
+  }
+  return { value };
+}
+
 // ---------------------------------------------------------------------------------------------
 // The functions
 
@@ -203,7 +278,66 @@ export const TABLE_FUNCTIONS: Record<string, { signature: string; description: s
     signature: "trim(string): string",
     description: "the text without leading and trailing whitespace",
   },
+  join: {
+    signature: "join(list<dyn>, string): string",
+    description: "the items as text (numbers and booleans written out), the separator between",
+  },
+  slug: {
+    signature: "slug(string): string",
+    description: "normalize(s) with its spaces as hyphens: a name usable in a key or a path",
+  },
+  sortBy: {
+    signature: "list<dyn>.sortBy(string): list<dyn>",
+    description:
+      'the list sorted by the field its argument names (a dotted path; "" sorts the items themselves), stable, absent values last',
+  },
 };
+
+/** Text for a value an interpolation or `join` writes: strings as they are, numbers written out. */
+export function celText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "bigint" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return JSON.stringify(fromCel(value));
+}
+
+/** `field` (a dotted path) of `item`; the item itself for "". */
+function fieldOf(item: unknown, field: string): unknown {
+  if (!field) return item;
+  let value: unknown = item;
+  for (const part of field.split(".")) {
+    if (value instanceof Map) value = value.get(part);
+    else if (typeof value === "object" && value !== null) {
+      value = (value as Record<string, unknown>)[part];
+    } else return undefined;
+  }
+  return value;
+}
+
+/** Orders two values: numbers (int or double) by value, anything else by its text. */
+function compareValues(a: unknown, b: unknown): number {
+  const absent = (v: unknown) => v === undefined || v === null;
+  if (absent(a) || absent(b)) return absent(a) ? (absent(b) ? 0 : 1) : -1;
+  const numeric = (v: unknown) => typeof v === "bigint" || typeof v === "number";
+  if (numeric(a) && numeric(b)) {
+    const x = Number(a);
+    const y = Number(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  const x = celText(a);
+  const y = celText(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/** A list sorted by a field, stably. */
+export function sortListBy(list: readonly unknown[], field: string): unknown[] {
+  return list
+    .map((item, i) => ({ item, i, key: fieldOf(item, field) }))
+    .sort((a, b) => compareValues(a.key, b.key) || a.i - b.i)
+    .map((e) => e.item);
+}
 
 const HANDLERS: Record<string, (...args: never[]) => unknown> = {
   normalize: (s: string) => normalizeText(s),
@@ -212,6 +346,9 @@ const HANDLERS: Record<string, (...args: never[]) => unknown> = {
   lines: (s: string) => textLines(s),
   hasHeading: (t: string, h: string) => hasMarkdownHeading(t, h),
   trim: (s: string) => s.trim(),
+  join: (list: unknown[], separator: string) => list.map(celText).join(separator),
+  slug: (s: string) => normalizeText(s).replace(/ /g, "-"),
+  sortBy: (list: unknown[], field: string) => sortListBy(list, field),
 };
 
 let base: Environment | undefined;
@@ -345,6 +482,7 @@ export const TABLE_ROOTS = [
   "children",
   "state",
   "constants",
+  "shared",
 ] as const;
 
 export type TableRoot = (typeof TABLE_ROOTS)[number];
@@ -357,10 +495,18 @@ export type ExpressionReads = {
   params: Set<string>;
   /** The literal paths of `files["<path>"]`. */
   files: Set<string>;
+  /** The literal paths of `shared["<path>"]`; `*` when one is computed. */
+  shared: Set<string>;
 };
 
 export function emptyReads(): ExpressionReads {
-  return { roots: new Set(), vars: new Set(), params: new Set(), files: new Set() };
+  return {
+    roots: new Set(),
+    vars: new Set(),
+    params: new Set(),
+    files: new Set(),
+    shared: new Set(),
+  };
 }
 
 const isNode = (x: unknown): x is ASTNode =>
@@ -377,6 +523,7 @@ export function collectReads(node: ASTNode, reads: ExpressionReads): void {
     const set = root === "vars" ? reads.vars : root === "params" ? reads.params : undefined;
     if (set) set.add(name ?? "*");
     if (root === "files" && name !== undefined) reads.files.add(name);
+    if (root === "shared") reads.shared.add(name ?? "*");
   };
   const walk = (n: unknown): void => {
     if (Array.isArray(n)) {
@@ -393,8 +540,7 @@ export function collectReads(node: ASTNode, reads: ExpressionReads): void {
       const [target, field] = n.args as [ASTNode, string];
       const root = rootOf(target);
       if (root) {
-        named(root, root === "files" ? undefined : field);
-        if (root === "files") reads.roots.add("files");
+        named(root, root === "files" || root === "shared" ? undefined : field);
         return;
       }
       walk(target);
@@ -415,6 +561,83 @@ export function collectReads(node: ASTNode, reads: ExpressionReads): void {
     walk(n.args as unknown);
   };
   walk(node);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Templates: texts with `${<cel>}` interpolations
+
+/** Whether a text has an interpolation (`${`, not `$${`). */
+export function hasInterpolation(text: string): boolean {
+  return /(^|[^$])\$\{/.test(text);
+}
+
+/**
+ * A text with `${<cel>}` interpolations as its parts: literal text and the expressions, or why it
+ * does not parse (an interpolation without its `}`). `$${` is a literal `${`. An expression ends
+ * at the `}` that closes it, outside its strings and its own braces (a map literal).
+ */
+export function parseTemplate(text: string): Array<string | { expression: string }> | string {
+  const parts: Array<string | { expression: string }> = [];
+  let literal = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text.startsWith("$${", i)) {
+      literal += "${";
+      i += 3;
+      continue;
+    }
+    if (!text.startsWith("${", i)) {
+      literal += text[i++];
+      continue;
+    }
+    let j = i + 2;
+    let depth = 0;
+    let quote: string | undefined;
+    for (; j < text.length; j++) {
+      const c = text[j];
+      if (quote) {
+        if (c === "\\") j++;
+        else if (text.startsWith(quote, j)) {
+          j += quote.length - 1;
+          quote = undefined;
+        }
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        quote = text.startsWith(c.repeat(3), j) ? c.repeat(3) : c;
+        j += quote.length - 1;
+      } else if (c === "{") depth++;
+      else if (c === "}") {
+        if (depth === 0) break;
+        depth--;
+      }
+    }
+    if (j >= text.length) return `the interpolation at ${i} has no closing }`;
+    const expression = text.slice(i + 2, j).trim();
+    if (!expression) return `the interpolation at ${i} is empty`;
+    if (literal) parts.push(literal);
+    literal = "";
+    parts.push({ expression });
+    i = j + 1;
+  }
+  if (literal) parts.push(literal);
+  return parts;
+}
+
+/** Whether values of a CEL type are written as text by an interpolation. */
+function textual(type: string): boolean {
+  return !/^(list|map|bytes|\$)/.test(type);
+}
+
+/** The string a parsed expression is, when it is a string literal. */
+function literalString(parsed: ParseResult): string | undefined {
+  const ast = parsed.ast as { op?: string; args?: unknown };
+  return ast.op === "value" && typeof ast.args === "string" ? ast.args : undefined;
+}
+
+/** A compiled template's text over a context. */
+export function renderTemplate(parts: CompiledTemplate, ctx: Record<string, unknown>): string {
+  return parts.map((p) => (typeof p === "string" ? p : celText(p(ctx)))).join("");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -453,6 +676,38 @@ export type CompiledTable = {
     forms: Record<string, JsonSchema | undefined>;
   };
   constants: Record<string, unknown>;
+  /** What the engine does on entry when the leaf has no handler: its forms, spawns, writes. */
+  entry: CompiledEntry;
+};
+
+/** A text with `${<cel>}` interpolations, compiled: literal parts and expressions. */
+export type CompiledTemplate = Array<string | ParseResult>;
+
+/** A table leaf's entry actions, compiled. */
+export type CompiledEntry = {
+  /** The forms it opens, each with its interpolated message and field descriptions, its defaults. */
+  forms: Array<{
+    id: string;
+    message?: CompiledTemplate;
+    fields: Array<[string, CompiledTemplate]>;
+    defaults: Array<[string, ParseResult]>;
+  }>;
+  spawn?: {
+    forEach: ParseResult;
+    key: ParseResult;
+    process: string;
+    parameters: Array<[string, ParseResult]>;
+    skipIf?: ParseResult;
+    into?: string;
+  };
+  writes: Array<{
+    path: ParseResult;
+    content: ParseResult;
+    when?: ParseResult;
+    shared: boolean;
+  }>;
+  /** Whether the entry reads anything (the watches an entry evaluation reads). */
+  roots: Set<TableRoot>;
 };
 
 /** A problem with a table's expressions: where (`events[0].when`), and what. */
@@ -497,6 +752,8 @@ const stripSlash = (path: string) => path.replace(/^\/+/, "");
 export function compileTable(source: TableSource): {
   table?: CompiledTable;
   problems: TableProblem[];
+  /** The CEL types of the spawn's parameters, by name (B2 checks them against the child's). */
+  spawnTypes?: Record<string, string>;
 } {
   const { state, agent } = source;
   const problems: TableProblem[] = [];
@@ -526,6 +783,7 @@ export function compileTable(source: TableSource): {
   const asks = (state.asks ?? {}) as Record<string, { schema?: JsonSchema }>;
   const formSchemas: Record<string, JsonSchema | undefined> = {};
   for (const [id, ask] of Object.entries(asks)) formSchemas[id] = ask?.schema;
+  const spawnTypes: Record<string, string> = {};
 
   // The state's environment.
   const env = baseEnvironment().clone();
@@ -557,12 +815,20 @@ export function compileTable(source: TableSource): {
   register("state", { visit: "int", enteredAt: "int", key: "string" }, "");
   register("constants", undefined, "map<string, dyn>");
 
+  register("shared", undefined, "map<string, string>");
+
   const reads = emptyReads();
+  const entryReads = emptyReads();
   let unparsed = false;
-  const compile = (where: string, src: string, expected?: string): ParseResult | undefined => {
+  const compile = (
+    where: string,
+    src: string,
+    expected?: string,
+    options: { env?: Environment; into?: ExpressionReads; text?: boolean } = {},
+  ): ParseResult | undefined => {
     let parsed: ParseResult;
     try {
-      parsed = env.parse(src);
+      parsed = (options.env ?? env).parse(src);
     } catch (error) {
       problems.push({ where, message: errorText(error) });
       unparsed = true;
@@ -573,10 +839,164 @@ export function compileTable(source: TableSource): {
       problems.push({ where, message: errorText(checked.error) });
     } else if (expected && checked.type && !assignable(checked.type, expected)) {
       problems.push({ where, message: `is of type ${checked.type}, not ${expected}` });
+    } else if (options.text && checked.type && !textual(checked.type)) {
+      problems.push({
+        where,
+        message: `is of type ${checked.type}, which is not written as text (a string, a number, a bool)`,
+      });
     }
-    collectReads(parsed.ast, reads);
+    collectReads(parsed.ast, options.into ?? reads);
     return parsed;
   };
+  const template = (where: string, text: string): CompiledTemplate | undefined => {
+    const parts = parseTemplate(text);
+    if (typeof parts === "string") {
+      problems.push({ where, message: parts });
+      return undefined;
+    }
+    const out: CompiledTemplate = [];
+    for (const part of parts) {
+      if (typeof part === "string") out.push(part);
+      else {
+        const parsed = compile(where, part.expression, undefined, {
+          into: entryReads,
+          text: true,
+        });
+        if (parsed) out.push(parsed);
+      }
+    }
+    return out;
+  };
+
+  // The entry: the forms' texts and defaults, the spawn, the writes.
+  function compileEntry(): CompiledEntry {
+    const out: CompiledEntry = { forms: [], writes: [], roots: entryReads.roots };
+    for (const [id, ask] of Object.entries(asks)) {
+      const spec = ask as {
+        message?: unknown;
+        defaults?: Record<string, string>;
+        schema?: JsonSchema;
+      };
+      const form: CompiledEntry["forms"][number] = { id, fields: [], defaults: [] };
+      if (typeof spec.message === "string" && hasInterpolation(spec.message)) {
+        form.message = template(`asks.${id}.message`, spec.message);
+      }
+      const props = spec.schema?.properties ?? {};
+      for (const [field, prop] of Object.entries(props)) {
+        const description = prop?.description;
+        if (typeof description === "string" && hasInterpolation(description)) {
+          const t = template(`asks.${id}.schema.properties.${field}.description`, description);
+          if (t) form.fields.push([field, t]);
+        }
+      }
+      for (const [field, src] of Object.entries(spec.defaults ?? {})) {
+        const where = `asks.${id}.defaults.${field}`;
+        const prop = props[field];
+        if (spec.schema?.properties && !prop) {
+          problems.push({ where, message: `"${field}" is not a field of the form ${id}` });
+          continue;
+        }
+        const expected = prop ? typeName(celTypeOf(prop)) : undefined;
+        const parsed = compile(where, src, expected, { into: entryReads });
+        if (parsed) form.defaults.push([field, parsed]);
+      }
+      if (form.message || form.fields.length || form.defaults.length) out.forms.push(form);
+    }
+    const spawn = state.spawn;
+    if (spawn) {
+      const itemEnv = env.clone();
+      itemEnv.registerVariable("item", "dyn");
+      itemEnv.registerVariable("index", "int");
+      const opts = { env: itemEnv, into: entryReads };
+      const forEach = compile("spawn.forEach", spawn.forEach, "list<dyn>", { into: entryReads });
+      const key = compile("spawn.key", spawn.key, "string", opts);
+      const skipIf = spawn.skipIf ? compile("spawn.skipIf", spawn.skipIf, "bool", opts) : undefined;
+      const parameters: Array<[string, ParseResult]> = [];
+      for (const [name, src] of Object.entries(spawn.parameters ?? {})) {
+        const parsed = compile(`spawn.parameters.${name}`, src, undefined, opts);
+        if (parsed) {
+          parameters.push([name, parsed]);
+          const checked = parsed.check();
+          if (checked.valid && checked.type) spawnTypes[name] = checked.type;
+        }
+      }
+      if (agent) {
+        problems.push({
+          where: "spawn",
+          message: `"${state.key}" is an agent state: its agent does its work, not a declared spawn`,
+        });
+      }
+      if (!(state.spawns ?? []).some((s) => s.process === spawn.process)) {
+        problems.push({
+          where: "spawn.process",
+          message: `"${spawn.process}" is not a process ${state.key} declares in its spawns (declared: ${(state.spawns ?? []).map((s) => s.process).join(", ") || "none"})`,
+        });
+      }
+      if (spawn.into !== undefined && outputSpecs.some((v) => v.name === spawn.into) && agent) {
+        problems.push({
+          where: "spawn.into",
+          message: `"${spawn.into}" is an output of the agent`,
+        });
+      }
+      if (forEach && key) {
+        out.spawn = {
+          forEach,
+          key,
+          process: spawn.process,
+          parameters,
+          ...(skipIf ? { skipIf } : {}),
+          ...(spawn.into ? { into: spawn.into } : {}),
+        };
+      }
+    }
+    const outputFiles = ((state.outputs?.files ?? []) as Array<{ path?: unknown }>)
+      .map((f) => f?.path)
+      .filter((p): p is string => typeof p === "string");
+    const written = new Set<string>();
+    (state.write ?? []).forEach((w, i) => {
+      const path = compile(`write[${i}].path`, w.path, "string", { into: entryReads });
+      const content = compile(`write[${i}].content`, w.content, "string", { into: entryReads });
+      const when = w.when
+        ? compile(`write[${i}].when`, w.when, "bool", { into: entryReads })
+        : undefined;
+      const literal = path ? literalString(path) : undefined;
+      if (!w.shared) {
+        if (literal !== undefined) {
+          if (!outputFiles.some((p) => matchesPathPattern(p, literal))) {
+            problems.push({
+              where: `write[${i}].path`,
+              message: `"${literal}" is not a declared output file of ${state.key} (declared: ${outputFiles.join(", ") || "none"})`,
+            });
+          }
+          written.add(stripSlash(literal));
+        } else if (!outputFiles.some(isPathPattern)) {
+          problems.push({
+            where: `write[${i}].path`,
+            message: `a computed path needs a declared output pattern (outputs.files with a wildcard); ${state.key} declares ${outputFiles.join(", ") || "none"}`,
+          });
+        }
+      }
+      if (path && content) {
+        out.writes.push({ path, content, ...(when ? { when } : {}), shared: !!w.shared });
+      }
+    });
+    if (state.write) {
+      if (agent) {
+        problems.push({
+          where: "write",
+          message: `"${state.key}" is an agent state: its agent writes its outputs`,
+        });
+      }
+      for (const p of outputFiles) {
+        if (isPathPattern(p) || written.has(stripSlash(p))) continue;
+        problems.push({
+          where: "write",
+          message: `the declared output file "${p}" is not written: add a write with the path "${p}"`,
+        });
+      }
+    }
+    return out;
+  }
 
   const rules: CompiledRule[] = [];
   (state.table ?? []).forEach((rule, i) => {
@@ -608,7 +1028,16 @@ export function compileTable(source: TableSource): {
       });
     }
   });
-  if (unparsed) return { problems };
+  const entry = compileEntry();
+  for (const path of entryReads.files) {
+    if (!files.includes(stripSlash(path))) {
+      problems.push({
+        where: "entry",
+        message: `files[${JSON.stringify(path)}] is not a declared input or output file of ${state.key} (declared: ${files.join(", ") || "none"})`,
+      });
+    }
+  }
+  if (unparsed) return { problems, spawnTypes };
 
   const rounds = state.rounds
     ? {
@@ -632,6 +1061,10 @@ export function compileTable(source: TableSource): {
   for (const id of Object.keys(asks)) watch.add(dataKey("form", id));
   if (reads.roots.has("files")) for (const path of files) watch.add(dataKey("file", path));
   if (reads.roots.has("children")) watch.add(dataKey("job", "*"));
+  if (reads.roots.has("shared")) {
+    if (reads.shared.has("*")) watch.add(dataKey("shared", "*"));
+    else for (const path of reads.shared) watch.add(dataKey("shared", path));
+  }
 
   return {
     table: {
@@ -652,8 +1085,10 @@ export function compileTable(source: TableSource): {
         forms: formSchemas,
       },
       constants: source.constants ?? {},
+      entry,
     },
     problems,
+    spawnTypes,
   };
 }
 
@@ -667,6 +1102,11 @@ export type TableData = {
   forms: Record<string, { status: string; value: unknown; reason: string }>;
   children: Array<Record<string, unknown>>;
   state: { visit: number; enteredAt: number; key: string };
+  /**
+   * The run's shared data, read-only, by path (`shared["sections/a.md"]`): the text of each file
+   * the expressions name. {@link evaluateWithShared} fills it with what they read.
+   */
+  shared?: Record<string, string>;
 };
 
 /** What an evaluation gives: the proposal, or (an agent state with nothing holding, no rounds) a failure. */
@@ -708,6 +1148,7 @@ export function tableContext(table: CompiledTable, data: TableData): Record<stri
       key: data.state.key,
     },
     constants: toCel(table.constants),
+    shared: data.shared ?? {},
   };
 }
 
@@ -779,4 +1220,188 @@ export function evaluateTable(table: CompiledTable, data: TableData): TableOutco
       assign: { [table.rounds.counter]: sent },
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared data, read lazily
+
+/** The most rounds {@link evaluateWithShared} reads more shared files in. */
+const SHARED_ROUNDS = 64;
+
+/**
+ * Runs `evaluate` over `data` with `shared` holding the shared files its expressions name: a
+ * view that records each path asked and not read yet; the paths are read (`read`) and the
+ * evaluation runs again, until it asks for nothing new. Expressions are pure, so the last run
+ * sees every file it reads; a path that names no file is absent (`"p" in shared` is false).
+ * Listing the shared data (`size(shared)`, a comprehension over it) sees only the files read.
+ */
+export async function evaluateWithShared<T>(
+  data: TableData,
+  read: (path: string) => Promise<string | undefined> | string | undefined,
+  evaluate: (data: TableData) => T,
+): Promise<T> {
+  const known = new Map<string, string | undefined>(Object.entries(data.shared ?? {}));
+  for (let round = 0; ; round++) {
+    const asked = new Set<string>();
+    const view = sharedView(known, asked);
+    const result = evaluate({ ...data, shared: view });
+    if (!asked.size || round >= SHARED_ROUNDS) return result;
+    for (const path of asked) {
+      const value = await read(path.replace(/^\/+/, ""));
+      known.set(path, typeof value === "string" ? value : undefined);
+    }
+  }
+}
+
+/** A read-only map of shared files by path that records the paths it is asked and lacks. */
+function sharedView(
+  known: Map<string, string | undefined>,
+  asked: Set<string>,
+): Record<string, string> {
+  const lookup = (key: string | symbol) => {
+    if (typeof key !== "string") return undefined;
+    if (!known.has(key)) asked.add(key);
+    return known.get(key);
+  };
+  return new Proxy({} as Record<string, string>, {
+    get: (_, key) => (key === "constructor" ? Object : lookup(key)),
+    has: (_, key) => lookup(key) !== undefined,
+    getOwnPropertyDescriptor: (_, key) => {
+      const value = lookup(key);
+      return value === undefined
+        ? undefined
+        : { value, enumerable: true, configurable: true, writable: false };
+    },
+    ownKeys: () => [...known].filter(([, v]) => v !== undefined).map(([k]) => k),
+    getPrototypeOf: () => Object.prototype,
+    set: () => false,
+    defineProperty: () => false,
+    deleteProperty: () => false,
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The entry of a table leaf without a handler
+
+/** What a table leaf does on entry: the forms it opens, the children it spawns, the files it writes. */
+export type EntryPlan = {
+  forms: Array<{
+    id: string;
+    /** The message, interpolated (absent: the chart's). */
+    message?: string;
+    /** Field descriptions, interpolated. */
+    fields: Record<string, string>;
+    /** Initial values from `defaults`. */
+    defaults?: Record<string, unknown>;
+  }>;
+  spawns: Array<{ key: string; process: string; parameters: Record<string, unknown> }>;
+  /** The variable the spawns' keys go into. */
+  into?: string;
+  writes: Array<{ path: string; content: string; shared: boolean }>;
+  /** Why the entry cannot be done (an expression that fails): the visit fails. */
+  problems: string[];
+};
+
+/**
+ * Evaluates a table leaf's entry over one evaluation's data: its forms' texts and defaults, one
+ * spawn per item of `spawn.forEach` (but those `skipIf` holds for), the writes whose `when` holds.
+ */
+export function evaluateEntry(table: CompiledTable, data: TableData): EntryPlan {
+  const ctx = tableContext(table, data);
+  const plan: EntryPlan = { forms: [], spawns: [], writes: [], problems: [] };
+  const attempt = <T>(where: string, f: () => T): T | undefined => {
+    try {
+      return f();
+    } catch (error) {
+      plan.problems.push(`${where}: ${errorText(error)}`);
+      return undefined;
+    }
+  };
+  for (const form of table.entry.forms) {
+    const out: EntryPlan["forms"][number] = { id: form.id, fields: {} };
+    if (form.message) {
+      const text = attempt(`asks.${form.id}.message`, () =>
+        renderTemplate(form.message ?? [], ctx),
+      );
+      if (text !== undefined) out.message = text;
+    }
+    for (const [field, parts] of form.fields) {
+      const where = `asks.${form.id}.schema.properties.${field}.description`;
+      const text = attempt(where, () => renderTemplate(parts, ctx));
+      if (text !== undefined) out.fields[field] = text;
+    }
+    if (form.defaults.length) {
+      const defaults: Record<string, unknown> = {};
+      for (const [field, program] of form.defaults) {
+        const value = attempt(`asks.${form.id}.defaults.${field}`, () => fromCel(program(ctx)));
+        if (value !== undefined && value !== null) defaults[field] = value;
+      }
+      out.defaults = defaults;
+    }
+    plan.forms.push(out);
+  }
+  const spawn = table.entry.spawn;
+  if (spawn) {
+    if (spawn.into) plan.into = spawn.into;
+    const items: unknown = attempt("spawn.forEach", () => spawn.forEach(ctx));
+    if (items !== undefined && !Array.isArray(items)) {
+      plan.problems.push(`spawn.forEach: gave ${celText(items)}, not a list`);
+    } else if (items) {
+      const keys = new Set<string>();
+      (items as unknown[]).forEach((item, i) => {
+        const itemCtx = { ...ctx, item, index: BigInt(i) };
+        const at = `spawn (item ${i})`;
+        if (spawn.skipIf) {
+          const skip = attempt(`${at}.skipIf`, () => spawn.skipIf?.(itemCtx));
+          if (skip === undefined) return;
+          if (typeof skip !== "boolean") {
+            plan.problems.push(`${at}.skipIf: gave ${celText(skip)}, not a bool`);
+            return;
+          }
+          if (skip) return;
+        }
+        const key = attempt(`${at}.key`, () => spawn.key(itemCtx));
+        if (key === undefined) return;
+        if (typeof key !== "string" || !key) {
+          plan.problems.push(`${at}.key: gave ${celText(key)}, not a key`);
+          return;
+        }
+        if (keys.has(key)) {
+          plan.problems.push(`${at}.key: "${key}" is the key of an earlier item`);
+          return;
+        }
+        keys.add(key);
+        const parameters: Record<string, unknown> = {};
+        for (const [name, program] of spawn.parameters) {
+          const value = attempt(`${at}.parameters.${name}`, () => fromCel(program(itemCtx)));
+          if (value !== undefined) parameters[name] = value;
+        }
+        plan.spawns.push({ key, process: spawn.process, parameters });
+      });
+    }
+  }
+  table.entry.writes.forEach((write, i) => {
+    if (write.when) {
+      const holds = attempt(`write[${i}].when`, () => write.when?.(ctx));
+      if (holds !== true) {
+        if (holds !== undefined && holds !== false) {
+          plan.problems.push(`write[${i}].when: gave ${celText(holds)}, not a bool`);
+        }
+        return;
+      }
+    }
+    const path = attempt(`write[${i}].path`, () => write.path(ctx));
+    const content = attempt(`write[${i}].content`, () => write.content(ctx));
+    if (path === undefined || content === undefined) return;
+    if (typeof path !== "string" || !path.trim()) {
+      plan.problems.push(`write[${i}].path: gave ${celText(path)}, not a path`);
+      return;
+    }
+    plan.writes.push({
+      path: path.replace(/^\/+/, ""),
+      content: celText(content),
+      shared: write.shared,
+    });
+  });
+  return plan;
 }

@@ -91,7 +91,7 @@ list of rules, each with a condition in [CEL](https://cel.dev) (the Common Expre
 evaluated by `@marcbachmann/cel-js` in the host engine). The built-in table trigger fires the
 first event whose `when` holds. This is how agent states, form states and decisions over
 variables are written without `triggers/` code ([the Proposal example](../examples/processes/Proposal/README.md)
-has none):
+has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares its forms' texts, its spawns and its writes too):
 
 ```json
 {
@@ -147,7 +147,74 @@ has none):
   calls are counted in `rounds.counter` (default `<State>_rounds`), reset when an event fires.
   Without `rounds`, an agent state where nothing holds fails. Any other state waits for its data
   to change.
-- **Form states.** A table leaf with `asks` and no handler opens each ask as the chart words it.
+- **Form states.** A table leaf with `asks` and no handler opens each ask when it is entered.
+  The ask's `message` and its fields' `description`s may hold `${<cel>}` interpolations, written
+  from the run's data as the form opens (the same environment, plus `shared`; `$${` is a literal
+  `${`), and `defaults` maps fields to CEL expressions giving their initial values:
+
+  ```json
+  "asks": {
+    "review": {
+      "kind": "questions",
+      "message": "Publish \"${params.title}\"? ${size(vars.sections)} sections:\n\n${files[\"newsletter.md\"]}",
+      "schema": { "type": "object", "properties": {
+        "decision": { "type": "string", "enum": ["publish", "redo"] },
+        "redo": { "type": "string", "description": "Ids: ${join(vars.sections.map(s, s.id), \", \")}." }
+      } },
+      "defaults": { "decision": "\"publish\"" }
+    }
+  }
+  ```
+
+  A form this visit opened is not opened again: its texts are those of its opening.
+- **Entry: spawn.** A table leaf without a handler may declare its children (`spawns` must list
+  the process):
+
+  ```json
+  "spawn": {
+    "forEach": "vars.sections",
+    "key": "\"section-\" + item.id + \"-v\" + string(state.visit)",
+    "process": "NewsSection",
+    "parameters": { "id": "item.id", "heading": "item.heading", "title": "params.title" },
+    "skipIf": "(\"sections/\" + item.id + \".md\") in shared && !(item.id in vars.redo)",
+    "into": "written"
+  }
+  ```
+
+  On entry the engine spawns one child per item of `forEach` (a list), its key and parameters
+  expressions over `item`, `index` and the environment; `skipIf` skips the items it holds for, so
+  a revisit spawns only what is missing; `into` (optional) is a variable that gets the keys of
+  this visit's children. Two items of one key fail the visit. The table joins with its rules:
+  `children.all(c, c.status == "done")`, `children.exists(c, c.end == "failed")`
+  (`children` entries also carry the child's `process` and `parameters`).
+- **Entry: write.** A table leaf without a handler may write files on entry:
+
+  ```json
+  "write": [
+    { "path": "\"newsletter.md\"", "content": "\"# \" + params.title + \"\\n\\n\" + join(vars.sections.map(s, shared[\"sections/\" + s.id + \".md\"]), \"\\n\")" },
+    { "path": "\"sections/\" + params.id + \".md\"", "content": "vars.text", "shared": true, "when": "vars.text != \"\"" }
+  ]
+  ```
+
+  Each write's `path` and `content` are string expressions, `when` (optional) a bool. A write
+  without `shared` writes an instance file: its path must be a declared output file (a computed
+  path needs a declared pattern such as `out/*.md`), and every literal output file must be
+  written. With `"shared": true` it writes the run's shared data, where a child publishes its
+  result for its parent (a child's end carries only its end event). Writes are skipped when the
+  file already holds the content, so a resumed visit writes nothing twice. The writes are done
+  before the spawns, and both before the table's rules are evaluated, so a rule can test
+  `files["newsletter.md"] != ""`. A leaf with a handler and a `spawn` or `write` is refused (E1).
+- **Shared data** is `shared["<path>"]`, read-only, in every expression: the text of that file of
+  the run's shared data. It is read lazily (only the paths the expressions name); a missing path
+  fails the expression, so test it with `"<path>" in shared` first. Listing it (`size(shared)`, a
+  comprehension over it) is not supported. A rule reading `shared` watches the literal paths it
+  names, or all of `shared:/*` when a path is computed.
+- **Text functions:** `join(list, sep)` (items written as text: numbers and booleans written out,
+  maps and lists as JSON), `slug(s)` (lower case, runs of other characters as `-`, for keys and
+  paths), `list.sortBy("<field.path>")` (stable, numbers by value, absent fields last; `""` sorts
+  the items themselves). CEL's own `split`, `map`, `filter` and `string()` help too.
+- **Errors at entry.** An entry expression that fails (a missing key, a write outside the declared
+  outputs) fails the visit, with check `error`.
 - **Errors.** A run-time error (a missing output, a bad `parse`) counts as "does not hold", and
   its text joins the reason the agent is sent back with. `fsm-process validate` type-checks every
   expression against the state's declarations and reports it under the chart path (rule E1:

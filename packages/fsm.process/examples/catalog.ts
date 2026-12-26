@@ -83,6 +83,23 @@ export const EXAMPLES: ExampleSpec[] = [
     variables: { decision: "approve", amount: 1240, label: "1240 EUR", Draft_rounds: 0 },
   },
   {
+    name: "Newsletter",
+    kind: "sub-processes",
+    children: ["NewsSection"],
+    parameters: { title: "The December issue" },
+    ends: { status: "completed", event: "published" },
+    variables: {
+      decision: "publish",
+      redo: ["events"],
+      written: ["section-events-v2"],
+      sections: [
+        { id: "releases", heading: "Releases" },
+        { id: "events", heading: "Events" },
+        { id: "hiring", heading: "Hiring" },
+      ],
+    },
+  },
+  {
     name: "DocSite",
     kind: "agents",
     children: ["DocSection"],

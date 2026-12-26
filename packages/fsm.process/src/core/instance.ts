@@ -7,11 +7,16 @@
 import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
 import {
   ACTOR_KINDS,
+  type AskSpec,
   affects,
   type ChartEvent,
+  type CompiledTable,
   type DataKey,
   type DataSpecs,
+  declaredFileOf,
   ENGINE_EVENTS,
+  evaluateEntry,
+  evaluateWithShared,
   instanceFolderPath,
   instancePathProblem,
   kindOf,
@@ -91,7 +96,7 @@ import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnJob } from "./spawn-jobs.ts";
 import { STEP_HOST, type StepHost } from "./step-host.ts";
 import { loadStepJournal, type StepJournal } from "./step-journal.ts";
-import { bundleTable, tableTrigger } from "./table-trigger.ts";
+import { bundleTable, entryWatch, tableData, tableTrigger } from "./table-trigger.ts";
 import {
   byFireAt,
   deadlineRequest,
@@ -1494,6 +1499,29 @@ export class Instance {
     };
   }
 
+  /** Opens a form the visit's state declares (`spec`, its chart entry or a copy with its texts). */
+  private openForm(
+    visit: Visit,
+    id: string,
+    spec: AskSpec | undefined,
+    overrides?: Parameters<StateContext["form"]>[1],
+  ) {
+    if (!spec) {
+      const message = `${visit.info.key} opens the form "${id}", which it does not declare in its asks`;
+      this.fail(visit, "ask", message);
+      throw new Error(message);
+    }
+    const problem = formToProblem(id, spec, overrides, ACTOR_KINDS);
+    if (problem) {
+      const message = `${visit.info.key}: ${problem}`;
+      this.fail(visit, "ask", message);
+      throw new Error(message);
+    }
+    if (!visit.active) throw new Error(`${visit.info.key} exited`);
+    const ms = parseDuration(spec.deadline);
+    return this.data.open(visit.info.key, visit.number, id, spec, overrides, ms);
+  }
+
   /** The exit context of a retry: the visit has exited; its cleanup may still write. */
   private retryContext(info: StateInfo, visit: number): ExitContext {
     return {
@@ -1588,21 +1616,7 @@ export class Instance {
       },
       form: (id, overrides) => {
         const config = visit.chain[visit.chain.length - 1];
-        const spec = config.asks?.[id];
-        if (!spec) {
-          const message = `${visit.info.key} opens the form "${id}", which it does not declare in its asks`;
-          this.fail(visit, "ask", message);
-          throw new Error(message);
-        }
-        const problem = formToProblem(id, spec, overrides, ACTOR_KINDS);
-        if (problem) {
-          const message = `${visit.info.key}: ${problem}`;
-          this.fail(visit, "ask", message);
-          throw new Error(message);
-        }
-        if (!visit.active) throw new Error(`${visit.info.key} exited`);
-        const ms = parseDuration(spec.deadline);
-        return this.data.open(visit.info.key, visit.number, id, spec, overrides, ms);
+        return this.openForm(visit, id, config.asks?.[id], overrides);
       },
       action: (name, options = {}) => {
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
@@ -1942,10 +1956,117 @@ export class Instance {
     const config = visit.chain[visit.chain.length - 1];
     const table = bundleTable(this.options.process.bundle, config);
     if (table === undefined) return undefined;
-    return tableTrigger(table, (key) => {
-      const record = this.jobTable?.record(key);
-      return record ? { kind: record.kind, by: record.by } : undefined;
+    return tableTrigger(table, this.jobOrigin, this.readSharedText);
+  }
+
+  /** Who requested a job, of what kind, with what input: a table's `children` (table-trigger.ts). */
+  private jobOrigin = (key: string) => {
+    const record = this.jobTable?.record(key);
+    return record ? { kind: record.kind, by: record.by, input: record.input } : undefined;
+  };
+
+  /** The text of a file of the run's shared data, for a table's `shared["<path>"]`. */
+  private readSharedText = async (path: string) => {
+    try {
+      return (await this.options.shared.read(path.replace(/^\/+/, "")))?.content;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * What a table leaf without a handler does on entry (event-tables.ts): opens its forms, their
+   * texts and defaults evaluated now; writes its declared files; spawns one child per item. Each
+   * step is idempotent, so a resumed visit does it again: a form this visit opened is returned as
+   * it is, a file already holding its content is not written, a spawn is created once per key.
+   */
+  private async tableEntry(visit: Visit, ctx: StateContext, config: ProcessState) {
+    const compiled = bundleTable(this.options.process.bundle, config);
+    const table = typeof compiled === "object" ? compiled : undefined;
+    const entry = table?.entry;
+    let plan: ReturnType<typeof evaluateEntry> | undefined;
+    if (table && entry && (entry.forms.length || entry.spawn || entry.writes.length)) {
+      plan = await this.entryPlan(visit, table);
+      if (plan.problems.length) {
+        return this.fail(
+          visit,
+          "error",
+          `the entry of ${visit.info.key} failed: ${plan.problems.join("; ")}`,
+        );
+      }
+    }
+    for (const [id, spec] of Object.entries(config.asks ?? {})) {
+      if (!visit.active) return;
+      const form = plan?.forms.find((f) => f.id === id);
+      if (!form) {
+        ctx.form(id);
+        continue;
+      }
+      const opened: AskSpec = structuredClone(spec);
+      const props = opened.schema?.properties;
+      for (const [field, text] of Object.entries(form.fields)) {
+        if (props?.[field]) (props[field] as { description?: string }).description = text;
+      }
+      const defaults = form.defaults ? { ...(spec.default ?? {}), ...form.defaults } : undefined;
+      this.openForm(visit, id, opened, {
+        ...(form.message !== undefined ? { message: form.message } : {}),
+        ...(defaults ? { default: defaults } : {}),
+      });
+    }
+    if (!plan) return;
+    for (const write of plan.writes) {
+      if (!visit.active) return;
+      if (write.shared) {
+        const now = await ctx.shared.read(write.path);
+        if (now?.content === write.content) continue;
+        await ctx.shared.write(write.path, write.content, now ? { version: now.version } : {});
+        continue;
+      }
+      if (!declaredFileOf(visit.info.outputs?.files ?? [], write.path)) {
+        const declared = (visit.info.outputs?.files ?? []).map((f) => f.path).join(", ");
+        return this.fail(
+          visit,
+          "error",
+          `${visit.info.key} writes "${write.path}", which is not a declared output file (declared: ${declared || "none"})`,
+        );
+      }
+      if ((await ctx.files.read(write.path)) === write.content) continue;
+      await ctx.files.write(write.path, write.content);
+    }
+    for (const spawn of plan.spawns) {
+      if (!visit.active) return;
+      try {
+        ctx.spawn(spawn.key, { process: spawn.process, parameters: spawn.parameters });
+      } catch (error) {
+        if (visit.active) {
+          this.fail(visit, "spawn", `${spawn.key}: ${(error as Error)?.message ?? error}`);
+        }
+        return;
+      }
+    }
+    if (plan.into && visit.active) {
+      // The keys of every child this visit spawned: a resumed visit keeps the ones it made before.
+      const keys: string[] = [];
+      for (const key of this.jobTable?.keys() ?? []) {
+        const record = this.jobTable?.record(key);
+        if (record?.kind !== SPAWN_JOB) continue;
+        if (record.by.state === visit.info.key && record.by.visit === visit.number) keys.push(key);
+      }
+      for (const s of plan.spawns) if (!keys.includes(s.key)) keys.push(s.key);
+      this.options.variables[plan.into] = keys;
+      this.variablesChanged();
+    }
+  }
+
+  /** A table leaf's entry, evaluated over the visit's data as it is now. */
+  private async entryPlan(visit: Visit, table: CompiledTable) {
+    const input = await triggerInput(entryWatch(table), this.triggerData(visit), {
+      now: this.options.now(),
+      state: { enteredAt: visit.record.enteredAt, visit: visit.number, key: visit.info.key },
+      init: true,
     });
+    const data = tableData(table, input, this.jobOrigin, { children: true });
+    return evaluateWithShared(data, this.readSharedText, (d) => evaluateEntry(table, d));
   }
 
   /**
@@ -2244,11 +2365,12 @@ export class Instance {
           );
         }
       }
-      // A table leaf without a handler opens the forms it declares, as the chart words them: its
-      // table reads them as `forms.<id>` (event-tables.ts).
+      // A table leaf without a handler does its entry declaratively: opens the forms it declares
+      // (their texts from the run's data), writes its files, spawns its children; its table reads
+      // them as `forms.<id>`, `files`, `children` (event-tables.ts).
       const config = visit.chain[visit.chain.length - 1];
-      if (!handled && visit.info.isLeaf && config.table && config.asks && visit.active) {
-        for (const id of Object.keys(config.asks)) ctx.form(id);
+      if (!handled && visit.info.isLeaf && config.table && visit.active) {
+        await this.tableEntry(visit, ctx, config);
       }
     } catch (error) {
       if (isStepBudgetError(error)) return this.failBudget(visit, "handler", error);

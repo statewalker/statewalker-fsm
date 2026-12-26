@@ -2,6 +2,8 @@ import { ENGINE_EVENT_DESCRIPTIONS } from "./engine-events.ts";
 import {
   normalizeEventTable,
   normalizeRounds,
+  normalizeTableSpawn,
+  normalizeTableWrites,
   roundsEventOf,
   tableEvents,
 } from "./event-tables.ts";
@@ -234,6 +236,23 @@ function normalizeTableState(out: ProcessState, here: string[], problems: ChartP
       problems.push({ path: here, message: problem ?? "'rounds' is malformed" });
       delete out.rounds;
     } else out.rounds = rounds;
+  }
+  for (const field of ["spawn", "write"] as const) {
+    if (out[field] === undefined) continue;
+    if (!out.table) {
+      problems.push({
+        path: here,
+        message: `'${field}' needs an events table ('events' as a list)`,
+      });
+      delete out[field];
+      continue;
+    }
+    const normalized =
+      field === "spawn" ? normalizeTableSpawn(out.spawn) : normalizeTableWrites(out.write);
+    if (normalized.problem) {
+      problems.push({ path: here, message: normalized.problem });
+      delete out[field];
+    } else (out as Record<string, unknown>)[field] = normalized.value;
   }
   if (!out.table) return;
   out.events ??= {};

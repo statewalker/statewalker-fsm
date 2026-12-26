@@ -1,0 +1,214 @@
+{
+  "key": "Newsletter",
+  "description": "Write a newsletter from sections written in parallel, composed into one document and reviewed.",
+  "outcome": "newsletter.md, published.",
+  "constants": { "topics": "Releases, Events" },
+  "transitions": [
+    ["", "*", "Plan"],
+    ["Plan", "planned", "Sections"],
+    ["Plan", "withdrawn", ""],
+    ["Sections", "written", "Compose"],
+    ["Sections", "lost", ""],
+    ["Compose", "composed", "Review"],
+    ["Review", "published", ""],
+    ["Review", "redo", "Sections"],
+    ["Review", "withdrawn", ""]
+  ],
+  "states": [
+    {
+      "key": "Plan",
+      "description": "A person names the newsletter's sections.",
+      "outcome": "sections lists them, each with an id and a heading.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "sections",
+            "description": "The sections, in order: { id, heading }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "id": { "type": "string" }, "heading": { "type": "string" } }
+              }
+            }
+          },
+          {
+            "name": "redo",
+            "description": "The ids of the sections the reviewer sends back.",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          },
+          {
+            "name": "note",
+            "description": "What the reviewer asks of the sections sent back.",
+            "schema": { "type": "string" }
+          }
+        ]
+      },
+      "asks": {
+        "outline": {
+          "kind": "questions",
+          "message": "Plan \"${params.title}\": name its sections.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "topics": {
+                "type": "string",
+                "title": "Sections",
+                "description": "The sections of ${params.title}, separated by commas.",
+                "minLength": 1
+              }
+            },
+            "required": ["topics"]
+          },
+          "defaults": { "topics": "constants.topics" }
+        }
+      },
+      "events": [
+        {
+          "event": "planned",
+          "description": "The sections are named.",
+          "when": "forms.outline.status == \"answered\"",
+          "set": {
+            "sections": "forms.outline.value.topics.split(\",\").map(t, trim(t)).filter(t, t != \"\").map(t, {\"id\": slug(t), \"heading\": t})",
+            "redo": "[]",
+            "note": "\"\""
+          }
+        },
+        {
+          "event": "withdrawn",
+          "description": "The plan was declined or expired.",
+          "when": "forms.outline.status in [\"declined\", \"expired\"]"
+        }
+      ]
+    },
+    {
+      "key": "Sections",
+      "description": "One NewsSection child per section still to write: on a later visit, only the sections sent back.",
+      "outcome": "Every section is in the run's shared data, sections/<id>.md.",
+      "inputs": {
+        "variables": [
+          { "name": "sections", "description": "The sections." },
+          { "name": "redo", "description": "The sections sent back." },
+          { "name": "note", "description": "The reviewer's note." }
+        ]
+      },
+      "outputs": {
+        "variables": [{ "name": "written", "description": "The keys of this visit's children." }]
+      },
+      "spawns": ["NewsSection"],
+      "spawn": {
+        "forEach": "vars.sections",
+        "key": "\"section-\" + item.id + \"-v\" + string(state.visit)",
+        "process": "NewsSection",
+        "parameters": {
+          "title": "params.title",
+          "id": "item.id",
+          "heading": "item.heading",
+          "note": "item.id in vars.redo ? vars.note : \"\""
+        },
+        "skipIf": "(\"sections/\" + item.id + \".md\") in shared && !(item.id in vars.redo)",
+        "into": "written"
+      },
+      "events": [
+        {
+          "event": "written",
+          "description": "Every child published its section.",
+          "when": "children.all(c, c.status == \"done\" && c.end == \"published\")"
+        },
+        {
+          "event": "lost",
+          "description": "A child ended without its section.",
+          "when": "children.exists(c, c.status != \"pending\" && c.end != \"published\")"
+        }
+      ]
+    },
+    {
+      "key": "Compose",
+      "description": "Compose the newsletter from its sections, in the planned order.",
+      "outcome": "newsletter.md holds the title, the contents and every section.",
+      "inputs": {
+        "variables": [{ "name": "sections", "description": "The sections." }]
+      },
+      "outputs": {
+        "files": [{ "path": "newsletter.md", "description": "The newsletter, in Markdown." }]
+      },
+      "write": [
+        {
+          "path": "\"newsletter.md\"",
+          "content": "\"# \" + params.title + \"\\n\\nIn this issue (A to Z): \" + join(vars.sections.sortBy(\"heading\").map(s, s.heading), \", \") + \".\\n\\n\" + join(vars.sections.map(s, shared[\"sections/\" + s.id + \".md\"]), \"\\n\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "composed",
+          "description": "newsletter.md is written.",
+          "when": "files[\"newsletter.md\"] != \"\""
+        }
+      ]
+    },
+    {
+      "key": "Review",
+      "description": "A reviewer reads the newsletter: publishes it, or sends sections back with a note.",
+      "outcome": "Published, or sections sent back.",
+      "inputs": {
+        "files": [{ "path": "newsletter.md", "description": "The newsletter." }],
+        "variables": [{ "name": "sections", "description": "The sections." }]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "decision", "description": "The reviewer's decision." },
+          { "name": "redo", "description": "The sections sent back." },
+          { "name": "note", "description": "The reviewer's note." }
+        ]
+      },
+      "asks": {
+        "review": {
+          "kind": "questions",
+          "message": "Publish \"${params.title}\"? It has ${size(vars.sections)} sections and ${size(files[\"newsletter.md\"])} characters:\n\n${files[\"newsletter.md\"]}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "title": "Decision",
+                "enum": ["publish", "redo"]
+              },
+              "redo": {
+                "type": "string",
+                "title": "Sections to redo",
+                "description": "Their ids, separated by commas: ${join(vars.sections.map(s, s.id), \", \")}."
+              },
+              "note": { "type": "string", "title": "Note to their writers" }
+            },
+            "required": ["decision"]
+          },
+          "defaults": { "decision": "\"publish\"" }
+        }
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The reviewer publishes the newsletter.",
+          "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"publish\"",
+          "set": { "decision": "\"publish\"" }
+        },
+        {
+          "event": "redo",
+          "description": "The reviewer sends sections back.",
+          "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"redo\" && has(forms.review.value.redo)",
+          "reason": "\"Redo: \" + forms.review.value.redo",
+          "set": {
+            "decision": "\"redo\"",
+            "redo": "forms.review.value.redo.split(\",\").map(t, slug(t)).filter(t, t != \"\")",
+            "note": "has(forms.review.value.note) ? forms.review.value.note : \"\""
+          }
+        },
+        {
+          "event": "withdrawn",
+          "description": "The review was declined or expired.",
+          "when": "forms.review.status in [\"declined\", \"expired\"]"
+        }
+      ]
+    }
+  ]
+}

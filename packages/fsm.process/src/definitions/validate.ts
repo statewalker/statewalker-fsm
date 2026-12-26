@@ -12,7 +12,14 @@ import {
 import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
 import { continuationProblems } from "./continuation.ts";
 import { ENGINE_EVENTS } from "./engine-events.ts";
-import { chartVariableSchemas, compileTable, roundsEventOf, tableFires } from "./event-tables.ts";
+import {
+  assignable,
+  celTypeOf,
+  chartVariableSchemas,
+  compileTable,
+  roundsEventOf,
+  tableFires,
+} from "./event-tables.ts";
 import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
 import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
@@ -46,6 +53,7 @@ import { TRIGGERS_MODULE } from "./trigger-api.ts";
 import type {
   BuildIssue,
   DataSpecs,
+  JsonSchema,
   LibraryFiles,
   LibraryValidation,
   ParsedProcess,
@@ -99,6 +107,36 @@ function transitionsFrom(node: StateNode): Array<[string, string, string]> {
   return (parent?.transitions ?? []).filter(([from]) => from === node.config.key || from === "*");
 }
 
+/**
+ * B2 for a table leaf's declared spawn: its parameters (CEL types by name) against the child's
+ * parameter schema: no undeclared one where the schema is closed, every required one given, each
+ * of a type the child's declares.
+ */
+function declaredSpawnProblems(
+  types: Record<string, string>,
+  schema: JsonSchema | undefined,
+): string[] {
+  const out: string[] = [];
+  const properties = schema?.properties ?? {};
+  const closed = !schema || schema.additionalProperties === false;
+  for (const [name, type] of Object.entries(types)) {
+    const prop = properties[name];
+    if (!prop) {
+      if (closed) out.push(`the parameter "${name}" is not one the child declares`);
+      continue;
+    }
+    const expected = celTypeOf(prop);
+    const wanted = typeof expected === "string" ? expected : "map<string, dyn>";
+    if (!assignable(type, wanted)) {
+      out.push(`the parameter "${name}" is of type ${type}, not ${wanted}`);
+    }
+  }
+  for (const required of schema?.required ?? []) {
+    if (!(required in types)) out.push(`the required parameter "${required}" is not given`);
+  }
+  return out;
+}
+
 /** E1: what is wrong with a leaf's events table. */
 function tableProblems(
   chart: ProcessState,
@@ -106,6 +144,8 @@ function tableProblems(
   node: StateNode,
   agent: boolean,
   exported: boolean,
+  handler: boolean,
+  spawnTypes?: Map<string, Record<string, string>>,
 ): Array<{ where?: string; message: string }> {
   const c = node.config;
   const out: Array<{ where?: string; message: string }> = [];
@@ -118,7 +158,16 @@ function tableProblems(
       message: `leaf "${c.key}" has an events table and a trigger in triggers/: keep one of them`,
     });
   }
-  const { problems } = compileTable({
+  if (handler) {
+    for (const field of ["spawn", "write"] as const) {
+      if (c[field] === undefined) continue;
+      out.push({
+        where: field,
+        message: `leaf "${c.key}" has a handler in handlers/ and a declared ${field}: the engine does the ${field} only for a leaf without a handler; keep one of them`,
+      });
+    }
+  }
+  const { problems, spawnTypes: types } = compileTable({
     state: c,
     agent,
     ...(manifest?.parameters ? { parameters: manifest.parameters } : {}),
@@ -126,6 +175,7 @@ function tableProblems(
     ...(chart.constants ? { constants: chart.constants } : {}),
   });
   for (const p of problems) out.push({ where: p.where, message: p.message });
+  if (c.spawn && types) spawnTypes?.set(c.key, types);
   const leaving = transitionsFrom(node);
   const leaves = (event: string) => leaving.some(([, e]) => e === event || e === "*");
   (c.table ?? []).forEach((rule, i) => {
@@ -189,7 +239,12 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
   const processes = new Map<string, ParsedProcess>();
   const chartSpawns = new Map<
     string,
-    Array<{ state: string[]; process: string; parameters?: Record<string, unknown> }>
+    Array<{
+      state: string[];
+      process: string;
+      parameters?: Record<string, unknown>;
+      types?: Record<string, string>;
+    }>
   >();
 
   for (const name of [...folders.keys()].sort()) {
@@ -408,7 +463,10 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       state: string[];
       process: string;
       parameters?: Record<string, unknown>;
+      /** A table leaf's declared spawn: its parameters' CEL types (B2 checks names and types). */
+      types?: Record<string, string>;
     }> = [];
+    const tableSpawnTypes = new Map<string, Record<string, string>>();
     const revisited = revisitedStates(chart);
     for (const node of [
       { config: chart, path: [chart.key], ancestors: [], isLeaf: false },
@@ -614,8 +672,14 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           node,
           prompts[c.key] !== undefined,
           triggers.has(c.key),
+          handled.has(c.key) && prompts[c.key] === undefined,
+          tableSpawnTypes,
         )) {
           add("E1", name, [...node.path, ...(p.where ? [p.where] : [])], p.message);
+        }
+        const types = tableSpawnTypes.get(c.key);
+        if (c.spawn && types) {
+          spawns.push({ state: [...node.path, "spawn"], process: c.spawn.process, types });
         }
       }
     }
@@ -677,6 +741,12 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         continue;
       }
       const child = processes.get(s.process);
+      if (child && s.types) {
+        for (const p of declaredSpawnProblems(s.types, child.manifest.parameters)) {
+          add("B2", name, s.state, `spawns "${s.process}": ${p}`);
+        }
+        continue;
+      }
       if (!child || s.parameters === undefined) continue;
       const schema = child.manifest.parameters ?? { type: "object", additionalProperties: false };
       try {
