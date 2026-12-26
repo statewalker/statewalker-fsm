@@ -1,0 +1,1527 @@
+{
+  "key": "Gate",
+  "description": "Run the merge gate on one pull request: review it, judge the findings, have them fixed, review again after a critical fix.",
+  "outcome": "gates/<id>.json holds the gate's result: cleared, with every finding judged, every fix made on a green head and the record to post; or held, with the exact steps the human must take.",
+  "roles": [
+    "coordinator",
+    "reviewer",
+    "lane"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "repo",
+        "description": "The repository."
+      },
+      {
+        "name": "pr",
+        "description": "The pull request."
+      },
+      {
+        "name": "docs",
+        "description": "The folder of the project whose docs/ holds the process documents."
+      }
+    ]
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "reviewer-brief.md",
+        "description": "The reviewer's brief for this change."
+      }
+    ],
+    "variables": [
+      {
+        "name": "pass",
+        "description": "The review pass, from 1 to 3.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "asks",
+        "description": "How often the reviewer was asked for better evidence on this pass.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "reproduce",
+        "description": "What the reviewer must reproduce through the shipped dependencies; empty when nothing.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "records",
+        "description": "The records of the passes so far, in Markdown.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "lastReviewed",
+        "description": "The last commit a finished pass reviewed; empty on the first pass.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "headNow",
+        "description": "The pull request's head commit.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "fixedFindings",
+        "description": "The findings fixed so far, one line each.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "gateProblems",
+        "description": "Problems outside the change's scope, and flakes, found on the way.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "One line naming the problem."
+              },
+              "repo": {
+                "type": "string",
+                "description": "The repository it is in, owner/repo."
+              },
+              "detail": {
+                "type": "string",
+                "description": "What was seen, with the evidence (a file, a run, a test)."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "flake",
+                  "outOfScope"
+                ],
+                "description": "flake: a CI job that failed and passed when re-run; outOfScope: a problem outside the issue."
+              },
+              "skippedDeploy": {
+                "type": "boolean",
+                "description": "true for a flake that failed on main and skipped a deploy."
+              }
+            },
+            "required": [
+              "title",
+              "repo",
+              "detail",
+              "kind",
+              "skippedDeploy"
+            ]
+          }
+        }
+      },
+      {
+        "name": "holdSteps",
+        "description": "What the human must do when the gate holds.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "decision",
+        "description": "What follows the fixes: merge or reverify.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "review",
+        "description": "The reviewer's report on this pass.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "pass": {
+              "type": "integer",
+              "description": "The input pass."
+            },
+            "ask": {
+              "type": "integer",
+              "description": "The input asks."
+            },
+            "from": {
+              "type": "string",
+              "description": "The commit the reviewed diff starts after: the input lastReviewed, empty on the first pass."
+            },
+            "to": {
+              "type": "string",
+              "description": "The head commit reviewed: the input headNow, 40 hex characters."
+            },
+            "attempts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Each way you tried to break the change, and what happened."
+            },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "F1, F2, ... unique across the passes."
+                  },
+                  "claim": {
+                    "type": "string",
+                    "description": "What is wrong, in one sentence."
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low",
+                      "belowGate"
+                    ],
+                    "description": "Your own reading; belowGate for a note below the gate."
+                  },
+                  "evidence": {
+                    "type": "string",
+                    "description": "What you ran and what it showed."
+                  },
+                  "productionPath": {
+                    "type": "boolean",
+                    "description": "true when the evidence goes through the shipped dependencies and the real transport."
+                  }
+                },
+                "required": [
+                  "id",
+                  "claim",
+                  "severity",
+                  "evidence",
+                  "productionPath"
+                ]
+              },
+              "description": "The findings; empty when none."
+            },
+            "outOfScope": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": "One line naming the problem."
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "The repository it is in, owner/repo."
+                  },
+                  "detail": {
+                    "type": "string",
+                    "description": "What was seen, with the evidence (a file, a run, a test)."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "flake",
+                      "outOfScope"
+                    ],
+                    "description": "flake: a CI job that failed and passed when re-run; outOfScope: a problem outside the issue."
+                  },
+                  "skippedDeploy": {
+                    "type": "boolean",
+                    "description": "true for a flake that failed on main and skipped a deploy."
+                  }
+                },
+                "required": [
+                  "title",
+                  "repo",
+                  "detail",
+                  "kind",
+                  "skippedDeploy"
+                ]
+              },
+              "description": "CI flakes and problems outside the issue's scope, not fixed here; empty when none."
+            }
+          },
+          "required": [
+            "pass",
+            "ask",
+            "from",
+            "to",
+            "attempts",
+            "findings",
+            "outOfScope"
+          ]
+        }
+      },
+      {
+        "name": "verdict",
+        "description": "The coordinator's verdict on the review, as sent to the lane.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "pass": {
+              "type": "integer",
+              "description": "The input pass."
+            },
+            "ask": {
+              "type": "integer",
+              "description": "The input asks."
+            },
+            "judgements": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The finding's id."
+                  },
+                  "what": {
+                    "type": "string",
+                    "description": "The finding in one line."
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low",
+                      "none"
+                    ]
+                  },
+                  "class": {
+                    "type": "string",
+                    "description": "The rubric's class letter, or none."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why this severity."
+                  },
+                  "grantsAuthority": {
+                    "type": "boolean",
+                    "description": "true when the change newly grants authority to requests that did not have it."
+                  },
+                  "failsOpen": {
+                    "type": "boolean",
+                    "description": "true when what the finding describes fails open."
+                  },
+                  "fix": {
+                    "type": "string",
+                    "description": "What the lane must change in this pull request; empty when nothing."
+                  },
+                  "recordRow": {
+                    "type": "string",
+                    "description": "For a fix: the exact row of the record; else empty."
+                  },
+                  "gateLine": {
+                    "type": "string",
+                    "description": "For a fix: its exact <!-- gate: ... --> line; else empty."
+                  }
+                },
+                "required": [
+                  "id",
+                  "what",
+                  "severity",
+                  "class",
+                  "reason",
+                  "grantsAuthority",
+                  "failsOpen",
+                  "fix",
+                  "recordRow",
+                  "gateLine"
+                ]
+              },
+              "description": "One per finding of the review."
+            },
+            "record": {
+              "type": "string",
+              "description": "The record of this pass in Markdown, as merging.md asks: every recordRow and gateLine copied into it, and at least one <!-- gate: ... --> line."
+            },
+            "reproduce": {
+              "type": "string",
+              "description": "What the reviewer must reproduce, for unproven; else empty."
+            },
+            "steps": {
+              "type": "string",
+              "description": "The exact numbered steps the human must take, for needsHuman; else empty."
+            }
+          },
+          "required": [
+            "pass",
+            "ask",
+            "judgements",
+            "record",
+            "reproduce",
+            "steps"
+          ]
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "StartGate"
+    ],
+    [
+      "StartGate",
+      "gateStarted",
+      "NameRisk"
+    ],
+    [
+      "NameRisk",
+      "riskNamed",
+      "ReviewChange"
+    ],
+    [
+      "NameRisk",
+      "revise",
+      "NameRisk"
+    ],
+    [
+      "NameRisk",
+      "checkFailed",
+      "HoldGate"
+    ],
+    [
+      "NameRisk",
+      "failed",
+      "HoldGate"
+    ],
+    [
+      "ReviewChange",
+      "reviewed",
+      "JudgeFindings"
+    ],
+    [
+      "ReviewChange",
+      "revise",
+      "ReviewChange"
+    ],
+    [
+      "ReviewChange",
+      "checkFailed",
+      "HoldGate"
+    ],
+    [
+      "ReviewChange",
+      "failed",
+      "HoldGate"
+    ],
+    [
+      "JudgeFindings",
+      "unproven",
+      "ReviewChange"
+    ],
+    [
+      "JudgeFindings",
+      "mergeAsIs",
+      "ClearGate"
+    ],
+    [
+      "JudgeFindings",
+      "mergeAfterFix",
+      "FixFindings"
+    ],
+    [
+      "JudgeFindings",
+      "reverify",
+      "FixFindings"
+    ],
+    [
+      "JudgeFindings",
+      "needsHuman",
+      "HoldGate"
+    ],
+    [
+      "JudgeFindings",
+      "revise",
+      "JudgeFindings"
+    ],
+    [
+      "JudgeFindings",
+      "checkFailed",
+      "HoldGate"
+    ],
+    [
+      "JudgeFindings",
+      "failed",
+      "HoldGate"
+    ],
+    [
+      "FixFindings",
+      "fixed",
+      "AfterFix"
+    ],
+    [
+      "FixFindings",
+      "notFixed",
+      "HoldGate"
+    ],
+    [
+      "FixFindings",
+      "revise",
+      "FixFindings"
+    ],
+    [
+      "FixFindings",
+      "checkFailed",
+      "HoldGate"
+    ],
+    [
+      "FixFindings",
+      "failed",
+      "HoldGate"
+    ],
+    [
+      "AfterFix",
+      "nextPass",
+      "ReviewChange"
+    ],
+    [
+      "AfterFix",
+      "settled",
+      "ClearGate"
+    ],
+    [
+      "ClearGate",
+      "cleared",
+      ""
+    ],
+    [
+      "HoldGate",
+      "held",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "StartGate",
+      "description": "Start the gate at its first pass, on the head commit handed back.",
+      "outcome": "pass is 1, headNow is the head commit handed back, and nothing is recorded yet.",
+      "roles": [
+        "coordinator"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "pass",
+            "description": "The review pass.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "asks",
+            "description": "Evidence asked again on this pass.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "reproduce",
+            "description": "What to reproduce.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "records",
+            "description": "The records so far.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lastReviewed",
+            "description": "The last commit reviewed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headNow",
+            "description": "The head commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixedFindings",
+            "description": "The findings fixed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "gateProblems",
+            "description": "Problems found.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": "One line naming the problem."
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "The repository it is in, owner/repo."
+                  },
+                  "detail": {
+                    "type": "string",
+                    "description": "What was seen, with the evidence (a file, a run, a test)."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "flake",
+                      "outOfScope"
+                    ],
+                    "description": "flake: a CI job that failed and passed when re-run; outOfScope: a problem outside the issue."
+                  },
+                  "skippedDeploy": {
+                    "type": "boolean",
+                    "description": "true for a flake that failed on main and skipped a deploy."
+                  }
+                },
+                "required": [
+                  "title",
+                  "repo",
+                  "detail",
+                  "kind",
+                  "skippedDeploy"
+                ]
+              }
+            }
+          },
+          {
+            "name": "holdSteps",
+            "description": "What the human must do.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "gateStarted",
+          "description": "The decision set the first pass.",
+          "when": "true",
+          "set": {
+            "pass": "1",
+            "asks": "0",
+            "reproduce": "\"\"",
+            "records": "\"\"",
+            "lastReviewed": "\"\"",
+            "headNow": "vars.headSha",
+            "fixedFindings": "[]",
+            "gateProblems": "[]",
+            "holdSteps": "\"The gate on \" + vars.repo + \" \" + vars.pr + \" stopped before its decision (an agent failed): run the review and the judgement on it again, then merge it or ask for fixes.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "NameRisk",
+      "description": "Name the risk the change carries and write the reviewer's brief from REVIEWER-BRIEF.md.",
+      "outcome": "risk names what the change could break, from the gate's list, and reviewer-brief.md asks the reviewer to try to break exactly that.",
+      "roles": [
+        "coordinator"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The repository."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "headNow",
+            "description": "Its head commit."
+          },
+          {
+            "name": "ticket",
+            "description": "The issue it fixes; empty for a version pull request."
+          },
+          {
+            "name": "note",
+            "description": "What was noted about its risk."
+          },
+          {
+            "name": "checkout",
+            "description": "The lane's checkout, to read the diff."
+          },
+          {
+            "name": "docs",
+            "description": "The folder of the project whose docs/ holds the process documents."
+          },
+          {
+            "name": "skill",
+            "description": "The skill's folder: LANE-BRIEF.md and REVIEWER-BRIEF.md."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "reviewer-brief.md",
+            "description": "The brief for the reviewer of this change.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "riskNamed once the brief is written."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "areas": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "identityAndCredentials",
+                      "revocation",
+                      "storageFormat",
+                      "publishedApi",
+                      "releasePath",
+                      "productionDeploy",
+                      "none"
+                    ]
+                  },
+                  "description": "Every area of the gate's list the change touches; none alone when it touches none."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The risk in one or two sentences: what would go wrong, and where."
+                }
+              },
+              "required": [
+                "areas",
+                "text"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "riskNamed",
+          "description": "The coordinator named the risk for the reviewer.",
+          "when": "outputs.event == \"riskNamed\" && size(outputs.risk.areas) > 0 && trim(outputs.risk.text) != \"\" && \"reviewer-brief.md\" in files && files[\"reviewer-brief.md\"].contains(trim(outputs.risk.text))",
+          "message": "Check: risk needs at least one area and a text, and reviewer-brief.md must be written and contain that text word for word."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReviewChange",
+      "description": "Review the pull request as a fresh reviewer and try to break it: the whole change on the first pass, only the fix diff since lastReviewed on a later one.",
+      "outcome": "review holds every finding with its evidence, the commits it covers, and what was tried to break the change.",
+      "roles": [
+        "reviewer"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "reviewer-brief.md",
+            "description": "Your brief."
+          }
+        ],
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The repository."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "headNow",
+            "description": "The head commit to review."
+          },
+          {
+            "name": "pass",
+            "description": "The pass."
+          },
+          {
+            "name": "asks",
+            "description": "How often better evidence was asked for on this pass."
+          },
+          {
+            "name": "lastReviewed",
+            "description": "The last commit reviewed; empty on the first pass."
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records."
+          },
+          {
+            "name": "reproduce",
+            "description": "What to reproduce through the shipped dependencies; empty when nothing."
+          },
+          {
+            "name": "docs",
+            "description": "The folder of the project whose docs/ holds the process documents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewed once the review is done, findings or none."
+          },
+          {
+            "name": "review",
+            "description": "The reviewer's report on this pass.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "pass": {
+                  "type": "integer",
+                  "description": "The input pass."
+                },
+                "ask": {
+                  "type": "integer",
+                  "description": "The input asks."
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The commit the reviewed diff starts after: the input lastReviewed, empty on the first pass."
+                },
+                "to": {
+                  "type": "string",
+                  "description": "The head commit reviewed: the input headNow, 40 hex characters."
+                },
+                "attempts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Each way you tried to break the change, and what happened."
+                },
+                "findings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "F1, F2, ... unique across the passes."
+                      },
+                      "claim": {
+                        "type": "string",
+                        "description": "What is wrong, in one sentence."
+                      },
+                      "severity": {
+                        "type": "string",
+                        "enum": [
+                          "critical",
+                          "high",
+                          "medium",
+                          "low",
+                          "belowGate"
+                        ],
+                        "description": "Your own reading; belowGate for a note below the gate."
+                      },
+                      "evidence": {
+                        "type": "string",
+                        "description": "What you ran and what it showed."
+                      },
+                      "productionPath": {
+                        "type": "boolean",
+                        "description": "true when the evidence goes through the shipped dependencies and the real transport."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "claim",
+                      "severity",
+                      "evidence",
+                      "productionPath"
+                    ]
+                  },
+                  "description": "The findings; empty when none."
+                },
+                "outOfScope": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "One line naming the problem."
+                      },
+                      "repo": {
+                        "type": "string",
+                        "description": "The repository it is in, owner/repo."
+                      },
+                      "detail": {
+                        "type": "string",
+                        "description": "What was seen, with the evidence (a file, a run, a test)."
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "flake",
+                          "outOfScope"
+                        ],
+                        "description": "flake: a CI job that failed and passed when re-run; outOfScope: a problem outside the issue."
+                      },
+                      "skippedDeploy": {
+                        "type": "boolean",
+                        "description": "true for a flake that failed on main and skipped a deploy."
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "repo",
+                      "detail",
+                      "kind",
+                      "skippedDeploy"
+                    ]
+                  },
+                  "description": "CI flakes and problems outside the issue's scope, not fixed here; empty when none."
+                }
+              },
+              "required": [
+                "pass",
+                "ask",
+                "from",
+                "to",
+                "attempts",
+                "findings",
+                "outOfScope"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer reported on the commits of this pass.",
+          "when": "outputs.event == \"reviewed\" && outputs.review.pass == vars.pass && outputs.review.ask == vars.asks && outputs.review.to == vars.headNow && outputs.review.from == vars.lastReviewed && size(outputs.review.attempts) > 0 && outputs.review.findings.all(f, trim(f.id) != \"\" && trim(f.claim) != \"\" && trim(f.evidence) != \"\") && size(outputs.review.outOfScope) >= 0",
+          "message": "Check: review needs pass, ask, to (headNow) and from (lastReviewed) exactly as given, at least one attempt to break the change, and an id, a claim and evidence for each finding.",
+          "set": {
+            "gateProblems": "vars.gateProblems + outputs.review.outOfScope"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "JudgeFindings",
+      "description": "Judge every finding by the rubric, and decide: merge, merge after a fix, re-verify after a critical fix (at most three passes), or Waiting on human.",
+      "outcome": "verdict gives each finding its judged severity and reason, each fix its exact record row and gate line, and the event is the decision, read from the severities and pass (a critical finding on pass 3 goes to the human).",
+      "roles": [
+        "coordinator"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "review",
+            "description": "The reviewer's report."
+          },
+          {
+            "name": "pass",
+            "description": "The pass, of at most 3."
+          },
+          {
+            "name": "asks",
+            "description": "How often better evidence was asked for on this pass, at most 2."
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records."
+          },
+          {
+            "name": "repo",
+            "description": "The repository."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "ticket",
+            "description": "The issue it fixes."
+          },
+          {
+            "name": "docs",
+            "description": "The folder of the project whose docs/ holds the process documents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "The decision: unproven, mergeAsIs, mergeAfterFix, reverify or needsHuman."
+          },
+          {
+            "name": "verdict",
+            "description": "The coordinator's verdict on the review, as sent to the lane.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "pass": {
+                  "type": "integer",
+                  "description": "The input pass."
+                },
+                "ask": {
+                  "type": "integer",
+                  "description": "The input asks."
+                },
+                "judgements": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The finding's id."
+                      },
+                      "what": {
+                        "type": "string",
+                        "description": "The finding in one line."
+                      },
+                      "severity": {
+                        "type": "string",
+                        "enum": [
+                          "critical",
+                          "high",
+                          "medium",
+                          "low",
+                          "none"
+                        ]
+                      },
+                      "class": {
+                        "type": "string",
+                        "description": "The rubric's class letter, or none."
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "Why this severity."
+                      },
+                      "grantsAuthority": {
+                        "type": "boolean",
+                        "description": "true when the change newly grants authority to requests that did not have it."
+                      },
+                      "failsOpen": {
+                        "type": "boolean",
+                        "description": "true when what the finding describes fails open."
+                      },
+                      "fix": {
+                        "type": "string",
+                        "description": "What the lane must change in this pull request; empty when nothing."
+                      },
+                      "recordRow": {
+                        "type": "string",
+                        "description": "For a fix: the exact row of the record; else empty."
+                      },
+                      "gateLine": {
+                        "type": "string",
+                        "description": "For a fix: its exact <!-- gate: ... --> line; else empty."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "what",
+                      "severity",
+                      "class",
+                      "reason",
+                      "grantsAuthority",
+                      "failsOpen",
+                      "fix",
+                      "recordRow",
+                      "gateLine"
+                    ]
+                  },
+                  "description": "One per finding of the review."
+                },
+                "record": {
+                  "type": "string",
+                  "description": "The record of this pass in Markdown, as merging.md asks: every recordRow and gateLine copied into it, and at least one <!-- gate: ... --> line."
+                },
+                "reproduce": {
+                  "type": "string",
+                  "description": "What the reviewer must reproduce, for unproven; else empty."
+                },
+                "steps": {
+                  "type": "string",
+                  "description": "The exact numbered steps the human must take, for needsHuman; else empty."
+                }
+              },
+              "required": [
+                "pass",
+                "ask",
+                "judgements",
+                "record",
+                "reproduce",
+                "steps"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "unproven",
+          "description": "The coordinator asked for evidence through the shipped dependencies.",
+          "when": "outputs.event == \"unproven\" && outputs.verdict.pass == vars.pass && outputs.verdict.ask == vars.asks && trim(outputs.verdict.reproduce) != \"\" && vars.asks < 2",
+          "message": "Check: unproven needs reproduce to say what to reproduce, and pass and ask as given. After two asks on one pass, judge the missing evidence as a finding instead.",
+          "reason": "\"Reproduce through the shipped dependencies: \" + outputs.verdict.reproduce",
+          "set": {
+            "asks": "vars.asks + 1",
+            "reproduce": "outputs.verdict.reproduce"
+          }
+        },
+        {
+          "event": "mergeAsIs",
+          "description": "The coordinator decided to merge the change as it is.",
+          "when": "outputs.event == \"mergeAsIs\" && outputs.verdict.pass == vars.pass && outputs.verdict.ask == vars.asks && vars.review.findings.all(f, outputs.verdict.judgements.exists(j, j.id == f.id)) && outputs.verdict.judgements.all(j, trim(j.reason) != \"\") && outputs.verdict.judgements.all(j, !j.grantsAuthority || (j.class == \"d\" && j.severity in [\"critical\", \"high\"])) && outputs.verdict.judgements.all(j, !j.failsOpen || j.severity in [\"critical\", \"high\"]) && outputs.verdict.judgements.all(j, !(j.severity in [\"critical\", \"high\"]) || trim(j.fix) != \"\") && outputs.verdict.judgements.all(j, trim(j.fix) == \"\" || (trim(j.recordRow) != \"\" && j.gateLine.contains(\"<!-- gate:\") && outputs.verdict.record.contains(j.recordRow) && outputs.verdict.record.contains(j.gateLine))) && outputs.verdict.record.contains(\"<!-- gate:\") && !outputs.verdict.judgements.exists(j, trim(j.fix) != \"\")",
+          "message": "Check: judge every finding of review by its id, each with a reason, with pass and ask as given. A judgement with grantsAuthority has class d and severity critical or high; one with failsOpen is critical or high; every critical or high one has a fix; every fix has its recordRow and its gateLine (<!-- gate: ... -->), both copied into record, and record always holds a gate line. mergeAsIs is for a change with nothing to fix.",
+          "set": {
+            "records": "vars.records + (vars.records == \"\" ? \"\" : \"\\n\\n\") + outputs.verdict.record"
+          }
+        },
+        {
+          "event": "mergeAfterFix",
+          "description": "The coordinator decided to merge once the lane has made the fixes.",
+          "when": "outputs.event == \"mergeAfterFix\" && outputs.verdict.pass == vars.pass && outputs.verdict.ask == vars.asks && vars.review.findings.all(f, outputs.verdict.judgements.exists(j, j.id == f.id)) && outputs.verdict.judgements.all(j, trim(j.reason) != \"\") && outputs.verdict.judgements.all(j, !j.grantsAuthority || (j.class == \"d\" && j.severity in [\"critical\", \"high\"])) && outputs.verdict.judgements.all(j, !j.failsOpen || j.severity in [\"critical\", \"high\"]) && outputs.verdict.judgements.all(j, !(j.severity in [\"critical\", \"high\"]) || trim(j.fix) != \"\") && outputs.verdict.judgements.all(j, trim(j.fix) == \"\" || (trim(j.recordRow) != \"\" && j.gateLine.contains(\"<!-- gate:\") && outputs.verdict.record.contains(j.recordRow) && outputs.verdict.record.contains(j.gateLine))) && outputs.verdict.record.contains(\"<!-- gate:\") && !outputs.verdict.judgements.exists(j, j.severity == \"critical\") && outputs.verdict.judgements.exists(j, trim(j.fix) != \"\")",
+          "message": "Check: judge every finding of review by its id, each with a reason, with pass and ask as given. A judgement with grantsAuthority has class d and severity critical or high; one with failsOpen is critical or high; every critical or high one has a fix; every fix has its recordRow and its gateLine (<!-- gate: ... -->), both copied into record, and record always holds a gate line. mergeAfterFix needs at least one fix and no critical finding.",
+          "set": {
+            "records": "vars.records + (vars.records == \"\" ? \"\" : \"\\n\\n\") + outputs.verdict.record",
+            "decision": "\"merge\""
+          }
+        },
+        {
+          "event": "reverify",
+          "description": "The coordinator asked for another pass after a critical fix.",
+          "when": "outputs.event == \"reverify\" && outputs.verdict.pass == vars.pass && outputs.verdict.ask == vars.asks && vars.review.findings.all(f, outputs.verdict.judgements.exists(j, j.id == f.id)) && outputs.verdict.judgements.all(j, trim(j.reason) != \"\") && outputs.verdict.judgements.all(j, !j.grantsAuthority || (j.class == \"d\" && j.severity in [\"critical\", \"high\"])) && outputs.verdict.judgements.all(j, !j.failsOpen || j.severity in [\"critical\", \"high\"]) && outputs.verdict.judgements.all(j, !(j.severity in [\"critical\", \"high\"]) || trim(j.fix) != \"\") && outputs.verdict.judgements.all(j, trim(j.fix) == \"\" || (trim(j.recordRow) != \"\" && j.gateLine.contains(\"<!-- gate:\") && outputs.verdict.record.contains(j.recordRow) && outputs.verdict.record.contains(j.gateLine))) && outputs.verdict.record.contains(\"<!-- gate:\") && outputs.verdict.judgements.exists(j, j.severity == \"critical\") && vars.pass < 3",
+          "message": "Check: judge every finding of review by its id, each with a reason, with pass and ask as given. A judgement with grantsAuthority has class d and severity critical or high; one with failsOpen is critical or high; every critical or high one has a fix; every fix has its recordRow and its gateLine (<!-- gate: ... -->), both copied into record, and record always holds a gate line. reverify needs a critical finding and a pass left: a critical finding on pass 3 is needsHuman.",
+          "set": {
+            "records": "vars.records + (vars.records == \"\" ? \"\" : \"\\n\\n\") + outputs.verdict.record",
+            "decision": "\"reverify\""
+          }
+        },
+        {
+          "event": "needsHuman",
+          "description": "The coordinator decided that the change waits on the human.",
+          "when": "outputs.event == \"needsHuman\" && outputs.verdict.pass == vars.pass && outputs.verdict.ask == vars.asks && vars.review.findings.all(f, outputs.verdict.judgements.exists(j, j.id == f.id)) && outputs.verdict.judgements.all(j, trim(j.reason) != \"\") && outputs.verdict.judgements.all(j, !j.grantsAuthority || (j.class == \"d\" && j.severity in [\"critical\", \"high\"])) && outputs.verdict.judgements.all(j, !j.failsOpen || j.severity in [\"critical\", \"high\"]) && outputs.verdict.judgements.all(j, !(j.severity in [\"critical\", \"high\"]) || trim(j.fix) != \"\") && outputs.verdict.judgements.all(j, trim(j.fix) == \"\" || (trim(j.recordRow) != \"\" && j.gateLine.contains(\"<!-- gate:\") && outputs.verdict.record.contains(j.recordRow) && outputs.verdict.record.contains(j.gateLine))) && outputs.verdict.record.contains(\"<!-- gate:\") && trim(outputs.verdict.steps) != \"\"",
+          "message": "Check: judge every finding of review by its id, each with a reason, with pass and ask as given. A judgement with grantsAuthority has class d and severity critical or high; one with failsOpen is critical or high; every critical or high one has a fix; every fix has its recordRow and its gateLine (<!-- gate: ... -->), both copied into record, and record always holds a gate line. needsHuman needs steps, the exact steps the human must take.",
+          "set": {
+            "records": "vars.records + (vars.records == \"\" ? \"\" : \"\\n\\n\") + outputs.verdict.record",
+            "holdSteps": "outputs.verdict.steps"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FixFindings",
+      "description": "Make every fix of the verdict on the pull request's branch, tests first, and wait for CI on the new head.",
+      "outcome": "fixes names each finding fixed and the new head commit, on which CI is green.",
+      "roles": [
+        "lane"
+      ],
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "The coordinator's verdict: each finding's severity, reason and fix."
+          },
+          {
+            "name": "review",
+            "description": "The reviewer's report, with the evidence."
+          },
+          {
+            "name": "pass",
+            "description": "The pass."
+          },
+          {
+            "name": "headNow",
+            "description": "The head commit reviewed."
+          },
+          {
+            "name": "repo",
+            "description": "The repository."
+          },
+          {
+            "name": "checkout",
+            "description": "Your checkout."
+          },
+          {
+            "name": "branch",
+            "description": "The branch."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "docs",
+            "description": "The folder of the project whose docs/ holds the process documents."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "fixed, or notFixed when a fix or a green CI cannot be reached."
+          },
+          {
+            "name": "fixes",
+            "description": "What the lane fixed.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "pass": {
+                  "type": "integer",
+                  "description": "The input pass."
+                },
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The ids of the findings fixed."
+                },
+                "headSha": {
+                  "type": "string",
+                  "description": "The new head commit, 40 hex characters; empty when nothing was pushed."
+                },
+                "ci": {
+                  "type": "string",
+                  "enum": [
+                    "green",
+                    "red",
+                    "none"
+                  ],
+                  "description": "CI on that head."
+                },
+                "blocker": {
+                  "type": "string",
+                  "description": "For notFixed: what stands in the way and what the human must do; else empty."
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "One line naming the problem."
+                      },
+                      "repo": {
+                        "type": "string",
+                        "description": "The repository it is in, owner/repo."
+                      },
+                      "detail": {
+                        "type": "string",
+                        "description": "What was seen, with the evidence (a file, a run, a test)."
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "flake",
+                          "outOfScope"
+                        ],
+                        "description": "flake: a CI job that failed and passed when re-run; outOfScope: a problem outside the issue."
+                      },
+                      "skippedDeploy": {
+                        "type": "boolean",
+                        "description": "true for a flake that failed on main and skipped a deploy."
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "repo",
+                      "detail",
+                      "kind",
+                      "skippedDeploy"
+                    ]
+                  },
+                  "description": "CI flakes and problems outside the issue's scope, not fixed here; empty when none."
+                }
+              },
+              "required": [
+                "pass",
+                "ids",
+                "headSha",
+                "ci",
+                "blocker",
+                "problems"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The lane's fixes passed the check on a green head.",
+          "when": "outputs.event == \"fixed\" && outputs.fixes.pass == vars.pass && vars.verdict.judgements.all(j, trim(j.fix) == \"\" || j.id in outputs.fixes.ids) && outputs.fixes.headSha.matches(\"^[0-9a-f]{40}$\") && outputs.fixes.headSha != vars.headNow && outputs.fixes.ci == \"green\" && size(outputs.fixes.problems) >= 0",
+          "message": "Check: fixes needs pass as given, the id of every finding with a fix, a new head commit (40 hex characters, not headNow) and ci green on it.",
+          "set": {
+            "lastReviewed": "vars.headNow",
+            "headNow": "outputs.fixes.headSha",
+            "fixedFindings": "vars.fixedFindings + vars.verdict.judgements.filter(j, trim(j.fix) != \"\").map(j, j.severity + \": \" + j.what)",
+            "gateProblems": "vars.gateProblems + outputs.fixes.problems"
+          }
+        },
+        {
+          "event": "notFixed",
+          "description": "The lane found no fix with a green CI.",
+          "when": "outputs.event == \"notFixed\" && outputs.fixes.pass == vars.pass && trim(outputs.fixes.blocker) != \"\" && size(outputs.fixes.problems) >= 0",
+          "message": "Check: notFixed needs blocker: what stands in the way and what the human must do.",
+          "set": {
+            "holdSteps": "outputs.fixes.blocker",
+            "gateProblems": "vars.gateProblems + outputs.fixes.problems"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AfterFix",
+      "description": "Route the fixed pull request by decision: another pass after a critical fix, else out of the gate.",
+      "outcome": "The next pass is counted when decision is reverify; the gate is settled when it is merge.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "merge or reverify."
+          },
+          {
+            "name": "pass",
+            "description": "The pass."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pass",
+            "description": "The pass.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "asks",
+            "description": "Evidence asked again.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "reproduce",
+            "description": "What to reproduce.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "nextPass",
+          "description": "The decision found a critical fix to review again.",
+          "when": "vars.decision == \"reverify\"",
+          "set": {
+            "pass": "vars.pass + 1",
+            "asks": "0",
+            "reproduce": "\"\""
+          }
+        },
+        {
+          "event": "settled",
+          "description": "The decision found no critical fix.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ClearGate",
+      "description": "Publish the gate's clearance.",
+      "outcome": "gates/<id>.json says cleared, with the head commit to merge and the record to post.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "headNow",
+            "description": "The head commit."
+          },
+          {
+            "name": "records",
+            "description": "The record."
+          },
+          {
+            "name": "fixedFindings",
+            "description": "The findings fixed."
+          },
+          {
+            "name": "gateProblems",
+            "description": "Problems found."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + params.id + \".json\"",
+          "content": "join([{\"end\": \"cleared\", \"id\": params.id, \"pr\": params.pr, \"headSha\": vars.headNow, \"record\": vars.records, \"steps\": \"\", \"fixed\": vars.fixedFindings, \"problems\": vars.gateProblems}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "cleared",
+          "description": "The handler published the clearance.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "HoldGate",
+      "description": "Publish that the gate holds the pull request open.",
+      "outcome": "gates/<id>.json says held, with the exact steps the human must take.",
+      "roles": [
+        "coordinator"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "headNow",
+            "description": "The head commit."
+          },
+          {
+            "name": "records",
+            "description": "The record so far."
+          },
+          {
+            "name": "fixedFindings",
+            "description": "The findings fixed."
+          },
+          {
+            "name": "gateProblems",
+            "description": "Problems found."
+          },
+          {
+            "name": "holdSteps",
+            "description": "What the human must do."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + params.id + \".json\"",
+          "content": "join([{\"end\": \"held\", \"id\": params.id, \"pr\": params.pr, \"headSha\": vars.headNow, \"record\": vars.records, \"steps\": vars.holdSteps, \"fixed\": vars.fixedFindings, \"problems\": vars.gateProblems}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "held",
+          "description": "The handler published the hold.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
