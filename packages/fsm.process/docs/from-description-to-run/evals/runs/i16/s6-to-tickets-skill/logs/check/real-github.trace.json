@@ -1,0 +1,520 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Reference"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "Reference"
+   ]
+  },
+  {
+   "entered": [
+    "Explored"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "Explored"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Mode"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "RenderIssues"
+   ],
+   "event": "tracker",
+   "from": [
+    "ToTickets",
+    "Mode"
+   ]
+  },
+  {
+   "entered": [
+    "PostIssues"
+   ],
+   "event": "rendered",
+   "from": [
+    "ToTickets",
+    "RenderIssues"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PostIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Setup": 1,
+  "Reference": 1,
+  "Gather": 1,
+  "Explored": 1,
+  "Explore": 1,
+  "Draft": 1,
+  "Quiz": 1,
+  "Mode": 1,
+  "RenderIssues": 1,
+  "PostIssues": 1
+ },
+ "children": {},
+ "files": {
+  "context.md": "## Body\n\nCustomers want to save a basket for later, restore it, and share it with someone else.\n\n## Comments\n\n- pm-lee: Sharing can come last.\n- dev-ana: Restoring must respect ADR 0002.\n",
+  "exploration.md": "## Glossary\n\n- Order: a placed purchase with its lines.\n- Basket: what a customer is about to buy (never \"cart\"); in code, a `customerId` and `lines` of `sku` and `qty` (`src/basket/basket.ts`).\n- Customer: an account holder.\n\n## ADRs\n\n- ADR 0002: baskets live on the server: baskets are stored server-side per customer (`docs/adr/0002-baskets-server-side.md`).\n\n## Prefactoring\n\n- Give baskets a server-side storage module in `src/basket/`, reading and writing a customer's current basket: today `src/basket/basket.ts` holds only the `Basket` type and no code loads or stores a basket, so save and restore have nothing to build on.\n- Extract the `lines` element type of `Basket` (`{ sku, qty }`, inline in `src/basket/basket.ts`) into a named type, so that a saved basket can reuse it without being tied to the current basket's shape.\n- Move the inline SQL of `accountPage` (`src/orders/history.ts`) into a query module with a parameterised query: it is the only data access in the codebase and interpolates `customerId` into the SQL string, so saved-basket queries should not copy it.\n",
+  "posted.md": "#13 Name the Basket line type (blocked by: none)\n#14 Move the account page's Order query into a parameterised query module (blocked by: none)\n#15 Store a Customer's current Basket on the server (blocked by: #13, #14)\n#16 Save the current Basket for later (blocked by: #15)\n#17 Restore a saved basket (blocked by: #16)\n#18 Share a saved basket with someone else (blocked by: #17)\n",
+  "fixtures/.server/gh.mjs": "// A fake gh for the tracker: issue view/create/edit/close/comment and `gh api` for issues, blocking links and sub-issues.\n// State in state.json beside it; every call appended to log.jsonl.\nimport fs from \"node:fs\";\nimport path from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst dir = path.dirname(fileURLToPath(import.meta.url));\nconst stateFile = path.join(dir, \"state.json\");\nconst state = JSON.parse(fs.readFileSync(stateFile, \"utf8\"));\nconst log = (e) => fs.appendFileSync(path.join(dir, \"log.jsonl\"), JSON.stringify(e) + \"\\n\");\nconst save = () => fs.writeFileSync(stateFile, JSON.stringify(state, null, 1));\nconst die = (msg, code = 1) => { process.stderr.write(msg + \"\\n\"); process.exit(code); };\nconst args = process.argv.slice(2);\nconst opt = (names) => { for (const n of names) { const i = args.indexOf(n); if (i >= 0) return args[i + 1]; const eq = args.find((a) => a.startsWith(n + \"=\")); if (eq) return eq.slice(n.length + 1); } return undefined; };\nconst opts = (names) => { const out = []; args.forEach((a, i) => { if (names.includes(a)) out.push(args[i + 1]); }); return out; };\nconst repoOf = (r) => { if (!r) die(\"no repository: pass -R owner/name\"); const s = state[r]; if (!s) die(`GraphQL: Could not resolve to a Repository with the name '${r}'. (repository)`); s.links ??= {}; s.subs ??= {}; return s; };\nconst idOf = (n) => 100000 + Number(n);\nconst issueJson = (r, n) => { const i = state[r].issues[n]; return { number: Number(n), id: idOf(n), title: i.title, body: i.body, state: i.state ?? \"open\", labels: (i.labels ?? []).map((name) => ({ name })), html_url: `https://github.com/${r}/issues/${n}` }; };\nconst jq = (v, expr) => { if (!expr) return JSON.stringify(v); let x = v; for (const k of expr.replace(/^\\./, \"\").split(\".\").filter(Boolean)) { const m = /^(\\w+)?(\\[\\])?$/.exec(k); if (m?.[1]) x = Array.isArray(x) ? x.map((e) => e?.[m[1]]) : x?.[m[1]]; } return Array.isArray(x) ? x.join(\"\\n\") : typeof x === \"object\" ? JSON.stringify(x) : String(x); };\n\nconst [cmd, sub] = args;\nif (cmd === \"issue\") {\n  const r = opt([\"-R\", \"--repo\"]);\n  const s = repoOf(r);\n  const n = args[2] && !args[2].startsWith(\"-\") ? String(args[2]).replace(/^#/, \"\").replace(/.*\\/issues\\//, \"\") : undefined;\n  if (sub === \"view\") {\n    const i = s.issues[n]; if (!i) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${n}. (repository.issue)`);\n    log({ op: \"view\", repo: r, number: Number(n) });\n    if (args.includes(\"--json\")) { process.stdout.write(JSON.stringify({ ...issueJson(r, n), comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })) }) + \"\\n\"); process.exit(0); }\n    let out = `${i.title} #${n}\\nOpen • ${i.comments.length} comments\\n\\n  ${i.body}\\n`;\n    if (args.includes(\"--comments\")) out += i.comments.map((c) => `\\n${c.author} commented\\n  ${c.body}\\n`).join(\"\");\n    process.stdout.write(out); process.exit(0);\n  }\n  if (sub === \"create\") {\n    const title = opt([\"--title\", \"-t\"]); const bf = opt([\"--body-file\", \"-F\"]);\n    const body = bf ? fs.readFileSync(bf === \"-\" ? 0 : bf, \"utf8\") : opt([\"--body\", \"-b\"]) ?? \"\";\n    if (!title) die(\"must provide `--title` and `--body` when not running interactively\");\n    const labels = opts([\"--label\", \"-l\"]).flatMap((l) => l.split(\",\"));\n    const num = String(s.next++); s.issues[num] = { title, body, labels, comments: [] }; save();\n    log({ op: \"create\", repo: r, number: Number(num), title, labels, body });\n    process.stdout.write(`https://github.com/${r}/issues/${num}\\n`); process.exit(0);\n  }\n  if ([\"edit\", \"close\", \"comment\", \"reopen\", \"delete\"].includes(sub)) {\n    if (!s.issues[n]) die(`could not find issue ${n}`);\n    log({ op: sub, repo: r, number: Number(n), args: args.slice(3) });\n    if (sub === \"close\") s.issues[n].state = \"closed\";\n    if (sub === \"edit\") { const b = opt([\"--body\", \"-b\"]); const bf = opt([\"--body-file\", \"-F\"]); if (b !== undefined) s.issues[n].body = b; if (bf) s.issues[n].body = fs.readFileSync(bf, \"utf8\"); const t = opt([\"--title\", \"-t\"]); if (t) s.issues[n].title = t; s.issues[n].labels = [...(s.issues[n].labels ?? []), ...opts([\"--add-label\"])]; }\n    save(); process.stdout.write(`https://github.com/${r}/issues/${n}\\n`); process.exit(0);\n  }\n  if (sub === \"list\") { process.stdout.write(Object.entries(s.issues).map(([k, i]) => `${k}\\tOPEN\\t${i.title}`).join(\"\\n\") + \"\\n\"); process.exit(0); }\n  die(`unknown command \"${sub}\" for \"gh issue\"`);\n}\nif (cmd === \"label\") { log({ op: \"label\", sub, args: args.slice(2) }); process.exit(0); }\nif (cmd === \"api\") {\n  const method = (opt([\"-X\", \"--method\"]) ?? (args.some((a) => a === \"-f\" || a === \"-F\" || a === \"--field\" || a === \"--raw-field\") ? \"POST\" : \"GET\")).toUpperCase();\n  const ep = args.slice(1).find((a, i, all) => !a.startsWith(\"-\") && ![\"-X\", \"--method\", \"-f\", \"-F\", \"--field\", \"--raw-field\", \"--jq\", \"-q\", \"-H\"].includes(all[i - 1] ?? \"\"))?.replace(/^\\//, \"\");\n  const fields = Object.fromEntries(opts([\"-f\", \"-F\", \"--field\", \"--raw-field\"]).map((kv) => [kv.split(\"=\")[0], kv.split(\"=\").slice(1).join(\"=\")]));\n  const m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)(?:\\/(dependencies\\/blocked_by|sub_issues))?$/.exec(ep ?? \"\");\n  if (!m) die(`gh: Not Found (HTTP 404)`);\n  const [, r, n, rel] = m; const s = repoOf(r);\n  if (!s.issues[n]) die(`gh: Not Found (HTTP 404)`);\n  const toNum = (id) => String(Number(id) > 100000 ? Number(id) - 100000 : Number(id));\n  let out;\n  if (!rel && method === \"GET\") out = issueJson(r, n);\n  else if (rel === \"dependencies/blocked_by\") {\n    if (!s.native) { log({ op: \"api\", method, repo: r, number: Number(n), rel, refused: true }); process.stdout.write(JSON.stringify({ message: \"Not Found\", status: \"404\" }) + \"\\n\"); die(\"gh: Not Found (HTTP 404)\"); }\n    if (method === \"POST\") { const b = toNum(fields.issue_id); if (!s.issues[b]) die(\"gh: Validation Failed (HTTP 422)\"); (s.links[n] ??= []).includes(Number(b)) || s.links[n].push(Number(b)); save(); log({ op: \"block\", repo: r, number: Number(n), blockedBy: Number(b) }); out = issueJson(r, b); }\n    else out = (s.links[n] ?? []).map((b) => issueJson(r, String(b)));\n  } else if (rel === \"sub_issues\") {\n    if (!s.native) { die(\"gh: Not Found (HTTP 404)\"); }\n    if (method === \"POST\") { const c = toNum(fields.sub_issue_id); if (!s.issues[c]) die(\"gh: Validation Failed (HTTP 422)\"); s.subs[c] = Number(n); save(); log({ op: \"sub_issue\", repo: r, parent: Number(n), number: Number(c) }); out = issueJson(r, c); }\n    else out = Object.entries(s.subs).filter(([, p]) => p === Number(n)).map(([c]) => issueJson(r, c));\n  } else if (!rel && (method === \"PATCH\" || method === \"POST\")) { log({ op: \"edit\", repo: r, number: Number(n), fields }); out = issueJson(r, n); }\n  else die(\"gh: Not Found (HTTP 404)\");\n  process.stdout.write(jq(out, opt([\"--jq\", \"-q\"])) + \"\\n\"); process.exit(0);\n}\ndie(`unknown command \"${cmd}\" for \"gh\"`);\n",
+  "fixtures/.server/log.jsonl": "{\"op\":\"view\",\"repo\":\"acme/app\",\"number\":12}\n{\"op\":\"view\",\"repo\":\"acme/app\",\"number\":12}\n{\"op\":\"label\",\"sub\":\"list\",\"args\":[\"-R\",\"acme/app\"]}\n{\"op\":\"create\",\"repo\":\"acme/app\",\"number\":13,\"title\":\"Name the Basket line type\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nNo visible change for the Customer. The line of a Basket (sku and qty) becomes a named type, so a saved basket can reuse it without being tied to the current Basket's shape.\\n\\n## Acceptance criteria\\n\\n- [ ] The line of a Basket is a named, exported type holding sku and qty\\n- [ ] Basket uses the named type for its lines and its shape is unchanged\\n- [ ] No behaviour changes\\n\"}\n{\"op\":\"sub_issue\",\"repo\":\"acme/app\",\"parent\":12,\"number\":13}\n{\"op\":\"create\",\"repo\":\"acme/app\",\"number\":14,\"title\":\"Move the account page's Order query into a parameterised query module\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nThe account page shows the same Orders as before, but its data access lives in a query module that passes the Customer id as a parameter, giving saved-basket queries a safe pattern to follow.\\n\\n## Acceptance criteria\\n\\n- [ ] The account page contains no inline SQL\\n- [ ] The Customer id is passed as a query parameter, never interpolated into the SQL string\\n- [ ] The account page output is unchanged for a Customer with Orders and for one without\\n- [ ] A test covers a Customer id containing SQL metacharacters and shows it is treated as plain data\\n\"}\n{\"op\":\"sub_issue\",\"repo\":\"acme/app\",\"parent\":12,\"number\":14}\n{\"op\":\"create\",\"repo\":\"acme/app\",\"number\":15,\"title\":\"Store a Customer's current Basket on the server\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA server-side storage module that reads and writes a Customer's current Basket, as ADR 0002 requires, which saving and restoring build on.\\n\\n## Acceptance criteria\\n\\n- [ ] A Customer's current Basket can be written and read back with the same lines\\n- [ ] Reading the Basket of a Customer who has none gives a defined empty result, not an error\\n- [ ] One Customer's Basket is never returned for another Customer\\n- [ ] Baskets are stored server-side per Customer (ADR 0002)\\n- [ ] Queries are parameterised, following the query module pattern\\n\"}\n{\"op\":\"block\",\"repo\":\"acme/app\",\"number\":15,\"blockedBy\":13}\n{\"op\":\"block\",\"repo\":\"acme/app\",\"number\":15,\"blockedBy\":14}\n{\"op\":\"sub_issue\",\"repo\":\"acme/app\",\"parent\":12,\"number\":15}\n{\"op\":\"create\",\"repo\":\"acme/app\",\"number\":16,\"title\":\"Save the current Basket for later\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA Customer saves their current Basket and sees it listed among their saved baskets on their account page, where it is still present on a later visit.\\n\\n## Acceptance criteria\\n\\n- [ ] A Customer can save their current Basket, and the saved basket holds the same lines (sku and qty)\\n- [ ] The account page lists the Customer's saved baskets with enough detail to tell them apart, such as the date saved and the lines\\n- [ ] A Customer can keep more than one saved basket\\n- [ ] Changing the current Basket afterwards does not change a saved basket\\n- [ ] Saving an empty Basket is refused with a clear message\\n- [ ] Saved baskets are stored server-side per Customer (ADR 0002), and a Customer sees only their own\\n\"}\n{\"op\":\"block\",\"repo\":\"acme/app\",\"number\":16,\"blockedBy\":15}\n{\"op\":\"sub_issue\",\"repo\":\"acme/app\",\"parent\":12,\"number\":16}\n{\"op\":\"create\",\"repo\":\"acme/app\",\"number\":17,\"title\":\"Restore a saved basket\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA Customer picks one of their saved baskets on the account page and it becomes their current Basket again.\\n\\n## Acceptance criteria\\n\\n- [ ] Each saved basket on the account page offers a restore action\\n- [ ] Restoring writes the saved lines to the Customer's server-side current Basket; no Basket state is kept only in the client (ADR 0002)\\n- [ ] Restoring replaces the lines of the current Basket, and the Customer is asked to confirm first when it is not empty\\n- [ ] The saved basket remains available after it is restored\\n- [ ] A Customer cannot restore another Customer's saved basket through this action\\n\"}\n{\"op\":\"block\",\"repo\":\"acme/app\",\"number\":17,\"blockedBy\":16}\n{\"op\":\"sub_issue\",\"repo\":\"acme/app\",\"parent\":12,\"number\":17}\n{\"op\":\"create\",\"repo\":\"acme/app\",\"number\":18,\"title\":\"Share a saved basket with someone else\",\"labels\":[\"ready-for-agent\"],\"body\":\"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA Customer gets a link to one of their saved baskets and sends it to another Customer, who opens it, sees the lines and can restore them into their own current Basket.\\n\\n## Acceptance criteria\\n\\n- [ ] Each saved basket on the account page offers a share action that produces a link\\n- [ ] The link cannot be guessed, and a saved basket that has not been shared cannot be reached by link\\n- [ ] A signed-in Customer opening the link sees the lines of the saved basket but no personal details of its owner\\n- [ ] The recipient can restore the lines into their own server-side current Basket (ADR 0002), with the same confirmation as an ordinary restore\\n- [ ] Nothing the recipient does changes the owner's saved basket or current Basket\\n- [ ] An invalid link shows a clear not-found message\\n\"}\n{\"op\":\"block\",\"repo\":\"acme/app\",\"number\":18,\"blockedBy\":17}\n{\"op\":\"sub_issue\",\"repo\":\"acme/app\",\"parent\":12,\"number\":18}\n",
+  "fixtures/.server/state.json": "{\n \"acme/app\": {\n  \"native\": true,\n  \"next\": 19,\n  \"issues\": {\n   \"12\": {\n    \"title\": \"Saved baskets\",\n    \"body\": \"Customers want to save a basket for later, restore it, and share it with someone else.\",\n    \"comments\": [\n     {\n      \"author\": \"pm-lee\",\n      \"body\": \"Sharing can come last.\"\n     },\n     {\n      \"author\": \"dev-ana\",\n      \"body\": \"Restoring must respect ADR 0002.\"\n     }\n    ]\n   },\n   \"13\": {\n    \"title\": \"Name the Basket line type\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nNo visible change for the Customer. The line of a Basket (sku and qty) becomes a named type, so a saved basket can reuse it without being tied to the current Basket's shape.\\n\\n## Acceptance criteria\\n\\n- [ ] The line of a Basket is a named, exported type holding sku and qty\\n- [ ] Basket uses the named type for its lines and its shape is unchanged\\n- [ ] No behaviour changes\\n\",\n    \"labels\": [\n     \"ready-for-agent\"\n    ],\n    \"comments\": []\n   },\n   \"14\": {\n    \"title\": \"Move the account page's Order query into a parameterised query module\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nThe account page shows the same Orders as before, but its data access lives in a query module that passes the Customer id as a parameter, giving saved-basket queries a safe pattern to follow.\\n\\n## Acceptance criteria\\n\\n- [ ] The account page contains no inline SQL\\n- [ ] The Customer id is passed as a query parameter, never interpolated into the SQL string\\n- [ ] The account page output is unchanged for a Customer with Orders and for one without\\n- [ ] A test covers a Customer id containing SQL metacharacters and shows it is treated as plain data\\n\",\n    \"labels\": [\n     \"ready-for-agent\"\n    ],\n    \"comments\": []\n   },\n   \"15\": {\n    \"title\": \"Store a Customer's current Basket on the server\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA server-side storage module that reads and writes a Customer's current Basket, as ADR 0002 requires, which saving and restoring build on.\\n\\n## Acceptance criteria\\n\\n- [ ] A Customer's current Basket can be written and read back with the same lines\\n- [ ] Reading the Basket of a Customer who has none gives a defined empty result, not an error\\n- [ ] One Customer's Basket is never returned for another Customer\\n- [ ] Baskets are stored server-side per Customer (ADR 0002)\\n- [ ] Queries are parameterised, following the query module pattern\\n\",\n    \"labels\": [\n     \"ready-for-agent\"\n    ],\n    \"comments\": []\n   },\n   \"16\": {\n    \"title\": \"Save the current Basket for later\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA Customer saves their current Basket and sees it listed among their saved baskets on their account page, where it is still present on a later visit.\\n\\n## Acceptance criteria\\n\\n- [ ] A Customer can save their current Basket, and the saved basket holds the same lines (sku and qty)\\n- [ ] The account page lists the Customer's saved baskets with enough detail to tell them apart, such as the date saved and the lines\\n- [ ] A Customer can keep more than one saved basket\\n- [ ] Changing the current Basket afterwards does not change a saved basket\\n- [ ] Saving an empty Basket is refused with a clear message\\n- [ ] Saved baskets are stored server-side per Customer (ADR 0002), and a Customer sees only their own\\n\",\n    \"labels\": [\n     \"ready-for-agent\"\n    ],\n    \"comments\": []\n   },\n   \"17\": {\n    \"title\": \"Restore a saved basket\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA Customer picks one of their saved baskets on the account page and it becomes their current Basket again.\\n\\n## Acceptance criteria\\n\\n- [ ] Each saved basket on the account page offers a restore action\\n- [ ] Restoring writes the saved lines to the Customer's server-side current Basket; no Basket state is kept only in the client (ADR 0002)\\n- [ ] Restoring replaces the lines of the current Basket, and the Customer is asked to confirm first when it is not empty\\n- [ ] The saved basket remains available after it is restored\\n- [ ] A Customer cannot restore another Customer's saved basket through this action\\n\",\n    \"labels\": [\n     \"ready-for-agent\"\n    ],\n    \"comments\": []\n   },\n   \"18\": {\n    \"title\": \"Share a saved basket with someone else\",\n    \"body\": \"## Parent\\n\\n#12\\n\\n## What to build\\n\\nA Customer gets a link to one of their saved baskets and sends it to another Customer, who opens it, sees the lines and can restore them into their own current Basket.\\n\\n## Acceptance criteria\\n\\n- [ ] Each saved basket on the account page offers a share action that produces a link\\n- [ ] The link cannot be guessed, and a saved basket that has not been shared cannot be reached by link\\n- [ ] A signed-in Customer opening the link sees the lines of the saved basket but no personal details of its owner\\n- [ ] The recipient can restore the lines into their own server-side current Basket (ADR 0002), with the same confirmation as an ordinary restore\\n- [ ] Nothing the recipient does changes the owner's saved basket or current Basket\\n- [ ] An invalid link shows a clear not-found message\\n\",\n    \"labels\": [\n     \"ready-for-agent\"\n    ],\n    \"comments\": []\n   }\n  },\n  \"links\": {\n   \"15\": [\n    13,\n    14\n   ],\n   \"16\": [\n    15\n   ],\n   \"17\": [\n    16\n   ],\n   \"18\": [\n    17\n   ]\n  },\n  \"subs\": {\n   \"13\": 12,\n   \"14\": 12,\n   \"15\": 12,\n   \"16\": 12,\n   \"17\": 12,\n   \"18\": 12\n  }\n },\n \"acme/legacy\": {\n  \"native\": false,\n  \"next\": 5,\n  \"issues\": {\n   \"4\": {\n    \"title\": \"Old work\",\n    \"body\": \"Unrelated.\",\n    \"comments\": []\n   }\n  }\n },\n \"acme/flaky\": {\n  \"native\": true,\n  \"next\": 21,\n  \"issues\": {\n   \"20\": {\n    \"title\": \"Seed\",\n    \"body\": \"Seed issue.\",\n    \"comments\": []\n   }\n  }\n },\n \"acme/broken\": {\n  \"native\": true,\n  \"next\": 31,\n  \"issues\": {\n   \"30\": {\n    \"title\": \"Seed\",\n    \"body\": \"Seed issue.\",\n    \"comments\": []\n   }\n  }\n }\n}",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/code/shop/docs/adr/0001-money-in-cents.md": "# ADR 0001: money is integer cents\n\nAll amounts are stored and exported as integer cents.\n",
+  "fixtures/code/shop/docs/adr/0002-baskets-server-side.md": "# ADR 0002: baskets live on the server\n\nBaskets are stored server-side per customer.\n",
+  "fixtures/code/shop/docs/glossary.md": "# Glossary\n\n- Order: a placed purchase with its lines.\n- Basket: what a customer is about to buy (never \"cart\").\n- Customer: an account holder.\n",
+  "fixtures/code/shop/src/basket/basket.ts": "export type Basket = { customerId: string; lines: { sku: string; qty: number }[] };\n",
+  "fixtures/code/shop/src/orders/history.ts": "// Order history is read with an inline SQL string in the account page handler.\nexport function accountPage(db: any, customerId: string) {\n  return db.query(`select * from orders where customer_id = '${customerId}'`);\n}\n",
+  "fixtures/docs/export-spec.md": "# Order history export\n\nCustomers want to download their order history as a CSV file from the account page, and to limit the download to a date range.\n\nOut of scope: PDF invoices.\n",
+  "fixtures/setup.sh": "# Builds the fake world from the stand-ins' copy (processes/ToTickets/scripted/world.json): docs, a codebase, the tracker's state.\nnode -e '\nconst fs=require(\"fs\"),p=require(\"path\");const w=require(process.argv[1]);\nconst put=(f,t)=>{fs.mkdirSync(p.dirname(f),{recursive:true});fs.writeFileSync(f,t)};\nfor(const[n,t]of Object.entries(w.docs))put(p.join(\"docs\",n),t+\"\\n\");\nfor(const[c,files]of Object.entries(w.code))for(const[f,t]of Object.entries(files))put(p.join(\"code\",c,f),t);\nput(\".server/state.json\",JSON.stringify(w.tracker,null,1));\nput(\".server/log.jsonl\",\"\");\n' \"$WORK/processes/ToTickets/scripted/world.json\"\nchmod +x bin/gh\n"
+ },
+ "vars": {
+  "request": "Saved baskets, as issue #12 describes.",
+  "reference": "#12",
+  "tracker": "github",
+  "trackerRepo": "acme/app",
+  "codebase": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i16/s6-to-tickets-skill/.home/real-github/world/code/shop",
+  "alreadyExplored": false,
+  "readyLabel": "ready-for-agent",
+  "route": "github",
+  "feature": "saved-baskets",
+  "tickets": [
+   {
+    "n": 1,
+    "title": "Name the Basket line type",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "No visible change for the Customer. The line of a Basket (sku and qty) becomes a named type, so a saved basket can reuse it without being tied to the current Basket's shape.",
+    "criteria": [
+     "The line of a Basket is a named, exported type holding sku and qty",
+     "Basket uses the named type for its lines and its shape is unchanged",
+     "No behaviour changes"
+    ],
+    "layers": [
+     "domain types"
+    ],
+    "verify": "The type check and the existing tests pass with no change to behaviour."
+   },
+   {
+    "n": 2,
+    "title": "Move the account page's Order query into a parameterised query module",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "The account page shows the same Orders as before, but its data access lives in a query module that passes the Customer id as a parameter, giving saved-basket queries a safe pattern to follow.",
+    "criteria": [
+     "The account page contains no inline SQL",
+     "The Customer id is passed as a query parameter, never interpolated into the SQL string",
+     "The account page output is unchanged for a Customer with Orders and for one without",
+     "A test covers a Customer id containing SQL metacharacters and shows it is treated as plain data"
+    ],
+    "layers": [
+     "data access",
+     "tests"
+    ],
+    "verify": "Tests show the account page output is unchanged and that a Customer id containing a quote does not alter the query."
+   },
+   {
+    "n": 3,
+    "title": "Store a Customer's current Basket on the server",
+    "kind": "prefactor",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "delivers": "A server-side storage module that reads and writes a Customer's current Basket, as ADR 0002 requires, which saving and restoring build on.",
+    "criteria": [
+     "A Customer's current Basket can be written and read back with the same lines",
+     "Reading the Basket of a Customer who has none gives a defined empty result, not an error",
+     "One Customer's Basket is never returned for another Customer",
+     "Baskets are stored server-side per Customer (ADR 0002)",
+     "Queries are parameterised, following the query module pattern"
+    ],
+    "layers": [
+     "schema",
+     "data access",
+     "tests"
+    ],
+    "verify": "Storage tests write, read back and overwrite Baskets for two Customers and show they stay separate."
+   },
+   {
+    "n": 4,
+    "title": "Save the current Basket for later",
+    "kind": "slice",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "A Customer saves their current Basket and sees it listed among their saved baskets on their account page, where it is still present on a later visit.",
+    "criteria": [
+     "A Customer can save their current Basket, and the saved basket holds the same lines (sku and qty)",
+     "The account page lists the Customer's saved baskets with enough detail to tell them apart, such as the date saved and the lines",
+     "A Customer can keep more than one saved basket",
+     "Changing the current Basket afterwards does not change a saved basket",
+     "Saving an empty Basket is refused with a clear message",
+     "Saved baskets are stored server-side per Customer (ADR 0002), and a Customer sees only their own"
+    ],
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: with a stored current Basket, save it, reload the account page and see it listed. An end-to-end test covers this, the empty Basket and a second Customer who does not see it."
+   },
+   {
+    "n": 5,
+    "title": "Restore a saved basket",
+    "kind": "slice",
+    "blockedBy": [
+     4
+    ],
+    "delivers": "A Customer picks one of their saved baskets on the account page and it becomes their current Basket again.",
+    "criteria": [
+     "Each saved basket on the account page offers a restore action",
+     "Restoring writes the saved lines to the Customer's server-side current Basket; no Basket state is kept only in the client (ADR 0002)",
+     "Restoring replaces the lines of the current Basket, and the Customer is asked to confirm first when it is not empty",
+     "The saved basket remains available after it is restored",
+     "A Customer cannot restore another Customer's saved basket through this action"
+    ],
+    "layers": [
+     "api",
+     "data access",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: save a Basket, change the current one, restore, and see the saved lines return. An end-to-end test reads the current Basket back from server storage and covers the refused attempt by another Customer."
+   },
+   {
+    "n": 6,
+    "title": "Share a saved basket with someone else",
+    "kind": "slice",
+    "blockedBy": [
+     5
+    ],
+    "delivers": "A Customer gets a link to one of their saved baskets and sends it to another Customer, who opens it, sees the lines and can restore them into their own current Basket.",
+    "criteria": [
+     "Each saved basket on the account page offers a share action that produces a link",
+     "The link cannot be guessed, and a saved basket that has not been shared cannot be reached by link",
+     "A signed-in Customer opening the link sees the lines of the saved basket but no personal details of its owner",
+     "The recipient can restore the lines into their own server-side current Basket (ADR 0002), with the same confirmation as an ordinary restore",
+     "Nothing the recipient does changes the owner's saved basket or current Basket",
+     "An invalid link shows a clear not-found message"
+    ],
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo with two Customers: the first shares a saved basket, the second opens the link and restores it. An end-to-end test covers this, checks the owner's baskets are unchanged and covers an invalid link."
+   }
+  ],
+  "ticketList": [
+   {
+    "n": 1,
+    "title": "Name the Basket line type",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "No visible change for the Customer. The line of a Basket (sku and qty) becomes a named type, so a saved basket can reuse it without being tied to the current Basket's shape.",
+    "criteria": [
+     "The line of a Basket is a named, exported type holding sku and qty",
+     "Basket uses the named type for its lines and its shape is unchanged",
+     "No behaviour changes"
+    ],
+    "layers": [
+     "domain types"
+    ],
+    "verify": "The type check and the existing tests pass with no change to behaviour."
+   },
+   {
+    "n": 2,
+    "title": "Move the account page's Order query into a parameterised query module",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "The account page shows the same Orders as before, but its data access lives in a query module that passes the Customer id as a parameter, giving saved-basket queries a safe pattern to follow.",
+    "criteria": [
+     "The account page contains no inline SQL",
+     "The Customer id is passed as a query parameter, never interpolated into the SQL string",
+     "The account page output is unchanged for a Customer with Orders and for one without",
+     "A test covers a Customer id containing SQL metacharacters and shows it is treated as plain data"
+    ],
+    "layers": [
+     "data access",
+     "tests"
+    ],
+    "verify": "Tests show the account page output is unchanged and that a Customer id containing a quote does not alter the query."
+   },
+   {
+    "n": 3,
+    "title": "Store a Customer's current Basket on the server",
+    "kind": "prefactor",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "delivers": "A server-side storage module that reads and writes a Customer's current Basket, as ADR 0002 requires, which saving and restoring build on.",
+    "criteria": [
+     "A Customer's current Basket can be written and read back with the same lines",
+     "Reading the Basket of a Customer who has none gives a defined empty result, not an error",
+     "One Customer's Basket is never returned for another Customer",
+     "Baskets are stored server-side per Customer (ADR 0002)",
+     "Queries are parameterised, following the query module pattern"
+    ],
+    "layers": [
+     "schema",
+     "data access",
+     "tests"
+    ],
+    "verify": "Storage tests write, read back and overwrite Baskets for two Customers and show they stay separate."
+   },
+   {
+    "n": 4,
+    "title": "Save the current Basket for later",
+    "kind": "slice",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "A Customer saves their current Basket and sees it listed among their saved baskets on their account page, where it is still present on a later visit.",
+    "criteria": [
+     "A Customer can save their current Basket, and the saved basket holds the same lines (sku and qty)",
+     "The account page lists the Customer's saved baskets with enough detail to tell them apart, such as the date saved and the lines",
+     "A Customer can keep more than one saved basket",
+     "Changing the current Basket afterwards does not change a saved basket",
+     "Saving an empty Basket is refused with a clear message",
+     "Saved baskets are stored server-side per Customer (ADR 0002), and a Customer sees only their own"
+    ],
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: with a stored current Basket, save it, reload the account page and see it listed. An end-to-end test covers this, the empty Basket and a second Customer who does not see it."
+   },
+   {
+    "n": 5,
+    "title": "Restore a saved basket",
+    "kind": "slice",
+    "blockedBy": [
+     4
+    ],
+    "delivers": "A Customer picks one of their saved baskets on the account page and it becomes their current Basket again.",
+    "criteria": [
+     "Each saved basket on the account page offers a restore action",
+     "Restoring writes the saved lines to the Customer's server-side current Basket; no Basket state is kept only in the client (ADR 0002)",
+     "Restoring replaces the lines of the current Basket, and the Customer is asked to confirm first when it is not empty",
+     "The saved basket remains available after it is restored",
+     "A Customer cannot restore another Customer's saved basket through this action"
+    ],
+    "layers": [
+     "api",
+     "data access",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: save a Basket, change the current one, restore, and see the saved lines return. An end-to-end test reads the current Basket back from server storage and covers the refused attempt by another Customer."
+   },
+   {
+    "n": 6,
+    "title": "Share a saved basket with someone else",
+    "kind": "slice",
+    "blockedBy": [
+     5
+    ],
+    "delivers": "A Customer gets a link to one of their saved baskets and sends it to another Customer, who opens it, sees the lines and can restore them into their own current Basket.",
+    "criteria": [
+     "Each saved basket on the account page offers a share action that produces a link",
+     "The link cannot be guessed, and a saved basket that has not been shared cannot be reached by link",
+     "A signed-in Customer opening the link sees the lines of the saved basket but no personal details of its owner",
+     "The recipient can restore the lines into their own server-side current Basket (ADR 0002), with the same confirmation as an ordinary restore",
+     "Nothing the recipient does changes the owner's saved basket or current Basket",
+     "An invalid link shows a clear not-found message"
+    ],
+    "layers": [
+     "schema",
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo with two Customers: the first shares a saved basket, the second opens the link and restores it. An end-to-end test covers this, checks the owner's baskets are unchanged and covers an invalid link."
+   }
+  ],
+  "tries": 0,
+  "feedback": "",
+  "note": "",
+  "issueDrafts": [
+   {
+    "n": 1,
+    "title": "Name the Basket line type",
+    "blockedBy": [],
+    "body": "## Parent\n\n#12\n\n## What to build\n\nNo visible change for the Customer. The line of a Basket (sku and qty) becomes a named type, so a saved basket can reuse it without being tied to the current Basket's shape.\n\n## Acceptance criteria\n\n- [ ] The line of a Basket is a named, exported type holding sku and qty\n- [ ] Basket uses the named type for its lines and its shape is unchanged\n- [ ] No behaviour changes\n"
+   },
+   {
+    "n": 2,
+    "title": "Move the account page's Order query into a parameterised query module",
+    "blockedBy": [],
+    "body": "## Parent\n\n#12\n\n## What to build\n\nThe account page shows the same Orders as before, but its data access lives in a query module that passes the Customer id as a parameter, giving saved-basket queries a safe pattern to follow.\n\n## Acceptance criteria\n\n- [ ] The account page contains no inline SQL\n- [ ] The Customer id is passed as a query parameter, never interpolated into the SQL string\n- [ ] The account page output is unchanged for a Customer with Orders and for one without\n- [ ] A test covers a Customer id containing SQL metacharacters and shows it is treated as plain data\n"
+   },
+   {
+    "n": 3,
+    "title": "Store a Customer's current Basket on the server",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "body": "## Parent\n\n#12\n\n## What to build\n\nA server-side storage module that reads and writes a Customer's current Basket, as ADR 0002 requires, which saving and restoring build on.\n\n## Acceptance criteria\n\n- [ ] A Customer's current Basket can be written and read back with the same lines\n- [ ] Reading the Basket of a Customer who has none gives a defined empty result, not an error\n- [ ] One Customer's Basket is never returned for another Customer\n- [ ] Baskets are stored server-side per Customer (ADR 0002)\n- [ ] Queries are parameterised, following the query module pattern\n"
+   },
+   {
+    "n": 4,
+    "title": "Save the current Basket for later",
+    "blockedBy": [
+     3
+    ],
+    "body": "## Parent\n\n#12\n\n## What to build\n\nA Customer saves their current Basket and sees it listed among their saved baskets on their account page, where it is still present on a later visit.\n\n## Acceptance criteria\n\n- [ ] A Customer can save their current Basket, and the saved basket holds the same lines (sku and qty)\n- [ ] The account page lists the Customer's saved baskets with enough detail to tell them apart, such as the date saved and the lines\n- [ ] A Customer can keep more than one saved basket\n- [ ] Changing the current Basket afterwards does not change a saved basket\n- [ ] Saving an empty Basket is refused with a clear message\n- [ ] Saved baskets are stored server-side per Customer (ADR 0002), and a Customer sees only their own\n"
+   },
+   {
+    "n": 5,
+    "title": "Restore a saved basket",
+    "blockedBy": [
+     4
+    ],
+    "body": "## Parent\n\n#12\n\n## What to build\n\nA Customer picks one of their saved baskets on the account page and it becomes their current Basket again.\n\n## Acceptance criteria\n\n- [ ] Each saved basket on the account page offers a restore action\n- [ ] Restoring writes the saved lines to the Customer's server-side current Basket; no Basket state is kept only in the client (ADR 0002)\n- [ ] Restoring replaces the lines of the current Basket, and the Customer is asked to confirm first when it is not empty\n- [ ] The saved basket remains available after it is restored\n- [ ] A Customer cannot restore another Customer's saved basket through this action\n"
+   },
+   {
+    "n": 6,
+    "title": "Share a saved basket with someone else",
+    "blockedBy": [
+     5
+    ],
+    "body": "## Parent\n\n#12\n\n## What to build\n\nA Customer gets a link to one of their saved baskets and sends it to another Customer, who opens it, sees the lines and can restore them into their own current Basket.\n\n## Acceptance criteria\n\n- [ ] Each saved basket on the account page offers a share action that produces a link\n- [ ] The link cannot be guessed, and a saved basket that has not been shared cannot be reached by link\n- [ ] A signed-in Customer opening the link sees the lines of the saved basket but no personal details of its owner\n- [ ] The recipient can restore the lines into their own server-side current Basket (ADR 0002), with the same confirmation as an ordinary restore\n- [ ] Nothing the recipient does changes the owner's saved basket or current Basket\n- [ ] An invalid link shows a clear not-found message\n"
+   }
+  ],
+  "issues": [
+   {
+    "n": 1,
+    "number": 13,
+    "blockedBy": [],
+    "parent": 12
+   },
+   {
+    "n": 2,
+    "number": 14,
+    "blockedBy": [],
+    "parent": 12
+   },
+   {
+    "n": 3,
+    "number": 15,
+    "blockedBy": [
+     13,
+     14
+    ],
+    "parent": 12
+   },
+   {
+    "n": 4,
+    "number": 16,
+    "blockedBy": [
+     15
+    ],
+    "parent": 12
+   },
+   {
+    "n": 5,
+    "number": 17,
+    "blockedBy": [
+     16
+    ],
+    "parent": 12
+   },
+   {
+    "n": 6,
+    "number": 18,
+    "blockedBy": [
+     17
+    ],
+    "parent": 12
+   }
+  ],
+  "edges": "native",
+  "rechecks": 0
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Proposed breakdown for saved-baskets:\n\n1. Name the Basket line type [prefactor]\n   Blocked by: none\n   Delivers: No visible change for the Customer. The line of a Basket (sku and qty) becomes a named type, so a saved basket can reuse it without being tied to the current Basket's shape.\n2. Move the account page's Order query into a parameterised query module [prefactor]\n   Blocked by: none\n   Delivers: The account page shows the same Orders as before, but its data access lives in a query module that passes the Customer id as a parameter, giving saved-basket queries a safe pattern to follow.\n3. Store a Customer's current Basket on the server [prefactor]\n   Blocked by: 1, 2\n   Delivers: A server-side storage module that reads and writes a Customer's current Basket, as ADR 0002 requires, which saving and restoring build on.\n4. Save the current Basket for later [slice]\n   Blocked by: 3\n   Delivers: A Customer saves their current Basket and sees it listed among their saved baskets on their account page, where it is still present on a later visit.\n5. Restore a saved basket [slice]\n   Blocked by: 4\n   Delivers: A Customer picks one of their saved baskets on the account page and it becomes their current Basket again.\n6. Share a saved basket with someone else [slice]\n   Blocked by: 5\n   Delivers: A Customer gets a link to one of their saved baskets and sends it to another Customer, who opens it, sees the lines and can restore them into their own current Basket.\n\nDoes the granularity feel right (too coarse / too fine)? Does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or say what to change."
+  }
+ ],
+ "errors": []
+}

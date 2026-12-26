@@ -1,0 +1,685 @@
+{
+  "key": "ToTickets",
+  "roles": [
+    "user",
+    "researcher",
+    "planner",
+    "publisher",
+    "tracker"
+  ],
+  "description": "Break the plan, spec or conversation into tracer-bullet tickets, get the user's approval and publish them to the configured tracker.",
+  "outcome": "The approved tickets are published, one per ticket in dependency order with their blocking edges: as files under .scratch/<feature>/issues/ (ticketFiles lists them) or as issues on trackerRepo (issues records them, labelled readyLabel, sub-issues of the reference issue when there is one); or the tracker stayed unconfigured, the user cancelled, a check failed its bound, or an agent failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Setup"
+    ],
+    [
+      "Setup",
+      "configured",
+      "Reference"
+    ],
+    [
+      "Setup",
+      "missing",
+      "Configure"
+    ],
+    [
+      "Configure",
+      "configured",
+      "Reference"
+    ],
+    [
+      "Configure",
+      "unusable",
+      "Configure"
+    ],
+    [
+      "Configure",
+      "unconfigured",
+      ""
+    ],
+    [
+      "Reference",
+      "given",
+      "Gather"
+    ],
+    [
+      "Reference",
+      "none",
+      "Explored"
+    ],
+    [
+      "Gather",
+      "gathered",
+      "Explored"
+    ],
+    [
+      "Gather",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "failed",
+      ""
+    ],
+    [
+      "Explored",
+      "explore",
+      "Explore"
+    ],
+    [
+      "Explored",
+      "skip",
+      "Draft"
+    ],
+    [
+      "Explore",
+      "explored",
+      "Draft"
+    ],
+    [
+      "Explore",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Explore",
+      "failed",
+      ""
+    ],
+    [
+      "Draft",
+      "drafted",
+      "Quiz"
+    ],
+    [
+      "Draft",
+      "revise",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Draft",
+      "failed",
+      ""
+    ],
+    [
+      "Quiz",
+      "approved",
+      "Mode"
+    ],
+    [
+      "Quiz",
+      "changes",
+      "Draft"
+    ],
+    [
+      "Quiz",
+      "unusable",
+      "Quiz"
+    ],
+    [
+      "Quiz",
+      "cancelled",
+      ""
+    ],
+    [
+      "Mode",
+      "local",
+      "WriteTickets"
+    ],
+    [
+      "Mode",
+      "tracker",
+      "RenderIssues"
+    ],
+    [
+      "WriteTickets",
+      "published",
+      ""
+    ],
+    [
+      "RenderIssues",
+      "rendered",
+      "PostIssues"
+    ],
+    [
+      "PostIssues",
+      "published",
+      ""
+    ],
+    [
+      "PostIssues",
+      "recheck",
+      "PostIssues"
+    ],
+    [
+      "PostIssues",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PostIssues",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Setup",
+      "description": "Route by the tracker configuration: ask for it when it is missing.",
+      "outcome": "tracker is local, or github with a trackerRepo; or one of them is missing.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tracker",
+            "required": false
+          },
+          {
+            "name": "trackerRepo",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "configured": "The check found tracker local, or github with a repository.",
+        "missing": "The check found no usable tracker configuration."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Configure",
+      "roles": [
+        "user"
+      ],
+      "description": "Tell the user to run /setup-matt-pocock-skills and ask which tracker to publish to.",
+      "outcome": "tracker is local, or github with trackerRepo naming owner/name; or the user declined.",
+      "events": {
+        "configured": "The user gave a usable tracker.",
+        "unusable": "The user chose github without naming its repository.",
+        "unconfigured": "The user declined to configure a tracker."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "tracker",
+            "required": false
+          },
+          {
+            "name": "trackerRepo",
+            "required": false
+          },
+          {
+            "name": "readyLabel",
+            "required": false
+          },
+          {
+            "name": "note",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "tracker": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "user"
+            ]
+          },
+          "message": "No issue tracker is configured: run /setup-matt-pocock-skills, then say which tracker to use.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "tracker": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "github"
+                ]
+              },
+              "trackerRepo": {
+                "type": "string",
+                "description": "owner/name, for github"
+              },
+              "readyLabel": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tracker"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Reference",
+      "description": "Route by the argument: fetch the reference when one was passed.",
+      "outcome": "reference is given or absent.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "reference",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "given": "The check found a reference.",
+        "none": "The check found no reference."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gather",
+      "roles": [
+        "researcher"
+      ],
+      "description": "Fetch the reference and read its full body and comments.",
+      "outcome": "context.md holds the reference's full body under ## Body and, for an issue, its comments under ## Comments.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash",
+          "WebFetch"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "reference"
+          },
+          {
+            "name": "request"
+          },
+          {
+            "name": "trackerRepo",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "gathered": "The researcher's context.md passed the check.",
+        "checkFailed": "The check found context.md missing a part.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "context.md",
+            "description": "## Body, then ## Comments for an issue."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Explored",
+      "description": "Route by what the caller did: explore the codebase unless it was already explored.",
+      "outcome": "alreadyExplored is true or false.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "alreadyExplored"
+          }
+        ]
+      },
+      "events": {
+        "explore": "The check found the codebase not yet explored.",
+        "skip": "The check found the codebase already explored."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Explore",
+      "roles": [
+        "researcher"
+      ],
+      "description": "Explore the codebase: its domain glossary, the ADRs in the area the work touches and the prefactoring that would make the work easier.",
+      "outcome": "exploration.md holds ## Glossary, ## ADRs and ## Prefactoring sections drawn from the codebase.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "codebase"
+          },
+          {
+            "name": "request"
+          }
+        ]
+      },
+      "events": {
+        "explored": "The researcher's exploration.md passed the check.",
+        "checkFailed": "The check found exploration.md missing a section.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "exploration.md"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Draft",
+      "roles": [
+        "planner"
+      ],
+      "description": "Break the work into tracer-bullet tickets, each with its blocking edges; sequence a wide refactor as expand-contract.",
+      "outcome": "tickets lists tickets numbered 1..n in dependency order, each with a title, a kind, blockedBy numbers lower than its own, what it delivers, acceptance criteria and how it is verified; every slice names at least two layers; prefactoring comes before every other ticket; a wide refactor has one expand, migrate batches blocked by it and a contract (or integrate) blocked by every batch; feature is a kebab-case slug.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "context.md",
+            "required": false
+          },
+          {
+            "path": "exploration.md",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "request"
+          },
+          {
+            "name": "feedback",
+            "required": false
+          },
+          {
+            "name": "ticketList",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "drafted": "The planner's breakdown passed the check.",
+        "revise": "The check found the breakdown breaking a rule and sent it back.",
+        "checkFailed": "The check found the breakdown breaking a rule a third time.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "[{ n, title, kind, blockedBy, delivers, criteria, layers, verify }]"
+          },
+          {
+            "name": "feature",
+            "description": "kebab-case feature slug"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Quiz",
+      "roles": [
+        "user"
+      ],
+      "description": "Show the user the numbered breakdown and ask whether the granularity, the blocking edges and the merges or splits are right.",
+      "outcome": "The user approved the breakdown, or feedback says what to change; or the user declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "ticketList"
+          },
+          {
+            "name": "feature"
+          }
+        ]
+      },
+      "events": {
+        "approved": "The user approved the breakdown.",
+        "changes": "The user asked for changes to the breakdown.",
+        "unusable": "The user asked for changes without saying any.",
+        "cancelled": "The user declined the form."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "feedback",
+            "required": false
+          },
+          {
+            "name": "note",
+            "required": false
+          },
+          {
+            "name": "status",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "breakdown": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "user"
+            ]
+          },
+          "message": "Approve this breakdown, or say what to change.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "change"
+                ]
+              },
+              "granularity": {
+                "type": "string",
+                "enum": [
+                  "right",
+                  "too coarse",
+                  "too fine"
+                ]
+              },
+              "edgesCorrect": {
+                "type": "boolean"
+              },
+              "changes": {
+                "type": "string",
+                "description": "Tickets to merge or split, edges to fix."
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Mode",
+      "description": "Route by the tracker: local files or a real tracker.",
+      "outcome": "tracker is local or a real tracker.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tracker"
+          }
+        ]
+      },
+      "events": {
+        "local": "The check found the local tracker.",
+        "tracker": "The check found a real tracker."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "WriteTickets",
+      "roles": [
+        "publisher"
+      ],
+      "description": "Write one file per ticket under .scratch/<feature>/issues/<NN>-<slug>.md, numbered from 01 in dependency order, with the local ticket template.",
+      "outcome": "ticketFiles lists one file per ticket, each with What to build, Blocked by, Status and its acceptance criteria.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "ticketList"
+          },
+          {
+            "name": "feature"
+          },
+          {
+            "name": "readyLabel"
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler wrote one file per ticket."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "ticketFiles"
+          }
+        ]
+      }
+    },
+    {
+      "key": "RenderIssues",
+      "roles": [
+        "publisher"
+      ],
+      "description": "Draft every issue's title and body from the issue template before anything is published.",
+      "outcome": "issueDrafts holds one draft per ticket in number order: title, body with ## What to build and ## Acceptance criteria (## Parent when the reference is an issue), blockedBy numbers.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "ticketList"
+          },
+          {
+            "name": "reference",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "rendered": "The handler drafted every issue."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "issueDrafts"
+          }
+        ]
+      }
+    },
+    {
+      "key": "PostIssues",
+      "roles": [
+        "publisher",
+        "tracker"
+      ],
+      "description": "Publish one issue per draft on the tracker in number order, blockers first, labelled, with native blocking links or a Blocked by section, as sub-issues of the reference issue when there is one.",
+      "outcome": "issues records every ticket's issue number, its blockers' issue numbers (each lower than its own), the parent issue when the reference is an issue, and edges says native or text; posted.md lists them.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "issueDrafts"
+          },
+          {
+            "name": "trackerRepo"
+          },
+          {
+            "name": "readyLabel"
+          },
+          {
+            "name": "reference",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "published": "The record of the created issues passed the check.",
+        "recheck": "The check found the record wrong and sent it back to be re-read.",
+        "checkFailed": "The check found the record wrong a second time.",
+        "failed": "The work failed."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "posted.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "issues",
+            "description": "[{ n, number, blockedBy: [numbers], parent? }]"
+          },
+          {
+            "name": "edges",
+            "description": "native or text"
+          }
+        ]
+      }
+    }
+  ]
+}

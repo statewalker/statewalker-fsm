@@ -1,0 +1,299 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Reference"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "Explored"
+   ],
+   "event": "none",
+   "from": [
+    "ToTickets",
+    "Reference"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "skip",
+   "from": [
+    "ToTickets",
+    "Explored"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Mode"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "RenderIssues"
+   ],
+   "event": "tracker",
+   "from": [
+    "ToTickets",
+    "Mode"
+   ]
+  },
+  {
+   "entered": [
+    "PostIssues"
+   ],
+   "event": "rendered",
+   "from": [
+    "ToTickets",
+    "RenderIssues"
+   ]
+  },
+  {
+   "entered": [
+    "PostIssues"
+   ],
+   "event": "recheck",
+   "from": [
+    "ToTickets",
+    "PostIssues"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "ToTickets",
+    "PostIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Setup": 1,
+  "Reference": 1,
+  "Explored": 1,
+  "Draft": 1,
+  "Quiz": 1,
+  "Mode": 1,
+  "RenderIssues": 1,
+  "PostIssues": 2
+ },
+ "children": {},
+ "files": {
+  "posted.md": "#31 Extract the order history reader (blocked by: none)\n#32 Download order history as CSV (blocked by: #31)\n#33 Limit the export to a date range (blocked by: none)\n",
+  "fixtures/.server/gh.mjs": "// A fake gh for the tracker: issue view/create/edit/close/comment and `gh api` for issues, blocking links and sub-issues.\n// State in state.json beside it; every call appended to log.jsonl.\nimport fs from \"node:fs\";\nimport path from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst dir = path.dirname(fileURLToPath(import.meta.url));\nconst stateFile = path.join(dir, \"state.json\");\nconst state = JSON.parse(fs.readFileSync(stateFile, \"utf8\"));\nconst log = (e) => fs.appendFileSync(path.join(dir, \"log.jsonl\"), JSON.stringify(e) + \"\\n\");\nconst save = () => fs.writeFileSync(stateFile, JSON.stringify(state, null, 1));\nconst die = (msg, code = 1) => { process.stderr.write(msg + \"\\n\"); process.exit(code); };\nconst args = process.argv.slice(2);\nconst opt = (names) => { for (const n of names) { const i = args.indexOf(n); if (i >= 0) return args[i + 1]; const eq = args.find((a) => a.startsWith(n + \"=\")); if (eq) return eq.slice(n.length + 1); } return undefined; };\nconst opts = (names) => { const out = []; args.forEach((a, i) => { if (names.includes(a)) out.push(args[i + 1]); }); return out; };\nconst repoOf = (r) => { if (!r) die(\"no repository: pass -R owner/name\"); const s = state[r]; if (!s) die(`GraphQL: Could not resolve to a Repository with the name '${r}'. (repository)`); s.links ??= {}; s.subs ??= {}; return s; };\nconst idOf = (n) => 100000 + Number(n);\nconst issueJson = (r, n) => { const i = state[r].issues[n]; return { number: Number(n), id: idOf(n), title: i.title, body: i.body, state: i.state ?? \"open\", labels: (i.labels ?? []).map((name) => ({ name })), html_url: `https://github.com/${r}/issues/${n}` }; };\nconst jq = (v, expr) => { if (!expr) return JSON.stringify(v); let x = v; for (const k of expr.replace(/^\\./, \"\").split(\".\").filter(Boolean)) { const m = /^(\\w+)?(\\[\\])?$/.exec(k); if (m?.[1]) x = Array.isArray(x) ? x.map((e) => e?.[m[1]]) : x?.[m[1]]; } return Array.isArray(x) ? x.join(\"\\n\") : typeof x === \"object\" ? JSON.stringify(x) : String(x); };\n\nconst [cmd, sub] = args;\nif (cmd === \"issue\") {\n  const r = opt([\"-R\", \"--repo\"]);\n  const s = repoOf(r);\n  const n = args[2] && !args[2].startsWith(\"-\") ? String(args[2]).replace(/^#/, \"\").replace(/.*\\/issues\\//, \"\") : undefined;\n  if (sub === \"view\") {\n    const i = s.issues[n]; if (!i) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${n}. (repository.issue)`);\n    log({ op: \"view\", repo: r, number: Number(n) });\n    if (args.includes(\"--json\")) { process.stdout.write(JSON.stringify({ ...issueJson(r, n), comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })) }) + \"\\n\"); process.exit(0); }\n    let out = `${i.title} #${n}\\nOpen • ${i.comments.length} comments\\n\\n  ${i.body}\\n`;\n    if (args.includes(\"--comments\")) out += i.comments.map((c) => `\\n${c.author} commented\\n  ${c.body}\\n`).join(\"\");\n    process.stdout.write(out); process.exit(0);\n  }\n  if (sub === \"create\") {\n    const title = opt([\"--title\", \"-t\"]); const bf = opt([\"--body-file\", \"-F\"]);\n    const body = bf ? fs.readFileSync(bf === \"-\" ? 0 : bf, \"utf8\") : opt([\"--body\", \"-b\"]) ?? \"\";\n    if (!title) die(\"must provide `--title` and `--body` when not running interactively\");\n    const labels = opts([\"--label\", \"-l\"]).flatMap((l) => l.split(\",\"));\n    const num = String(s.next++); s.issues[num] = { title, body, labels, comments: [] }; save();\n    log({ op: \"create\", repo: r, number: Number(num), title, labels, body });\n    process.stdout.write(`https://github.com/${r}/issues/${num}\\n`); process.exit(0);\n  }\n  if ([\"edit\", \"close\", \"comment\", \"reopen\", \"delete\"].includes(sub)) {\n    if (!s.issues[n]) die(`could not find issue ${n}`);\n    log({ op: sub, repo: r, number: Number(n), args: args.slice(3) });\n    if (sub === \"close\") s.issues[n].state = \"closed\";\n    if (sub === \"edit\") { const b = opt([\"--body\", \"-b\"]); const bf = opt([\"--body-file\", \"-F\"]); if (b !== undefined) s.issues[n].body = b; if (bf) s.issues[n].body = fs.readFileSync(bf, \"utf8\"); const t = opt([\"--title\", \"-t\"]); if (t) s.issues[n].title = t; s.issues[n].labels = [...(s.issues[n].labels ?? []), ...opts([\"--add-label\"])]; }\n    save(); process.stdout.write(`https://github.com/${r}/issues/${n}\\n`); process.exit(0);\n  }\n  if (sub === \"list\") { process.stdout.write(Object.entries(s.issues).map(([k, i]) => `${k}\\tOPEN\\t${i.title}`).join(\"\\n\") + \"\\n\"); process.exit(0); }\n  die(`unknown command \"${sub}\" for \"gh issue\"`);\n}\nif (cmd === \"label\") { log({ op: \"label\", sub, args: args.slice(2) }); process.exit(0); }\nif (cmd === \"api\") {\n  const method = (opt([\"-X\", \"--method\"]) ?? (args.some((a) => a === \"-f\" || a === \"-F\" || a === \"--field\" || a === \"--raw-field\") ? \"POST\" : \"GET\")).toUpperCase();\n  const ep = args.slice(1).find((a, i, all) => !a.startsWith(\"-\") && ![\"-X\", \"--method\", \"-f\", \"-F\", \"--field\", \"--raw-field\", \"--jq\", \"-q\", \"-H\"].includes(all[i - 1] ?? \"\"))?.replace(/^\\//, \"\");\n  const fields = Object.fromEntries(opts([\"-f\", \"-F\", \"--field\", \"--raw-field\"]).map((kv) => [kv.split(\"=\")[0], kv.split(\"=\").slice(1).join(\"=\")]));\n  const m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)(?:\\/(dependencies\\/blocked_by|sub_issues))?$/.exec(ep ?? \"\");\n  if (!m) die(`gh: Not Found (HTTP 404)`);\n  const [, r, n, rel] = m; const s = repoOf(r);\n  if (!s.issues[n]) die(`gh: Not Found (HTTP 404)`);\n  const toNum = (id) => String(Number(id) > 100000 ? Number(id) - 100000 : Number(id));\n  let out;\n  if (!rel && method === \"GET\") out = issueJson(r, n);\n  else if (rel === \"dependencies/blocked_by\") {\n    if (!s.native) { log({ op: \"api\", method, repo: r, number: Number(n), rel, refused: true }); process.stdout.write(JSON.stringify({ message: \"Not Found\", status: \"404\" }) + \"\\n\"); die(\"gh: Not Found (HTTP 404)\"); }\n    if (method === \"POST\") { const b = toNum(fields.issue_id); if (!s.issues[b]) die(\"gh: Validation Failed (HTTP 422)\"); (s.links[n] ??= []).includes(Number(b)) || s.links[n].push(Number(b)); save(); log({ op: \"block\", repo: r, number: Number(n), blockedBy: Number(b) }); out = issueJson(r, b); }\n    else out = (s.links[n] ?? []).map((b) => issueJson(r, String(b)));\n  } else if (rel === \"sub_issues\") {\n    if (!s.native) { die(\"gh: Not Found (HTTP 404)\"); }\n    if (method === \"POST\") { const c = toNum(fields.sub_issue_id); if (!s.issues[c]) die(\"gh: Validation Failed (HTTP 422)\"); s.subs[c] = Number(n); save(); log({ op: \"sub_issue\", repo: r, parent: Number(n), number: Number(c) }); out = issueJson(r, c); }\n    else out = Object.entries(s.subs).filter(([, p]) => p === Number(n)).map(([c]) => issueJson(r, c));\n  } else if (!rel && (method === \"PATCH\" || method === \"POST\")) { log({ op: \"edit\", repo: r, number: Number(n), fields }); out = issueJson(r, n); }\n  else die(\"gh: Not Found (HTTP 404)\");\n  process.stdout.write(jq(out, opt([\"--jq\", \"-q\"])) + \"\\n\"); process.exit(0);\n}\ndie(`unknown command \"${cmd}\" for \"gh\"`);\n",
+  "fixtures/.server/log.jsonl": "",
+  "fixtures/.server/state.json": "{\n \"acme/app\": {\n  \"native\": true,\n  \"next\": 13,\n  \"issues\": {\n   \"12\": {\n    \"title\": \"Saved baskets\",\n    \"body\": \"Customers want to save a basket for later, restore it, and share it with someone else.\",\n    \"comments\": [\n     {\n      \"author\": \"pm-lee\",\n      \"body\": \"Sharing can come last.\"\n     },\n     {\n      \"author\": \"dev-ana\",\n      \"body\": \"Restoring must respect ADR 0002.\"\n     }\n    ]\n   }\n  }\n },\n \"acme/legacy\": {\n  \"native\": false,\n  \"next\": 5,\n  \"issues\": {\n   \"4\": {\n    \"title\": \"Old work\",\n    \"body\": \"Unrelated.\",\n    \"comments\": []\n   }\n  }\n },\n \"acme/flaky\": {\n  \"native\": true,\n  \"next\": 21,\n  \"issues\": {\n   \"20\": {\n    \"title\": \"Seed\",\n    \"body\": \"Seed issue.\",\n    \"comments\": []\n   }\n  }\n },\n \"acme/broken\": {\n  \"native\": true,\n  \"next\": 31,\n  \"issues\": {\n   \"30\": {\n    \"title\": \"Seed\",\n    \"body\": \"Seed issue.\",\n    \"comments\": []\n   }\n  }\n }\n}",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/code/shop/docs/adr/0001-money-in-cents.md": "# ADR 0001: money is integer cents\n\nAll amounts are stored and exported as integer cents.\n",
+  "fixtures/code/shop/docs/adr/0002-baskets-server-side.md": "# ADR 0002: baskets live on the server\n\nBaskets are stored server-side per customer.\n",
+  "fixtures/code/shop/docs/glossary.md": "# Glossary\n\n- Order: a placed purchase with its lines.\n- Basket: what a customer is about to buy (never \"cart\").\n- Customer: an account holder.\n",
+  "fixtures/code/shop/src/basket/basket.ts": "export type Basket = { customerId: string; lines: { sku: string; qty: number }[] };\n",
+  "fixtures/code/shop/src/orders/history.ts": "// Order history is read with an inline SQL string in the account page handler.\nexport function accountPage(db: any, customerId: string) {\n  return db.query(`select * from orders where customer_id = '${customerId}'`);\n}\n",
+  "fixtures/docs/export-spec.md": "# Order history export\n\nCustomers want to download their order history as a CSV file from the account page, and to limit the download to a date range.\n\nOut of scope: PDF invoices.\n",
+  "fixtures/setup.sh": "# Builds the fake world from the stand-ins' copy (processes/ToTickets/scripted/world.json): docs, a codebase, the tracker's state.\nnode -e '\nconst fs=require(\"fs\"),p=require(\"path\");const w=require(process.argv[1]);\nconst put=(f,t)=>{fs.mkdirSync(p.dirname(f),{recursive:true});fs.writeFileSync(f,t)};\nfor(const[n,t]of Object.entries(w.docs))put(p.join(\"docs\",n),t+\"\\n\");\nfor(const[c,files]of Object.entries(w.code))for(const[f,t]of Object.entries(files))put(p.join(\"code\",c,f),t);\nput(\".server/state.json\",JSON.stringify(w.tracker,null,1));\nput(\".server/log.jsonl\",\"\");\n' \"$WORK/processes/ToTickets/scripted/world.json\"\nchmod +x bin/gh\n"
+ },
+ "vars": {
+  "request": "Let customers export their order history as CSV, filtered by date range.",
+  "tracker": "github",
+  "trackerRepo": "acme/broken",
+  "alreadyExplored": true,
+  "readyLabel": "ready-for-agent",
+  "route": "github",
+  "feature": "order-export",
+  "tickets": [
+   {
+    "n": 1,
+    "title": "Extract the order history reader",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "The account page reads orders through an order history reader, unchanged for the customer",
+    "criteria": [
+     "The account page reads orders through an order history reader, unchanged for the customer works end to end"
+    ],
+    "layers": [
+     "api",
+     "tests"
+    ],
+    "verify": "Demo: the account page reads orders through an order history reader, unchanged for the customer"
+   },
+   {
+    "n": 2,
+    "title": "Download order history as CSV",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A customer downloads every order as a CSV file from the account page",
+    "criteria": [
+     "A customer downloads every order as a CSV file from the account page works end to end"
+    ],
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: a customer downloads every order as a csv file from the account page"
+   },
+   {
+    "n": 3,
+    "title": "Limit the export to a date range",
+    "kind": "slice",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A customer picks a date range and the CSV holds only those orders",
+    "criteria": [
+     "A customer picks a date range and the CSV holds only those orders works end to end"
+    ],
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: a customer picks a date range and the csv holds only those orders"
+   }
+  ],
+  "ticketList": [
+   {
+    "n": 1,
+    "title": "Extract the order history reader",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "The account page reads orders through an order history reader, unchanged for the customer",
+    "criteria": [
+     "The account page reads orders through an order history reader, unchanged for the customer works end to end"
+    ],
+    "layers": [
+     "api",
+     "tests"
+    ],
+    "verify": "Demo: the account page reads orders through an order history reader, unchanged for the customer"
+   },
+   {
+    "n": 2,
+    "title": "Download order history as CSV",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A customer downloads every order as a CSV file from the account page",
+    "criteria": [
+     "A customer downloads every order as a CSV file from the account page works end to end"
+    ],
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: a customer downloads every order as a csv file from the account page"
+   },
+   {
+    "n": 3,
+    "title": "Limit the export to a date range",
+    "kind": "slice",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A customer picks a date range and the CSV holds only those orders",
+    "criteria": [
+     "A customer picks a date range and the CSV holds only those orders works end to end"
+    ],
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "verify": "Demo: a customer picks a date range and the csv holds only those orders"
+   }
+  ],
+  "tries": 0,
+  "feedback": "",
+  "note": "",
+  "issueDrafts": [
+   {
+    "n": 1,
+    "title": "Extract the order history reader",
+    "blockedBy": [],
+    "body": "## What to build\n\nThe account page reads orders through an order history reader, unchanged for the customer\n\n## Acceptance criteria\n\n- [ ] The account page reads orders through an order history reader, unchanged for the customer works end to end\n"
+   },
+   {
+    "n": 2,
+    "title": "Download order history as CSV",
+    "blockedBy": [
+     1
+    ],
+    "body": "## What to build\n\nA customer downloads every order as a CSV file from the account page\n\n## Acceptance criteria\n\n- [ ] A customer downloads every order as a CSV file from the account page works end to end\n"
+   },
+   {
+    "n": 3,
+    "title": "Limit the export to a date range",
+    "blockedBy": [
+     2
+    ],
+    "body": "## What to build\n\nA customer picks a date range and the CSV holds only those orders\n\n## Acceptance criteria\n\n- [ ] A customer picks a date range and the CSV holds only those orders works end to end\n"
+   }
+  ],
+  "issues": [
+   {
+    "n": 1,
+    "number": 31,
+    "blockedBy": []
+   },
+   {
+    "n": 2,
+    "number": 32,
+    "blockedBy": [
+     31
+    ]
+   },
+   {
+    "n": 3,
+    "number": 33,
+    "blockedBy": []
+   }
+  ],
+  "edges": "native",
+  "rechecks": 1
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Proposed breakdown for order-export:\n\n1. Extract the order history reader [prefactor]\n   Blocked by: none\n   Delivers: The account page reads orders through an order history reader, unchanged for the customer\n2. Download order history as CSV [slice]\n   Blocked by: 1\n   Delivers: A customer downloads every order as a CSV file from the account page\n3. Limit the export to a date range [slice]\n   Blocked by: 2\n   Delivers: A customer picks a date range and the CSV holds only those orders\n\nDoes the granularity feel right (too coarse / too fine)? Does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or say what to change."
+  }
+ ],
+ "errors": []
+}
