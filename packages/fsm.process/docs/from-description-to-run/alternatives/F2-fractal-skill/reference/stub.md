@@ -21,7 +21,8 @@ A stub is a rough part: a leaf whose only form is `stub`, an enum of its outcome
 }
 ```
 
-- A stub has no decline rule: a decline is the refined part's business (people.md), and a decline route it needs is a contract change of the outcomes, logged as any other.
+- A stub has no decline rule (the static check warns `DECLINE` for it), but its enum and events hold the outcomes its kind always has (SKILL step 1): a person's decline outcome, an agent's `failed`/`checkFailed` (plain rules on the stub form, so the routes exist before the agent does), a spawn's `childFailed`.
+- Declare as `inputs` only what crosses into the stub from earlier states (a parameter read through `params.*` needs no declaration; `$K` lists it as `param:x`), and as `outputs` every variable or file a later rule tests.
 - A file output: a `write` (`"write": [{ "path": "blurb.md", "content": "\"stub\"" }]`, tables.md).
 - **A stub child process**, for per-item or parallel work: `processes/<Child>/` with `process.json` (its `parameters`, `exports`) and a root holding one stub; the parent's stub is a `spawn` leaf (tables.md, "Fan-out") with its join rules, real from the start: the spawn and join are one act. Its child's root is refined like any part.
 - `$K show` marks a stub `[stub]`; `$K diff` lists those left (`STUBS`). Refining a stub removes the `stub` form: the part's real form, agent, decision, write or spawn takes its place, its events and cells kept.

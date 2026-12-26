@@ -57,7 +57,8 @@ for (const e of sess)
         else if (/\bvalidate\b/.test(cmd) && /cli\.mjs|\$FSM/.test(cmd)) validateRuns++;
       }
 // restarts: the rows of CONTRACTS.md's change log
-let restarts = 0;
+let changeRows = 0;
+const rounds = new Set();
 const restartOwners = [];
 const cm = path.join(work, "CONTRACTS.md");
 if (fs.existsSync(cm)) {
@@ -66,9 +67,10 @@ if (fs.existsSync(cm)) {
   for (const l of log.split("\n")) {
     if (/^##\s/.test(l)) break;
     const cells = l.split("|").map((x) => x.trim());
-    if (cells.length > 4 && /^\d+$/.test(cells[1])) { restarts++; restartOwners.push(cells[cells.length - 2]); }
+    if (cells.length > 4 && /^\d+$/.test(cells[1]) && /[A-Za-z]/.test(cells[2]) && !/^none/i.test(cells[3])) { changeRows++; rounds.add(cells[1]); restartOwners.push(cells[cells.length - 2]); }
   }
 }
+const restarts = rounds.size;
 let maxDepth = 0;
 const cj = path.join(work, "contracts.json");
 if (fs.existsSync(cj)) for (const c of Object.values(JSON.parse(fs.readFileSync(cj, "utf8")).parts ?? {})) maxDepth = Math.max(maxDepth, c.depth ?? 0);
@@ -111,6 +113,7 @@ const m = {
   subAgentToolCalls: subTools,
   contractDiffs,
   restarts,
+  contractChanges: changeRows,
   restartOwners,
   maxDepth,
   reworkCalls: 0,

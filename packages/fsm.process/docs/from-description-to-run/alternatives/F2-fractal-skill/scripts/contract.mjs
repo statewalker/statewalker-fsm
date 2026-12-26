@@ -15,7 +15,9 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const repo = resolve(new URL(".", import.meta.url).pathname, "../../../../../../..");
+// the repository: FSM_REPO, else the first folder above this script or the working directory holding the base skill
+const findRepo = (d) => { for (let x = resolve(d); x !== "/"; x = resolve(x, "..")) if (existsSync(join(x, ".claude/skills/fsm-process-from-description/scripts/static-engine.mjs"))) return x; };
+const repo = process.env.FSM_REPO ?? findRepo(new URL(".", import.meta.url).pathname) ?? findRepo(process.cwd()) ?? process.cwd();
 const base = join(repo, ".claude/skills/fsm-process-from-description/scripts");
 process.env.FSM_CLI ??= join(repo, "packages/fsm.process/scripts/cli.mjs");
 
@@ -82,7 +84,15 @@ const cellsOf = (sc) => new Map(sc.cells.map((c) => [c.id, c]));
 /** The contract of the states `members` (paths from the root), as their parent sees it. */
 function contractOf(proc, sc, members, parentNode, keys) {
   const cells = cellsOf(sc);
-  const inside = (cid) => members.some((m) => within(cells.get(cid)?.scope ?? [], m));
+  // a cell is inside the part when every state using it is inside (a group's own cells too); a root output or a
+  // parameter is always part of the contract
+  const memberKeys = new Set(sc.states.filter((s) => members.some((m) => within(s.path, m))).map((s) => s.key));
+  const rootOutputs = new Set(sc.interface.exports.outputs ?? []);
+  const inside = (cid) => {
+    const c = cells.get(cid);
+    if (!c || rootOutputs.has(cid) || c.imported) return false;
+    return members.some((m) => within(c.scope ?? [], m)) || [...c.readers, ...c.writers].every((k) => memberKeys.has(k));
+  };
   const reads = new Set();
   const writes = new Set();
   const spawns = new Set();
@@ -92,8 +102,8 @@ function contractOf(proc, sc, members, parentNode, keys) {
     if (!members.some((m) => within(s.path, m))) continue;
     if (!s.leaf) continue;
     leaves++;
-    for (const cid of s.reads) if (cells.get(cid) && !cells.get(cid).engine && !inside(cid)) reads.add(cid);
     for (const cid of s.writes) if (cells.get(cid) && !cells.get(cid).engine && !inside(cid)) writes.add(cid);
+    for (const cid of s.reads) if (cells.get(cid) && !cells.get(cid).engine && !inside(cid)) reads.add(cells.get(cid).imported && cid.startsWith("var:") ? `param:${cid.slice(4)}` : cid);
     for (const p of s.sharedReads) reads.add(`shared:${p}`);
     for (const w of s.sharedWrites) writes.add(`shared:${w.path}`);
     for (const p of s.spawn?.processes ?? []) spawns.add(p);
@@ -104,6 +114,14 @@ function contractOf(proc, sc, members, parentNode, keys) {
   }
   const outcomes = new Set();
   for (const [from, ev, to] of parentNode.transitions ?? []) if (keys.includes(from) && !keys.includes(to)) outcomes.add(ev);
+  // a leaf's own events count too, before its parent routes them (except those routed back to the part itself)
+  const selfRouted = new Set((parentNode.transitions ?? []).filter(([f, , t]) => keys.includes(f) && keys.includes(t)).map(([, e]) => e));
+  for (const m of members) {
+    const { node } = findState(cs[proc].chart, m.slice(1));
+    if (node && !node.states) for (const e of node.events ?? []) { const n = e.event ?? e.name; if (n && !selfRouted.has(n) && !["revise", "reask"].includes(n)) outcomes.add(n); }
+  }
+  // a cell the part both reads and writes is an update: listed once, as a write (a rule checking its own file)
+  for (const w of writes) reads.delete(w);
   return { reads: [...reads].sort(), writes: [...writes].sort(), outcomes: [...outcomes].sort(), spawns: [...spawns].sort(), ...(stub ? { stub: true } : {}), leaves };
 }
 
