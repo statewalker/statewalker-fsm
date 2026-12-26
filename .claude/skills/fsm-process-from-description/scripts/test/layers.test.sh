@@ -122,6 +122,9 @@ fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").outputs={variables:[{name:"
 sexpect "static: a missing required output" "$tmp/p" 1 '^ERROR DATA +MISSING OUTPUT +PurchaseRequest/CheckAmount route: a required output that withinThreshold leaves without writing'
 edit "$tmp/p/$PR" 'leaf("CheckAmount").events.forEach(r=>r.set={route:JSON.stringify(r.event)})'
 sexpect "  and quiet once every rule sets it" "$tmp/p" 0 '^static: ok, 0 warning'
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").outputs={variables:[{name:"route",schema:{type:"string"}}]}'
+mkdir -p "$tmp/p/processes/PurchaseRequest/handlers/main"; printf 'export async function CheckAmount(ctx: any) {\n  ctx.variables.route = "checked";\n}\n' > "$tmp/p/processes/PurchaseRequest/handlers/main/purchase.ts"
+sexpect "  and quiet when a handler beside the table writes it (it runs before the table)" "$tmp/p" 0 '^static: ok, 0 warning'
 fresh p "$P"; n=$((n + 1)); out=$(bash "$scripts/check.sh" --static "$tmp/p" 2>&1); st=$?
 if [ $st -eq 0 ] && grep -q "^static: ok" <<<"$out" && [ -f "$tmp/p/logs/check/static.json" ]; then echo "ok    check.sh --static (logs/check/static.json)"; else echo "FAIL  check.sh --static: exit $st"; sed 's/^/        /' <<<"$out" | tail -6; fails=$((fails + 1)); fi
 # regressions from v1/s4: a start parameter is free (its default "" is one sample, not its value), in the rule cases,
@@ -145,6 +148,33 @@ cp -r "$tmp/p/paths" "$tmp/p-gen1"; bash "$scripts/check.sh" --static --paths "$
 hand_same=1; for f in "$P"/paths/*.json; do cmp -s "$f" "$tmp/p/paths/$(basename "$f")" || hand_same=; done
 n=$((n + 1)); if diff -r "$tmp/p-gen1" "$tmp/p/paths" >/dev/null && [ -n "$hand_same" ]; then echo "ok    --paths: byte-identical on a second run, hand paths untouched"
 else echo "FAIL  --paths not reproducible"; diff -r "$tmp/p-gen1" "$tmp/p/paths" | head -8 | sed 's/^/        /'; fails=$((fails + 1)); fi
+# a generated path a session took over is never replaced or removed: one without the mark (adopted as it stands) and
+# one edited since keep their bytes and names, the new paths take the next free gen-<end>-<n>, every other gen-* marked
+fresh q "$tmp/p"; n=$((n + 1))
+gen_ok=$(node -e 'const fs=require("fs"),d=process.argv[1];const ps=fs.readdirSync(d).filter(f=>f.startsWith("gen-")).map(f=>require(d+"/"+f));
+  console.log(ps.length&&ps.every(p=>p.generated===true&&/^[0-9a-f]{64}$/.test(p.hash))?1:0)' "$tmp/q/paths")
+edit "$tmp/q/paths/gen-ordered-1.json" 'delete c.generated'
+edit "$tmp/q/paths/gen-rejected-5.json" 'c.note="taken over"'
+cp "$tmp/q/paths/gen-ordered-1.json" "$tmp/q-adopted.json"; cp "$tmp/q/paths/gen-rejected-5.json" "$tmp/q-edited.json"
+outq=$(bash "$scripts/check.sh" --static --paths "$tmp/q" 2>&1)
+if [ "$gen_ok" = 1 ] && grep -q "^paths: 13 generated for PurchaseRequest (13 pass, 0 fail)" <<<"$outq" \
+  && cmp -s "$tmp/q/paths/gen-ordered-1.json" "$tmp/q-adopted.json" && cmp -s "$tmp/q/paths/gen-rejected-5.json" "$tmp/q-edited.json" \
+  && node -e 'const fs=require("fs"),d=process.argv[1];const fsn=fs.readdirSync(d).filter(f=>f.startsWith("gen-"));
+    const marked=fsn.filter(f=>require(d+"/"+f).generated===true&&!require(d+"/"+f).note);
+    process.exit(fsn.length===15&&marked.length===13&&fsn.includes("gen-ordered-2.json")&&fsn.includes("gen-rejected-6.json")?0:1)' "$tmp/q/paths"; then
+  echo "ok    --paths: each generated path marked; a path taken over (unmarked or edited) kept, bytes and name, the rest regenerated beside it"
+else echo "FAIL  --paths over paths a session took over (marked $gen_ok)"; grep -E "^paths" <<<"$outq" | sed 's/^/        /'; ls "$tmp/q/paths" | sed 's/^/        /'; fails=$((fails + 1)); fi
+# cases.json rows' vars that name start parameters are start-parameter samples (libraryParams, given the library)
+echo '{ "CheckAmount": [ { "name": "a raised threshold", "vars": { "financeThresholdEur": 1234, "request": { "what": "a", "why": "b", "amount": 2000 } }, "expect": "aboveThreshold" } ] }' > "$tmp/q/processes/cases.json"
+n=$((n + 1)); outq=$(node --input-type=module -e '
+  const [scripts, work] = process.argv.slice(1);
+  const { libraryParams } = await import(`${scripts}/smoke.mjs`); const { loadLibrary } = await import(`${scripts}/routes.mjs`);
+  const loaded = await loadLibrary(work);
+  const s = libraryParams(work, "PurchaseRequest", { lib: loaded.lib }).find((x) => x.from.startsWith("processes/cases.json CheckAmount"));
+  console.log(JSON.stringify(s));' "$scripts" "$tmp/q" 2>&1)
+if grep -q '"params":{"financeThresholdEur":1234},' <<<"$outq" && grep -q '"sample":true' <<<"$outq" && grep -q '"route":\["CheckAmount:aboveThreshold"\]' <<<"$outq"; then
+  echo "ok    cases.json rows: the vars naming start parameters are start-parameter samples, routed by their leaf and event"
+else echo "FAIL  cases.json rows as start-parameter samples"; sed 's/^/        /' <<<"$outq" | head -4; fails=$((fails + 1)); fi
 # regressions from the evaluation of an alternative library:
 # (1) a rule taking its event both by a decline and by an answer (`status == "declined" || value.decision == "reject"`)
 # is two branches, each a path of its own: the decline, and an answer that satisfies the other side
@@ -208,6 +238,30 @@ echo '{}' > "$QS"; rm -f "$tmp/p/paths"/gen-*.json
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1)
 if grep -q "not generated end ordered (PurchaseRequest/Quote: no output of its agent takes quoted" <<<"$out"; then echo "ok      and named when no row meets it"
 else echo "FAIL  cross-field rule without a row"; grep -E "^paths|not generated" <<<"$out" | sed 's/^/        /' | head -4; fails=$((fails + 1)); fi
+# a cases.json row of the agent leaf is an output sample after the stand-in rows (none here): a rule only a fixed
+# output meets (a desk and its delivery adding up to 100), taken from the row's outputs (its declared outputs given in
+# `vars`, as the rule cases read them)
+edit "$tmp/p/$PR" 'const r=leaf("Quote").events[0];r.when="outputs.event == \"quoted\" && size(outputs.lines) == 2 && outputs.lines.exists(l, l.item == \"Delivery\") && outputs.lines[0].amount + outputs.lines[1].amount == 100 && outputs.lines[0].item == \"Desk\""'
+rm -f "$tmp/p/paths"/gen-*.json; out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1)
+n=$((n + 1)); if grep -q "not generated end ordered (PurchaseRequest/Quote: no output of its agent takes quoted" <<<"$out"; then echo "ok    --paths: a fixed cross-field agent rule, no row: not generated"
+else echo "FAIL  fixed cross-field rule without a row"; grep -E "^paths|not generated" <<<"$out" | sed 's/^/        /' | head -4; fails=$((fails + 1)); fi
+echo '{ "Quote": [ { "name": "a desk and its delivery", "vars": { "event": "quoted", "lines": [ { "item": "Desk", "amount": 60 }, { "item": "Delivery", "amount": 40 } ] }, "expect": "quoted" } ] }' > "$tmp/p/processes/cases.json"
+cp "$QS" "$tmp/qs-before.json"; rm -f "$tmp/p/paths"/gen-*.json
+n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1)
+gen=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).Quote??[]))' "${QS%.json}.gen.json")
+if grep -qE "^paths: [0-9]+ generated for PurchaseRequest \([0-9]+ pass, 0 fail\)" <<<"$out" && ! grep "not generated" <<<"$out" | grep -q Quote \
+  && grep -q '"item":"Desk"' <<<"$gen" && cmp -s "$QS" "$tmp/qs-before.json"; then echo "ok      and taken from a cases.json row's outputs, standins.json untouched"
+else echo "FAIL  cases.json row as an output sample"; grep -E "^paths|not generated" <<<"$out" | sed 's/^/        /' | head -6; fails=$((fails + 1)); fi
+# a path playing generated rows, taken over: on the next run its rows stay in standins.gen.json, gated to it alone,
+# and a hand row a session gated to it in standins.json is not moved out
+taken=none; for f in "$tmp/p/paths"/gen-*.json; do grep -q '"Quote:quoted"' "$f" && { taken=$(basename "$f" .json); break; }; done
+edit "$tmp/p/paths/$taken.json" 'delete c.generated'
+node -e 'const fs=require("fs"),f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));c.Quote=[{when:{path:{matches:`^(${process.argv[2]})$`}},outputs:{event:"quoted",lines:[{item:"Desk",amount:50},{item:"Delivery",amount:50}]}}];fs.writeFileSync(f,JSON.stringify(c,null,1))' "$QS" "$taken"
+cp "$QS" "$tmp/qs-before.json"; rm -f "$tmp/p/processes/cases.json"
+n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1)
+if [ -f "$tmp/p/paths/$taken.json" ] && cmp -s "$QS" "$tmp/qs-before.json" && node -e 'const g=require(process.argv[1]).Quote??[];process.exit(g.some(r=>r.when?.path?.matches===`^(${process.argv[2]})$`&&r.outputs?.lines?.[1]?.amount===40)?0:1)' "${QS%.json}.gen.json" "$taken"; then
+  echo "ok      and a path taken over keeps its generated rows (gated to it) and its hand rows in standins.json"
+else echo "FAIL  rows of a path taken over ($taken)"; grep -E "^paths" <<<"$out" | sed 's/^/        /'; fails=$((fails + 1)); fi
 # v1.3 regressions from the evaluations of alternative B (B2/s3, s4, s6, s7):
 # (1) both check modes give a rule finding one severity: a set that fails is an error to the layers and to static
 fresh p "$P"; edit "$tmp/p/$PR" 'leaf("FillIn").events[0].set={...leaf("FillIn").events[0].set,n:"int(forms.fillIn.value.what)"}'

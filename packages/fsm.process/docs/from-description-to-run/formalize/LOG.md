@@ -510,3 +510,14 @@ From `evals/runs/v12/s3-triage-skill/evaluation.md` (15/24) and `evals/runs/v12/
   - `--mapping` is ok.
   - `scripted real-s1 real-s3` pass.
   - `cli validate --strict processes` is valid.
+
+## v1.2 results and v1.4 candidates
+
+v1.2 scored 116/192 over s1–s8 (s1 15, s2 13, s3 15, s4 14, s5 16, s6 16, s7 13, s8 14; evaluations in `evals/runs/v12/`), against the skill's 180. C2 was 0 in every run: the exports held no paths, and a D5 warning blocked the shared checker's paths. v1.3 (already frozen and running) exports paths and stand-ins, proves every end, and runs the receiver's checks; the checker no longer lets a warning block paths (57d830c4). The tables variant (`formalize-tables/`, `TABLES.md`) scored the same as v1.2 on the paired s1, s2 and s5 runs (44 v 44), at the same cost.
+
+What the s6–s8 evaluators found that v1.3 does not fix, for v1.4:
+- RULE NO CASE, RULE SET FAILS and "no input produces X" fail Draw; send them back for a `cases.json` row, or to the WritePhase owning the missing key, before failing.
+- A dated wait or deadline becomes a timer from a parameter, a fixed wait a timer, a wait on children a trigger on shared keys; lint every `*Days`/`*Seconds` parameter that no timer reads, and every prompt saying "wait N seconds".
+- Report retried a MAPPING lint line it could not fix three times (s8). Send it to the owning WritePhase; the lint reads "at or below" as a disjunction.
+- Revise on ROUTE MODEL findings after Merge (65 on s7, 38 on s8).
+- Drop exported processes that no root spawns (s7 PrepareRepository).

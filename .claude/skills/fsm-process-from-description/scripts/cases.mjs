@@ -779,7 +779,7 @@ export function casesOf(work, loaded, routes) {
       if (own.length) handUsed.add(leaf.key).add(`${pname}/${leaf.key}`);
       for (const c of own) {
         totals.handCases++;
-        const data = { vars: { ...params, ...(c.vars ?? {}) }, files: { ...(c.files ?? {}) }, forms: structuredClone(c.forms ?? {}), children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" } };
+        const data = { vars: { ...params, ...(c.vars ?? {}), ...(c.outputs ?? {}) }, files: { ...(c.files ?? {}) }, forms: structuredClone(c.forms ?? {}), children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" } };
         for (const f of Object.values(data.forms)) {
           f.reason ??= "";
           f.value ??= {};

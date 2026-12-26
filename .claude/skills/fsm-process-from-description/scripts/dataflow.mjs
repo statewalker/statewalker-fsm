@@ -17,7 +17,7 @@
 //                               on a route where the event it must claim for a transition is already the value an
 //                               earlier agent left (the engine fails: declared outputs did not change)
 //   UNCHANGED OUTPUT   warning  another required output an earlier state may already have written on the way in
-//   MISSING OUTPUT     error    a table leaf (no agent, no code) leaving by an event without writing a required output
+//   MISSING OUTPUT     error    a table leaf (no agent, no code: a handler beside a table writes before it) leaving by an event without writing a required output
 //   COMPOSITE OUTPUT   warning  a composite left by a route on which one of its required outputs is never written
 //   SCHEMA CONFLICT    warning  two states declaring one cell they write with different schemas
 import { witnessText } from "./witness.mjs";
@@ -104,13 +104,14 @@ function leafFacts(name, p, scopes, libScopes) {
       accounted.add(varCell(v.name));
       // an agent returns its declared outputs (a required one always); a table leaf only through its rules' sets
       // code (a trigger's assign, a handler) is read leniently: its declared outputs count as written on its exits
+      // (a table leaf's handler too: it runs before the table, so what it declares is there on every exit)
       if (agent) (v.required === false ? mayAll : mustAll).add(varCell(v.name));
-      else if (code && !s.table) mustAll.add(varCell(v.name));
+      else if (code) mustAll.add(varCell(v.name));
       else mayAll.add(varCell(v.name));
     }
     for (const f of outFiles) {
       accounted.add(fileCell(f.path));
-      ((agent || (code && !s.table)) && f.required !== false ? mustAll : mayAll).add(fileCell(f.path));
+      ((agent || code) && f.required !== false ? mustAll : mayAll).add(fileCell(f.path));
     }
     const writeCells = [];
     for (const w of s.write ?? []) {
@@ -184,7 +185,7 @@ function leafFacts(name, p, scopes, libScopes) {
       return new RegExp(`"${e}"\\s+in\\s+shared`).test(text);
     };
     const reads = [...a.reads.filter((c) => !engine.has(c)), ...(a.sharedReads ?? []).map((x) => `shared:${x}`)].filter((c) => !ownWrites.has(c));
-    facts[key] = { s, parent: parentOf[key], agent, code: code && !s.table, table: !!s.table, writesOn, reads: [...new Set(reads)], guarded, required, setOn, outVars, codeWrites };
+    facts[key] = { s, parent: parentOf[key], agent, code, table: !!s.table, writesOn, reads: [...new Set(reads)], guarded, required, setOn, outVars, codeWrites };
   }
   const imports = new Set([
     ...Object.keys(manifest.parameters?.properties ?? {}).map(varCell),
