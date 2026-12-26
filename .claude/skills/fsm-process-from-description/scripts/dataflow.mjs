@@ -318,6 +318,7 @@ export function dataflowOf(loaded, scopesByProcess, graphs) {
     // composites' required outputs, on the routes that leave them
     for (const [k, es] of g.edges) {
       if (isEnd(k)) continue;
+      if (!must.has(k)) continue; // a configuration the fixpoint never reached (pruned away): nothing is defined there
       const stack = stackOf(k).split("/");
       for (const e of es) {
         if (ENGINE_FAILURES.has(e.ev) || SEND_BACKS.has(e.ev)) continue;
