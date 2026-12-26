@@ -39,6 +39,8 @@ Read the charts in `out/processes/<Name>/process.fsm.json` (states, events, form
 5. A `failed` route through an input the real agent reads (a parameter naming a missing resource, `"$FIXTURES/missing"`); a child's `childFailed` the same way.
 6. Each branch of a "done when" with alternatives; each outside system's partial effect when a check after it fails.
 
+The engine's `rounds` (an agent's malformed answer sent back, `max` times then `onExhausted`) need no path of yours: after you, this stage writes `sendback-<state>` and `bound-<state>` from the first path through each checked agent state, with their own stand-in rows. Its row for each is every required output empty of its type and the files empty, claiming the first rule that checks evidence. Write the send-backs only a source names (a real state of the item, a person's comment), never a `bound-*` or `sendback-*` path; when such a path fails because that empty answer passes the rule or breaks a schema, write its row yourself, `"when": { "path": "bound-<state>" }` (or `sendback-<state>`): outputs the schemas allow and the success rule refuses.
+
 7. When the library has agent states, the **real-*** paths (`out/paths/real-<name>.json`), run only with the real agent: one straight path to the main end, and one through an agent loop (a send-back or a question round) when the library has one; realistic parameters, checks on what the outcome promises (never a stand-in's wording or value, never an exact visit count), and answers that tolerate extra rounds: in each loop a person drives, give one answer more than the scripted path needs (a real agent may ask a second round).
 
 A spawned child is given the spawning state's context as parameters (the goal, the state's description, its part, on a redo the reason and previous result): one path pins a child's part through its files (`root.1/<path>`) or the parent's `vars`.
@@ -57,13 +59,13 @@ One list of rows per agent state (every leaf with an `agent` block but those res
 ] }
 ```
 
-- `when` (all must hold): an input variable's name, `reason` (how the previous visit ended: a send-back's or a person's comment), `file:<path>` (a run file); each a value (equal), `{ "contains": "…" }`, `{ "matches": "<regex>" }` or `{ "absent": true }`. `attempt`: the visit number (1, then 2 after a send-back). A row with no `when` and no `attempt` is the fallback: put it last.
+- `when` (all must hold): an input variable's name, `reason` (how the previous visit ended: a send-back's or a person's comment), `file:<path>` (a run file); each a value (equal), `{ "contains": "…" }`, `{ "matches": "<regex>" }` or `{ "absent": true }`. `attempt`: the visit number (1, then 2 after a send-back). A row with no `when` and no `attempt` is the fallback: put it last, and never give one to a state whose result picks a branch (each path's row is chosen by what that path gives).
 - `files` the files the real agent writes, `outputs` the variables it returns (`event` one of the table's events); a row that should be sent back (a missing heading, an empty list) is how a path drives a send-back loop. `ask`: questions the agent puts to a person mid-turn, answered by the path as `agent-ask-1`…; `"{{ask.0.value.<field>}}"`, `"{{inputs.<name>}}"`, `"{{reason}}"`, `"{{visit}}"` fill strings. `fail`: the agent could not work (a missing resource): the visit fails.
 - Decide only from what the real agent also gets; every row a path relies on is reached by that path's inputs and answers.
 
 ## Fixtures: `out/fixtures/`
 
-Repositories, trackers, folders and linked documents a parameter names. `fixtures/setup.sh` builds what cannot be written as files (`git init`, commits with fixed dates); `fixtures/bin/<tool>` is first on the run's `PATH`, a one-line wrapper running a script under `fixtures/.server/` that keeps its state and logs each call to `.server/log.jsonl`. Parameters name only the visible world (`$FIXTURES/repo`), never `.server/`. A skill an agent state uses (its `agent.tools` has `Skill`, or its prompt names one) gets a stub where the agent's Skill tool looks for it: `out/fixtures/<agent folder>/.claude/skills/<name>/SKILL.md` (the folder the chart's parameter gives the agent, `$FIXTURES/<agent folder>`), or name the stub's path as an input the prompt reads.
+Repositories, trackers, folders and linked documents a parameter names. `fixtures/setup.sh` builds what cannot be written as files (`git init`, commits with fixed dates); `fixtures/bin/<tool>` is first on the run's `PATH`, a one-line wrapper running a script under `fixtures/.server/` that keeps its state and logs each call to `.server/log.jsonl`. Parameters name only the visible world (`$FIXTURES/repo`), never `.server/`. A skill an agent state uses (its `agent.tools` has `Skill`, or its prompt names one) gets a stub at the path its prompt reads when the Skill tool does not know the skill: `out/fixtures/<folder>/.claude/skills/<name>/SKILL.md`, `<folder>` the one the parameter the prompt names gives (`$FIXTURES/repo`). The agent runs in a copy of the run's files, so the Skill tool never loads a fixture's `.claude/skills/`: the prompt's Read is how the stub is found.
 
 ## The index: `model/paths.json`
 
@@ -76,6 +78,8 @@ Repositories, trackers, folders and linked documents a parameter names. `fixture
 ```
 
 A `real-*` path is indexed too, with `"real": true`. `covers` names each end (by name), each loop as `loop:<loop item>:twice`, `loop:<item>:bound` (only a loop with a bound), `loop:<item>:exit`, `loop:<item>:repeat` (a loop through a person), and each person's decline as `decline:<state id>`.
+
+**Running them**: run only the paths you wrote or changed, one call naming them (`FSM_CLI=<fsmCli> bash <skillDir>/scripts/check.sh out <name> <name>…`, `out/` being a work folder), never every path: the parent's Verify runs them all next.
 
 Return the variable `written`: every file you wrote under `out/`, as paths from your folder.
 

@@ -56,16 +56,16 @@ const PARENT = {
   Build: {
     process: "Formalize",
     state: "Build",
-    description: "Start the Paths child first (when this round redoes the paths) and wait for it: the Code child, when it runs, is built from its fixtures.",
+    description: "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; wait for them.",
     outcome:
-      "shared build/paths.json holds this round's path files, fixtures and stand-in rows, passing their check; or the Paths child ended on its check's bound, reason naming it; or no Paths child runs this round.",
+      "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; or a child ended on its check's bound, reason naming it; or no child runs this round.",
   },
   BuildCode: {
     process: "Formalize",
     state: "BuildCode",
-    description: "Copy the paths' files into out/ with the stand-in player, then start the Code child for the residue (only when the residue or the code states are not empty and this round redoes the code) and wait for it.",
+    description: "Copy the paths' files into out/ with the stand-in player, then start the Code child when the residue has a stand-in (built from the paths' fixtures) or Verify sent only the code back, and wait for it.",
     outcome:
-      "out/ holds the paths' files, lib/standins.ts and scripted/index.ts for every process with agent states, pathFiles listing them; shared build/code.json holds this round's code files of the residue, passing its check; or no Code child runs (no residue, no code state, or the code kept); or the Code child ended on its check's bound, reason naming it.",
+      "out/ holds the paths' files, lib/standins.ts and scripted/index.ts for every process with agent states, pathFiles listing them; shared build/code.json holds this round's code files of the residue, passing its check; or no Code child runs here (no residue, the code kept, or Code ran beside Paths); or the Code child ended on its check's bound, reason naming it.",
   },
 };
 // What each child owns. What Gaps detects after the join is named, so no child asks it too.
@@ -94,7 +94,7 @@ function contextOf(state: keyof typeof PARENT, process: string, all: string[], r
 // item by its kind), else by its type. An answer naming none of them touches all four.
 const GAP_KINDS: Record<string, string> = {
   "no-role": "states", "idle-role": "cast", "one-way": "states", "no-condition": "states", unbounded: "states",
-  "unreached-end": "states", "dead-end": "states", unproduced: "data", "unowned-write": "outside", "no-decline": "states", conflict: "states",
+  "unreached-end": "states", "dead-end": "states", unproduced: "data", "unowned-write": "outside", "no-decline": "states", "decline-after-approval": "states", conflict: "states",
 };
 const ITEM_KINDS: Record<string, string> = { actor: "cast", system: "outside", artifact: "data" };
 async function kindOfItem(ctx: Ctx, item: string): Promise<string | undefined> {
@@ -170,6 +170,7 @@ const RECOMMENDED: Record<string, string> = {
   unproduced: "a start parameter",
   "unowned-write": "the step whose sentence names the change takes it",
   "no-decline": "a decline ends the work at the source's non-success end",
+  "decline-after-approval": "an end of its own for work stopped after its approvals",
   conflict: "the more specific rule wins",
 };
 
@@ -259,6 +260,41 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any; invent
   for (const s of states.filter((s) => s.kind === "person"))
     if (!list(s.next).some((n) => /declin/i.test(String(n?.when ?? ""))))
       qs.push({ id: `gap:no-decline:${s.id}`, about: s.id, question: `What happens when the ${s.role ?? "person"} declines "${s.description ?? s.id}"?` });
+  // A decline whose end contradicts the route so far (fz3/s1 finding 3, fz4/s1 finding 6): the last person's step
+  // before a success end (an order placed after every approval) declined into the end an earlier person's refusal
+  // leads to ("rejected"). Ask which end it is, rather than choose silently.
+  const nextOf = (id: string) => list(states.find((x) => String(x.id) === id)?.next).map((n) => String(n?.to));
+  const reaches = (from: string, to: string) => {
+    const seen = new Set<string>();
+    const todo = [from];
+    while (todo.length) {
+      const at = todo.pop() as string;
+      if (at === to) return true;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      todo.push(...nextOf(at));
+    }
+    return false;
+  };
+  for (const s of states.filter((s) => s.kind === "person")) {
+    const decline = list(s.next).find((n) => /declin/i.test(String(n?.when ?? "")));
+    const end = String(decline?.to ?? "");
+    if (!ends.includes(end)) continue;
+    const others = list(s.next).filter((n) => n !== decline).map((n) => String(n?.to));
+    if (!others.length || !others.every((t) => ends.includes(t) && t !== end)) continue;
+    const before = states.filter(
+      (p) => p !== s && p.kind === "person" && list(p.next).some((n) => String(n?.to) === end) && list(p.next).some((n) => String(n?.to) !== end && reaches(String(n?.to), String(s.id))),
+    );
+    // A refusal (a way to the end that is not the decline) names the end better than a decline does.
+    const earlier = before.find((p) => list(p.next).some((n) => String(n?.to) === end && !/declin/i.test(String(n?.when ?? "")))) ?? before[0];
+    if (earlier)
+      qs.push({
+        id: `gap:decline-after-approval:${s.id}`,
+        about: String(s.id),
+        question: `A decline at "${s.description ?? s.id}" ends the work as ${end}, the end of ${earlier.id}'s refusal, though ${earlier.id} and every step after it let the work through. Is that ${end}, or another end (the work stopped after its approvals)?`,
+        options: [end, "another end: stopped after approval"],
+      });
+  }
   for (const c of list(m.states?.conflicts))
     qs.push({ id: `gap:conflict:${list(c?.items).join("+")}`, about: list(c?.items).join(", "), question: `Which rule wins: ${c?.note ?? list(c?.items).join(" or ")}?` });
   for (const q of qs) q.recommended ??= RECOMMENDED[q.id.split(":")[1] ?? ""];
@@ -428,13 +464,37 @@ export async function ChartTexts(ctx: Ctx) {
   const parameters: { proc: string; name: string; default: unknown }[] = [];
   const leaves: any[] = [];
   const unreadable: string[] = [];
+  // For the set-unread lint: every rule's set target, and per process what reads variables (each piece an
+  // expression or text, a set's own value marked with its target so a counter's self-read does not count).
+  const sets: { proc: string; state: string; event: string; target: string }[] = [];
+  const reads: { proc: string; text: string; of?: string }[] = [];
   for (const proc of list(ctx.variables.processes).map(String)) {
     const chart = parse(await ctx.files.read(`out/processes/${proc}/process.fsm.json`));
     if (!chart) { unreadable.push(`out/processes/${proc}/process.fsm.json`); continue; }
     const found: any[] = [];
+    const read = (t: unknown, of?: string) => {
+      if (t !== undefined && t !== null && String(t).trim()) reads.push({ proc, text: typeof t === "string" ? t : JSON.stringify(t), ...(of ? { of } : {}) });
+    };
     const walk = (st: any, top: boolean) => {
       states.push({ proc, state: String(st?.key) });
       if (st?.outcome) outcomes.push({ proc, state: String(st.key), text: String(st.outcome) });
+      read(st?.outcome);
+      for (const v of list(st?.inputs?.variables)) read(`vars.${v?.name}`); // an input (an agent's prompt input, a handler's)
+      for (const r of Array.isArray(st?.events) ? st.events : []) {
+        read(r?.when);
+        read(r?.reason);
+        for (const [target, expr] of Object.entries(r?.set ?? {})) {
+          sets.push({ proc, state: String(st.key), event: String(r?.event ?? ""), target });
+          read(expr, target);
+        }
+      }
+      for (const ask of Object.values(st?.asks ?? {}) as any[]) {
+        read(ask?.message);
+        for (const f of Object.values(ask?.schema?.properties ?? {}) as any[]) read(f?.description);
+        for (const e of Object.values(ask?.defaults ?? {})) read(e);
+      }
+      for (const w of list(st?.write)) for (const k of ["path", "content", "when"]) read(w?.[k]);
+      if (st?.spawn) for (const e of [st.spawn.forEach, st.spawn.key, st.spawn.skipIf, ...Object.values(st.spawn.parameters ?? {})]) read(e);
       // An events table is a list of rules (the event's text: its first rule's description); else a map { event: text }.
       if (Array.isArray(st?.events)) {
         const seen = new Set<string>();
@@ -458,6 +518,8 @@ export async function ChartTexts(ctx: Ctx) {
           outputs: list(st?.outputs?.variables).map((v: any) => ({ name: String(v?.name), schema: v?.schema !== undefined })),
           rounds: st?.rounds ?? null,
           spawns: list(st?.spawns).map(String),
+          spawn: !!st?.spawn,
+          writes: list(st?.write).length,
           asks: Object.keys(st?.asks ?? {}),
         });
       children.forEach((c) => walk(c, false));
@@ -473,7 +535,7 @@ export async function ChartTexts(ctx: Ctx) {
   }
   const residueText = await ctx.files.read("out/logs/residue.json");
   const residue = residueText === undefined ? null : (parse(residueText) ?? { unreadable: true });
-  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, residue, unreadable }));
+  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, sets, reads, residue, unreadable }));
 }
 
 // The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
@@ -506,11 +568,27 @@ function agentLeaves(chart: any): string[] {
 }
 const residueOf = async (ctx: Ctx) => list(parse(await ctx.files.read("out/logs/residue.json"))?.states);
 
-// The Paths child first (when this round redoes the paths): the Code child is built from what it writes.
+// The Paths child (when this round redoes the paths), and beside it the Code child when the residue is not empty and
+// has no stand-in: such code needs only the charts and the residue, not the paths' fixtures (fz4/s1 finding 3). A
+// residue with a stand-in waits for the fixtures: BuildCode spawns its Code child after Paths. Code skipped: no residue.
+async function spawnCode(ctx: Ctx, key: string, state: "Build" | "BuildCode", siblings: string[], extra: string[]) {
+  const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
+  const done = list(ctx.variables.codeFiles).map(String);
+  const previous = done.length ? { result: done, reason } : undefined;
+  ctx.spawn(key, {
+    process: "Code",
+    parameters: {
+      files: await buildFiles(ctx, [...extra, ...done]), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+      context: contextOf(state, "Code", siblings, ctx.visit, previous),
+    },
+  });
+}
 export async function Build(ctx: Ctx) {
   const redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
   const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
-  const all = ["Paths", ...((await residueOf(ctx)).length ? ["Code"] : [])];
+  const residue = await residueOf(ctx);
+  const early = residue.length > 0 && redo.includes("code") && !residue.some((r) => r?.kind === "standin");
+  const all = ["Paths", ...(residue.length ? ["Code"] : [])];
   const keys: string[] = [];
   if (redo.includes("paths")) {
     const written = list(ctx.variables.pathFiles).map(String);
@@ -524,13 +602,18 @@ export async function Build(ctx: Ctx) {
       },
     });
   }
+  if (early) {
+    keys.push(`code-p${ctx.visit}`);
+    await spawnCode(ctx, keys[keys.length - 1], "Build", all, []);
+  }
+  ctx.variables.codeEarly = early;
   ctx.variables.buildPending = keys;
   ctx.variables.buildParent = PARENT.Build;
 }
 
 // The paths' files into out/, then the stand-in player for every process with agent states: lib/standins.ts (the
 // skill's player, verbatim) and scripted/index.ts (one export per agent state the residue gives no coded stand-in).
-// Then the Code child, only for a residue (or code states) and a round that redoes the code.
+// Then the Code child, for a residue on a round that redoes the code, unless it ran beside Paths (codeEarly).
 export async function BuildCode(ctx: Ctx) {
   const before = list(ctx.variables.pathFiles).map(String);
   const written: string[] = [];
@@ -561,18 +644,9 @@ export async function BuildCode(ctx: Ctx) {
   ctx.variables.pathFiles = written;
   const redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
   const keys: string[] = [];
-  if (residue.length && redo.includes("code")) {
-    const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
-    const done = list(ctx.variables.codeFiles).map(String);
-    const previous = done.length ? { result: done, reason } : undefined;
+  if (residue.length && redo.includes("code") && ctx.variables.codeEarly !== true) {
     keys.push(`code-r${ctx.visit}`);
-    ctx.spawn(keys[0], {
-      process: "Code",
-      parameters: {
-        files: await buildFiles(ctx, [...written, ...done]), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
-        context: contextOf("BuildCode", "Code", ["Paths", "Code"], ctx.visit, previous),
-      },
-    });
+    await spawnCode(ctx, keys[0], "BuildCode", ["Paths", "Code"], written);
   }
   ctx.variables.codePending = keys;
   ctx.variables.codeParent = PARENT.BuildCode;
@@ -596,8 +670,10 @@ export async function Assemble(ctx: Ctx) {
   ctx.variables.codeFiles = names;
 }
 
-// What the library holds and what its paths take, for Report: code lines and table rules per process, and the
-// state:event pairs of every path's trace (written by the check beside each path's log).
+// What the library holds and what its paths take, for Report: code lines, table rules and the uses of the table
+// features (${} in form texts, spawn, write) per process, and the state:event pairs of every passing path's trace
+// (written by the check beside each path's log, kept as Verify's outputs). A passing path with no trace is named in
+// untraced: the coverage would be wrong, so the trigger fails the run (fz4/s1 finding 1: an empty coverage.json).
 export async function Measure(ctx: Ctx) {
   const tsLines = (t: string) => t.split("\n").filter((l) => l.trim() && !/^\s*\/\//.test(l)).length;
   const size: Record<string, any> = {};
@@ -606,7 +682,7 @@ export async function Measure(ctx: Ctx) {
   const files = [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)].map(String);
   for (const n of list(ctx.variables.processes).map(String)) {
     // Code lines (no blank or comment line) by folder; scripted/index.ts and lib/ (the player) are Formalize's own copy.
-    const s = { triggers: 0, handlers: 0, scripted: 0, player: 0, tableLeaves: 0, triggerLeaves: 0, rules: 0, standinRows: 0 };
+    const s = { triggers: 0, handlers: 0, scripted: 0, player: 0, tableLeaves: 0, triggerLeaves: 0, rules: 0, standinRows: 0, interpolations: 0, spawns: 0, writes: 0 };
     for (const p of files.filter((f) => f.startsWith(`out/processes/${n}/`) && f.endsWith(".ts"))) {
       const folder = p.endsWith("/scripted/index.ts") || p.split("/")[3] === "lib" ? "player" : p.split("/")[3];
       if (folder in s) (s as any)[folder] += tsLines((await ctx.files.read(p)) ?? "");
@@ -616,6 +692,13 @@ export async function Measure(ctx: Ctx) {
       const children = list(st?.states);
       if (!top && !children.length) {
         if (Array.isArray(st?.events)) { s.tableLeaves++; s.rules += st.events.length; } else s.triggerLeaves++;
+        // ${} in an ask's message and its fields' descriptions ($${ is a literal); a spawn; each write entry.
+        for (const ask of Object.values(st?.asks ?? {}) as any[]) {
+          const texts = [ask?.message, ...Object.values(ask?.schema?.properties ?? {}).map((f: any) => f?.description)];
+          for (const t of texts) s.interpolations += (String(t ?? "").match(/(?<!\$)\$\{/g) ?? []).length;
+        }
+        if (st?.spawn) s.spawns++;
+        s.writes += list(st?.write).length;
         if (st?.agent) agents.push(`${n}/${st.key}`);
         const evs = Array.isArray(st?.events) ? st.events.map((r: any) => r?.event) : Object.keys(st?.events ?? {});
         for (const e of evs) declared.add(`${n}/${st.key}:${e}`);
@@ -627,15 +710,25 @@ export async function Measure(ctx: Ctx) {
     s.standinRows = Object.values(rows).reduce((k: number, r) => k + list(r).length, 0);
     size[n] = s;
   }
+  const sum = (k: string) => Object.values(size).reduce((n: number, s: any) => n + s[k], 0);
   const total = Object.values(size).reduce((k: number, s: any) => k + s.triggers + s.handlers + s.scripted, 0);
-  await ctx.files.write("out/logs/code-size.json", pretty({ processes: size, codeLines: total }));
+  await ctx.files.write(
+    "out/logs/code-size.json",
+    pretty({ processes: size, codeLines: total, interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
+  );
   const paths: Record<string, string[]> = {};
-  const real: string[] = [];
-  for (const p of files.filter((f) => /^out\/paths\/[^/]+\.json$/.test(f))) {
-    const name = p.slice("out/paths/".length, -".json".length);
-    if (name.startsWith("real-")) { if (!name.endsWith(".params")) real.push(name); continue; }
+  const real = files
+    .filter((f) => /^out\/paths\/real-[^/]+\.json$/.test(f) && !f.endsWith(".params.json"))
+    .map((f) => f.slice("out/paths/".length, -".json".length));
+  // The passing paths, from the check's summary (a PASS line each; real-* paths run only with a real agent).
+  const passing = ((await ctx.files.read("out/logs/check/summary.txt")) ?? "")
+    .split("\n")
+    .map((l) => /^PASS\s+(\S+)/.exec(l)?.[1])
+    .filter((n): n is string => !!n && !n.startsWith("real-"));
+  const untraced: string[] = [];
+  for (const name of passing) {
     const trace = parse(await ctx.files.read(`out/logs/check/${name}.trace.json`));
-    if (!trace) continue;
+    if (!trace) { untraced.push(name); continue; }
     const pairs = new Set<string>();
     for (const steps of [list(trace.steps), ...Object.values(trace.instances ?? {}).map(list)])
       for (const st of steps) if (list(st?.from).length && st?.event) pairs.add(`${st.from[0]}/${st.from[st.from.length - 1]}:${st.event}`);
@@ -643,6 +736,7 @@ export async function Measure(ctx: Ctx) {
   }
   const taken = new Set(Object.values(paths).flat());
   const untaken = [...declared].filter((p) => !taken.has(p));
-  await ctx.files.write("out/logs/coverage.json", pretty({ paths, untaken, agentStates: agents, realPaths: real }));
+  await ctx.files.write("out/logs/coverage.json", pretty({ paths, untaken, agentStates: agents, realPaths: real, untraced }));
+  ctx.variables.untraced = untraced;
   ctx.variables.measured = true;
 }

@@ -7,7 +7,7 @@
 // The first row that applies is played:
 // - when: { <input variable>: <matcher>, "reason": <matcher>, "file:<path>": <matcher> }, every entry
 //   holding. A matcher is a value (equal as JSON), { "contains": text }, { "matches": regex } or
-//   { "absent": true }. "reason" is how the previous visit ended (a check's send-back, a person's
+//   { "absent": true }; "path" is the path check.sh runs (its file name, $CHECK_PATH). "reason" is how the previous visit ended (a check's send-back, a person's
 //   comment), else why the state was entered; "file:<path>" a file of the run's folder.
 // - attempt: the visit number (1 on the first visit, 2 after one send-back).
 // - ask: questions put to a person through the agent's ask tool, in order ({ message, schema? });
@@ -96,7 +96,7 @@ export function play(state: string) {
       if (r.attempt !== undefined && r.attempt !== visit) continue;
       let ok = true;
       for (const [key, matcher] of Object.entries(r.when ?? {})) {
-        const value = key === "reason" ? reason : key.startsWith("file:") ? await readText(call, key.slice(5)) : call.inputs[key];
+        const value = key === "reason" ? reason : key === "path" ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH : key.startsWith("file:") ? await readText(call, key.slice(5)) : call.inputs[key];
         if (!holds(matcher, value)) { ok = false; break; }
       }
       if (ok) { row = r; break; }

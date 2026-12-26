@@ -75,7 +75,7 @@ for file in "${files[@]}"; do
     for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5
       now=$(wc -c < "$out"); if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else quiet=0; size=$now; fi
       [ "$quiet" -ge 12 ] && [ -n "$(answered_out "$path" "$out" 1)" ] && break; done; echo quit ) \
-    | PATH="$home/world/bin:$PATH" GIT_CEILING_DIRECTORIES="$(dirname "$work")" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
+    | CHECK_PATH="$name" PATH="$home/world/bin:$PATH" GIT_CEILING_DIRECTORIES="$(dirname "$work")" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   kill_left "$home"
   got=$(grep -oE "^run [0-9a-f-]+: ended \([a-zA-Z]*\)" "$out" | tail -1 | sed 's/.*ended (\(.*\))/\1/')   # the CLI's own line, never an agent's text
   if [ -z "$got" ] && grep -qE "^ *refused:" "$out"; then

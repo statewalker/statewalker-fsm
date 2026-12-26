@@ -31,6 +31,7 @@ async function context(call: Call) {
   return { has: (line: string) => source.split("\n").includes(line), answered: (id: string) => answers.some((a) => a?.id === id) };
 }
 
+const ROUNDS = "Every draft goes through the assistant's check.";
 export async function WritePaths(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -41,7 +42,9 @@ export async function WritePaths(call: Call) {
   const written: string[] = [];
   const add = async (name: string, expect: string, covers: string[]) => {
     const file = `out/paths/${name}.json`;
-    await put(call, `/${file}`, { process: "Leave", expect, route: [] });
+    // With the rounds marker, the first end's path names the agent state it passes, so the stage writes its rounds paths.
+    const route = source.includes(ROUNDS) && expect === ends[0] ? ["Draft:done"] : [];
+    await put(call, `/${file}`, { process: "Leave", expect, route });
     index.push({ file, expect, covers });
     written.push(file);
   };

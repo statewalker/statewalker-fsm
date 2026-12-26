@@ -22,7 +22,7 @@ $FSM inspect <run> --home <work>/.home/<path> --history   # a failed path (run i
 Every session reads `reference/chart.md`, `code.md`, `testing.md`. Having read the source, read before writing rows each file whose kind of stage it has:
 - a **person** fills in, approves, chooses, is told something, cancels, or is whoever answered earlier → `reference/people.md`;
 - **agent work** (write, analyse, classify, review, a skill it calls), or the source **is an agent skill** → `reference/agents.md`;
-- an agent, form or decision leaf whose events a table of rules can check instead of a trigger → `reference/tables.md`;
+- an agent, form, decision, fan-out or composing leaf whose events a table of rules can check, its form texts, spawns and writes declared in the chart, instead of trigger and handler code → `reference/tables.md`;
 - **work per item**, **several things at once**, or a step reused by several processes → `reference/children.md`;
 - an **outside system** (a repository, a tracker, email, a URL, files it refers to) → `reference/outside.md`;
 - a **wait, deadline or timer**, or a reply from someone outside the run → `reference/waits.md`;

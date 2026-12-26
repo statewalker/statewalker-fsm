@@ -11,8 +11,11 @@ validate: ok; build: ok
 PASS       cast-bound (checkFailed)
 PASS       chart-lint (formalized)
 PASS       child-fails (childFailed)
+PASS       decline-after-approval (formalized)
 PASS       dedup-conflict (formalized)
 PASS       dedup (formalized)
+PASS       fan-out (formalized)
+PASS       form-interp (formalized)
 PASS       formalized (formalized)
 PASS       idle-role (formalized)
 PASS       inventory-bound (checkFailed)
@@ -24,15 +27,18 @@ PASS       person (formalized)
 PASS       repeat-cover (formalized)
 PASS       rerun-touched (formalized)
 PASS       residue (formalized)
+PASS       rounds-generated (formalized)
+PASS       set-unread (formalized)
 PASS       standin-player (formalized)
 PASS       texts-only (formalized)
 PASS       two-rounds (formalized)
 PASS       unbounded-loop (formalized)
+PASS       untraced (failed)
 PASS       unverified (unverified)
 PASS       verify-sendback (formalized)
 ```
 
-No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. Last run after the fz4 changes (22 paths, 73 s); earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
+No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. Last run after the fz5 changes (28 paths); after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
 
 ## Paths
 
@@ -60,6 +66,12 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `standin-player` | `world.md` | `formalized` | fz4: the fixed player in the library (`lib/standins.ts`, `scripted/index.ts` with `Draft` but not the coded stand-in `Book`), Paths' `standins.json` rows; `Code/CheckCode` sends back a stand-in's data naming a fixture the fixtures lack |
 | `dedup-conflict` | `conflict.md` | `formalized` | fz4: States' conflict `gap:conflict:I11+I15` and Cast's `cast:head-first` share an item and roles, and are both asked (never merged) |
 | `last-round` | `last-round.md` | `formalized` | fz4: Cast asks a new question every round; after the third analysis round Gaps asks once more (`askLast`), `Record` `recordedLast` puts the answers into the model and goes to Events |
+| `form-interp` | `shows.md` | `formalized` | fz5: Chart's first chart lists the lead's form as residue `code` because it shows the request; `ChartTexts` refuses it (a form showing run data is `${}` and `defaults`), the second chart words the form with `${}`, no residue, no Code child |
+| `fan-out` | `fanout.md` | `formalized` | fz5: a `spawn` per open task joined in the rules, a child `Task` handing its line back with `write` (`shared: true`), the parent composing its file with `write`: no residue, Code skipped, `code-size.json` counting the spawn and the writes |
+| `set-unread` | `mood.md` | `formalized` | fz5: Chart's first chart sets `mood`, which nothing reads; `ChartTexts` sends it back, the second drops the set |
+| `untraced` | `untraced.md` | `failed` | fz5: Verify keeps no trace of a passing path; `Measure` `failed`, naming the path (`untraced`), Report not run |
+| `decline-after-approval` | `confirm.md` | `formalized` | fz5: the employee confirms the booked dates last, a decline there ending `closed` as the lead's refusal does; Gaps asks `gap:decline-after-approval:Confirm` (and no such question for the lead's or the head's own steps) |
+| `rounds-generated` | `rounds.md` | `formalized` | fz5: the first end's path passes the agent state `Draft`; `CheckPaths` writes `sendback-draft` and its stand-in row (`when: { path }`, marked generated) and indexes it `generated`; no `bound-draft`, since the stand-in chart has no transition for the rounds' `checkFailed` |
 | `real-s1`, `real-s3` | the s1 and s3 `source.md` | `formalized` (expected) | for the real agent only; dry runs below |
 
 The sample source (`processes/Formalize/scripted/sources.json`, written to `$FIXTURES/sources/` by `fixtures/setup.sh`) is a leave request: the request's lifecycle (pending, signed by the lead, approved, booked; expired when nobody reviews it within two days) driven by a two-step approval workflow (lead, then head), with one agent step (a coverage note) and one send-back. Each variant adds one line that its stand-ins key on.
@@ -90,7 +102,9 @@ Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). T
 
 - **After the engine's events tables** (iteration fz4): the libraries Formalize writes have a CEL events table on every leaf a table can express, the agent prompts written by Chart, and code only for the residue (`out/logs/residue.json`: kinds `rule`, `built`, `code`, `standin`); Build runs Paths before Code (`BuildCode`), and skips Code when the residue is empty; agent stand-ins are rows (`scripted/standins.json`) played by the skill's fixed player (`scripts/standins.ts`, copied with a generated `scripted/index.ts`); `Measure` writes `code-size.json` and `coverage.json`; Gaps asks a last round instead of assuming and never merges a conflict; check.sh stops a path waiting on an answered-out form. A hand trial of the new prompts on s1 (Chart, WritePaths, WriteCode through `claude -p`, outside the engine): every leaf a table, four form states residue `code` (their forms show the request), 32 lines of handler code against fz3's 115 in triggers, handlers and stand-ins, 14 paths all passing (LOG.md, fz4).
 
+- **After the engine's table features** (iteration fz5): no generated code where a table reaches: forms worded with `${}` and `defaults`, fan-outs with `spawn` joined in the rules, files and a child's result with `write`; residue only for a cross-collection rule, a structure built step by step, a whole simulated world, or a computation or call no CEL expression gives; a `set` nothing reads refused; Code beside Paths (no stand-in residue) or skipped (no residue); the rounds paths written by `CheckPaths`' code; Measure fails a passing path with no trace; Gaps asks a decline after the approvals. Hand trial on s1: Chart and WritePaths through `claude -p`, no residue, 0 lines of code, 17 paths all passing, $1.33 for Events, Chart and WritePaths (LOG.md, fz5).
+
 ## Assumptions and untested
 
 - Every scripted answer is a stand-in's (`Owner` assumes; `person` paths answer by script).
-- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's validator `revise`, a route `toChart` (not texts only) followed by a pass, whether the cheaper models keep the quality (the next real run on s1 and s3 measures it), Gaps' `checkFailed` after three rounds with a role still omitted (seen once, by a stand-in that forgot its fix, before that stand-in kept its previous result), and every real agent state. The real runs on s1 and s3 are the next step. fz4: the player is tried in the engine on a copy of the `Proposal` example only (the s1 trial has no agent state), Formalize's own stand-ins stay code; a `Chart` send-back on an `E1` line is not scripted (the Chart stand-in writes its own validator output).
+- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's validator `revise`, a route `toChart` (not texts only) followed by a pass, whether the cheaper models keep the quality (the next real run on s1 and s3 measures it), Gaps' `checkFailed` after three rounds with a role still omitted (seen once, by a stand-in that forgot its fix, before that stand-in kept its previous result), and every real agent state. The real runs on s1 and s3 are the next step. fz4: the player is tried in the engine on a copy of the `Proposal` example only (the s1 trial has no agent state), Formalize's own stand-ins stay code; a `Chart` send-back on an `E1` line is not scripted (the Chart stand-in writes its own validator output). fz5: the generated `bound-*` path is tried only on the `Proposal` copy (the scripted Leave chart has no transition for the rounds' `checkFailed`); Code beside Paths is tried only scripted; the s5 trial (spawn and write by a real Chart) is not run.

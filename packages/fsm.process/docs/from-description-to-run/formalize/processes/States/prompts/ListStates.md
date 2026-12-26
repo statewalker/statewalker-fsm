@@ -28,6 +28,7 @@ A working step's `outcome` becomes the facts of the state it leads to. Two state
 - `id` is PascalCase; `description` is imperative ("Draft the reply."); `role` is the Cast role doing it, or for `rest` the role whose act moves it on (none for `code` and `decision`).
 - `outcome` is a fact a trigger can check in a file or variable, true on every route in: each fact the source asks of what the state makes, never "X is known" or how the work went; a fact some routes skip says "when …". A decision's outcome names the value and the threshold it reads; give them in `reads` too.
 - `next` lists the ways out: `{ when, to }`, `to` a state id or an end name. A person's state always has a way out `when: "declined"`: to the source's end that fits, else its non-success end. A checked agent state goes back to itself on a failed check.
+- **A decline after the approvals.** When a decline's end contradicts the route so far (the order step declined after every approval would end `rejected`, the end of an earlier refusal), do not choose silently: unless an answer settles it, keep the source's nearest end in `next` and ask (`states:decline-after:<State>`, options: that end, or an end of its own such as `notOrdered`).
 - Every `step`, `decision` and `wait` item is in some state's `from`.
 
 ## Ends

@@ -319,6 +319,11 @@
       "Report"
     ],
     [
+      "Measure",
+      "failed",
+      ""
+    ],
+    [
       "Report",
       "reported",
       "Outcome"
@@ -953,10 +958,11 @@
       "roles": [
         "formalizer"
       ],
-      "description": "Start the Paths child first (when this round redoes the paths) and wait for it: the Code child, when it runs, is built from its fixtures.",
-      "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, passing their check; or the Paths child ended on its check's bound, reason naming it; or no Paths child runs this round.",
+      "description": "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; wait for them.",
+      "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; or a child ended on its check's bound, reason naming it; or no child runs this round.",
       "spawns": [
-        "Paths"
+        "Paths",
+        "Code"
       ],
       "inputs": {
         "files": [
@@ -1009,12 +1015,16 @@
           {
             "name": "buildParent",
             "description": "The chart entry of Build given to its children as context.parent."
+          },
+          {
+            "name": "codeEarly",
+            "description": "Whether the Code child runs beside Paths this round (a residue with no stand-in)."
           }
         ]
       },
       "events": {
-        "built": "The join found every Paths child of this round published.",
-        "checkFailed": "The join found the Paths child ended on its check's bound."
+        "built": "The join found every child of this round published.",
+        "checkFailed": "The join found a child ended on its check's bound."
       }
     },
     {
@@ -1022,8 +1032,8 @@
       "roles": [
         "formalizer"
       ],
-      "description": "Copy the paths' files into out/ with the stand-in player, then start the Code child for the residue (only when the residue or the code states are not empty and this round redoes the code) and wait for it.",
-      "outcome": "out/ holds the paths' files, lib/standins.ts and scripted/index.ts for every process with agent states, pathFiles listing them; shared build/code.json holds this round's code files of the residue, passing its check; or no Code child runs (no residue, no code state, or the code kept); or the Code child ended on its check's bound, reason naming it.",
+      "description": "Copy the paths' files into out/ with the stand-in player, then start the Code child when the residue has a stand-in (built from the paths' fixtures) or Verify sent only the code back, and wait for it.",
+      "outcome": "out/ holds the paths' files, lib/standins.ts and scripted/index.ts for every process with agent states, pathFiles listing them; shared build/code.json holds this round's code files of the residue, passing its check; or no Code child runs here (no residue, the code kept, or Code ran beside Paths); or the Code child ended on its check's bound, reason naming it.",
       "spawns": [
         "Code"
       ],
@@ -1063,6 +1073,10 @@
           },
           {
             "name": "skillDir"
+          },
+          {
+            "name": "codeEarly",
+            "required": false
           }
         ]
       },
@@ -1115,7 +1129,7 @@
       ],
       "timeout": "45m",
       "description": "Run the check over out/ and name the stage at fault for each failing path.",
-      "outcome": "out/logs/check/summary.txt is the check's summary; model/verify.json names fault (none, chart, code or paths) and the failing paths; verified is true when every path passed with no AMBIGUOUS and no lint line.",
+      "outcome": "out/logs/check/summary.txt is the check's summary and out/logs/check/<path>.trace.json each path's trace; model/verify.json names fault (none, chart, code or paths) and the failing paths; verified is true when every path passed with no AMBIGUOUS and no lint line.",
       "agent": {
         "model": "claude-sonnet-5-6",
         "tools": [
@@ -1147,6 +1161,10 @@
           },
           {
             "path": "model/verify.json"
+          },
+          {
+            "path": "out/logs/check/*.trace.json",
+            "required": false
           }
         ]
       },
@@ -1162,8 +1180,8 @@
     },
     {
       "key": "Measure",
-      "description": "Count what the library holds and what its paths take: the code lines and table rules per process, and the state:event pairs of each path's trace.",
-      "outcome": "out/logs/code-size.json holds per process the TypeScript lines in triggers/, handlers/, scripted/ and lib/ and the rules and table leaves of its charts; out/logs/coverage.json holds the state:event pairs each path took (from logs/check/<path>.trace.json), the pairs no path took, the agent states and the real-* paths.",
+      "description": "Count what the library holds and what its paths take: the code lines, table rules and uses of ${}, spawn and write per process, and the state:event pairs of each passing path's trace.",
+      "outcome": "out/logs/code-size.json holds per process the TypeScript lines in triggers/, handlers/, scripted/ and lib/, the rules and table leaves of its charts and the count of ${} interpolations, spawn and write entries; out/logs/coverage.json holds the state:event pairs each passing path took (from logs/check/<path>.trace.json), the pairs no path took, the agent states and the real-* paths; or a passing path has no trace, untraced naming it.",
       "inputs": {
         "variables": [
           {
@@ -1176,6 +1194,11 @@
           {
             "name": "pathFiles",
             "required": false
+          }
+        ],
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt"
           }
         ]
       },
@@ -1191,11 +1214,16 @@
         "variables": [
           {
             "name": "measured"
+          },
+          {
+            "name": "untraced",
+            "required": false
           }
         ]
       },
       "events": {
-        "measured": "The handler wrote the code size and the coverage."
+        "measured": "The handler wrote the code size and the coverage.",
+        "failed": "The work failed."
       }
     },
     {

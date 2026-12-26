@@ -49,7 +49,7 @@ function join(d: { get(k: string): unknown }, keys: unknown, ok: string) {
   if (!stopped.length) return ok;
   const reason = stopped
     .map((k) => {
-      const kind = String(k).replace(/-r\d+$/, "");
+      const kind = String(k).replace(/-[rp]\d+$/, ""); // code-p<n>: Code beside Paths (Build); code-r<n>: after (BuildCode)
       return `${kind}: ${norm(text(d.get(`shared:/failures/${kind}.md`))) || "its check failed three times"}`;
     })
     .join("; ");
@@ -257,6 +257,14 @@ function eventProblems(model: any, events: any): string[] {
     }
   }
   for (const end of ends) if (!evs.some((e) => String(e?.to) === end)) problems.push(`end ${end} is reached by no event`);
+  // Each event's rule drafted for Chart: when (CEL) and set, except the engine's own events, a send-back's (rounds) and a clock's (a timer).
+  for (const e of evs) {
+    const where = `${e?.state}.${e?.event}`;
+    const engine = [...ENGINE_EVENTS, REVISE, CHECK_FAILED].includes(String(e?.event)) || e?.observedOn === "clock";
+    if (!engine && !norm(e?.when)) problems.push(`${where}: no when: draft the event's rule as a CEL condition (forms.<id>.value.<field>, outputs.<name>, vars.<name>, params.<name>)`);
+    if (e?.set !== undefined && (typeof e.set !== "object" || Array.isArray(e.set) || Object.values(e.set).some((v) => typeof v !== "string")))
+      problems.push(`${where}: set is { "<variable>": "<CEL expression>" }`);
+  }
   // An event is an observable fact of its own: where it is observed; a clock or a measure names what it measures and its threshold.
   for (const e of evs) {
     const where = `${e?.state}.${e?.event}`;
@@ -335,9 +343,22 @@ function namesDefault(t: string, param: { name: string; default: unknown }): str
   return defaultSpellings(param.default).find((v) => new RegExp(`(^|[^A-Za-z0-9.,])${escapeRe(v)}(?![A-Za-z0-9]|[.,]\\d)`, "i").test(t));
 }
 // The tables as Formalize writes them: every leaf a table unless the residue names it (with a reason) and only then a
-// trigger; a spawning leaf is residue (a code state: its handler spawns); an agent leaf has an event output, typed
-// outputs (a schema each: E1 type-checks the rules against them), rounds for its send-backs, and its prompt.
+// trigger; a spawning leaf declares its spawn in the chart (or is residue code); an agent leaf has an event output,
+// typed outputs (a schema each: E1 type-checks the rules against them), rounds for its send-backs, and its prompt.
 const RESIDUE_KINDS = ["rule", "built", "code", "standin"];
+// What the tables do since the engine's eba767fa: ${} in form texts and defaults (a form showing the run's data), spawn
+// (a fan-out, joined in the rules), write (a composed file; a child's result handed back with shared: true). A residue
+// entry of kind code must name something beyond them: a computation no CEL expression gives, a call outside the run.
+const TABLE_FEATURE = /\b(spawn|child|children|fan.?out|join|compos|form|message|default|show|display|write|hand|shared|result)/i;
+const BEYOND_TABLES =
+  /\b(hash|checksum|digest|crypt|sign(s|ing|ature)|uuid|random|date arithmetic|time arithmetic|time zone|business day|working day|calendar arithmetic|outside system|external|service|api|http|network|request to|call(s|ing)? (an?|the) |host file|shell|command|binary|image|pdf|zip|archive)/i;
+function codeResidueProblem(key: string, reason: string): string | undefined {
+  if (BEYOND_TABLES.test(reason)) return undefined;
+  const feature = TABLE_FEATURE.test(reason)
+    ? "a form showing the run's data is ${} in its message and defaults, a fan-out is spawn with its join in the rules, a composed file or a child's result is write (shared: true)"
+    : "kind code is only for what ${}, defaults, spawn and write cannot do";
+  return `out/logs/residue.json: ${key} is kind code, but its reason ("${reason.slice(0, 120)}") names nothing a table cannot do: ${feature}; write the table, or name what the code computes that no CEL expression gives (a hash, date arithmetic, a call to an outside system) and why`;
+}
 function tableProblems(texts: any): string[] {
   const problems: string[] = [];
   const residue = texts?.residue;
@@ -351,13 +372,21 @@ function tableProblems(texts: any): string[] {
     if (!RESIDUE_KINDS.includes(String(r?.kind))) problems.push(`out/logs/residue.json: ${key} has kind "${r?.kind}", not one of ${RESIDUE_KINDS.join(", ")}`);
     if (norm(r?.reason).length < 12) problems.push(`out/logs/residue.json: ${key} gives no reason a table cannot express it`);
     if (leaf && ["rule", "built"].includes(String(r?.kind)) && leaf.table) problems.push(`${key} has an events table and is listed as residue: a leaf has one or the other`);
+    // Any kind: a reason that is a form showing the run's data is ${} and defaults (fz4 s3: the whole residue).
+    if (/\bforms?\b[^.;]{0,60}\b(shows?|showing|displays?|presents?|lists?)\b[^.;]{0,40}\b(run|request|data|draft|item|variables?|answers?|values?|reason|comment)/i.test(norm(r?.reason)))
+      problems.push(`out/logs/residue.json: ${key} gives as its reason that a form shows the run's data: that is \${} in the form's message and fields' descriptions with defaults, and a re-asked form's last comment a variable its send-back rule sets (\${vars.<x>}); write the table and drop the entry`);
+    else if (String(r?.kind) === "code" && norm(r?.reason).length >= 12) {
+      const p = codeResidueProblem(key, norm(r?.reason));
+      if (p) problems.push(p);
+    }
+    if (leaf && String(r?.kind) === "code" && (leaf.spawn || leaf.writes)) problems.push(`${key} declares spawn or write in its chart and is listed as residue code: a leaf with a handler cannot declare them (E1)`);
   }
   for (const leaf of leaves) {
     const key = `${leaf.proc}/${leaf.state}`;
     const where = `processes/${leaf.proc}/process.fsm.json: ${leaf.state}`;
     const r = owed.get(key);
     if (!leaf.table && !r) problems.push(`${where} has no events table: write one, or list it in out/logs/residue.json with the reason a table cannot express it`);
-    if (list(leaf.spawns).length && r?.kind !== "code") problems.push(`${where} spawns children: list it in out/logs/residue.json as kind code (its handler spawns)`);
+    if (list(leaf.spawns).length && !leaf.spawn && r?.kind !== "code") problems.push(`${where} lists spawns but declares no spawn: give it a spawn (forEach, key, process, parameters) and join its children in the rules`);
     if (!leaf.agent || !leaf.table) continue;
     if (!list(leaf.outputs).some((o: any) => o.name === "event")) problems.push(`${where}: an agent state declares an output event, so the agent names its event and the rules check the evidence`);
     const untyped = list(leaf.outputs).filter((o: any) => !o.schema && o.name !== "event").map((o: any) => o.name); // event: the engine makes it the enum of the table's events
@@ -367,10 +396,31 @@ function tableProblems(texts: any): string[] {
   }
   return problems;
 }
+// A set only what something later reads: a rule, a form text or default, a write, a spawn, a state's inputs (an agent's
+// prompt input) or an outcome (fz4/s1 finding 5: verdicts set and never read). A set's own value does not count.
+function unreadSets(texts: any): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const st of list(texts?.sets)) {
+    const key = `${st?.proc}/${st?.target}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const name = escapeRe(String(st?.target ?? ""));
+    const expr = new RegExp(`\\bvars\\.${name}\\b|vars\\[\\\\?"${name}\\\\?"\\]`);
+    const word = new RegExp(`(^|[^A-Za-z0-9_.])${name}([^A-Za-z0-9_]|$)`);
+    const pieces = list(texts?.reads).filter((r) => r?.proc === st?.proc && r?.of !== st?.target).map((r) => String(r?.text ?? ""));
+    if (!pieces.some((t) => expr.test(t) || word.test(t)))
+      problems.push(
+        `processes/${st.proc}/process.fsm.json: ${st.state}.${st.event} sets ${st.target}, which no rule, form text, write, spawn, prompt input or outcome reads: drop the set, or name the state or outcome that reads it`,
+      );
+  }
+  return problems;
+}
 function chartTextProblems(texts: any, model: any, events: any): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
   problems.push(...tableProblems(texts));
+  problems.push(...unreadSets(texts));
   const names = roleNames(list(model?.cast?.roles));
   const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
   const params = [
@@ -416,11 +466,17 @@ export const ChartTexts = observe(
 // on at once.
 const joinOrSkip = (d: { get(k: string): unknown }, keys: unknown, ok: string, none: string) =>
   Array.isArray(keys) && !keys.length ? none : join(d, keys, ok);
-export const Build = observe({ watch: ["job:*", "var:buildPending", "shared:/failures/paths.md"] }, (d) => joinOrSkip(d, d.get("var:buildPending"), "built", "built"));
+export const Build = observe({ watch: ["job:*", "var:buildPending", "shared:/failures/paths.md", "shared:/failures/code.md"] }, (d) => joinOrSkip(d, d.get("var:buildPending"), "built", "built"));
 export const BuildCode = observe({ watch: ["job:*", "var:codePending", "shared:/failures/code.md"] }, (d) => joinOrSkip(d, d.get("var:codePending"), "built", "skipped"));
 
 export const Assemble = observe({ watch: ["var:codeFiles"] }, (d) => (d.get("var:codeFiles") !== undefined ? "assembled" : undefined));
-export const Measure = observe({ watch: ["var:measured"] }, (d) => (d.get("var:measured") === true ? "measured" : undefined));
+// A passing path with no trace fails the run: its coverage would read as untaken (fz4/s1 finding 1).
+export const Measure = observe({ watch: ["var:measured", "var:untraced"] }, (d) => {
+  if (d.get("var:measured") !== true) return undefined;
+  const untraced = list(d.get("var:untraced")).map(String);
+  if (!untraced.length) return "measured";
+  return { event: "failed", facts: { reason: `Check: passing paths with no trace in out/logs/check/: ${untraced.join(", ")}. Verify keeps the check's out/logs/check/<path>.trace.json as its outputs.` } };
+});
 
 // --- Verify, Report, Outcome
 
@@ -455,7 +511,9 @@ export const Verify = observe(
     const rounds = Number(d.get("var:verifyRounds") ?? 0) + 1;
     const reason = `Check: ${[...bad, ...lint].slice(0, 4).join("; ") || "no path ran"}. ${norm(verdict.reason)}`.trim();
     if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
-    return { event: ROUTE_BY_FAULT[verdict.fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[verdict.fault], triesVerify: 0 } };
+    // The code alone again: BuildCode spawns it (codeEarly cleared: Build, which spawns Code beside Paths, is skipped).
+    const codeEarly = verdict.fault === "code" ? { codeEarly: false } : {};
+    return { event: ROUTE_BY_FAULT[verdict.fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[verdict.fault], triesVerify: 0, ...codeEarly } };
   },
 );
 

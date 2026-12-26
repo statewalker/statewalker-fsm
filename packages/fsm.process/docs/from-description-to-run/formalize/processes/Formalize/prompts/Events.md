@@ -28,6 +28,13 @@ An event is what triggers a change, not necessarily a fact of either state's `ho
 - A **wait**: the answer, and the clock's event ("The clock passed the deadline.").
 - The engine's own failures `failed`, `childFailed`, `timedOut` carry no domain wording: "The work failed.", "A child failed.", "The work ran out of time."; their `to` is the failure itself.
 
+## Its rule, drafted for the chart
+
+Chart writes each leaf's events as a table of rules in CEL. Draft each event's rule here, so Chart mostly assembles them:
+
+- `when`: the condition that fires it, over what the state's work leaves: a form's answer (`forms.review.status == "answered" && forms.review.value.decision == "approve"`, a decline `forms.review.status == "declined"`), an agent's claimed event and its evidence (`outputs.event == "drafted" && size(outputs.risks) > 0`), a decision's value (`vars.amount > params.financeThreshold`, its last branch `"true"`), a join (`children.all(c, c.status == "done")`). Name a form by the state in lower camelCase (`review`) and its fields as the source does. No `when` for `revise`, `checkFailed`, `failed`, `childFailed`, `timedOut` and clock events: the engine sends them.
+- `set` (optional): `{ "<variable>": "<CEL>" }`, only for a variable a later state, form text, write, spawn or outcome reads (`"set": { "request": "forms.fill.value" }`), never a verdict nobody reads.
+
 ## Where it leads
 
 `to` is a state id, an end of `states.ends`, or an engine failure (`failed`, `childFailed`, `timedOut`, `checkFailed`). Follow each state's `next`.
@@ -39,16 +46,16 @@ An event is what triggers a change, not necessarily a fact of either state's `ho
 ```json
 {
   "events": [
-    { "state": "Draft", "event": "written", "fact": "The author's draft passed the check.", "observedOn": "entity", "sender": "(check)", "to": "Review" },
+    { "state": "Draft", "event": "written", "fact": "The author's draft passed the check.", "observedOn": "entity", "sender": "(check)", "to": "Review", "when": "outputs.event == \"written\" && hasHeading(files[\"draft.md\"], \"Summary\")" },
     { "state": "Draft", "event": "revise", "fact": "The check found the draft failing its check.", "observedOn": "entity", "sender": "(check)", "to": "Draft" },
     { "state": "Draft", "event": "checkFailed", "fact": "The check found the draft failing a third time.", "observedOn": "entity", "sender": "(check)", "to": "checkFailed" },
     { "state": "Draft", "event": "failed", "fact": "The work failed.", "observedOn": "system", "sender": "(check)", "to": "failed" },
-    { "state": "Review", "event": "accepted", "fact": "The editor accepted the draft.", "observedOn": "actor", "sender": "editor / deputy", "to": "published" },
-    { "state": "Review", "event": "sendBack", "fact": "The editor sent the draft back.", "observedOn": "actor", "sender": "editor / deputy", "to": "Draft" },
-    { "state": "Review", "event": "declined", "fact": "The editor declined the form.", "observedOn": "actor", "sender": "editor / deputy", "to": "dropped" },
+    { "state": "Review", "event": "accepted", "fact": "The editor accepted the draft.", "observedOn": "actor", "sender": "editor / deputy", "to": "published", "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"accept\"" },
+    { "state": "Review", "event": "sendBack", "fact": "The editor sent the draft back.", "observedOn": "actor", "sender": "editor / deputy", "to": "Draft", "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"sendBack\" && trim(forms.review.value.comment) != \"\"", "set": { "comment": "forms.review.value.comment" } },
+    { "state": "Review", "event": "declined", "fact": "The editor declined the form.", "observedOn": "actor", "sender": "editor / deputy", "to": "dropped", "when": "forms.review.status == \"declined\"" },
     { "state": "Review", "event": "expired", "fact": "The clock passed the review window.", "observedOn": "clock", "measure": { "of": "time since the draft was sent", "threshold": "reviewWindowMs (2 days)" }, "sender": "(clock)", "to": "dropped" }
   ]
 }
 ```
 
-Done when every event has a fact and an `observedOn`, every `clock` and `measure` event names what it measures and its threshold and is sent by `(clock)` or `(check)`, no fact joins two facts, no fact sent by `(check)`, `(decision)`, `(handler)`, `(join)` or `(clock)` starts with a role, every sender is a Cast role or one of those, every person's state has a decline and every agent's state a `revise` and a `failed`, every state has a way out, and every end is reached by some event.
+Done when every event has a fact and an `observedOn`, every event but the engine's, the send-backs and the clock's a `when`, every `clock` and `measure` event names what it measures and its threshold and is sent by `(clock)` or `(check)`, no fact joins two facts, no fact sent by `(check)`, `(decision)`, `(handler)`, `(join)` or `(clock)` starts with a role, every sender is a Cast role or one of those, every person's state has a decline and every agent's state a `revise` and a `failed`, every state has a way out, and every end is reached by some event.

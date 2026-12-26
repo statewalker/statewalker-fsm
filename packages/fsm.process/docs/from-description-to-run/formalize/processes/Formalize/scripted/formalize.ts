@@ -105,7 +105,13 @@ export async function Events(call: Call) {
         : event === "approved" && s.id === "Review" && !revised
           ? `The ${s.role} read the note and approved the request.`
           : `The ${s.role} ${event === "declined" ? "declined the form" : event === "sendBack" ? "sent the note back" : `${n.when} the request`}.`;
-      events.push({ state: s.id, event, fact, observedOn: agent ? "entity" : "actor", sender: agent ? "(check)" : s.role, to: n.to });
+      // The rule drafted for Chart: an agent's claimed event, a form's answer or decline.
+      const when = agent
+        ? `outputs.event == "${event}"`
+        : event === "declined"
+          ? 'forms.review.status == "declined"'
+          : `forms.review.status == "answered" && forms.review.value.decision == "${event}"`;
+      events.push({ state: s.id, event, fact, observedOn: agent ? "entity" : "actor", sender: agent ? "(check)" : s.role, to: n.to, when });
     }
     if (s.kind === "agent") {
       events.push({ state: s.id, event: "revise", fact: `The check found the ${s.id} output failing its check.`, observedOn: "entity", sender: "(check)", to: s.id });
@@ -124,6 +130,14 @@ const HOURS = "A request of more than 1000 hours needs a second look.";
 const OVERLAP = "No two requests of one employee may overlap.";
 // An outside world an agent drives (a coded stand-in, residue of kind standin): the player leaves that state out.
 const WORLD = "The calendar is a service the assistant books through.";
+// A form showing the run's data: the first visit lists it as residue code (a handler would open it), which the check
+// refuses (${} and defaults do it); a revise words the form with ${} and lists no residue.
+const SHOWS = "The lead's form shows the request and its coverage note.";
+// A fan-out: one child per open task (spawn), each handing its line back (write, shared: true), composed into
+// cover.md (write): no residue, so no Code child.
+const FANOUT = "Each open task gets its own coverage line, written at the same time.";
+// A set nobody reads: the first visit sets mood, which no rule, text, write, spawn, input or outcome reads.
+const MOOD = "The lead's mood is noted.";
 export async function Chart(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -132,6 +146,10 @@ export async function Chart(call: Call) {
   const hours = source.split("\n").includes(HOURS);
   const overlap = source.split("\n").includes(OVERLAP);
   const reworded = /^Check: texts only/.test(reason ?? "");
+  const has = (line: string) => source.split("\n").includes(line);
+  const showsAsResidue = has(SHOWS) && !/names nothing a table cannot do|a form shows the run's data/.test(reason ?? "");
+  const fanout = has(FANOUT);
+  const mood = has(MOOD) && !/sets mood, which no rule/.test(reason ?? "");
   const hoursEvent = reason ? "The check found the request within hoursLimit." : "The check found the request within 1000 hours.";
   // Every leaf a table (an agent's on its claimed event and output file, a person's on the form's answer), but the
   // overlap rule's leaf, which keeps a trigger (the residue).
@@ -142,9 +160,29 @@ export async function Chart(call: Call) {
       : [
           ...(hours && i === 0 ? [{ event: "withinLimit", when: "vars.hours <= params.hoursLimit", description: hoursEvent }] : []),
           s.kind === "agent"
-            ? { event: "done", when: 'outputs.event == "done" && size(outputs.items) > 0', description: "The check found the note naming a taker for each task.", message: "Name a taker for each open task in items." }
+            ? {
+                event: "done",
+                when: 'outputs.event == "done" && size(outputs.items) > 0',
+                description: "The check found the note naming a taker for each task.",
+                message: "Name a taker for each open task in items.",
+                ...(fanout || mood ? { set: { ...(fanout ? { tasks: "outputs.items" } : {}), ...(mood ? { mood: '"calm"' } : {}) } } : {}),
+              }
             : { event: "done", when: 'forms.review.status == "answered"', description: "The check found the form answered." },
         ];
+    // A person's form worded from the run's data: ${} in its message and a field's description, a default.
+    const asks =
+      has(SHOWS) && s.kind === "person"
+        ? {
+            asks: {
+              review: {
+                kind: "questions",
+                message: "Review the leave request (${vars.dates}): ${vars.reason}. The coverage note names ${size(vars.items)} takers.",
+                schema: { type: "object", properties: { decision: { type: "string", enum: ["approve", "decline"], description: "Approve the leave of ${vars.dates}." } } },
+                defaults: { decision: '"approve"' },
+              },
+            },
+          }
+        : {};
     return {
       key: s.id,
       description: s.description,
@@ -152,8 +190,64 @@ export async function Chart(call: Call) {
       ...(s.kind === "agent"
         ? { agent: { tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", schema: { type: "array", items: { type: "string" } } }] }, rounds: { max: 3, onExhausted: "checkFailed" } }
         : {}),
+      ...asks,
       events,
     };
+  };
+  // The fan-out: Cover spawns one Task child per open task and joins them in its rules; Compose writes cover.md from
+  // what the children handed back (shared data).
+  const fanStates = fanout
+    ? [
+        {
+          key: "Cover",
+          description: "Start one Task child per open task and wait for them.",
+          outcome: "Every task's line is in the shared data, cover/<task>.md.",
+          inputs: { variables: [{ name: "tasks" }] },
+          outputs: { variables: [{ name: "covered" }] },
+          spawns: ["Task"],
+          spawn: { forEach: "vars.tasks", key: '"task-" + slug(item) + "-v" + string(state.visit)', process: "Task", parameters: { task: "item" }, into: "covered" },
+          events: [
+            { event: "covered", when: 'children.all(c, c.status == "done" && c.end == "published")', description: "The join found every task's line published." },
+            { event: "lost", when: 'children.exists(c, c.status != "pending" && c.end != "published")', description: "The join found a task ended without its line." },
+          ],
+        },
+        {
+          key: "Compose",
+          description: "Compose cover.md from the tasks' lines.",
+          outcome: "cover.md holds a line per task.",
+          inputs: { variables: [{ name: "tasks" }] },
+          outputs: { files: [{ path: "cover.md" }] },
+          write: [{ path: '"cover.md"', content: '"# Coverage\\n\\n" + join(vars.tasks.map(t, shared["cover/" + slug(t) + ".md"]), "\\n")' }],
+          events: [{ event: "composed", when: 'files["cover.md"] != ""', description: "The handler found cover.md written." }],
+        },
+      ]
+    : [];
+  const task = {
+    key: "Task",
+    description: "Write one task's coverage line and hand it back.",
+    outcome: "cover/<task>.md in the run's shared data.",
+    transitions: [["", "*", "Write"], ["Write", "drafted", "Publish"], ["Write", "dropped", ""], ["Publish", "published", ""]],
+    states: [
+      {
+        key: "Write",
+        description: "A colleague writes who takes the task.",
+        outcome: "text names the taker.",
+        outputs: { variables: [{ name: "text" }] },
+        asks: { line: { kind: "questions", message: "Who takes ${params.task}?", schema: { type: "object", properties: { text: { type: "string", description: "The taker of ${params.task}." } } }, defaults: { text: '"Ana takes " + params.task + "."' } } },
+        events: [
+          { event: "drafted", when: 'forms.line.status == "answered"', description: "The colleague named the taker.", set: { text: "forms.line.value.text" } },
+          { event: "dropped", when: 'forms.line.status in ["declined", "expired"]', description: "The colleague declined the form." },
+        ],
+      },
+      {
+        key: "Publish",
+        description: "Hand the line back to the parent.",
+        outcome: "cover/<task>.md holds the line.",
+        inputs: { variables: [{ name: "text" }] },
+        write: [{ path: '"cover/" + slug(params.task) + ".md"', content: "vars.text", shared: true }],
+        events: [{ event: "published", when: "true", description: "The handler found the line handed back." }],
+      },
+    ],
   };
   const chart = {
     key: "Leave",
@@ -161,23 +255,30 @@ export async function Chart(call: Call) {
     outcome: "The request ends as one of the model's ends.",
     constants: { calendar: "team" },
     transitions: [["", "*", states[0]?.id ?? "Start"]],
-    states: states.map(leaf),
+    states: [...states.map(leaf), ...fanStates],
   };
   const properties = hours ? { hoursLimit: { type: "number", default: 1000 } } : {};
   await put(call, "/out/processes/Leave/process.fsm.json", pretty(chart));
   await put(call, "/out/processes/Leave/process.json", pretty({ name: "Leave", version: 1, description: chart.description, parameters: { type: "object", properties } }));
   for (const s of states.filter((s) => s.kind === "agent")) await put(call, `/out/processes/Leave/prompts/${s.id}.md`, `${s.description}\n\nDone when ${s.outcome}\n`);
+  if (fanout) {
+    await put(call, "/out/processes/Task/process.fsm.json", pretty(task));
+    const props = { task: { type: "string", description: "The open task." } };
+    await put(call, "/out/processes/Task/process.json", pretty({ name: "Task", version: 1, description: task.description, parameters: { type: "object", properties: props, required: ["task"] } }));
+  }
   // The stand-in's blind spot: on its first visit the overlap rule's leaf is left without a table and unlisted
   // (the check sends Chart back, the reason naming residue.json).
   const residue = [
     ...(overlap && /residue\.json/.test(reason ?? "") ? [{ process: "Leave", state: "Review", kind: "rule", reason: "No two requests of one employee may overlap: every request of the employee is compared with every other, a check across the whole collection." }] : []),
     ...(source.split("\n").includes(WORLD) ? [{ process: "Leave", state: "Book", kind: "standin", reason: "The calendar is a whole service the assistant books through: its stand-in simulates the service's state." }] : []),
+    ...(showsAsResidue ? [{ process: "Leave", state: "Review", kind: "code", reason: "Its form shows the request and the coverage note the lead judges: a handler opens it with that message." }] : []),
   ];
   await put(call, "/out/logs/residue.json", pretty({ states: residue }));
   const code = (await read(call, "/out/processes/Leave/triggers/leave.ts")) !== undefined;
-  const validate = code || !overlap ? "valid: Leave\n" : 'error P1 Leave Leave/Review: leaf "Review" has no trigger in triggers/ and no events table\n';
+  const names = fanout ? ["Leave", "Task"] : ["Leave"];
+  const validate = code || !overlap ? `valid: ${names.join(", ")}\n` : 'error P1 Leave Leave/Review: leaf "Review" has no trigger in triggers/ and no events table\n';
   await put(call, "/out/logs/validate.txt", validate);
-  return { outputs: { processes: ["Leave"] }, summary: "Charted Leave." };
+  return { outputs: { processes: names }, summary: `Charted ${names.join(", ")}.` };
 }
 
 // The check's summary, as check.sh prints it. Keyed by a line of the source: "Check the coverage note twice" fails the
@@ -196,6 +297,16 @@ export async function Verify(call: Call) {
   if (texts) lines.push('processes/Leave/process.fsm.json: Review.approved "The team lead read the note and approved the request." joins two facts ("and approved"): one event per fact');
   // As check.sh prints it before MAPPING.md exists: the lint's MAPPING.md lines first (Report replaces them).
   await put(call, "/out/logs/check/summary.txt", `MAPPING.md: missing or empty\n${lines.slice(1).join("\n")}\n`);
+  // The traces check.sh writes beside each path's log: every leaf of the root on its first rule's event, a fan-out's
+  // children in instances. "The check keeps no trace.": none (Measure fails the run).
+  if (!source.split("\n").includes("The check keeps no trace.")) {
+    const firstEvent = (st: any) => (Array.isArray(st?.events) ? st.events[0]?.event : Object.keys(st?.events ?? {})[0]);
+    const stepsOf = (chart: any) => list(chart?.states).map((st) => ({ entered: [chart.key, st.key], event: firstEvent(st), from: [chart.key, st.key] }));
+    const root = await readJson(call, "/out/processes/Leave/process.fsm.json");
+    const task = await readJson(call, "/out/processes/Task/process.fsm.json");
+    const trace = { end: ends[0], steps: stepsOf(root), instances: task ? { "root.1": stepsOf(task) } : {} };
+    for (const e of ends) await put(call, `/out/logs/check/${e}.trace.json`, pretty({ ...trace, end: e }));
+  }
   const verdict = texts
     ? { round, fault: "chart", failing: [], reason: "Reword Review.approved in Leave's chart as one fact." }
     : failing === "none"

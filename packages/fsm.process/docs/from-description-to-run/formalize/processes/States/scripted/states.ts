@@ -48,6 +48,11 @@ export async function ListStates(call: Call) {
   if (hr && answered("cast:hr-acts"))
     states.splice(3, 0, { id: "HrApproval", process: "approval", from: ["I22"], kind: "person", role: "HR", description: "Approve a long request.", holds: { label: "signed by the head", facts: ["the request carries the head's signature"] }, outcome: "hrVerdict is approve or decline.", next: [{ when: "approved", to: "Book" }, ...(answered("gap:no-decline:HrApproval") ? [{ when: "declined", to: "closed" }] : [])] });
   else if (hr) states[2].next[0].to = "Book";
+  // The employee confirms the booked dates last: a decline there ends "closed", as the lead's refusal does (Gaps asks).
+  if (has("The employee confirms the booked dates.")) {
+    states.find((s) => s.id === "Book").next[0].to = "Confirm";
+    states.push({ id: "Confirm", process: "approval", from: ["I17"], kind: "person", role: "employee", description: "Confirm the booked dates.", holds: { label: "booked", facts: ["calendar-entry.md lists the dates"] }, outcome: "the employee confirmed the dates.", next: [{ when: "confirmed", to: "booked" }, { when: "declined", to: "closed" }] });
+  }
   const ends = [
     { name: "booked", from: ["I19"], requires: "the request carries both signatures and shows on the calendar" },
     { name: "closed", from: ["I12"], requires: "the employee was told why" },
