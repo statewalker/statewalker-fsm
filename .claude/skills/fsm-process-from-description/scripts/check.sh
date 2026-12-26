@@ -3,8 +3,11 @@
 # Validates, builds and runs the paths of a work folder, CHECK_JOBS paths at a time (default: the CPUs less one).
 #   check.sh <work> [<agent>] [<path name>…]     agent: scripted (default), claude, codex; no names: every path
 #   check.sh --mapping <work>                     only the MAPPING.md lint (mapping.mjs): runs before validate, prints MAPPING.md: ok or the problems
-#   check.sh --static [--witness] [--smoke] <work>   the static verification (static.mjs), no run: validate --strict,
-#                     reachability with witnesses, triggers, data flow along routes; --smoke adds one generated path, run once
+#   check.sh --static [--witness] [--smoke] [--paths] <work>   the static verification (static.mjs), no run: validate --strict,
+#                     reachability with witnesses, triggers, data flow along routes; --smoke adds one generated path, run once;
+#                     --paths writes paths/gen-<end>[-<n>].json (one per reachable end, uncovered decision branch, loop
+#                     through a person), merges their stand-in rows (gated to them) into scripted/standins.json, and runs
+#                     each once (CHECK_LIMIT=30, 2 at a time) in a copy (<work>/.home/_paths)
 #   check.sh --routes|--cases|--paths-needed <work>   only those layers (layers.mjs; several flags together), no run:
 #     --routes        layer 1 (routes.mjs): every state reachable, every configuration with a way to an end, every event
 #                     routed at its own level, child ends tested exist, the chart's moves the model's (logs/model/states.json);
@@ -34,11 +37,11 @@
 # copied (a CLI run from source is bundled once, into <work>/.home/_cli). CHECK_JOBS: paths run at once (the CPUs less one).
 # CHECK_FROM_STAGE=1: a Formalize stage's call: 1 or 2 named paths (else REFUSED, exit 2), CHECK_LIMIT 30 by default.
 set -u
-[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --static [--witness] [--smoke] <work> | check.sh --mapping <work> | check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
+[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --static [--witness] [--smoke] [--paths] <work> | check.sh --mapping <work> | check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
 if [ "$1" = --mapping ]; then [ $# -ge 2 ] || { echo "usage: check.sh --mapping <work>"; exit 2; }
   node "$(cd "$(dirname "$0")" && pwd)/mapping.mjs" "$(cd "$2" && pwd)" && echo "MAPPING.md: ok"; exit; fi
-if [ "$1" = --static ]; then shift; sflags=(); while [ $# -gt 0 ] && case "$1" in --witness|--smoke) true;; *) false;; esac; do sflags+=("$1"); shift; done
-  [ $# -ge 1 ] || { echo "usage: check.sh --static [--witness] [--smoke] <work>"; exit 2; }
+if [ "$1" = --static ]; then shift; sflags=(); while [ $# -gt 0 ] && case "$1" in --witness|--smoke|--paths) true;; *) false;; esac; do sflags+=("$1"); shift; done
+  [ $# -ge 1 ] || { echo "usage: check.sh --static [--witness] [--smoke] [--paths] <work>"; exit 2; }
   sw=$(cd "$1" && pwd); mkdir -p "$sw/.home/_cli" "$sw/logs/check"
   FSM_CLI=${FSM_CLI:-"$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"} ENGINE_CACHE="$sw/.home/_cli" \
     node "$(cd "$(dirname "$0")" && pwd)/static.mjs" "$sw" ${sflags[@]+"${sflags[@]}"} --json "$sw/logs/check/static.json" | tee "$sw/logs/check/static.txt"; exit "${PIPESTATUS[0]}"; fi

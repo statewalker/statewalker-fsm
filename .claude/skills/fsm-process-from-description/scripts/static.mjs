@@ -13,7 +13,11 @@
 //   3. data flow along routes (dataflow.mjs): every cell a state reads is written on the way in (must-define over the
 //      configuration graph), every required output is written, and first visits change what they must
 //   4. --smoke (smoke.mjs): one generated path to the main end, run once through check.sh
-//   node static.mjs <work> [--witness] [--smoke] [--json <file>]
+//   5. --paths (smoke.mjs generatePaths): a generated path per reachable end of the root (failure ends too, engine
+//      ends not), per decision branch no other path takes and per loop through a person taken once, written to
+//      paths/gen-<end>[-<n>].json with their stand-in rows gated to them in scripted/standins.json, each run once
+//      (CHECK_LIMIT=30, 2 at a time); an end or branch it cannot solve is reported `not generated (<reason>)`
+//   node static.mjs <work> [--witness] [--smoke] [--paths] [--json <file>]
 // Prints the counts, then one line per finding: `ERROR <layer> <kind> <where>: <reason>` or `warn  …`; --witness
 // adds a line per state and end. Exit 1 only on certain errors: validate --strict findings, unreachable required ends, child ends
 // tested and never reached, events no input produces, reads before any write on every route, required outputs a
@@ -23,7 +27,7 @@ import { resolve } from "node:path";
 import { casesOf } from "./cases.mjs";
 import { dataflowOf } from "./dataflow.mjs";
 import { loadLibrary, routesOf } from "./routes.mjs";
-import { smoke, Walker } from "./smoke.mjs";
+import { generatePaths, smoke, Walker } from "./smoke.mjs";
 import { loadStaticEngine } from "./static-engine.mjs";
 import { reachLine, witnessesOf, witnessLines } from "./witness.mjs";
 
@@ -120,7 +124,7 @@ function reachLost(w, graphs, dead) {
   return findings;
 }
 
-export async function staticCheck(work, { witness = false, smokeRun = false } = {}) {
+export async function staticCheck(work, { witness = false, smokeRun = false, pathsRun = false } = {}) {
   const t0 = performance.now();
   const times = {};
   const engine = await loadStaticEngine();
@@ -213,21 +217,28 @@ export async function staticCheck(work, { witness = false, smokeRun = false } = 
     smokeResult = smoke(work, loaded, engine, routes);
     times.smoke = performance.now() - t;
   }
+  let pathsResult;
+  if (pathsRun && v.issues.length) pathsResult = { reason: "validate --strict fails: check.sh would not run the paths" };
+  else if (pathsRun) {
+    t = performance.now();
+    pathsResult = generatePaths(work, loaded, engine, routes, w);
+    times.paths = performance.now() - t;
+  }
   times.total = performance.now() - t0;
-  return { findings, times, counts, witnessLines: witness ? witnessLines(w) : [], smoke: smokeResult };
+  return { findings, times, counts, witnessLines: witness ? witnessLines(w) : [], smoke: smokeResult, paths: pathsResult };
 }
 
 async function main() {
   const argv = process.argv.slice(2);
   const work = resolve(argv[0] ?? ".");
-  const r = await staticCheck(work, { witness: argv.includes("--witness"), smokeRun: argv.includes("--smoke") });
+  const r = await staticCheck(work, { witness: argv.includes("--witness"), smokeRun: argv.includes("--smoke"), pathsRun: argv.includes("--paths") });
   const errors = r.findings.filter((f) => f.severity === "error");
   const warnings = r.findings.filter((f) => f.severity !== "error");
   const by = (fs) => Object.entries(fs.reduce((o, f) => ((o[`${f.layer} ${f.kind}`] = (o[`${f.layer} ${f.kind}`] ?? 0) + 1), o), {})).map(([k, n]) => `${n} ${k}`).join(", ");
   const c = r.counts;
   const ms = (x) => `${Math.round(x ?? 0)} ms`;
   console.log(`static: ${errors.length ? `${errors.length} error(s)` : "ok"}, ${warnings.length} warning(s)${c.processes ? ` (${c.processes} processes, ${c.reached}/${c.states} states reached, ${c.ends} ends witnessed; ${c.tableLeaves} table leaves, ${c.cases} cases${c.producedOnRoute ? ` (+${c.producedOnRoute} events produced only with route data)` : ""}; ${c.reads} reads checked)` : ""}`);
-  console.log(`  time: validate ${ms(r.times.validate)}, reach ${ms(r.times.reach)}, triggers ${ms(r.times.triggers)}, dataflow ${ms(r.times.dataflow)}${r.times.smoke !== undefined ? `, smoke ${ms(r.times.smoke)}` : ""}; total ${ms(r.times.total)} (engine load ${ms(r.times.load)})`);
+  console.log(`  time: validate ${ms(r.times.validate)}, reach ${ms(r.times.reach)}, triggers ${ms(r.times.triggers)}, dataflow ${ms(r.times.dataflow)}${r.times.smoke !== undefined ? `, smoke ${ms(r.times.smoke)}` : ""}${r.times.paths !== undefined ? `, paths ${ms(r.times.paths)}` : ""}; total ${ms(r.times.total)} (engine load ${ms(r.times.load)})`);
   if (errors.length) console.log(`  errors: ${by(errors)}`);
   if (warnings.length) console.log(`  warnings: ${by(warnings)}`);
   for (const f of [...errors, ...warnings]) console.log(lineOf(f));
@@ -236,6 +247,17 @@ async function main() {
     const s = r.smoke;
     if (s.status === "NOT GENERATED") console.log(`smoke: not generated (${s.reason})`);
     else console.log(`smoke: ${s.status} ${s.root} → ${s.end} over ${s.path.route.length} steps, ${s.path.answers.length} answers, ${Object.values(s.rows).reduce((n, o) => n + Object.keys(o).length, 0)} agent states stood in (logs/check/smoke.path.json): ${s.line ?? ""}`);
+  }
+  if (r.paths) {
+    const p = r.paths;
+    if (p.reason) console.log(`paths: not generated (${p.reason})`);
+    else {
+      const pass = p.made.filter((m) => m.status === "PASS").length;
+      const cov = new Set(p.made.flatMap((m) => m.file.route));
+      console.log(`paths: ${p.made.length} generated for ${p.root} (${pass} pass, ${p.made.length - pass} fail), ${p.notMade.length} not generated; ends ${p.ends.filter((e) => p.made.some((m) => m.end === e)).length}/${p.ends.length}, decision branches ${p.branches.filter((b) => cov.has(b)).length}/${p.branches.length}${p.standinFiles.length ? `; rows merged into ${p.standinFiles.length} standins.json` : ""}`);
+      for (const m of p.made) console.log(`  ${(m.status ?? "WRITTEN").padEnd(4)} paths/${m.name}.json  ${m.what} (${m.end}, ${m.file.route.length} steps, ${m.answers.length} answers)${m.status === "FAIL" ? `: ${m.line}` : ""}`);
+      for (const n of p.notMade) console.log(`  not generated ${n.what} (${n.reason})`);
+    }
   }
   const jsonAt = argv.indexOf("--json");
   if (jsonAt >= 0) writeFileSync(argv[jsonAt + 1], `${JSON.stringify({ ...r, witnessLines: undefined }, null, 1)}\n`);
