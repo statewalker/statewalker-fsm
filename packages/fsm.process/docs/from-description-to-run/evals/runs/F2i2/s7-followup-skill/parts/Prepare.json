@@ -1,0 +1,45 @@
+{
+  "key": "Prepare",
+  "description": "Prepare each lane's repository: attach and clone it, list its deferred bugs, note its release mechanics.",
+  "outcome": "repositories holds, for each lane, the checkout, the deferred bugs and the release mechanics (the version pull request, the publish job, how a first publish works).",
+  "roles": ["coordinator"],
+  "agent": { "tools": ["read_data", "Read", "Bash"], "timeout": "30m" },
+  "inputs": {
+    "variables": [
+      { "name": "lanes", "description": "The lanes, one per repository." },
+      { "name": "docs", "description": "The checkout holding docs/projects.md." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "prepared once every lane's repository is ready.", "schema": { "type": "string", "enum": ["prepared"] } },
+      {
+        "name": "repositories",
+        "description": "One entry per lane.",
+        "creates": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "description": "The lane's id." },
+              "checkout": { "type": "string", "minLength": 1, "description": "The absolute path of the clone." },
+              "deferredBugs": { "type": "array", "items": { "type": "string" }, "description": "The repository's deferred bugs, owner/repo#n: title." },
+              "release": { "type": "string", "minLength": 1, "description": "The version pull request, the publish job and the first publish, from the repository's PUBLISHING.md or ci.yml." }
+            },
+            "required": ["id", "checkout", "deferredBugs", "release"]
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "event": "prepared",
+      "description": "The coordinator prepared every lane's repository.",
+      "when": "outputs.event == \"prepared\" && vars.lanes.all(l, outputs.repositories.filter(r, r.id == l.id).size() == 1)",
+      "message": "Check: repositories needs exactly one entry per lane, its id the lane's id."
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

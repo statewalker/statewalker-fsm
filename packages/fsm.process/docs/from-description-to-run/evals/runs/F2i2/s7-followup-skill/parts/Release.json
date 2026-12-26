@@ -1,0 +1,388 @@
+{
+  "key": "Release",
+  "description": "Release each repository from its version pull request, lower layers first: gate it, merge it, confirm npm serves the versions.",
+  "outcome": "Every version pull request is merged with its versions served by npm, or named in waiting with the steps the human must take.",
+  "roles": ["coordinator", "reviewer", "lane"],
+  "cells": {
+    "variables": [
+      { "name": "relId", "description": "The lane id of the release in hand." },
+      { "name": "relRepo", "description": "Its repository." },
+      { "name": "relCheckout", "description": "Its checkout." },
+      { "name": "relPr", "description": "Its version pull request." },
+      { "name": "relSha", "description": "The version pull request's head SHA." },
+      { "name": "relNew", "description": "Its packages npm has never served." },
+      { "name": "holdWhy", "description": "Why the release in hand waits on the human." },
+      { "name": "stuck", "description": "The ids of the lanes whose release waits on the human." },
+      { "name": "releaseHead", "description": "The head SHA the gate passed." },
+      { "name": "releaseRecord", "description": "The gate's record for the version pull request." },
+      { "name": "versionMergeSha", "description": "The version pull request's merge commit." }
+    ]
+  },
+  "inputs": {
+    "variables": [
+      { "name": "releases", "description": "The version pull requests, in layer order." },
+      { "name": "lanes", "description": "The lanes, with the lower layers each builds on." },
+      { "name": "waiting", "description": "The Waiting on human lines so far." },
+      { "name": "filed", "description": "The issues filed so far." },
+      { "name": "fixed", "description": "The findings fixed so far." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "released", "description": "Per released repository: { id, versions }.", "creates": true },
+      { "name": "waiting", "description": "With the releases' lines.", "required": false },
+      { "name": "filed", "description": "With the releases' issues.", "required": false },
+      { "name": "fixed", "description": "With the releases' fixes.", "required": false }
+    ]
+  },
+  "transitions": [
+    ["", "*", "PickRelease"],
+    ["PickRelease", "next", "GateRelease"],
+    ["PickRelease", "heldBack", "PickRelease"],
+    ["PickRelease", "allReleased", ""],
+    ["GateRelease", "gated", "ReadRelease"],
+    ["GateRelease", "childFailed", "HoldRelease"],
+    ["ReadRelease", "passed", "MergeVersion"],
+    ["ReadRelease", "firstPublish", "HoldRelease"],
+    ["ReadRelease", "gateHeld", "HoldRelease"],
+    ["MergeVersion", "versionMerged", "ConfirmPublish"],
+    ["MergeVersion", "revise", "MergeVersion"],
+    ["ConfirmPublish", "revise", "ConfirmPublish"],
+    ["HoldRelease", "revise", "HoldRelease"],
+    ["MergeVersion", "failed", "HoldRelease"],
+    ["MergeVersion", "checkFailed", "HoldRelease"],
+    ["ConfirmPublish", "published", "PickRelease"],
+    ["ConfirmPublish", "notTrusted", "HoldRelease"],
+    ["ConfirmPublish", "unconfirmed", "HoldRelease"],
+    ["ConfirmPublish", "failed", "HoldRelease"],
+    ["ConfirmPublish", "checkFailed", "HoldRelease"],
+    ["HoldRelease", "releaseHeld", "PickRelease"],
+    ["HoldRelease", "failed", "NoteRelease"],
+    ["HoldRelease", "checkFailed", "NoteRelease"],
+    ["NoteRelease", "noted", "PickRelease"]
+  ],
+  "states": [
+    {
+      "key": "PickRelease",
+      "description": "Take the next version pull request, lower layers first; hold back one whose lower layer waits on the human.",
+      "outcome": "release is the next one to handle, or none is left.",
+      "roles": ["coordinator"],
+      "inputs": {
+        "variables": [
+          { "name": "releases", "description": "The version pull requests, in layer order." },
+          { "name": "lanes", "description": "The lanes, with the lower layers each builds on." },
+          { "name": "waiting", "description": "The Waiting on human lines so far." },
+          { "name": "stuck","description": "The lanes whose release waits.", "required": false },
+          { "name": "released", "description": "The releases done.", "required": false }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "relId", "description": "The lane id of the release in hand.", "required": false, "schema": { "type": "string" } },
+          { "name": "relRepo", "description": "Its repository.", "required": false, "schema": { "type": "string" } },
+          { "name": "relCheckout", "description": "Its checkout.", "required": false, "schema": { "type": "string" } },
+          { "name": "relPr", "description": "Its version pull request.", "required": false, "schema": { "type": "integer" } },
+          { "name": "relSha", "description": "Its head SHA.", "required": false, "schema": { "type": "string" } },
+          { "name": "relNew", "description": "Its packages npm has never served.", "required": false, "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "holdWhy", "description": "The reason used when a step of this release fails.", "required": false },
+          { "name": "stuck", "description": "The lanes whose release waits.", "required": false },
+          { "name": "released", "description": "The releases done.", "required": false },
+          { "name": "waiting", "description": "With the line of a release held back.", "required": false }
+        ]
+      },
+      "events": [
+        {
+          "event": "next",
+          "description": "The decision found a version pull request whose lower layers are released.",
+          "when": "state.visit <= size(vars.releases) && vars.releases[state.visit - 1].repo != \"\" && !(has(vars.stuck) && vars.lanes.exists(l, l.id == vars.releases[state.visit - 1].id && l.dependsOn.exists(d, d in vars.stuck)))",
+          "set": {
+            "relId": "vars.releases[state.visit - 1].id",
+            "relRepo": "vars.releases[state.visit - 1].repo",
+            "relCheckout": "vars.releases[state.visit - 1].checkout",
+            "relPr": "int(vars.releases[state.visit - 1].versionPr)",
+            "relSha": "vars.releases[state.visit - 1].versionSha",
+            "relNew": "vars.releases[state.visit - 1].newPackages",
+            "holdWhy": "\"A step of this release stopped before its end: check the version pull request, its record and the publish job, then finish the release by hand.\""
+          }
+        },
+        {
+          "event": "heldBack",
+          "description": "The decision found a lower layer still waiting on the human.",
+          "when": "state.visit <= size(vars.releases) && vars.releases[state.visit - 1].repo != \"\" && has(vars.stuck)",
+          "set": {
+            "waiting": "(vars.waiting == \"\" ? \"\" : vars.waiting + \"\\n\") + \"- \" + vars.releases[state.visit - 1].repo + \"#\" + string(int(vars.releases[state.visit - 1].versionPr)) + \": release held until the lower layers it builds on (among \" + join(vars.stuck, \", \") + \") are released; then gate it and merge it.\"",
+            "stuck": "vars.stuck + [vars.releases[state.visit - 1].id]"
+          }
+        },
+        {
+          "event": "allReleased",
+          "description": "The decision found no version pull request left.",
+          "when": "true",
+          "set": { "released": "has(vars.released) ? vars.released : []" }
+        }
+      ]
+    },
+    {
+      "key": "GateRelease",
+      "description": "Run the merge gate on the version pull request like on any other pull request.",
+      "outcome": "gates/<id>-release.json in the shared data holds the gate's decision and record.",
+      "roles": ["coordinator"],
+      "inputs": {
+        "variables": [
+          { "name": "relId", "description": "The lane id of the release in hand." },
+          { "name": "relRepo", "description": "Its repository." },
+          { "name": "relCheckout", "description": "Its checkout." },
+          { "name": "relPr", "description": "Its version pull request." },
+          { "name": "relSha", "description": "Its head SHA." }
+        ]
+      },
+      "spawns": ["Gate"],
+      "spawn": {
+        "forEach": "[vars.relId + \"-release\"]",
+        "key": "\"gate-\" + item",
+        "process": "Gate",
+        "parameters": {
+          "key": "item",
+          "repo": "vars.relRepo",
+          "pr": "vars.relPr",
+          "headSha": "vars.relSha",
+          "ticket": "vars.relRepo + \"#\" + string(vars.relPr)",
+          "risk": "\"The release path (class e): the version pull request publishes to npm.\"",
+          "checkout": "vars.relCheckout",
+          "branch": "\"the version pull request's own branch\"",
+          "docs": "params.docs",
+          "briefs": "params.briefs"
+        }
+      },
+      "events": [
+        { "event": "gated", "description": "The gate published its decision.", "when": "children.all(c, c.status == \"done\" && c.end in [\"passed\", \"held\"])" },
+        { "event": "childFailed", "description": "The gate failed.", "when": "children.exists(c, c.status == \"done\" && !(c.end in [\"passed\", \"held\"]))" }
+      ]
+    },
+    {
+      "key": "ReadRelease",
+      "description": "Read the gate's decision on the version pull request, and whether a package needs its first publish.",
+      "outcome": "releaseHead and releaseRecord hold what the gate passed, or holdWhy says why the release waits.",
+      "roles": ["coordinator"],
+      "inputs": {
+        "files": [{ "path": "release-gate.json", "description": "The gate's result." }],
+        "variables": [
+          { "name": "relId", "description": "The lane id of the release in hand." },
+          { "name": "relRepo", "description": "Its repository." },
+          { "name": "relCheckout", "description": "Its checkout." },
+          { "name": "relPr", "description": "Its version pull request." },
+          { "name": "relNew", "description": "Its packages npm has never served." },
+          { "name": "filed", "description": "The issues filed so far." },
+          { "name": "fixed", "description": "The findings fixed so far." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "release-gate.json", "description": "The gate's result." }],
+        "variables": [
+          { "name": "releaseHead", "description": "The head SHA the gate passed.", "required": false },
+          { "name": "releaseRecord", "description": "The gate's record.", "required": false },
+          { "name": "holdWhy", "description": "Why the release waits.", "required": false },
+          { "name": "filed", "description": "With the gate's issues." },
+          { "name": "fixed", "description": "With the gate's fixes." }
+        ]
+      },
+      "write": [{ "path": "\"release-gate.json\"", "content": "shared[\"gates/\" + vars.relId + \"-release.json\"]" }],
+      "events": [
+        {
+          "event": "firstPublish",
+          "description": "The decision found a package npm has never served.",
+          "when": "parse(files[\"release-gate.json\"]).decision == \"passed\" && size(vars.relNew) > 0",
+          "set": {
+            "holdWhy": "\"first publish of \" + join(vars.relNew, \", \")",
+            "filed": "join([vars.filed, vars.filed.contains(parse(files[\"release-gate.json\"]).filed) ? \"\" : parse(files[\"release-gate.json\"]).filed].filter(t, t != \"\"), \"\\n\")",
+            "fixed": "join([vars.fixed, parse(files[\"release-gate.json\"]).fixed].filter(t, t != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "passed",
+          "description": "The gate passed the version pull request.",
+          "when": "parse(files[\"release-gate.json\"]).decision == \"passed\"",
+          "set": {
+            "releaseHead": "parse(files[\"release-gate.json\"]).headSha",
+            "releaseRecord": "parse(files[\"release-gate.json\"]).record",
+            "filed": "join([vars.filed, vars.filed.contains(parse(files[\"release-gate.json\"]).filed) ? \"\" : parse(files[\"release-gate.json\"]).filed].filter(t, t != \"\"), \"\\n\")",
+            "fixed": "join([vars.fixed, parse(files[\"release-gate.json\"]).fixed].filter(t, t != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "gateHeld",
+          "description": "The gate left the version pull request open.",
+          "when": "true",
+          "set": {
+            "holdWhy": "parse(files[\"release-gate.json\"]).steps",
+            "filed": "join([vars.filed, vars.filed.contains(parse(files[\"release-gate.json\"]).filed) ? \"\" : parse(files[\"release-gate.json\"]).filed].filter(t, t != \"\"), \"\\n\")",
+            "fixed": "join([vars.fixed, parse(files[\"release-gate.json\"]).fixed].filter(t, t != \"\"), \"\\n\")"
+          }
+        }
+      ]
+    },
+    {
+      "key": "MergeVersion",
+      "description": "Post the gate record on the version pull request and merge it at the head the gate passed.",
+      "outcome": "The version pull request is merged; versionMergeSha is its merge commit and versionRecordUrl its posted record.",
+      "roles": ["coordinator"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "small", "effort": "low", "timeout": "20m" },
+      "inputs": {
+        "variables": [
+          { "name": "relId", "description": "The lane id of the release in hand." },
+          { "name": "relRepo", "description": "Its repository." },
+          { "name": "relCheckout", "description": "Its checkout." },
+          { "name": "relPr", "description": "Its version pull request." },
+          { "name": "relNew", "description": "Its packages npm has never served." },
+          { "name": "releaseHead", "description": "The head SHA the gate passed." },
+          { "name": "releaseRecord", "description": "The record to post, verbatim." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "versionMerged once it is merged.", "schema": { "type": "string", "enum": ["versionMerged"] } },
+          { "name": "versionMergeSha", "description": "The merge commit.", "schema": { "type": "string", "minLength": 7 } },
+          { "name": "versionRecordUrl", "description": "The URL of the comment holding the record.", "schema": { "type": "string", "minLength": 1 } }
+        ]
+      },
+      "events": [
+        {
+          "event": "versionMerged",
+          "description": "The coordinator merged the version pull request.",
+          "when": "outputs.event == \"versionMerged\" && outputs.versionMergeSha != vars.releaseHead",
+          "message": "Check: read the pull request again (merge nothing a second time) and return versionMergeSha, the merge commit on main, not the head SHA."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ConfirmPublish",
+      "description": "Wait for the publish job on the merge commit, then confirm with npm view that npm serves the new versions.",
+      "outcome": "versions names each package of the release with its version and whether npm serves it; publishJob is the job's conclusion.",
+      "roles": ["coordinator"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "timeout": "90m" },
+      "inputs": {
+        "variables": [
+          { "name": "relId", "description": "The lane id of the release in hand." },
+          { "name": "relRepo", "description": "Its repository." },
+          { "name": "relCheckout", "description": "Its checkout." },
+          { "name": "relPr", "description": "Its version pull request." },
+          { "name": "relNew", "description": "Its packages npm has never served." },
+          { "name": "versionMergeSha", "description": "The merge commit." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "published; notTrusted when the job got a 404 for a package that already exists; unconfirmed for anything else.", "schema": { "type": "string", "enum": ["published", "notTrusted", "unconfirmed"] } },
+          { "name": "publishJob", "description": "The publish job's conclusion.", "schema": { "type": "string", "enum": ["success", "failure"] } },
+          {
+            "name": "versions",
+            "description": "Each package version the release publishes.",
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": { "package": { "type": "string" }, "version": { "type": "string" }, "served": { "type": "boolean", "description": "Whether npm view shows this version." } },
+                "required": ["package", "version", "served"]
+              }
+            }
+          },
+          { "name": "untrusted", "description": "The existing packages npm answered 404 for; empty when none.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "evidence", "description": "What the job log and npm view show, in two sentences.", "schema": { "type": "string", "minLength": 1 } }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The check found npm serving every new version.",
+          "when": "outputs.event == \"published\" && outputs.publishJob == \"success\" && outputs.versions.all(v, v.served) && has(vars.relId)",
+          "message": "Check: published needs publishJob success and every version served by npm view; notTrusted needs the packages in untrusted; else return unconfirmed.",
+          "set": { "released": "(has(vars.released) && size(vars.released) > 0 ? vars.released : []) + [{\"id\": vars.relId, \"versions\": join(outputs.versions.map(v, v.package + \"@\" + v.version), \", \")}]" }
+        },
+        {
+          "event": "notTrusted",
+          "description": "The publish job got a 404 for a package that already exists.",
+          "when": "outputs.event == \"notTrusted\" && size(outputs.untrusted) > 0 && has(outputs.evidence) && has(vars.relRepo)",
+          "set": { "holdWhy": "\"npm has no trusted publisher in \" + vars.relRepo + \" for \" + join(outputs.untrusted, \", \") + \" (404 on publish). \" + outputs.evidence" }
+        },
+        {
+          "event": "unconfirmed",
+          "description": "The check found a version npm does not serve.",
+          "when": "outputs.event == \"unconfirmed\" && has(outputs.evidence)",
+          "set": { "holdWhy": "\"The release is not confirmed: \" + outputs.evidence" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "HoldRelease",
+      "description": "Comment what the human must do on the version pull request, with the exact steps.",
+      "outcome": "The version pull request carries a comment starting Waiting on human; releaseSteps holds the same steps and releaseCommentUrl its URL.",
+      "roles": ["coordinator"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "timeout": "20m" },
+      "inputs": {
+        "variables": [
+          { "name": "relId", "description": "The lane id of the release in hand." },
+          { "name": "relRepo", "description": "Its repository." },
+          { "name": "relCheckout", "description": "Its checkout." },
+          { "name": "relPr", "description": "Its version pull request." },
+          { "name": "relNew", "description": "Its packages npm has never served." },
+          { "name": "holdWhy", "description": "Why it waits on the human." },
+          { "name": "waiting", "description": "The Waiting on human lines so far." },
+          { "name": "stuck", "description": "The lanes whose release waits.", "required": false }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "releaseHeld once the comment is posted.", "schema": { "type": "string", "enum": ["releaseHeld"] } },
+          { "name": "releaseCommentUrl", "description": "The comment's URL.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "releaseSteps", "description": "The exact steps for the human, on one line.", "schema": { "type": "string", "minLength": 1 } }
+        ]
+      },
+      "events": [
+        {
+          "event": "releaseHeld",
+          "description": "The coordinator left the steps on the version pull request.",
+          "when": "outputs.event == \"releaseHeld\" && trim(outputs.releaseSteps) != \"\" && has(vars.relId) && has(vars.waiting)",
+          "message": "Check: releaseSteps needs the exact steps for the human, as in the comment (post no second comment).",
+          "set": {
+            "waiting": "(vars.waiting == \"\" ? \"\" : vars.waiting + \"\\n\") + \"- \" + vars.relRepo + \"#\" + string(vars.relPr) + \": \" + outputs.releaseSteps",
+            "stuck": "(has(vars.stuck) && size(vars.stuck) > 0 ? vars.stuck : []) + [vars.relId]"
+          }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "NoteRelease",
+      "description": "Keep the release that waits on the human in the list when its comment could not be posted.",
+      "outcome": "waiting names the release and why it waits.",
+      "roles": ["coordinator"],
+      "inputs": {
+        "variables": [
+          { "name": "relId", "description": "The lane id of the release in hand." },
+          { "name": "relRepo", "description": "Its repository." },
+          { "name": "relCheckout", "description": "Its checkout." },
+          { "name": "relPr", "description": "Its version pull request." },
+          { "name": "relNew", "description": "Its packages npm has never served." },
+          { "name": "holdWhy", "description": "Why it waits on the human." },
+          { "name": "waiting", "description": "The Waiting on human lines so far." },
+          { "name": "stuck", "description": "The lanes whose release waits.", "required": false }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "waiting", "description": "With this release's line." }, { "name": "stuck", "description": "With this lane." }] },
+      "events": [
+        {
+          "event": "noted",
+          "description": "The decision kept the release on the waiting list.",
+          "when": "true",
+          "set": {
+            "waiting": "(vars.waiting == \"\" ? \"\" : vars.waiting + \"\\n\") + \"- \" + vars.relRepo + \"#\" + string(vars.relPr) + \": \" + vars.holdWhy + \" (no comment could be confirmed on it)\"",
+            "stuck": "(has(vars.stuck) && size(vars.stuck) > 0 ? vars.stuck : []) + [vars.relId]"
+          }
+        }
+      ]
+    }
+  ]
+}

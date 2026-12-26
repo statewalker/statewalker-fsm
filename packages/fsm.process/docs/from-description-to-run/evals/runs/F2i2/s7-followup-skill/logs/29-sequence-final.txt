@@ -1,0 +1,114 @@
+%% FollowUp
+sequenceDiagram
+  participant FollowUp as FollowUp
+  participant FollowUp_agent as FollowUp agent
+  participant Lane as Lane
+  participant Lane_agent as Lane agent
+  participant Gate as Gate
+  participant Gate_agent as Gate agent
+  participant Shared as Run's shared data
+  actor role_human as human
+  FollowUp->>FollowUp_agent: Collect (docs, request)
+  FollowUp_agent-->>FollowUp: Collect_rounds, issues, lanes, message, rootTicket, setAside
+  FollowUp->>FollowUp_agent: Prepare (docs, lanes)
+  FollowUp_agent-->>FollowUp: Prepare_rounds, repositories
+  FollowUp->>FollowUp_agent: Brief (lane-brief.md, briefs, docs, lanes, repositories)
+  FollowUp_agent-->>FollowUp: lane-brief.md, Brief_rounds, laneNotes
+  loop each item of vars.lanes
+    FollowUp->>+Lane: Lanes spawns Lane (id, repo, issues, layer, checkout, release, notes, brief, branch, docs, briefs)
+      Lane->>Lane_agent: Resolve (brief, checkout, docs, filed, issue, notes, repo, rows, workBranch)
+      Lane_agent-->>Lane: Resolve_rounds, ci, filed, gateKey, headSha, holdWhy, pr, resolveFiled, risk, steps, testFirst
+      Lane->>Lane_agent: Version (checkout, release, repo, rows)
+      Lane_agent-->>Lane: Version_rounds, newPackages, versionPr, versionSha
+      loop each item of [vars.gateKey]
+        Lane->>+Gate: GateIssue spawns Gate (key, repo, pr, headSha, ticket, risk, checkout, branch, docs, briefs)
+          Gate->>Gate_agent: Review (briefs, docs, head, headSha, pass, pr, question, records, repo, reviewedSha, risk, ticket)
+          Gate_agent-->>Gate: Review_rounds, findings, pass, reproduced, reviewedSha
+          Gate->>Gate_agent: Judge (docs, filedLog, findings, pass, pr, records, repo, reproduced, reviewedSha, risk, ticket)
+          Gate_agent-->>Gate: Judge_rounds, ask, decision, filedIssues, filedLog, gateLine, question, records, steps, verdicts
+          Gate->>Shared: Record writes gates/*.json
+          Gate->>Gate_agent: Fix (branch, checkout, decision, docs, filedLog, findings, fixedLog, pr, repo, reviewedSha, ticket, verdicts)
+          Gate_agent-->>Gate: Fix_rounds, ci, filedLog, fixFiled, fixedFindings, fixedLog, fixedSha, head
+          Note over Gate: again: Judge —reverify→ Fix
+          Note over Gate: again: Judge —askAgain→ Review
+          Note over Gate: again: Judge —toHuman→ Record
+          Note over Gate: again: Judge —checkFailed→ Unjudged
+          Note over Gate: again: Fix —checkFailed→ Unjudged
+          Note over Gate: again: AfterFix —toReverify→ Review
+          Note over Gate: again: AfterFix —toRecord→ Record
+        Gate-->>-Lane: failed | passed | held (GateIssue joins)
+      end
+      Lane->>Lane_agent: HoldIssue (holdWhy, issue, pr, repo, rows, waiting)
+      Lane_agent-->>Lane: HoldIssue_rounds, holdUrl, issueSteps, rows, waiting
+      Lane->>Shared: Report writes lanes/*.json
+      Shared-->>Lane: ReadGate reads gates/*.json
+      Lane->>Lane_agent: Merge (gateHead, gateRecord, issue, pr, repo, rows)
+      Lane_agent-->>Lane: Merge_rounds, issueClosed, mergeSha, recordUrl, rows
+      Lane->>role_human: AskBranch: asks branch
+      role_human-->>Lane: answers branch
+      Note over Lane: again: Resolve —checkFailed→ Stopped
+      Note over Lane: again: Version —noVersion→ Report
+      Note over Lane: again: Version —checkFailed→ Unversioned
+      Note over Lane: again: GateIssue —childFailed→ HoldIssue
+      Note over Lane: again: HoldIssue —failed→ Stopped
+      Note over Lane: again: HoldIssue —checkFailed→ Stopped
+      Note over Lane: again: Stopped —stopped→ Version
+      Note over Lane: again: Unversioned —noted→ Report
+      Note over Lane: again: ReadGate —gateHeld→ HoldIssue
+      Note over Lane: again: Remaining —noneLeft→ Version
+      Note over Lane: again: Remaining —branchFree→ PickIssue
+      Note over Lane: again: Merge —merged→ PickIssue
+      Note over Lane: again: Merge —failed→ Stopped
+      Note over Lane: again: Merge —checkFailed→ Stopped
+      Note over Lane: again: AskBranch —branchGiven→ PickIssue
+      Note over Lane: again: AskBranch —noBranch→ Version
+    Lane-->>-FollowUp: handedBack (Lanes joins)
+  end
+  Shared-->>FollowUp: Gather reads lanes/*.json
+  Note over FollowUp: Release
+  loop each item of [vars.relId + "-release"]
+    FollowUp->>+Gate: GateRelease spawns Gate (key, repo, pr, headSha, ticket, risk, checkout, branch, docs, briefs)
+      Gate->>Gate_agent: Review (briefs, docs, head, headSha, pass, pr, question, records, repo, reviewedSha, risk, ticket)
+      Gate_agent-->>Gate: Review_rounds, findings, pass, reproduced, reviewedSha
+      Gate->>Gate_agent: Judge (docs, filedLog, findings, pass, pr, records, repo, reproduced, reviewedSha, risk, ticket)
+      Gate_agent-->>Gate: Judge_rounds, ask, decision, filedIssues, filedLog, gateLine, question, records, steps, verdicts
+      Gate->>Shared: Record writes gates/*.json
+      Gate->>Gate_agent: Fix (branch, checkout, decision, docs, filedLog, findings, fixedLog, pr, repo, reviewedSha, ticket, verdicts)
+      Gate_agent-->>Gate: Fix_rounds, ci, filedLog, fixFiled, fixedFindings, fixedLog, fixedSha, head
+      Note over Gate: again: Judge —reverify→ Fix
+      Note over Gate: again: Judge —askAgain→ Review
+      Note over Gate: again: Judge —toHuman→ Record
+      Note over Gate: again: Judge —checkFailed→ Unjudged
+      Note over Gate: again: Fix —checkFailed→ Unjudged
+      Note over Gate: again: AfterFix —toReverify→ Review
+      Note over Gate: again: AfterFix —toRecord→ Record
+    Gate-->>-FollowUp: failed | passed | held (GateRelease joins)
+  end
+  Shared-->>FollowUp: ReadRelease reads gates/*-release.json
+  FollowUp->>FollowUp_agent: HoldRelease (holdWhy, relCheckout, relId, relNew, relPr, relRepo, stuck, waiting)
+  FollowUp_agent-->>FollowUp: HoldRelease_rounds, releaseCommentUrl, releaseSteps, stuck, waiting
+  FollowUp->>FollowUp_agent: MergeVersion (relCheckout, relId, relNew, relPr, relRepo, releaseHead, releaseRecord)
+  FollowUp_agent-->>FollowUp: MergeVersion_rounds, versionMergeSha, versionRecordUrl
+  FollowUp->>FollowUp_agent: ConfirmPublish (relCheckout, relId, relNew, relPr, relRepo, released, versionMergeSha)
+  FollowUp_agent-->>FollowUp: ConfirmPublish_rounds, evidence, holdWhy, publishJob, released, untrusted, versions
+  Note over FollowUp: again: ReadRelease —firstPublish→ HoldRelease
+  Note over FollowUp: again: ReadRelease —gateHeld→ HoldRelease
+  Note over FollowUp: again: HoldRelease —releaseHeld→ PickRelease
+  Note over FollowUp: again: HoldRelease —checkFailed→ NoteRelease
+  Note over FollowUp: again: MergeVersion —failed→ HoldRelease
+  Note over FollowUp: again: MergeVersion —checkFailed→ HoldRelease
+  Note over FollowUp: again: NoteRelease —noted→ PickRelease
+  Note over FollowUp: again: ConfirmPublish —published→ PickRelease
+  Note over FollowUp: again: ConfirmPublish —notTrusted→ HoldRelease
+  Note over FollowUp: again: ConfirmPublish —unconfirmed→ HoldRelease
+  Note over FollowUp: again: ConfirmPublish —failed→ HoldRelease
+  Note over FollowUp: again: ConfirmPublish —checkFailed→ HoldRelease
+  Note over FollowUp: HandOff
+  FollowUp->>FollowUp_agent: Checkpoint (summary.md, docs, rootTicket)
+  FollowUp_agent-->>FollowUp: Checkpoint_rounds, leftOver, progressUrl
+  FollowUp->>FollowUp_agent: Note (handoff.md, summary.md, docs, leftOver, rootTicket, sessionBranch)
+  FollowUp_agent-->>FollowUp: handoff.md, Note_rounds, noteUrl
+  FollowUp->>FollowUp_agent: Label (docs, rootTicket, waiting)
+  FollowUp_agent-->>FollowUp: Label_rounds, mark, wayfinder
+  Note over FollowUp: again: Note —noteWritten→ ListLeft
+  Note over FollowUp: again: Label —labelled→ Report

@@ -1,0 +1,58 @@
+{
+  "_params": {
+    "Lane": { "id": "core", "repo": "acme/core", "layer": 1, "issues": ["acme/core#4", "acme/core#7"], "checkout": "/work/core", "branch": "claude/follow-up", "release": "The changesets bot opens it.", "notes": "none", "brief": "# Lane brief", "docs": ".", "briefs": "." },
+    "Gate": { "key": "core-1", "repo": "acme/core", "pr": 14, "headSha": "1111111111111111111111111111111111111111", "ticket": "acme/core#4", "risk": "none", "checkout": "/work/core", "branch": "claude/follow-up", "docs": ".", "briefs": "." }
+  },
+  "FollowUp/Gather": [
+    { "name": "one lane, one version pull request", "vars": { "lanes": [{ "id": "a", "repo": "o/a", "layer": 1, "dependsOn": [], "issues": ["o/a#1"] }] }, "files": { "lanes.json": "[{\"id\":\"a\",\"repo\":\"o/a\",\"layer\":1,\"checkout\":\"/a\",\"rows\":[],\"waiting\":\"\",\"filed\":\"\",\"fixed\":\"\",\"versionPr\":3,\"versionSha\":\"1111111\",\"newPackages\":[]}]" }, "expect": "gathered" }
+  ],
+  "FollowUp/PickRelease": [
+    { "name": "lower layer stuck", "visit": 2, "vars": { "releases": [{ "id": "a", "repo": "o/a", "checkout": "/a", "versionPr": 3, "versionSha": "1111111", "newPackages": [] }, { "id": "b", "repo": "o/b", "checkout": "/b", "versionPr": 4, "versionSha": "1111111", "newPackages": [] }], "lanes": [{ "id": "a", "dependsOn": [] }, { "id": "b", "dependsOn": ["a"] }], "waiting": "", "stuck": ["a"], "released": [] }, "expect": "heldBack" },
+    { "name": "the first", "vars": { "releases": [{ "id": "a", "repo": "o/a", "checkout": "/a", "versionPr": 3, "versionSha": "1111111", "newPackages": [], "dependsOn": [] }], "waiting": "" }, "expect": "next" }
+  ],
+  "FollowUp/MergeVersion": [
+    { "name": "merged", "vars": { "releaseHead": "1111111", "event": "versionMerged", "versionMergeSha": "8888888", "versionRecordUrl": "u" }, "expect": "versionMerged" },
+    { "name": "the head returned as merge commit", "vars": { "releaseHead": "1111111", "event": "versionMerged", "versionMergeSha": "1111111", "versionRecordUrl": "u" }, "expect": "revise" }
+  ],
+  "FollowUp/ConfirmPublish": [
+    { "name": "served", "vars": { "relId": "a", "relRepo": "o/a", "event": "published", "publishJob": "success", "versions": [{ "package": "@o/a", "version": "1.0.1", "served": true }], "untrusted": [], "evidence": "e" }, "expect": "published" },
+    { "name": "green, not served", "vars": { "relId": "a", "relRepo": "o/a", "event": "published", "publishJob": "success", "versions": [{ "package": "@o/a", "version": "1.0.1", "served": false }], "untrusted": [], "evidence": "e" }, "expect": "revise" },
+    { "name": "no trusted publisher", "vars": { "relId": "a", "relRepo": "o/a", "event": "notTrusted", "publishJob": "failure", "versions": [{ "package": "@o/a", "version": "1.0.1", "served": false }], "untrusted": ["@o/a"], "evidence": "e" }, "expect": "notTrusted" },
+    { "name": "not confirmed", "vars": { "relId": "a", "relRepo": "o/a", "event": "unconfirmed", "publishJob": "success", "versions": [{ "package": "@o/a", "version": "1.0.1", "served": false }], "untrusted": [], "evidence": "e" }, "expect": "unconfirmed" }
+  ],
+  "Lane/PickIssue": [
+    { "name": "past the last issue", "visit": 3, "vars": { "workBranch": "b", "rows": [], "waiting": "", "filed": "", "fixed": "", "taken": ["acme/core#4", "acme/core#7"] }, "expect": "done" }
+  ],
+  "Lane/Resolve": [
+    { "name": "green", "vars": { "filed": "", "event": "readyForGate", "pr": 14, "headSha": "1111111", "ci": "green", "testFirst": "t", "risk": "r", "steps": "", "resolveFiled": [] }, "expect": "readyForGate" },
+    { "name": "red", "vars": { "filed": "", "event": "readyForGate", "pr": 14, "headSha": "1111111", "ci": "red", "testFirst": "t", "risk": "r", "steps": "", "resolveFiled": [] }, "expect": "revise" },
+    { "name": "blocked", "vars": { "filed": "", "event": "blocked", "pr": 0, "headSha": "", "ci": "none", "testFirst": "", "risk": "", "steps": "s", "resolveFiled": [] }, "expect": "blocked" }
+  ],
+  "Lane/Merge": [
+    { "name": "merged", "vars": { "rows": [], "issue": "acme/core#4", "pr": 14, "gateHead": "1111111", "event": "merged", "mergeSha": "9999999", "recordUrl": "u", "issueClosed": true }, "expect": "merged" },
+    { "name": "issue left open", "vars": { "rows": [], "issue": "acme/core#4", "pr": 14, "gateHead": "1111111", "event": "merged", "mergeSha": "9999999", "recordUrl": "u", "issueClosed": false }, "expect": "revise" }
+  ],
+  "Lane/Remaining": [
+    { "name": "the last issue", "vars": { "issue": "acme/core#7", "pr": 17 }, "expect": "noneLeft" },
+    { "name": "an earlier issue", "vars": { "issue": "acme/core#4", "pr": 14 }, "expect": "branchBlocked" }
+  ],
+  "Gate/Review": [
+    { "name": "the head handed back", "vars": { "event": "reviewed", "reviewedSha": "1111111111111111111111111111111111111111", "reproduced": true, "findings": [] }, "expect": "reviewed" },
+    { "name": "an old head after a fix", "vars": { "head": "2222222", "event": "reviewed", "reviewedSha": "1111111111111111111111111111111111111111", "reproduced": true, "findings": [] }, "expect": "revise" }
+  ],
+  "Gate/Judge": [
+    { "name": "nothing to fix", "vars": { "pass": 1, "reproduced": true, "reviewedSha": "1111111", "findings": [], "event": "merge", "verdicts": [], "gateLine": "<!-- gate: x -->", "ask": "", "filedIssues": [] }, "expect": "merge" },
+    { "name": "not reproduced, merge refused", "vars": { "pass": 1, "reproduced": false, "reviewedSha": "1111111", "findings": [], "event": "merge", "verdicts": [], "gateLine": "<!-- gate: x -->", "ask": "", "filedIssues": [] }, "expect": "revise" },
+    { "name": "fails open, kept below the gate", "vars": { "pass": 1, "reproduced": true, "reviewedSha": "1111111", "findings": [{ "id": "F1", "failsOpen": true, "newAuthority": false }], "event": "merge", "verdicts": [{ "finding": "F1", "severity": "belowGate", "riskClass": "none", "action": "accept", "reason": "r", "row": "| F1 |" }], "gateLine": "<!-- gate: x -->", "ask": "", "filedIssues": [] }, "expect": "revise" },
+    { "name": "new authority, not class d", "vars": { "pass": 1, "reproduced": true, "reviewedSha": "1111111", "findings": [{ "id": "F1", "failsOpen": false, "newAuthority": true }], "event": "fixThenMerge", "verdicts": [{ "finding": "F1", "severity": "high", "riskClass": "a", "action": "fix", "reason": "r", "row": "| F1 |" }], "gateLine": "<!-- gate: x -->", "ask": "", "filedIssues": [] }, "expect": "revise" },
+    { "name": "a high fix", "vars": { "pass": 1, "reproduced": true, "reviewedSha": "1111111", "findings": [{ "id": "F1", "failsOpen": true, "newAuthority": false }], "event": "fixThenMerge", "verdicts": [{ "finding": "F1", "severity": "high", "riskClass": "a", "action": "fix", "reason": "r", "row": "| F1 |" }], "gateLine": "<!-- gate: x -->", "ask": "", "filedIssues": [] }, "expect": "fixThenMerge" },
+    { "name": "a critical fix", "vars": { "pass": 2, "reproduced": true, "reviewedSha": "1111111", "findings": [{ "id": "F1", "failsOpen": true, "newAuthority": true }], "event": "reverify", "verdicts": [{ "finding": "F1", "severity": "critical", "riskClass": "d", "action": "fix", "reason": "r", "row": "| F1 |" }], "gateLine": "<!-- gate: x -->", "ask": "", "filedIssues": [] }, "expect": "reverify" },
+    { "name": "critical on the third pass", "vars": { "pass": 3, "reproduced": true, "reviewedSha": "1111111", "findings": [{ "id": "F1", "failsOpen": true, "newAuthority": true }], "event": "reverify", "verdicts": [{ "finding": "F1", "severity": "critical", "riskClass": "d", "action": "fix", "reason": "r", "row": "| F1 |" }], "gateLine": "<!-- gate: x -->", "ask": "", "filedIssues": [] }, "expect": "toHuman" },
+    { "name": "only the human can settle it", "vars": { "pass": 1, "reproduced": true, "reviewedSha": "1111111", "findings": [], "event": "toHuman", "verdicts": [], "gateLine": "<!-- gate: x -->", "ask": "rotate the key", "filedIssues": [] }, "expect": "toHuman" },
+    { "name": "reproduce it", "vars": { "pass": 1, "reproduced": false, "reviewedSha": "1111111", "findings": [], "event": "askAgain", "verdicts": [], "gateLine": "", "ask": "through the client", "filedIssues": [] }, "expect": "askAgain" }
+  ],
+  "Gate/Fix": [
+    { "name": "all fixed", "vars": { "reviewedSha": "1111111", "findings": [{ "id": "F1", "title": "t" }], "verdicts": [{ "finding": "F1", "action": "fix" }], "decision": "reverify", "event": "fixed", "fixedSha": "2222222", "ci": "green", "fixedFindings": ["F1"], "fixFiled": [] }, "expect": "fixed" },
+    { "name": "one left out", "vars": { "reviewedSha": "1111111", "findings": [{ "id": "F1", "title": "t" }], "verdicts": [{ "finding": "F1", "action": "fix" }], "decision": "reverify", "event": "fixed", "fixedSha": "2222222", "ci": "green", "fixedFindings": [], "fixFiled": [] }, "expect": "revise" }
+  ]
+}

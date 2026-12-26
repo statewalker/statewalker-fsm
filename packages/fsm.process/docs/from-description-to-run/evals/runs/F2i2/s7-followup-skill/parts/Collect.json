@@ -1,0 +1,66 @@
+{
+  "key": "Collect",
+  "description": "Collect the follow-up issues, check each one, and order them into one lane per repository.",
+  "outcome": "Every issue sits in exactly one ordered lane, or is set aside with a stated reason.",
+  "roles": ["coordinator"],
+  "agent": { "tools": ["read_data", "Read", "Bash"], "timeout": "20m" },
+  "inputs": {
+    "variables": [
+      { "name": "request", "description": "What the human names: a root ticket, or a list of owner/repo#n references." },
+      { "name": "docs", "description": "The checkout holding docs/projects.md and docs/agents/issue-tracker.md." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "collected when at least one issue is in a lane; nothingToDo when every issue is set aside.", "schema": { "type": "string", "enum": ["collected", "nothingToDo"] } },
+      { "name": "rootTicket", "description": "The root ticket owner/repo#n; empty when the human named only issues.", "schema": { "type": "string" } },
+      { "name": "issues", "description": "Every follow-up issue found, owner/repo#n, each once.", "schema": { "type": "array", "items": { "type": "string" } } },
+      {
+        "name": "lanes",
+        "description": "One lane per repository, lower layers first; its issues in working order.",
+        "creates": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "description": "The repository's name in lower case with hyphens." },
+              "repo": { "type": "string", "minLength": 1, "description": "owner/name" },
+              "layer": { "type": "integer", "description": "Its layer in docs/projects.md; lower ones release first." },
+              "dependsOn": { "type": "array", "items": { "type": "string" }, "description": "The ids of the other lanes this repository builds on." },
+              "issues": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "owner/repo#n, in working order." }
+            },
+            "required": ["id", "repo", "layer", "dependsOn", "issues"]
+          }
+        }
+      },
+      {
+        "name": "setAside",
+        "description": "Each issue in no lane, with the reason.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "issue": { "type": "string" }, "reason": { "type": "string", "minLength": 1 } },
+            "required": ["issue", "reason"]
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "event": "collected",
+      "description": "The coordinator put the open issues in ordered lanes.",
+      "when": "outputs.event == \"collected\" && size(outputs.lanes) > 0 && outputs.issues.all(r, outputs.lanes.filter(l, r in l.issues).size() + outputs.setAside.filter(s, s.issue == r).size() == 1) && outputs.lanes.all(l, l.issues.all(i, i in outputs.issues && l.issues.filter(j, j == i).size() == 1) && outputs.lanes.filter(m, m.id == l.id).size() == 1 && outputs.lanes.filter(m, m.repo == l.repo).size() == 1)",
+      "message": "Check: every issue in issues must sit in exactly one lane (once), or in setAside with a reason, never both; one lane per repository, each with its own id; nothingToDo only when lanes is empty."
+    },
+    {
+      "event": "nothingToDo",
+      "description": "The coordinator set every issue aside.",
+      "when": "outputs.event == \"nothingToDo\" && size(outputs.lanes) == 0 && outputs.issues.all(r, outputs.setAside.exists(s, s.issue == r))",
+      "set": { "message": "\"Nothing to resolve: no follow-up issue is ready to work.\\n\" + join(outputs.setAside.map(s, \"- \" + s.issue + \": \" + s.reason), \"\\n\")" }
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

@@ -1,0 +1,180 @@
+{
+  "key": "HandOff",
+  "description": "Hand off: checkpoint the root ticket, write a note when the issues cannot hold what is left, and report to the human.",
+  "outcome": "The root ticket holds the Progress comment and the Waiting on human lines; message reports the same to the human, leading with what is blocked on them.",
+  "roles": ["coordinator", "human"],
+  "cells": {
+    "variables": [
+      { "name": "progressUrl", "description": "The Progress comment's URL; empty when there is no root ticket." },
+      { "name": "leftOver", "description": "What the issues cannot hold, for the note." },
+      { "name": "noteUrl", "description": "The handoff note's URL." }
+    ]
+  },
+  "inputs": {
+    "files": [{ "path": "summary.md", "description": "The summary." }],
+    "variables": [
+      { "name": "rootTicket", "description": "The root ticket; empty when none." },
+      { "name": "waiting", "description": "The Waiting on human lines; empty when none." }
+    ]
+  },
+  "outputs": { "variables": [{ "name": "message", "description": "The report to the human." }] },
+  "transitions": [
+    ["", "*", "Checkpoint"],
+    ["Checkpoint", "checkpointed", "ListLeft"],
+    ["Checkpoint", "noteNeeded", "Note"],
+    ["Checkpoint", "revise", "Checkpoint"],
+    ["Checkpoint", "failed", ""],
+    ["Checkpoint", "checkFailed", ""],
+    ["Note", "noteWritten", "ListLeft"],
+    ["Note", "revise", "Note"],
+    ["Note", "failed", ""],
+    ["Note", "checkFailed", ""],
+    ["ListLeft", "toLabel", "Label"],
+    ["ListLeft", "noLabel", "Report"],
+    ["Label", "labelled", "Report"],
+    ["Label", "revise", "Label"],
+    ["Label", "failed", ""],
+    ["Label", "checkFailed", ""],
+    ["Report", "resolved", ""],
+    ["Report", "waitingOnHuman", ""]
+  ],
+  "states": [
+    {
+      "key": "Checkpoint",
+      "description": "Checkpoint the root ticket: a Progress comment with the table, and the Waiting on human lines.",
+      "outcome": "The root ticket carries a comment starting Progress: with the table of summary.md and one Waiting on human line per item; leftOver holds what the issues cannot hold.",
+      "roles": ["coordinator"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "timeout": "20m" },
+      "inputs": {
+        "files": [{ "path": "summary.md", "description": "The summary." }],
+        "variables": [
+          { "name": "rootTicket", "description": "The root ticket; empty when none." },
+          { "name": "docs", "description": "The checkout holding docs/agents/issue-tracker.md and docs/process/handoffs.md." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "checkpointed, or noteNeeded when the issues cannot hold what is left.", "schema": { "type": "string", "enum": ["checkpointed", "noteNeeded"] } },
+          { "name": "progressUrl", "description": "The comment's URL; empty without a root ticket.", "schema": { "type": "string" } },
+          { "name": "leftOver", "description": "What the note must hold that no issue holds; empty when no note is needed.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "checkpointed",
+          "description": "The coordinator left the Progress comment on the root ticket.",
+          "when": "outputs.event == \"checkpointed\" && (vars.rootTicket == \"\" || trim(outputs.progressUrl) != \"\")",
+          "message": "Check: progressUrl must be the URL of the Progress comment (read the ticket again, post no second one); noteNeeded needs leftOver."
+        },
+        {
+          "event": "noteNeeded",
+          "description": "The coordinator found something the issues cannot hold.",
+          "when": "outputs.event == \"noteNeeded\" && trim(outputs.leftOver) != \"\" && (vars.rootTicket == \"\" || trim(outputs.progressUrl) != \"\")"
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Note",
+      "description": "Write the handoff note, commit it in the session's root pull request and link it on the root ticket in one line.",
+      "outcome": "handoff.md holds the note: the table, the findings fixed, the issues filed and the numbered Waiting on human list; noteUrl is where it is committed.",
+      "roles": ["coordinator"],
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"], "timeout": "30m" },
+      "inputs": {
+        "files": [{ "path": "summary.md", "description": "The summary." }],
+        "variables": [
+          { "name": "leftOver", "description": "What the issues cannot hold." },
+          { "name": "rootTicket", "description": "The root ticket; empty when none." },
+          { "name": "docs", "description": "The checkout holding docs/process/handoffs.md and the handoffs/ folders." },
+          { "name": "sessionBranch", "description": "The session branch of the root pull request." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "handoff.md", "description": "The note.", "required": false }],
+        "variables": [
+          { "name": "event", "description": "noteWritten once the note is committed.", "schema": { "type": "string", "enum": ["noteWritten"] } },
+          { "name": "noteUrl", "description": "The committed note's URL or path.", "schema": { "type": "string", "minLength": 1 } }
+        ]
+      },
+      "events": [
+        {
+          "event": "noteWritten",
+          "description": "The coordinator committed the handoff note.",
+          "when": "outputs.event == \"noteWritten\" && \"handoff.md\" in files && hasHeading(files[\"handoff.md\"], \"Waiting on human\") && hasHeading(files[\"handoff.md\"], \"Issues\")",
+          "message": "Check: write handoff.md with the sections \"## Issues\" and \"## Waiting on human\", and return noteUrl."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ListLeft",
+      "description": "Decide whether the root ticket must be marked for the human.",
+      "outcome": "waiting is empty, rootTicket is empty, or the ticket goes on to be marked.",
+      "roles": ["coordinator"],
+      "inputs": { "variables": [{ "name": "waiting", "description": "The Waiting on human lines." }, { "name": "rootTicket", "description": "The root ticket." }] },
+      "events": [
+        { "event": "toLabel", "description": "The decision found lines waiting on the human.", "when": "vars.waiting != \"\" && vars.rootTicket != \"\"" },
+        { "event": "noLabel", "description": "The decision found no ticket to mark.", "when": "true" }
+      ]
+    },
+    {
+      "key": "Label",
+      "description": "Mark the root ticket for the human: the label ready-for-human, or on a Wayfinder ticket a Waiting on human comment instead.",
+      "outcome": "mark says how the ticket is marked: labelled or commented.",
+      "roles": ["coordinator"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "small", "effort": "low", "timeout": "10m" },
+      "inputs": {
+        "variables": [
+          { "name": "rootTicket", "description": "The root ticket." },
+          { "name": "waiting", "description": "The Waiting on human lines." },
+          { "name": "docs", "description": "The checkout holding docs/agents/issue-tracker.md." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "labelled once the ticket is marked.", "schema": { "type": "string", "enum": ["labelled"] } },
+          { "name": "wayfinder", "description": "Whether the root ticket is a Wayfinder ticket.", "schema": { "type": "boolean" } },
+          { "name": "mark", "description": "ready-for-human: the label was set; comment: the comment was posted.", "schema": { "type": "string", "enum": ["ready-for-human", "comment"] } }
+        ]
+      },
+      "events": [
+        {
+          "event": "labelled",
+          "description": "The coordinator marked the root ticket for the human.",
+          "when": "outputs.event == \"labelled\" && (outputs.wayfinder ? outputs.mark == \"comment\" : outputs.mark == \"ready-for-human\")",
+          "message": "Check: a Wayfinder ticket takes no triage label, only the comment; any other ticket takes the label ready-for-human."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Report",
+      "description": "Report to the human, leading with what is blocked on them.",
+      "outcome": "message holds the summary, its waiting list first, with the links to the Progress comment and the note.",
+      "roles": ["coordinator", "human"],
+      "inputs": {
+        "files": [{ "path": "summary.md", "description": "The summary." }],
+        "variables": [
+          { "name": "waiting", "description": "The Waiting on human lines." },
+          { "name": "progressUrl", "description": "The Progress comment." },
+          { "name": "noteUrl", "description": "The note.", "required": false }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "message", "description": "The report." }] },
+      "events": [
+        {
+          "event": "resolved",
+          "description": "The decision found nothing waiting on the human.",
+          "when": "vars.waiting == \"\"",
+          "set": { "message": "\"Every issue in a lane is merged and closed; nothing is blocked on you.\\n\\n\" + files[\"summary.md\"] + \"\\nProgress: \" + vars.progressUrl + (has(vars.noteUrl) ? \"\\nHandoff note: \" + vars.noteUrl : \"\")" }
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The decision found lines waiting on the human.",
+          "when": "true",
+          "set": { "message": "\"Blocked on you:\\n\\n\" + vars.waiting + \"\\n\\n\" + files[\"summary.md\"] + \"\\nProgress: \" + vars.progressUrl + (has(vars.noteUrl) ? \"\\nHandoff note: \" + vars.noteUrl : \"\")" }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "key": "Brief",
+  "description": "Write the lane brief from LANE-BRIEF.md, and each lane's per-issue notes.",
+  "outcome": "lane-brief.md holds the brief with a section ## Branch and a section ## Handback; laneNotes names, per lane, the risk to watch in each issue and any first publish needed.",
+  "roles": ["coordinator"],
+  "agent": { "tools": ["read_data", "Read", "Write", "Bash"], "timeout": "20m" },
+  "inputs": {
+    "variables": [
+      { "name": "lanes", "description": "The lanes, one per repository." },
+      { "name": "repositories", "description": "Per lane: checkout, deferred bugs, release mechanics." },
+      { "name": "docs", "description": "The checkout holding docs/process/." },
+      { "name": "briefs", "description": "The folder holding LANE-BRIEF.md." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "lane-brief.md", "description": "The brief every lane works from.", "required": false }],
+    "variables": [
+      { "name": "event", "description": "briefed once lane-brief.md is written.", "schema": { "type": "string", "enum": ["briefed"] } },
+      {
+        "name": "laneNotes",
+        "description": "One entry per lane.",
+        "creates": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lane": { "type": "string", "description": "The lane's id." },
+              "notes": { "type": "string", "minLength": 1, "description": "One line per issue: the risk to watch, \"first publish needed\" when it is." }
+            },
+            "required": ["lane", "notes"]
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "event": "briefed",
+      "description": "The coordinator wrote the lane brief.",
+      "when": "outputs.event == \"briefed\" && \"lane-brief.md\" in files && hasHeading(files[\"lane-brief.md\"], \"Branch\") && hasHeading(files[\"lane-brief.md\"], \"Handback\") && vars.lanes.all(l, outputs.laneNotes.filter(n, n.lane == l.id).size() == 1)",
+      "message": "Check: write lane-brief.md with a section \"## Branch\" and a section \"## Handback\", and return laneNotes with exactly one entry per lane, its lane the lane's id."
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

@@ -1,0 +1,6 @@
+# Questions to the process owner
+
+1. "Order the repositories by layer … so lower layers merge and release first", but "Start one background lane per repository, all at once". Which holds for a higher-layer lane whose lower layer has not released yet? Proposed: the lanes all run and merge at once; only the releases (step 5) wait: they are done one repository after another, lower layers first, once every lane has handed back.
+2. A pull request is left open (waiting on human) and you ask the human for another branch name for the rest of the lane. What happens when the human gives none? Proposed: the lane's remaining issues are not started and go on the "Waiting on human" list; the lane still hands back the version pull request of what it merged.
+3. A lane or a reviewer fails outright (crashes, or its result stays unusable after three tries). Proposed: that lane stops, the failure and where it stopped go on the "Waiting on human" list, the other lanes go on, and the hand-off still happens.
+4. The `publish` job fails for a reason that is neither a first publish nor a missing trusted publisher, or it is green but npm does not serve the version. Proposed: put it on the "Waiting on human" list with what the job and npm show.

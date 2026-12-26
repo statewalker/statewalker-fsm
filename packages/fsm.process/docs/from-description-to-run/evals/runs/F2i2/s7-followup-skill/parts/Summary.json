@@ -1,0 +1,76 @@
+{
+  "key": "Summary",
+  "description": "Put together the table issue, pull request, release and the lists the hand-off needs.",
+  "outcome": "summary.md holds the table, the waiting list, the findings fixed, the issues filed and those set aside; message holds the same until the report is made.",
+  "roles": [
+    "coordinator"
+  ],
+  "inputs": {
+    "files": [
+      {
+        "path": "summary.md",
+        "description": "The summary."
+      }
+    ],
+    "variables": [
+      {
+        "name": "rootTicket",
+        "description": "The root ticket."
+      },
+      {
+        "name": "setAside",
+        "description": "The issues set aside."
+      },
+      {
+        "name": "laneResults",
+        "description": "The lanes' results."
+      },
+      {
+        "name": "released",
+        "description": "The versions served."
+      },
+      {
+        "name": "waiting",
+        "description": "The Waiting on human lines."
+      },
+      {
+        "name": "filed",
+        "description": "The issues filed."
+      },
+      {
+        "name": "fixed",
+        "description": "The findings fixed."
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "summary.md",
+        "description": "The summary."
+      }
+    ],
+    "variables": [
+      {
+        "name": "message",
+        "description": "The summary, until the report is made."
+      }
+    ]
+  },
+  "write": [
+    {
+      "path": "\"summary.md\"",
+      "content": "\"# Follow-up \" + vars.rootTicket + \"\\n\\n## Waiting on human\\n\\n\" + (vars.waiting == \"\" ? \"Nothing.\" : vars.waiting) + \"\\n\\n## Issues\\n\\n| issue | pull request | state | release |\\n| --- | --- | --- | --- |\\n\" + join(vars.laneResults.filter(l, size(l.rows) > 0).map(l, join(l.rows.map(r, \"| \" + r.issue + \" | \" + r.pr + \" | \" + r.state + \" | \" + (vars.released.exists(x, x.id == l.id) ? join(vars.released.filter(x, x.id == l.id).map(x, x.versions), \", \") : \"not released\") + \" |\"), \"\\n\")), \"\\n\") + \"\\n\\n## Gate findings fixed before merging\\n\\n\" + (vars.fixed == \"\" ? \"None.\" : vars.fixed) + \"\\n\\n## Issues filed along the way\\n\\n\" + (vars.filed == \"\" ? \"None.\" : vars.filed) + \"\\n\\n## Set aside\\n\\n\" + (size(vars.setAside) == 0 ? \"None.\" : join(vars.setAside.map(s, \"- \" + s.issue + \": \" + s.reason), \"\\n\")) + \"\\n\""
+    }
+  ],
+  "events": [
+    {
+      "event": "summarised",
+      "description": "The join put the summary together.",
+      "when": "files[\"summary.md\"] != \"\"",
+      "set": {
+        "message": "files[\"summary.md\"]"
+      }
+    }
+  ]
+}

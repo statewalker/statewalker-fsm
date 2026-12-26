@@ -1,0 +1,313 @@
+{
+  "key": "Gate",
+  "description": "Run the merge gate on one pull request.",
+  "outcome": "gates/<key>.json in the run's shared data holds the decision: passed, for the head it names, with the record to post; or held, with the steps the human must take.",
+  "roles": ["reviewer", "coordinator", "lane"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": {
+    "variables": [
+      { "name": "findings", "description": "The reviewer's findings of this pass." },
+      { "name": "reviewedSha", "description": "The head the reviewer reviewed." },
+      { "name": "reproduced", "description": "Whether the fix was reproduced through the production path." },
+      { "name": "pass", "description": "The number of review passes so far." },
+      { "name": "head", "description": "The head SHA after the last fix." },
+      { "name": "question", "description": "What the reviewer is asked to reproduce through the shipped dependencies." },
+      { "name": "verdicts", "description": "Each finding with its judged severity, class, action, reason and record row." },
+      { "name": "decision", "description": "merge, fixThenMerge, reverify or held." },
+      { "name": "records", "description": "The record of every pass so far." },
+      { "name": "steps", "description": "The steps the human must take, when the gate holds the pull request." },
+      { "name": "fixedLog", "description": "The findings fixed, one per line." },
+      { "name": "filedLog", "description": "The issues filed, one per line." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Review"],
+    ["Review", "reviewed", "Judge"],
+    ["Review", "revise", "Review"],
+    ["Review", "failed", ""],
+    ["Review", "checkFailed", "Unjudged"],
+    ["Judge", "merge", "Record"],
+    ["Judge", "fixThenMerge", "Fix"],
+    ["Judge", "reverify", "Fix"],
+    ["Judge", "askAgain", "Review"],
+    ["Judge", "toHuman", "Record"],
+    ["Judge", "revise", "Judge"],
+    ["Judge", "failed", ""],
+    ["Judge", "checkFailed", "Unjudged"],
+    ["Fix", "fixed", "AfterFix"],
+    ["AfterFix", "toReverify", "Review"],
+    ["AfterFix", "toRecord", "Record"],
+    ["Fix", "revise", "Fix"],
+    ["Fix", "failed", ""],
+    ["Fix", "checkFailed", "Unjudged"],
+    ["Record", "passed", ""],
+    ["Record", "held", ""],
+    ["Unjudged", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "description": "Review the pull request as one fresh reviewer: try to break it at the risk it carries.",
+      "outcome": "findings lists what the reviewer found at reviewedSha, each with its evidence; reproduced says whether the fix was shown through the production path.",
+      "roles": ["reviewer"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "big", "effort": "high", "timeout": "60m" },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "The repository." },
+          { "name": "pr", "description": "The pull request." },
+          { "name": "headSha", "description": "The head handed back: the one to review on the first pass." },
+          { "name": "head", "description": "The head after the last fix: the one to review on a later pass.", "required": false },
+          { "name": "reviewedSha", "description": "The last reviewed commit: a later pass reviews only the diff since.", "required": false },
+          { "name": "records", "description": "The records of the earlier passes.", "required": false },
+          { "name": "question", "description": "What the coordinator asks to reproduce.", "required": false },
+          { "name": "ticket", "description": "The ticket." },
+          { "name": "risk", "description": "The risk the change carries." },
+          { "name": "docs", "description": "The checkout holding docs/process/merging.md." },
+          { "name": "briefs", "description": "The folder holding REVIEWER-BRIEF.md." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "reviewed.", "schema": { "type": "string", "enum": ["reviewed"] } },
+          { "name": "reviewedSha", "description": "The full head SHA reviewed.", "schema": { "type": "string", "minLength": 7 } },
+          { "name": "reproduced", "description": "true when the fix was reproduced through the shipped dependencies, not by calling a handler directly.", "schema": { "type": "boolean" } },
+          {
+            "name": "findings",
+            "description": "One entry per finding; empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "description": "F1, F2…" },
+                  "title": { "type": "string" },
+                  "severity": { "type": "string", "enum": ["critical", "high", "medium", "low", "belowGate"] },
+                  "failsOpen": { "type": "boolean", "description": "The defect lets through what it should refuse." },
+                  "newAuthority": { "type": "boolean", "description": "The change grants authority to requests that did not have it." },
+                  "evidence": { "type": "string", "description": "How it was shown." }
+                },
+                "required": ["id", "title", "severity", "failsOpen", "newAuthority", "evidence"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer reported the findings on the current head.",
+          "when": "outputs.event == \"reviewed\" && outputs.reviewedSha == (has(vars.head) ? vars.head : params.headSha) && outputs.findings.all(f, outputs.findings.filter(g, g.id == f.id).size() == 1)",
+          "message": "Check: reviewedSha must be the head to review (head when it is given, else headSha), in full, and each finding needs its own id.",
+          "set": { "pass": "(has(vars.pass) ? int(vars.pass) : 0) + 1" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric of docs/process/merging.md and decide what happens to the pull request.",
+      "outcome": "verdicts gives each finding its judged severity, class, action, reason and record row; gateLine is the gate comment line; decision is merge, fixThenMerge, reverify or held.",
+      "roles": ["coordinator"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "big", "effort": "high", "timeout": "30m" },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "The repository." },
+          { "name": "pr", "description": "The pull request." },
+          { "name": "ticket", "description": "The ticket." },
+          { "name": "risk", "description": "The risk the change carries." },
+          { "name": "findings", "description": "The reviewer's findings." },
+          { "name": "reviewedSha", "description": "The head reviewed." },
+          { "name": "reproduced", "description": "Whether the fix was reproduced through the production path." },
+          { "name": "pass", "description": "This pass: 1, 2 or 3; there is no fourth." },
+          { "name": "records", "description": "The records of the earlier passes.", "required": false },
+          { "name": "filedLog", "description": "The issues filed so far.", "required": false },
+          { "name": "docs", "description": "The checkout holding docs/process/merging.md." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "merge; fixThenMerge; reverify (a critical finding to fix); askAgain (the fix is not reproduced through the production path); toHuman (only the human can settle it).", "schema": { "type": "string", "enum": ["merge", "fixThenMerge", "reverify", "askAgain", "toHuman"] } },
+          {
+            "name": "verdicts",
+            "description": "One entry per finding.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": { "type": "string", "description": "The finding's id." },
+                  "severity": { "type": "string", "enum": ["critical", "high", "medium", "low", "belowGate"] },
+                  "riskClass": { "type": "string", "enum": ["a", "b", "c", "d", "e", "none"], "description": "The rubric class; d for newly granted authority." },
+                  "action": { "type": "string", "enum": ["fix", "file", "accept"] },
+                  "reason": { "type": "string" },
+                  "row": { "type": "string", "description": "The exact record row." }
+                },
+                "required": ["finding", "severity", "riskClass", "action", "reason", "row"]
+              }
+            }
+          },
+          { "name": "gateLine", "description": "The line <!-- gate: … --> of the record.", "schema": { "type": "string" } },
+          { "name": "ask", "description": "askAgain: what the reviewer must reproduce, and how; toHuman: the exact steps for the human; else empty.", "schema": { "type": "string" } },
+          { "name": "filedIssues", "description": "The issues filed for problems outside this pull request, owner/repo#n: title.", "schema": { "type": "array", "items": { "type": "string" } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "merge",
+          "description": "The coordinator found nothing left to fix.",
+          "when": "outputs.event == \"merge\" && vars.reproduced && outputs.gateLine.startsWith(\"<!-- gate:\") && vars.findings.all(f, outputs.verdicts.exists(v, v.finding == f.id && (!f.failsOpen || v.severity in [\"high\", \"critical\"]) && (!f.newAuthority || v.riskClass == \"d\"))) && outputs.verdicts.all(v, v.action != \"fix\" && v.severity != \"critical\")",
+          "message": "Check: every finding needs one verdict; one that fails open is high or critical; newly granted authority is class d; gateLine starts with <!-- gate:. merge needs reproduced true, no action fix and no critical; fixThenMerge at least one action fix and no critical; reverify a critical verdict with action fix; askAgain and toHuman a text in ask.",
+          "set": {
+            "decision": "\"merge\"",
+            "records": "(has(vars.records) ? vars.records + \"\\n\\n\" : \"\") + \"Pass \" + string(int(vars.pass)) + \" on \" + vars.reviewedSha + \"\\n\" + join(outputs.verdicts.map(v, v.row), \"\\n\") + \"\\n\" + outputs.gateLine",
+            "filedLog": "join([has(vars.filedLog) ? vars.filedLog : \"\", join(outputs.filedIssues, \"\\n\")].filter(t, t != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "fixThenMerge",
+          "description": "The coordinator asked for fixes that need no new review.",
+          "when": "outputs.event == \"fixThenMerge\" && vars.reproduced && outputs.gateLine.startsWith(\"<!-- gate:\") && vars.findings.all(f, outputs.verdicts.exists(v, v.finding == f.id && (!f.failsOpen || v.severity in [\"high\", \"critical\"]) && (!f.newAuthority || v.riskClass == \"d\"))) && outputs.verdicts.exists(v, v.action == \"fix\") && outputs.verdicts.all(v, v.severity != \"critical\")",
+          "set": {
+            "decision": "\"fixThenMerge\"",
+            "records": "(has(vars.records) ? vars.records + \"\\n\\n\" : \"\") + \"Pass \" + string(int(vars.pass)) + \" on \" + vars.reviewedSha + \"\\n\" + join(outputs.verdicts.map(v, v.row), \"\\n\") + \"\\n\" + outputs.gateLine",
+            "filedLog": "join([has(vars.filedLog) ? vars.filedLog : \"\", join(outputs.filedIssues, \"\\n\")].filter(t, t != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "reverify",
+          "description": "The coordinator asked for a critical fix to be re-verified.",
+          "when": "outputs.event == \"reverify\" && int(vars.pass) < 3 && outputs.gateLine.startsWith(\"<!-- gate:\") && vars.findings.all(f, outputs.verdicts.exists(v, v.finding == f.id && (!f.failsOpen || v.severity in [\"high\", \"critical\"]) && (!f.newAuthority || v.riskClass == \"d\"))) && outputs.verdicts.exists(v, v.severity == \"critical\" && v.action == \"fix\")",
+          "set": {
+            "decision": "\"reverify\"",
+            "records": "(has(vars.records) ? vars.records + \"\\n\\n\" : \"\") + \"Pass \" + string(int(vars.pass)) + \" on \" + vars.reviewedSha + \"\\n\" + join(outputs.verdicts.map(v, v.row), \"\\n\") + \"\\n\" + outputs.gateLine",
+            "filedLog": "join([has(vars.filedLog) ? vars.filedLog : \"\", join(outputs.filedIssues, \"\\n\")].filter(t, t != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "askAgain",
+          "description": "The coordinator asked for the fix to be shown through the production path.",
+          "when": "outputs.event == \"askAgain\" && int(vars.pass) < 3 && trim(outputs.ask) != \"\" && has(outputs.filedIssues)",
+          "reason": "\"Reproduce through the shipped dependencies: \" + outputs.ask",
+          "set": {
+            "question": "outputs.ask",
+            "filedLog": "join([has(vars.filedLog) ? vars.filedLog : \"\", join(outputs.filedIssues, \"\\n\")].filter(t, t != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "toHuman",
+          "description": "The coordinator left the pull request to the human.",
+          "when": "outputs.event == \"toHuman\" && int(vars.pass) >= 1 && trim(outputs.ask) != \"\" && has(outputs.gateLine) && has(outputs.filedIssues) && outputs.verdicts.all(v, has(v.row))",
+          "set": {
+            "decision": "\"held\"",
+            "steps": "outputs.ask",
+            "records": "(has(vars.records) ? vars.records + \"\\n\\n\" : \"\") + \"Pass \" + string(int(vars.pass)) + \" on \" + vars.reviewedSha + \"\\n\" + join(outputs.verdicts.map(v, v.row), \"\\n\") + \"\\n\" + outputs.gateLine",
+            "filedLog": "join([has(vars.filedLog) ? vars.filedLog : \"\", join(outputs.filedIssues, \"\\n\")].filter(t, t != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "toHuman",
+          "description": "The check found the pull request not settled after three passes.",
+          "when": "outputs.event in [\"reverify\", \"askAgain\"] && int(vars.pass) >= 3 && has(outputs.gateLine) && has(outputs.filedIssues) && has(outputs.ask) && outputs.verdicts.all(v, has(v.row))",
+          "set": {
+            "decision": "\"held\"",
+            "steps": "\"Still open after three passes: \" + (outputs.event == \"reverify\" ? join(outputs.verdicts.filter(v, v.severity == \"critical\").map(v, v.finding + \" (\" + v.reason + \")\"), \"; \") : outputs.ask) + \". Decide whether to fix it by hand, close the pull request, or accept the risk; the record is on the pull request.\"",
+            "records": "(has(vars.records) ? vars.records + \"\\n\\n\" : \"\") + \"Pass \" + string(int(vars.pass)) + \" on \" + vars.reviewedSha + \"\\n\" + join(outputs.verdicts.map(v, v.row), \"\\n\") + \"\\n\" + outputs.gateLine",
+            "filedLog": "join([has(vars.filedLog) ? vars.filedLog : \"\", join(outputs.filedIssues, \"\\n\")].filter(t, t != \"\"), \"\\n\")"
+          }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Fix",
+      "description": "Fix the findings the verdict sends back, in the same pull request, and wait for CI on the new head.",
+      "outcome": "Every verdict with action fix is fixed at fixedSha, CI green on it; fixedFindings names them.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Read", "Write", "Edit", "Bash"], "tier": "big", "effort": "high", "timeout": "90m" },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "The repository." },
+          { "name": "pr", "description": "The pull request." },
+          { "name": "checkout", "description": "The lane's checkout." },
+          { "name": "branch", "description": "The pull request's branch." },
+          { "name": "ticket", "description": "The ticket." },
+          { "name": "findings", "description": "The reviewer's findings, with their evidence." },
+          { "name": "verdicts", "description": "The verdict on each finding." },
+          { "name": "reviewedSha", "description": "The head reviewed." },
+          { "name": "decision", "description": "fixThenMerge or reverify." },
+          { "name": "fixedLog", "description": "The findings fixed so far.", "required": false },
+          { "name": "filedLog", "description": "The issues filed so far.", "required": false },
+          { "name": "docs", "description": "The checkout holding docs/process/prevention.md." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "fixed once CI is green on the new head.", "schema": { "type": "string", "enum": ["fixed"] } },
+          { "name": "fixedSha", "description": "The full new head SHA.", "schema": { "type": "string", "minLength": 7 } },
+          { "name": "ci", "description": "CI's conclusion on fixedSha.", "schema": { "type": "string", "enum": ["green", "red"] } },
+          { "name": "fixedFindings", "description": "The ids of the findings fixed.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "fixFiled", "description": "The issues filed while fixing, owner/repo#n: title.", "schema": { "type": "array", "items": { "type": "string" } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The lane fixed the findings on a green head.",
+          "when": "outputs.event == \"fixed\" && outputs.ci == \"green\" && outputs.fixedSha != vars.reviewedSha && vars.verdicts.all(v, v.action != \"fix\" || v.finding in outputs.fixedFindings)",
+          "message": "Check: fixedSha must be a new head with CI green on it, and fixedFindings must name every finding whose action is fix.",
+          "set": {
+            "head": "outputs.fixedSha",
+            "fixedLog": "join([has(vars.fixedLog) ? vars.fixedLog : \"\", join(vars.findings.filter(f, f.id in outputs.fixedFindings).map(f, \"- \" + params.repo + \"#\" + string(params.pr) + \" \" + f.id + \": \" + f.title), \"\\n\")].filter(t, t != \"\"), \"\\n\")",
+            "filedLog": "join([has(vars.filedLog) ? vars.filedLog : \"\", join(outputs.fixFiled, \"\\n\")].filter(t, t != \"\"), \"\\n\")"
+          }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "AfterFix",
+      "description": "Send a critical fix back to a fresh review; let any other fix go to the record.",
+      "outcome": "decision is reverify and the pull request is reviewed again, or fixThenMerge and it goes to the record.",
+      "roles": ["coordinator"],
+      "inputs": { "variables": [{ "name": "decision", "description": "The decision." }] },
+      "events": [
+        { "event": "toReverify", "description": "The decision was to re-verify the critical fix.", "when": "vars.decision == \"reverify\"" },
+        { "event": "toRecord", "description": "The decision was to merge after the fix.", "when": "true" }
+      ]
+    },
+    {
+      "key": "Record",
+      "description": "Publish the gate's verdict for the lane.",
+      "outcome": "gates/<key>.json holds the decision (passed for headSha, held with its steps), the record, the findings fixed and the issues filed.",
+      "roles": ["coordinator"],
+      "inputs": {
+        "variables": [
+          { "name": "decision", "description": "The decision." },
+          { "name": "records", "description": "The record of every pass." },
+          { "name": "head", "description": "The head after the last fix.", "required": false },
+          { "name": "steps", "description": "The steps for the human.", "required": false },
+          { "name": "fixedLog", "description": "The findings fixed.", "required": false },
+          { "name": "filedLog", "description": "The issues filed.", "required": false }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + params.key + \".json\"",
+          "content": "join([{\"decision\": vars.decision == \"held\" ? \"held\" : \"passed\", \"headSha\": has(vars.head) ? vars.head : params.headSha, \"record\": vars.records, \"steps\": has(vars.steps) ? vars.steps : \"\", \"fixed\": has(vars.fixedLog) ? vars.fixedLog : \"\", \"filed\": has(vars.filedLog) ? vars.filedLog : \"\"}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        { "event": "held", "description": "The decision left the pull request to the human.", "when": "vars.decision == \"held\"" },
+        { "event": "passed", "description": "The decision let the pull request merge.", "when": "true" }
+      ]
+    },
+    {
+      "key": "Unjudged",
+      "description": "Fail the gate when its work stays unusable: a gate without a verdict never counts as a pass.",
+      "outcome": "The gate failed.",
+      "roles": ["coordinator"],
+      "events": [{ "event": "failed", "description": "The work failed.", "when": "true" }]
+    }
+  ]
+}
