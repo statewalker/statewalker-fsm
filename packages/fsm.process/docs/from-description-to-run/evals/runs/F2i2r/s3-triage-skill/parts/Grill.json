@@ -1,0 +1,24 @@
+{
+  "key": "Grill",
+  "description": "Work the maintainer's last answers into the record, then ask the next round of questions, until the request is in shape.",
+  "outcome": "questions holds the next round, or none is needed; established and openQuestions are up to date; GLOSSARY.md and the ADRs hold the terms and decisions that landed.",
+  "roles": ["triager"],
+  "agent": { "tools": ["read_data", "Skill", "Read", "Write", "Grep", "Glob"], "tier": "big", "effort": "high" },
+  "inputs": { "files": [{ "path": "item.md" }, { "path": "context.md" }, { "path": "verification.md" }], "variables": [{ "name": "item" }, { "name": "codebase" }, { "name": "established" }, { "name": "openQuestions" }, { "name": "questions", "required": false }, { "name": "answers", "required": false }] },
+  "outputs": {
+    "files": [{ "path": "GLOSSARY.md", "required": false, "description": "The whole glossary, when a term was sharpened." }, { "path": "docs/adr/*.md", "required": false, "description": "An ADR per decision that needs one." }],
+    "variables": [
+      { "name": "event", "required": false, "description": "asking when a round of questions is ready; grilled when the request is in shape." },
+      { "name": "questions", "required": false, "description": "The next round, one question each.", "schema": { "type": "array", "minItems": 1, "items": { "type": "string" } } },
+      { "name": "established", "required": false, "description": "Everything resolved so far, one statement each: the earlier ones and the new.", "schema": { "type": "array", "items": { "type": "string" } } },
+      { "name": "openQuestions", "required": false, "description": "What only the reporter can still answer.", "schema": { "type": "array", "items": { "type": "string" } } }
+    ]
+  },
+  "events": [
+    { "event": "asking", "description": "The triager has a round of questions.", "when": "outputs.event == \"asking\" && has(outputs.questions) && size(outputs.questions) > 0 && has(outputs.established)",
+      "message": "Return questions, the round to ask, and established, everything resolved so far." },
+    { "event": "grilled", "description": "The triager found the request in shape.", "when": "outputs.event == \"grilled\" && has(outputs.established) && size(outputs.established) > 0 && has(outputs.openQuestions)",
+      "message": "Return established, everything resolved so far, and openQuestions, what only the reporter can answer." }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

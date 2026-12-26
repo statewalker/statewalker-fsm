@@ -1,0 +1,27 @@
+{
+  "key": "Interpret",
+  "description": "Interpret what the maintainer asks for, in their own words.",
+  "outcome": "event says whether the request asks for a list, names one item, or names a role for one item; query, item and targetState hold what it gives.",
+  "roles": ["triager"],
+  "agent": { "tools": ["read_data"], "tier": "small", "effort": "low" },
+  "inputs": { "variables": [{ "name": "request", "description": "The maintainer's words." }] },
+  "outputs": {
+    "variables": [
+      { "name": "event", "required": false, "description": "listAsked, itemNamed, moveAsked or unmatched." },
+      { "name": "query", "required": false, "description": "For listAsked: attention, or the state role whose items are asked for.", "schema": { "type": "string", "enum": ["attention", "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] } },
+      { "name": "item", "required": false, "description": "For itemNamed and moveAsked: the issue or pull request, as #42.", "schema": { "type": "string" } },
+      { "name": "targetState", "required": false, "description": "For moveAsked: the state role to move the item to.", "schema": { "type": "string", "enum": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] } }
+    ]
+  },
+  "events": [
+    { "event": "listAsked", "description": "The triager read a request for a list.", "when": "outputs.event == \"listAsked\" && has(outputs.query)",
+      "message": "Return query: attention, or the state role asked for.", "set": { "mode": "\"triage\"" } },
+    { "event": "itemNamed", "description": "The triager read a request to look at one item.", "when": "outputs.event == \"itemNamed\" && has(outputs.item) && outputs.item.matches(\"^#[0-9]+$\")",
+      "message": "Return item as # and its number, such as #42.", "set": { "mode": "\"triage\"" } },
+    { "event": "moveAsked", "description": "The triager read a request to move one item to a role.", "when": "outputs.event == \"moveAsked\" && has(outputs.item) && outputs.item.matches(\"^#[0-9]+$\") && has(outputs.targetState)",
+      "message": "Return item as # and its number, such as #42, and targetState, the role named.", "set": { "mode": "\"override\"" } },
+    { "event": "unmatched", "description": "The triager found no triage work in the request.", "when": "outputs.event == \"unmatched\"",
+      "set": { "message": "\"This request is not triage work: ask for a list, name an item such as #42, or name a role to move it to.\"" } }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

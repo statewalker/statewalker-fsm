@@ -1,0 +1,115 @@
+{
+  "key": "List",
+  "description": "Query the tracker for the items the query names.",
+  "outcome": "found holds every item asked for with its bucket, kind, creation date and a one-line summary; pull requests only when they are in scope, and only external ones.",
+  "roles": [
+    "triager"
+  ],
+  "agent": {
+    "tools": [
+      "read_data",
+      "Bash"
+    ],
+    "tier": "small",
+    "effort": "medium"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "query",
+        "required": false,
+        "description": "attention (the three buckets) or one state role."
+      },
+      {
+        "name": "tracker"
+      },
+      {
+        "name": "labels"
+      },
+      {
+        "name": "prsInScope"
+      },
+      {
+        "name": "externalRule"
+      }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "event",
+        "required": false,
+        "description": "listed when the query is attention and something was found; shown otherwise."
+      },
+      {
+        "name": "found",
+        "required": false,
+        "description": "The items found.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "bucket",
+              "kind",
+              "ref",
+              "created",
+              "summary"
+            ],
+            "properties": {
+              "bucket": {
+                "type": "string",
+                "enum": [
+                  "unlabeled",
+                  "needs-triage",
+                  "needs-info",
+                  "requested"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "issue",
+                  "PR"
+                ]
+              },
+              "ref": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "event": "listed",
+      "description": "The triager listed what needs attention.",
+      "when": "outputs.event == \"listed\" && vars.query == \"attention\" && size(outputs.found) > 0 && outputs.found.all(i, i.bucket != \"requested\" && i.ref.matches(\"^#[0-9]+$\") && i.created.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}\") && (params.prsInScope || i.kind == \"issue\"))",
+      "message": "Claim listed for the query attention with items found, else shown. Each item needs ref as #42, created as an ISO date, and its bucket (requested only for a role query); pull requests appear only when prsInScope is true.",
+      "set": {
+        "message": "join([\"unlabeled\", \"needs-triage\", \"needs-info\"].map(b, b + \" (\" + string(size(outputs.found.filter(i, i.bucket == b))) + \")\\n\" + join(outputs.found.filter(i, i.bucket == b).sortBy(\"created\").map(i, \"- \" + (params.prsInScope ? \"[\" + i.kind + \"] \" : \"\") + i.ref + \": \" + i.summary), \"\\n\")), \"\\n\\n\")"
+      }
+    },
+    {
+      "event": "shown",
+      "description": "The triager's list needs no pick.",
+      "when": "outputs.event == \"shown\" && has(vars.query) && has(outputs.found) && (vars.query != \"attention\" || size(outputs.found) == 0) && outputs.found.all(i, i.ref.matches(\"^#[0-9]+$\") && i.created.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}\") && (params.prsInScope || i.kind == \"issue\"))",
+      "message": "Return found (an empty list when nothing matches), each item with ref as #42 and created as an ISO date; pull requests appear only when prsInScope is true.",
+      "set": {
+        "message": "vars.query + \" (\" + string(size(outputs.found)) + \")\\n\" + join(outputs.found.sortBy(\"created\").map(i, \"- \" + (params.prsInScope ? \"[\" + i.kind + \"] \" : \"\") + i.ref + \": \" + i.summary), \"\\n\")"
+      }
+    }
+  ],
+  "rounds": {
+    "max": 3,
+    "onExhausted": "checkFailed"
+  }
+}

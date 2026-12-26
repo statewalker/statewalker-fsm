@@ -1,0 +1,42 @@
+{
+  "key": "Confirm",
+  "description": "Tell the maintainer what is about to be done, flag an unusual transition, and ask before proceeding.",
+  "outcome": "The maintainer agreed, with category, wontfixWhy and note complete, or took the move back.",
+  "roles": ["maintainer"],
+  "inputs": { "variables": [{ "name": "mode" }, { "name": "item" }, { "name": "currentState" }, { "name": "targetState", "required": false }, { "name": "category" }, { "name": "wontfixWhy", "required": false }, { "name": "note", "required": false }, { "name": "flag", "required": false }] },
+  "outputs": { "variables": [{ "name": "category", "required": false }, { "name": "wontfixWhy", "required": false }, { "name": "note", "required": false }, { "name": "writeBrief", "required": false }, { "name": "message", "required": false }] },
+  "asks": {
+    "confirm": {
+      "kind": "questions",
+      "message": "${vars.flag}About to do on ${vars.item}:\n- state role: ${vars.currentState == \"\" ? \"none\" : vars.currentState} -> ${vars.targetState}\n- category role: ${vars.category == \"\" ? \"not known, give it below\" : vars.category}\n- comment: ${vars.targetState == \"needs-triage\" ? \"only if there is partial progress to note\" : vars.targetState == \"ready-for-agent\" ? \"an agent brief\" + (vars.mode == \"override\" ? \", if you want one (asked next)\" : \"\") : vars.targetState == \"ready-for-human\" ? \"a brief saying why it needs a human\" : vars.targetState == \"needs-info\" ? \"triage notes with questions to the reporter\" : \"why it will not be actioned\"}\n- close: ${vars.targetState == \"wontfix\" ? \"yes\" : \"no\"}\n\nGo ahead?",
+      "schema": {
+        "type": "object",
+        "required": ["decision"],
+        "properties": {
+          "decision": { "type": "string", "title": "Decision", "enum": ["proceed", "stop"] },
+          "category": { "type": "string", "title": "Category", "enum": ["bug", "enhancement"], "description": "Needed when the item has none." },
+          "wontfixWhy": { "type": "string", "title": "Why wontfix", "enum": ["alreadyImplemented", "rejected"], "description": "Needed for wontfix." },
+          "note": { "type": "string", "title": "For the comment", "description": "For a move you named: why it is a wontfix, why it needs a human, or what to ask the reporter." }
+        }
+      }
+    }
+  },
+  "events": [
+    { "event": "askBrief", "description": "The maintainer agreed to a direct move to ready-for-agent.",
+      "when": "forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"proceed\" && vars.mode == \"override\" && vars.targetState == \"ready-for-agent\" && (has(forms.confirm.value.category) || vars.category != \"\")",
+      "message": "To proceed, give the category when the item has none, the reason of a wontfix, and, for a move you named to wontfix, ready-for-human or needs-info, what the comment must say.",
+      "set": { "category": "has(forms.confirm.value.category) ? forms.confirm.value.category : vars.category", "wontfixWhy": "\"\"", "note": "has(forms.confirm.value.note) ? trim(forms.confirm.value.note) : \"\"" } },
+    { "event": "goAhead", "description": "The maintainer agreed to the move.",
+      "when": "forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"proceed\" && has(vars.targetState) && (vars.mode != \"override\" || vars.targetState != \"ready-for-agent\") && (has(forms.confirm.value.category) || vars.category != \"\") && (vars.targetState != \"wontfix\" || has(forms.confirm.value.wontfixWhy) || (has(vars.wontfixWhy) && vars.wontfixWhy != \"\")) && (vars.mode != \"override\" || vars.targetState == \"needs-triage\" || (has(forms.confirm.value.note) && trim(forms.confirm.value.note) != \"\"))",
+      "set": {
+        "category": "has(forms.confirm.value.category) ? forms.confirm.value.category : vars.category",
+        "wontfixWhy": "vars.targetState != \"wontfix\" ? \"\" : has(forms.confirm.value.wontfixWhy) ? forms.confirm.value.wontfixWhy : vars.wontfixWhy",
+        "note": "has(forms.confirm.value.note) && trim(forms.confirm.value.note) != \"\" ? trim(forms.confirm.value.note) : has(vars.note) ? vars.note : \"\"",
+        "writeBrief": "true"
+      } },
+    { "event": "reconsider", "description": "The maintainer took the direction back.", "when": "forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"stop\" && vars.mode == \"triage\"" },
+    { "event": "cancelled", "description": "The maintainer called the move off.",
+      "when": "forms.confirm.status == \"declined\" || (forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"stop\" && vars.mode == \"override\")",
+      "set": { "message": "\"Nothing was changed on \" + vars.item + \".\"" } }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "key": "Recommend",
+  "description": "Recommend a category and a state for the item, with the reasoning.",
+  "outcome": "recommendation.md gives the category and state with the reasoning and a brief codebase summary; suggestedCategory, suggestedState and wontfixWhy hold them. A request that is already implemented is a wontfix.",
+  "roles": ["triager"],
+  "agent": { "tools": ["read_data", "Read", "Write"] },
+  "inputs": { "files": [{ "path": "item.md" }, { "path": "context.md" }], "variables": [{ "name": "item" }, { "name": "established" }, { "name": "openQuestions" }, { "name": "implementedAt" }] },
+  "outputs": {
+    "files": [{ "path": "recommendation.md", "description": "## Recommendation, ## Reasoning, ## Codebase." }],
+    "variables": [
+      { "name": "suggestedCategory", "description": "bug or enhancement.", "schema": { "type": "string", "enum": ["bug", "enhancement"] } },
+      { "name": "suggestedState", "description": "The recommended state role.", "schema": { "type": "string", "enum": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] } },
+      { "name": "wontfixWhy", "description": "For wontfix: alreadyImplemented or rejected; an empty string for another state.", "schema": { "type": "string", "enum": ["", "alreadyImplemented", "rejected"] } }
+    ]
+  },
+  "events": [
+    { "event": "recommended", "description": "The triager's recommendation passed the check.",
+      "when": "hasHeading(files[\"recommendation.md\"], \"Reasoning\") && hasHeading(files[\"recommendation.md\"], \"Codebase\") && (vars.implementedAt == \"\" || outputs.wontfixWhy == \"alreadyImplemented\") && (outputs.suggestedState == \"wontfix\") == (outputs.wontfixWhy != \"\")",
+      "message": "recommendation.md needs ## Reasoning and ## Codebase; wontfixWhy goes with the state wontfix alone; when implementedAt names a place, recommend wontfix with alreadyImplemented." }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

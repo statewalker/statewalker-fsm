@@ -1,0 +1,29 @@
+{
+  "key": "ReadItem",
+  "description": "Read the full issue or pull request and its prior triage notes.",
+  "outcome": "item.md holds the item; its canonical roles, its reporter, what is established and what is still open are listed.",
+  "roles": ["triager"],
+  "agent": { "tools": ["read_data", "Bash", "Read", "Write"], "tier": "small", "effort": "medium" },
+  "inputs": { "variables": [{ "name": "item" }, { "name": "tracker" }, { "name": "labels" }] },
+  "outputs": {
+    "files": [{ "path": "item.md", "required": false, "description": "The item, with ## Request, ## Comments and ## Prior triage notes; for a pull request, also ## Diff." }],
+    "variables": [
+      { "name": "event", "required": false, "description": "itemRead, or notFound when the tracker has no such item." },
+      { "name": "kind", "required": false, "description": "issue or PR.", "schema": { "type": "string", "enum": ["issue", "PR"] } },
+      { "name": "stateRoles", "required": false, "description": "The canonical state roles its labels stand for.", "schema": { "type": "array", "items": { "type": "string", "enum": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] } } },
+      { "name": "categoryRoles", "required": false, "description": "The canonical category roles its labels stand for.", "schema": { "type": "array", "items": { "type": "string", "enum": ["bug", "enhancement"] } } },
+      { "name": "reporter", "required": false, "description": "Its author's login, without @.", "schema": { "type": "string" } },
+      { "name": "reporterReplied", "required": false, "description": "Whether the reporter was active after the last triage notes.", "schema": { "type": "boolean" } },
+      { "name": "established", "required": false, "description": "What prior notes and replies resolved, one statement each.", "schema": { "type": "array", "items": { "type": "string" } } },
+      { "name": "openQuestions", "required": false, "description": "Outstanding questions not answered yet.", "schema": { "type": "array", "items": { "type": "string" } } }
+    ]
+  },
+  "events": [
+    { "event": "itemRead", "description": "The triager's record of the item passed the check.",
+      "when": "outputs.event == \"itemRead\" && \"item.md\" in files && hasHeading(files[\"item.md\"], \"Request\") && hasHeading(files[\"item.md\"], \"Comments\") && hasHeading(files[\"item.md\"], \"Prior triage notes\") && has(outputs.kind) && (outputs.kind == \"issue\" || hasHeading(files[\"item.md\"], \"Diff\")) && has(outputs.stateRoles) && has(outputs.categoryRoles) && has(outputs.reporter) && outputs.reporter != \"\" && has(outputs.reporterReplied) && has(outputs.established) && has(outputs.openQuestions)",
+      "message": "item.md needs the sections ## Request, ## Comments and ## Prior triage notes (and ## Diff for a pull request), and every variable must be returned: kind, stateRoles, categoryRoles, reporter, reporterReplied, established, openQuestions." },
+    { "event": "notFound", "description": "The triager found no such item in the tracker.", "when": "outputs.event == \"notFound\" && has(vars.item)",
+      "set": { "message": "\"The tracker has no item \" + vars.item + \".\"" } }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

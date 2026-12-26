@@ -1,0 +1,22 @@
+{
+  "key": "Post",
+  "description": "Post the comment on the item, set its roles, and close it when it is a wontfix.",
+  "outcome": "rolesNow holds category and targetState as the item's only roles; commentUrl is the posted comment, empty when there was none; closed is true for a wontfix alone.",
+  "roles": ["triager"],
+  "agent": { "tools": ["read_data", "Bash", "Read"], "tier": "small", "effort": "medium" },
+  "inputs": { "files": [{ "path": "comment.md", "required": false }], "variables": [{ "name": "item" }, { "name": "tracker" }, { "name": "labels" }, { "name": "targetState", "required": false }, { "name": "category" }] },
+  "outputs": {
+    "variables": [
+      { "name": "rolesNow", "description": "The canonical roles the item carries, read back from the tracker.", "schema": { "type": "array", "items": { "type": "string", "enum": ["bug", "enhancement", "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] } } },
+      { "name": "commentUrl", "description": "The URL of the posted comment; an empty string when there was none to post.", "schema": { "type": "string" } },
+      { "name": "closed", "description": "Whether the item is closed now.", "schema": { "type": "boolean" } }
+    ]
+  },
+  "events": [
+    { "event": "posted", "description": "The triager's record of the tracker passed the check.",
+      "when": "has(vars.item) && size(outputs.rolesNow) == 2 && vars.targetState in outputs.rolesNow && vars.category in outputs.rolesNow && (\"comment.md\" in files) == (outputs.commentUrl != \"\") && outputs.closed == (vars.targetState == \"wontfix\")",
+      "message": "The record does not match what was to be done. Read the item again and correct the record only: do not comment, label or close a second time.",
+      "set": { "message": "vars.item + \" now carries \" + vars.category + \" and \" + vars.targetState + (outputs.closed ? \", and is closed\" : \"\") + (outputs.commentUrl == \"\" ? \".\" : \". Comment: \" + outputs.commentUrl)" } }
+  ],
+  "rounds": { "max": 2, "onExhausted": "checkFailed" }
+}

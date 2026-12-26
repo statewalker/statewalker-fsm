@@ -1,0 +1,21 @@
+{
+  "key": "Verify",
+  "description": "Check that the claim holds up: reproduce a bug from the reporter's steps, or confirm that a pull request's diff does what it claims by checking it out and running its tests.",
+  "outcome": "verdict says confirmed, failed or insufficient; verification.md reports what was run and what happened, with the code path when confirmed.",
+  "roles": ["triager"],
+  "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Grep", "Glob"] },
+  "inputs": { "files": [{ "path": "item.md" }, { "path": "context.md" }], "variables": [{ "name": "item" }, { "name": "tracker" }, { "name": "codebase" }] },
+  "outputs": {
+    "files": [{ "path": "verification.md", "description": "## What I ran and ## What happened." }],
+    "variables": [
+      { "name": "verdict", "description": "confirmed, failed, or insufficient when the item gives too little detail to check.", "schema": { "type": "string", "enum": ["confirmed", "failed", "insufficient"] } },
+      { "name": "codePath", "required": false, "description": "When confirmed: the file, with its function, where the claim shows.", "schema": { "type": "string" } }
+    ]
+  },
+  "events": [
+    { "event": "verified", "description": "The triager's verification report passed the check.",
+      "when": "hasHeading(files[\"verification.md\"], \"What I ran\") && hasHeading(files[\"verification.md\"], \"What happened\") && (outputs.verdict != \"confirmed\" || (has(outputs.codePath) && outputs.codePath != \"\"))",
+      "message": "verification.md needs ## What I ran and ## What happened, and a confirmed verdict needs codePath." }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

@@ -1,0 +1,48 @@
+{
+  "key": "Decide",
+  "description": "Tell the maintainer the recommendation, what is established and what the verification gave, and wait for direction.",
+  "outcome": "The maintainer asked to verify, to grill, or to apply targetState with category, wontfixWhy and note.",
+  "roles": ["maintainer"],
+  "inputs": {
+    "files": [{ "path": "recommendation.md", "required": false }, { "path": "verification.md", "required": false }],
+    "variables": [{ "name": "item" }, { "name": "established" }, { "name": "openQuestions" }, { "name": "suggestedCategory", "required": false }, { "name": "suggestedState", "required": false }, { "name": "verdict", "required": false }]
+  },
+  "outputs": { "variables": [{ "name": "targetState", "required": false }, { "name": "category", "required": false }, { "name": "wontfixWhy", "required": false }, { "name": "note", "required": false }, { "name": "message", "required": false }] },
+  "asks": {
+    "direction": {
+      "kind": "questions",
+      "message": "${vars.item}\n\n${files[\"recommendation.md\"]}\n\nEstablished so far:\n${join(vars.established.map(e, \"- \" + e), \"\\n\")}\n\nStill open:\n${join(vars.openQuestions.map(q, \"- \" + q), \"\\n\")}\n\n${\"verification.md\" in files && has(vars.verdict) ? \"Verification: \" + vars.verdict + \"\\n\" + files[\"verification.md\"] : \"The claim is not verified yet.\"}\n\nHow shall we go on?",
+      "schema": {
+        "type": "object",
+        "required": ["decision", "category", "state"],
+        "properties": {
+          "decision": { "type": "string", "title": "Next", "enum": ["verify", "grill", "apply"], "description": "Verify the claim, grill the request into shape, or apply the state below." },
+          "category": { "type": "string", "title": "Category", "enum": ["bug", "enhancement"] },
+          "state": { "type": "string", "title": "State", "enum": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] },
+          "wontfixWhy": { "type": "string", "title": "Why wontfix", "enum": ["alreadyImplemented", "rejected"], "description": "Only for wontfix." },
+          "note": { "type": "string", "title": "For the comment", "description": "Anything the comment must say: why it is rejected, why it needs a human, what to ask." }
+        }
+      },
+      "defaults": {
+        "decision": "has(vars.verdict) || vars.suggestedState == \"wontfix\" ? \"apply\" : \"verify\"",
+        "category": "vars.suggestedCategory",
+        "state": "has(vars.verdict) && vars.verdict == \"insufficient\" ? \"needs-info\" : vars.suggestedState"
+      }
+    }
+  },
+  "events": [
+    { "event": "verify", "description": "The maintainer asked for the claim to be verified.", "when": "forms.direction.status == \"answered\" && forms.direction.value.decision == \"verify\"",
+      "message": "Grilling comes after the claim is verified (choose verify first), and wontfix needs its reason." },
+    { "event": "grill", "description": "The maintainer asked for a grilling.", "when": "forms.direction.status == \"answered\" && forms.direction.value.decision == \"grill\" && has(vars.verdict)" },
+    { "event": "directed", "description": "The maintainer named the state to apply.",
+      "when": "forms.direction.status == \"answered\" && forms.direction.value.decision == \"apply\" && (forms.direction.value.state != \"wontfix\" || has(forms.direction.value.wontfixWhy))",
+      "set": {
+        "targetState": "forms.direction.value.state",
+        "category": "forms.direction.value.category",
+        "wontfixWhy": "forms.direction.value.state == \"wontfix\" ? forms.direction.value.wontfixWhy : \"\"",
+        "note": "has(forms.direction.value.note) ? trim(forms.direction.value.note) : \"\""
+      } },
+    { "event": "cancelled", "description": "The maintainer gave no direction.", "when": "forms.direction.status == \"declined\"",
+      "set": { "message": "\"Nothing was changed on \" + vars.item + \".\"" } }
+  ]
+}
