@@ -1,0 +1,29 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": 1,
+  "alternative": "A1",
+  "skillVersion": "v20",
+  "scores": { "C1": 3, "C2": 1, "C3": 2, "C4": 2, "C5": 3, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 20,
+  "C9": "pass",
+  "C9_note": "Delivered chart, unpatched frozen scripts: NOT ENDED (waits on nothing: Triage/Show/Discover; job status 'started' not counted live by trace.mjs:282). With 'started' added in the scratch copy only: PASS real-brief (readyForAgent), all 9 agent states real, ~3 min, $0.43.",
+  "C2_coverage": {
+    "run": ["readyForAgent (smoke, real-brief)", "alreadyImplemented (override-unusual)", "rejected (conflict-rejected)", "grilling loop (smoke, real-brief)"],
+    "proved_only_unsoundly": ["readyForHuman", "needsInfo", "needsTriage", "partlyApplied"],
+    "proved_only": ["unconfigured", "unmatched", "shown", "cancelled", "checkFailed", "failed"]
+  },
+  "agentTiers": {
+    "Interpret": "small/low", "Discover": "small/medium", "Inspect": "small/low",
+    "Gather": "normal/medium (root)", "Recommend": "normal/medium (root)", "Verify": "normal/medium (root)",
+    "Grill": "normal/medium (root)", "Draft": "normal/medium (root)", "Apply": "normal/low"
+  },
+  "findings": [
+    { "target": "skill", "severity": "high", "text": "scripts/trace.mjs:282 treats only pending/blocked/running as live; the engine writes 'started' for an agent call in progress, so check.sh kills real-agent runs with 'waits on nothing' (reproduced at Discover; session hit it at Grill, FRICTION 0).", "fix": "Add 'started' (better: any non-terminal status) to the live list in scripts/trace.mjs, and make the NOT ENDED message name the harness rather than the state." },
+    { "target": "skill", "severity": "high", "text": "scripts/static.mjs generates smoke routes and proof.md per end from events only, ignoring the variables rules set (mode, outcome): the generated smoke route and 7/13 proofs are impossible (Interpret:specific -> CheckRoles:override; CheckMove:rolesOnly -> Finish:readyForHuman), and FLOW UNSET reports 5 excluded routes. With SKILL.md:61 'Write no path files by hand', readyForHuman and needsInfo end up unshown (FRICTION 1-3).", "fix": "Carry each step's rule `set` values along the route in static.mjs and the dataflow layer and evaluate the next rule's `when` with evaluateTable; discard infeasible combinations. Until then, SKILL.md step 5: when a proof or the smoke route contains an excluded step, write one path per end left unshown." },
+    { "target": "skill", "severity": "medium", "text": "reference/chart.md:9 ('Do not group by topic or phase alone') produced an 18-leaf flat root with one composite; agents get only root context in 'Where this state sits' and leaves re-declare inputs by hand; shapes.md:3 'one composite per mode' was not applied either.", "fix": "In chart.md require that a root with more than ~8 leaves groups the source's phases into composites (here Evaluate, Apply outcome), each with a description, an outcome produced by its leaves, declared outputs and its shared inputs; keep shared-data grouping for cells." },
+    { "target": "skill", "severity": "medium", "text": "chart.md/tables.md say every state declares its writes including a rule's set, but validate --strict refuses that on agent states (A2) (FRICTION 4).", "fix": "State in chart.md:9 and tables.md that variables set by an agent state's rules stay undeclared there and live in the root's cells." },
+    { "target": "engine", "severity": "low", "text": "An optional file input ('required': false) does not count as a read in the scope analysis, so a root-declared comment.md gets D2 (FRICTION 5).", "fix": "Count optional file inputs as reads in the D2 analysis, as for variables." },
+    { "target": "skill", "severity": "low", "text": "Step 2 expects only A3 but E1 on rounds accompanies each missing prompt (FRICTION 6); cases generator has no values for map params/bare booleans and the hand-case shape for agent leaves is undocumented (FRICTION 7); stale trace.json after an unfinished real run (FRICTION 10).", "fix": "SKILL.md step 2: name E1 as expected; testing.md: document agent-leaf cases; cases.mjs: use a map parameter's examples; check.sh: remove or rename the stale trace when a path does not end." },
+    { "target": "scenario", "severity": "low", "text": "expectations.md asks for a 'needs-info loop' and a needs-info end; the source handles replies through a new invocation, so one run cannot hold the loop.", "fix": "State whether an end needsInfo plus a listing that surfaces replied items satisfies the loop." }
+  ]
+}
