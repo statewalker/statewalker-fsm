@@ -1,6 +1,7 @@
 // Routes over the model's graph: the cells written on every route into a step (the data check), covering
 // routes to each end and through each loop, and from them the generated paths and their stand-in rows.
-import { type Edge, type Json, type Model, type Process, type Step, cellOf, edgesOf, endOf, entryStep, kebab, paramOf, stepOf } from "./model.ts";
+import { type Edge, type Json, type Model, type Process, type Step, cellOf, edgesOf, endOf, entryStep, kebab, paramOf, stepOf, writesOf } from "./model.ts";
+import { allReads } from "./chart.ts";
 
 /** For each step, the cells written on every route reaching it (a must-assign fixpoint). */
 export function mustWritten(p: Process): Map<string, Set<string>> {
@@ -67,7 +68,7 @@ export function cellSample(p: Process, name: string, i = 1): Json {
 // Covering routes
 
 export type Hop = { e: Edge; visit: number };
-type Node = { step: string; counts: Record<string, number>; visits: Record<string, number> };
+type Node = { step: string; counts: Record<string, number>; visits: Record<string, number>; memo?: Record<string, string> };
 const cost = (e: Edge) => ({ answer: 1, branch: 1, outcome: 1, join: 1, write: 1, exhausted: 1, decline: 3, deadline: 4, revise: 6, checkFailed: 20, missing: 30, failed: 40, childFailed: 60, timedOut: 1e9 })[e.how];
 
 /** Which edges a route may take: expiry only on a short `after` or a parameter's `at`; never a timeout. */
@@ -102,9 +103,18 @@ function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
   if (e.how === "revise") { if ((counts[rk] ?? 0) >= max) return undefined; counts[rk] = (counts[rk] ?? 0) + 1; }
   else if (e.how === "checkFailed") { if ((counts[rk] ?? 0) < max) return undefined; delete counts[rk]; }
   else delete counts[rk];
+  // a decision whose data no step rewrote since its last visit decides as it did then
+  const memo = { ...(n.memo ?? {}) };
+  if (s.kind === "decision") {
+    if (memo[s.id] !== undefined && memo[s.id] !== e.event && e.how !== "exhausted") return undefined;
+    memo[s.id] = e.event;
+  } else {
+    const w = new Set(writesOf(p, s));
+    for (const d of p.steps) if (d.kind === "decision" && memo[d.id] !== undefined && allReads(p, d).some((r) => w.has(r.name))) delete memo[d.id];
+  }
   const visits = { ...n.visits, [s.id]: (n.visits[s.id] ?? 0) + 1 };
   const to = e.to ? entryStep(p, e.to)! : "";
-  return { step: to, counts, visits };
+  return { step: to, counts, visits, memo };
 }
 
 /** The cheapest route from a node to an edge that `goal` accepts. */
@@ -116,7 +126,7 @@ function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, chi
     queue.sort((a, b) => a.c - b.c || a.hops.length - b.hops.length);
     const it = queue.shift()!;
     if (it.hops.length > maxLen) continue;
-    const key = `${it.node.step}|${JSON.stringify(it.node.counts)}`;
+    const key = `${it.node.step}|${JSON.stringify(it.node.counts)}|${JSON.stringify(it.node.memo ?? {})}`;
     if ((best.get(key) ?? Infinity) <= it.c && it.hops.length) continue;
     best.set(key, it.c);
     const s = stepOf(p, it.node.step);

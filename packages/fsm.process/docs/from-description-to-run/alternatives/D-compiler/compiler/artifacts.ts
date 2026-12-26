@@ -115,7 +115,7 @@ export function answerValue(s: Step, ev: string, visit: number): Json | undefine
   return value;
 }
 
-function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slot: Record<string, Slot>, params: Json): { answer?: Json } {
+function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slot: Record<string, Slot>, params: Json, opened = 1): { answer?: Json } {
   const id = askIdOf(s);
   if (e.how === "decline") return { answer: { request: id, decline: "Declined on a generated path." } };
   if (e.how === "deadline") { if (s.deadline?.at && paramOf(p, s.deadline.at)) params[s.deadline.at] = "$NOW+1500"; return {}; }
@@ -123,10 +123,18 @@ function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slo
   const a = (s.answers ?? []).find((x) => x.event === ev && !x.declined)!;
   const value = baseAnswer(s, visit);
   // a pre-filled field keeps the value the person was shown
-  for (const [f, expr] of Object.entries(s.form?.defaults ?? {})) { const mm = /^\s*vars\.(\w+)\s*$/.exec(expr); if (mm && env[mm[1]] !== undefined && f in value) value[f] = env[mm[1]]; }
+  let edited = opened > 1;
+  for (const [f, expr] of Object.entries(s.form?.defaults ?? {})) {
+    const mm = /^\s*vars\.(\w+)\s*$/.exec(expr);
+    if (!(mm && env[mm[1]] !== undefined && f in value)) continue;
+    value[f] = env[mm[1]];
+    // the first time a pre-filled form is answered, the person changes one text; later rounds resubmit it unchanged
+    if (!edited && typeof value[f] === "string") { value[f] = `${value[f]} (edited)`; edited = true; }
+  }
   applyWhen(s, value, a.when);
   if (s.form?.kind === "approval" && value.decision === "reject") value.comment ??= "Please change the part named here.";
   for (const r of a.require ?? []) if (value[r] === undefined || value[r] === "") value[r] = `${r} ${visit}`;
+  if (e.how === "exhausted") { for (const k of Object.keys(e.loop!.exhausted.set ?? {})) { env[k] = undefined; delete slot[k]; } return { answer: { request: id, value } }; }
   for (const [k, expr] of Object.entries(a.set ?? {})) {
     const mm = /^\s*(?:(trim|string|int)\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(expr);
     if (mm) { const v = value[mm[2]]; env[k] = mm[1] === "trim" && typeof v === "string" ? v.trim() : mm[1] === "string" ? String(v) : v; slot[k] = { obj: value, key: mm[2], fn: mm[1] }; }
@@ -178,7 +186,7 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
           shown.push({ key: `${id}#${n}`, env: env[mm[1]], slot: slot[mm[1]] ? { ...slot[mm[1]] } : undefined });
         }
         const repeat = r.repeat && lastAnswer[id] && h.e.how !== "decline" && h.e.event === lastAnswer[id].event;
-        const { answer } = formAnswers(root, s, h.e, repeat ? lastAnswer[id].visit : h.visit, env, slot, params);
+        const { answer } = formAnswers(root, s, h.e, repeat ? lastAnswer[id].visit : h.visit, env, slot, params, n);
         if (answer) { answers.push(answer); lastAnswer[id] ??= { event: h.e.event, visit: h.visit }; }
       } else if (s.kind === "agent") {
         const list = (rows[root.name][s.id] ??= []);
@@ -190,7 +198,7 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
           row = outcomeRow(root, s, ev, h.visit);
           for (const w of s.writes ?? []) if (cellOf(root, w)?.kind === "var") { env[w] = row.outputs[w]; slot[w] = { obj: row.outputs, key: w }; }
           const o = (s.outcomes ?? []).find((x) => x.event === ev)!;
-          for (const [k, expr] of Object.entries(o.set ?? {})) { const mm = /^\s*outputs\.(\w+)\s*$/.exec(expr); if (mm && row.outputs[mm[1]] !== undefined) { env[k] = row.outputs[mm[1]]; slot[k] = { obj: row.outputs, key: mm[1] }; } else { env[k] = undefined; delete slot[k]; } }
+          for (const [k, expr] of Object.entries(h.e.how === "exhausted" ? {} : o.set ?? {})) { const mm = /^\s*outputs\.(\w+)\s*$/.exec(expr); if (mm && row.outputs[mm[1]] !== undefined) { env[k] = row.outputs[mm[1]]; slot[k] = { obj: row.outputs, key: mm[1] }; } else { env[k] = undefined; delete slot[k]; } }
           for (const w of s.writes ?? []) { const c = cellOf(root, w); if (c?.kind === "file" && c.headings?.length && (o.requires ?? []).includes(w)) files[w] = c.headings.map((x) => `\n## ${x}`); }
         }
         list.push({ when: { path: r.name }, attempt: h.visit, ...row });
@@ -216,7 +224,8 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
           }
         }
       }
-      if (h.e.how === "write" && s.set) for (const k of Object.keys(s.set)) { env[k] = undefined; delete slot[k]; }
+      if (["write", "branch", "join", "missing", "exhausted"].includes(h.e.how) && s.kind !== "form" && s.kind !== "agent") for (const k of h.e.writes) { env[k] = undefined; delete slot[k]; }
+      if (h.e.loop) { env[h.e.loop.id] = undefined; delete slot[h.e.loop.id]; }
     }
     // what each form showed, read once the decisions' examples have set the values they need
     for (const x of shown) {
@@ -225,6 +234,15 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
       if (typeof v === "string" && v.length >= 3 && !v.includes("\n") && !(forms[x.key] ??= []).includes(v)) forms[x.key].push(v);
     }
     for (const k of Object.keys(forms)) if (!forms[k].length) delete forms[k];
+    // the final value of each variable the path knows (answered, returned by a stand-in row)
+    const finalVars: Json = {};
+    for (const c of root.cells ?? []) {
+      if (c.kind !== "var") continue;
+      const raw = slot[c.name] ? slotValue(slot[c.name]) : env[c.name];
+      if (raw === undefined || raw === null || (typeof raw === "object" && !Array.isArray(raw))) continue;
+      if (Array.isArray(raw) && raw.some((x) => typeof x === "object")) continue;
+      finalVars[c.name] = raw;
+    }
     const route = r.hops.filter((h) => h.e.how !== "revise").map((h) => `${h.e.step}:${h.e.event}`);
     const json: Json = { process: root.name, expect: r.end };
     if (Object.keys(params).length) json.params = params;
@@ -233,6 +251,7 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
     if (Object.keys(looping).length) json.visits = looping;
     if (Object.keys(forms).length) json.forms = forms;
     if (Object.keys(files).length) json.files = files;
+    if (Object.keys(finalVars).length) json.vars = finalVars;
     json.answers = answers;
     paths.push({ name: r.name, why: r.why, json, rows });
   }

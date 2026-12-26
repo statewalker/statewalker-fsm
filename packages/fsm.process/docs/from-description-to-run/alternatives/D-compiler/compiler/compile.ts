@@ -202,7 +202,9 @@ if (args[0] === "--check") {
   const { model, problems } = loadModel(file);
   if (problems.length) { for (const p of problems) console.log(p); console.log(`model: ${problems.length} problem(s); nothing written`); process.exit(1); }
   const source = args[2] ?? "source.md";
-  const out = compile(model!, work, source);
+  let out: ReturnType<typeof compile>;
+  try { out = compile(model!, work, source); }
+  catch (e) { console.log(`compiler error (a bug of the compiler, not of the model; work around it if you can): ${(e as Error).stack?.split("\n").slice(0, 3).join(" ")}`); process.exit(1); }
   if (out.problems.length) { for (const p of out.problems) console.log(p); console.log(`model: ${out.problems.length} problem(s); nothing written`); process.exit(1); }
   clean(work);
   writeTree(work, out.files);
