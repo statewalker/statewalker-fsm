@@ -18,6 +18,7 @@ A decline is the form's own status (`forms.f.status == "declined"`, its text `fo
 ## Patterns
 
 - **Asked until given** ("ask for the file", "say why"): the rule testing the field has a `message`; an unusable answer is asked again by the engine (`reask`, unbounded: the person may decline).
+- **A person's answer to a send-back is taken as given**, changed or not: never re-ask because nothing changed (only an agent's revision is checked for change); a re-ask the source does not state is an assumption in `RESULT.md`.
 - An answer feeding an earlier step goes back to it, in a variable the rule `set`s and the earlier state's prompt reads.
 - A person acting in an outside system and reporting back: a form recording the result, no agent, no fake.
 - **Something unusual to confirm**: a decision (its reading of "unusual" in `RESULT.md`), then an approval on that branch only; approve `set`s `confirmed`, read by the decision's next visit; reject sends the work back with the reason (no work: back to the choice; no choice form: the non-success end). A choice the source trusts but asks to flag still passes the gate.

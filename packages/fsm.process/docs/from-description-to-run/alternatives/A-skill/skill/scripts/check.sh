@@ -27,7 +27,7 @@
 # (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker; fixtures/bin/ is first on the run's PATH).
 # Prints the lint's lines (mapping.mjs, a warning: its header lists the checks), then one line
 # per path (PASS, FAIL, REFUSED or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose checks pass on another
-# path with the same end. Exits 1 when any path line is not PASS.
+# path with the same end. Exits 1 only on a certain failure (validate, build, a missing prompt) or a path line that is not PASS.
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
 # Runs set GIT_CEILING_DIRECTORIES to the work folder's parent, so no agent finds a git repository around the work folder.
 # CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); a path waiting on a form
@@ -41,7 +41,7 @@ set -u
 if [ "$1" = --mapping ]; then [ $# -ge 2 ] || { echo "usage: check.sh --mapping <work>"; exit 2; }
   MAPPING_PATHS=0 node "$(cd "$(dirname "$0")" && pwd)/mapping.mjs" "$(cd "$2" && pwd)" && echo "MAPPING.md: ok"; exit; fi
 if [ "$1" = --static ]; then [ $# -ge 2 ] || { echo "usage: check.sh --static <work>"; exit 2; }   # v20: every static layer, no run
-  lw=$(cd "$2" && pwd); here="$(cd "$(dirname "$0")" && pwd)"; lcli=${FSM_CLI:-"$(git -C "$here" rev-parse --show-toplevel)/packages/fsm.process/scripts/cli.mjs"}; mkdir -p "$lw/.home/_cli" "$lw/logs/check"
+  lw=$(cd "$2" && pwd); here="$(cd "$(dirname "$0")" && pwd)"; lcli=${FSM_CLI:-"$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)/packages/fsm.process/scripts/cli.mjs"}; [ -f "$lcli" ] || { echo "no CLI at $lcli: set FSM_CLI to <repo>/packages/fsm.process/scripts/cli.mjs"; exit 2; }; mkdir -p "$lw/.home/_cli" "$lw/logs/check"
   node "$lcli" validate "$lw/processes" --strict > "$lw/logs/check/validate.txt" 2>&1; grep -E "^(error|warning)" "$lw/logs/check/validate.txt" | head -20
   grep -q "^valid:" "$lw/logs/check/validate.txt" && ! grep -qE "^(error|warning)" "$lw/logs/check/validate.txt" && echo "validate --strict: ok"
   node "$here/mapping.mjs" "$lw"
@@ -54,7 +54,7 @@ if [ ${#layer_flags[@]} -gt 0 ]; then [ $# -ge 1 ] || { echo "usage: check.sh --
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 [ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
 here="$(cd "$(dirname "$0")" && pwd)"
-cli=${FSM_CLI:-"$(git -C "$here" rev-parse --show-toplevel)/packages/fsm.process/scripts/cli.mjs"}
+cli=${FSM_CLI:-"$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)/packages/fsm.process/scripts/cli.mjs"}; [ -f "$cli" ] || { echo "no CLI at $cli: set FSM_CLI to <repo>/packages/fsm.process/scripts/cli.mjs"; exit 2; }
 src_cli=$cli   # the layers bundle the engine's table functions from the CLI's sources (engine.mjs)
 logs="$work/logs/check"; mkdir -p "$logs"; status=0; export FSM_LIBRARY="$work/processes"
 limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo $((600 + 300 * $(ls "$work"/processes/*/prompts/*.md 2>/dev/null | wc -l))))}   # seconds per path: 600 + 300 per agent state
@@ -82,7 +82,15 @@ node "$here/mapping.mjs" "$work"   # every chart key under the same name; rows n
 # flow and each end's event sequence, and generates the one smoke path (static.mjs); then the sequence diagram.
 if [ "${CHECK_LAYERS:-1}" != 0 ]; then
   FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/layers.mjs" "$work" --routes --cases --no-replay --out "$logs" \
-    || { echo "LAYERS: findings above (ROUTE/RULE lines), advisory: fix each, or contest it with a reason in RESULT.md"; status=1; }
+    || { echo "LAYERS: findings above (ROUTE/RULE lines), advisory: fix each, or contest it with a reason in RESULT.md (the exit code counts only certain failures and the runs)"; }
+  # v21: the shared generator (scripts/shared, the shared skill's check.sh --static --paths) writes paths/gen-*.json, one
+  # per end, person loop and decision branch it can build; static.mjs adds the smoke path and paths/walk-<end>.json for
+  # the ends it leaves out. All are code-generated; none is written by the session.
+  if [ "$agent" = scripted ] && [ "${CHECK_GEN:-1}" != 0 ]; then
+    for f in "$work"/paths/gen-*.json; do [ -f "$f" ] && grep -q '"generated"' "$f" && rm -f "$f"; done
+    FSM_CLI="$src_cli" bash "$here/shared/check.sh" --static --paths "$work" > "$logs/shared-static.txt" 2>&1
+    grep -E "^static:|^  (PASS|FAIL|NOT|not generated)" "$logs/shared-static.txt" | sed 's/^/  shared /' | head -40
+  fi
   FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/static.mjs" "$work" --out "$logs" $([ "$agent" != scripted ] && echo --no-smoke)
 fi
 { echo '```mermaid'; node "$cli" sequence "$work/processes" 2>&1; echo '```'; } > "$logs/sequence.md"
@@ -193,8 +201,8 @@ if [ "$agent" != scripted ]; then   # agent states (those with a prompt) none of
     hit=; for h in "${real_homes[@]}"; do ls "$h"/runs/*/instances/*/jobs/agent."$s".*.json >/dev/null 2>&1 && hit=1; done
     [ -n "$hit" ] || echo "$s"; done | sort -u | paste -sd ' ')
   [ -n "$missed" ] && echo "  not run by a real agent here: $missed"; fi
-if [ ${#files[@]} -gt 1 ] && [ $# -eq 0 ]; then node "$here/trace.mjs" ambiguous "$logs" || status=1; fi
+if [ ${#files[@]} -gt 1 ] && [ $# -eq 0 ]; then node "$here/trace.mjs" ambiguous "$logs"; fi   # advice
 # The traces this run wrote, replayed by the walker: a REPLAY line is the walker and the engine disagreeing on a route.
 if [ "${CHECK_LAYERS:-1}" != 0 ] && [ $# -eq 0 ]; then
-  FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/layers.mjs" "$work" --replay-only --out "$logs" || status=1; fi
+  FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/layers.mjs" "$work" --replay-only --out "$logs"; fi   # advice: a REPLAY line is the walker and the engine disagreeing
 exit $status

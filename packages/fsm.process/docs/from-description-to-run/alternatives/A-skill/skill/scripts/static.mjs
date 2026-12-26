@@ -1,4 +1,4 @@
-// The static layer after routes and rules (skill v20): what a run would show about data, proved without a run, and
+// The static layer after routes and rules (skill v21): what a run would show about data, proved without a run, and
 // the one generated smoke path.
 //   node static.mjs <work> [--out <dir>] [--no-smoke]
 // 1. Data flow (`FLOW` lines, advisory): every cell a leaf reads (its required `inputs`, the `vars.<x>` its form texts,
@@ -14,7 +14,7 @@
 //    (default, else a value of the schema's type), its checks the route itself. A file without `"generated": true`
 //    is the session's own and is kept.
 // Exit 0 always: every line is evidence for the session to judge, never a gate.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { casesOf, mustAssigned } from "./cases.mjs";
 import { loadLibrary, routesOf, spawnedBy } from "./routes.mjs";
@@ -52,6 +52,58 @@ const stepOf = (p) => {
   return { leaf: p.slice(0, i).split("/").at(-1), path: p.slice(0, i), event: p.slice(i + 1) };
 };
 
+// A route walked with the data: each step's leaf evaluated by the engine on a layer-2 case producing its event, with
+// the variables earlier steps set (rules' `set`, agents' outputs, parameters) in place of the case's own; a variable no
+// earlier step set is absent. A route no case sequence takes is not one the run can take (A1 s2, s3).
+const engineSentIn = (pname, st) => {
+  const s = leafIndex(lib[pname].chart)[st.leaf]?.s;
+  return ENGINE.has(st.event) || s?.rounds?.onExhausted === st.event || Object.values(s?.after ?? {}).includes(st.event) || Object.values(s?.at ?? {}).includes(st.event);
+};
+function simulate(pname, route, params) {
+  const by = leafIndex(lib[pname].chart);
+  const pnames = new Set(Object.keys(lib[pname].manifest.parameters?.properties ?? {}));
+  const steps = route.map(stepOf).filter((st) => cases.tables[st.path] && !engineSentIn(pname, st));
+  let budget = 600;
+  let deepest = 0;
+  // depth-first over the cases of each step, so a parameter or variable an early case fixes can be undone when a
+  // later step needs it otherwise
+  const go = (i, known, forms) => {
+    if (i === steps.length) return { ok: true, known, forms };
+    deepest = Math.max(deepest, i);
+    const st = steps[i];
+    const table = cases.tables[st.path];
+    const s = by[st.leaf]?.s;
+    const own = new Set((s?.outputs?.variables ?? []).map((v) => v.name));
+    const seen = new Set();
+    // an agent state with stand-in rows walks only with them: they are what a scripted run plays
+    const all = cases.pool[st.path]?.[st.event] ?? [];
+    const rowsOnly = s?.agent && (lib[pname].standins?.[st.leaf] ?? []).length;
+    for (const c of rowsOnly ? all.filter((x) => x._standin) : all) {
+      if (budget-- <= 0) return undefined;
+      const d = structuredClone(c);
+      const mine = s?.agent ? Object.fromEntries(Object.entries(d.vars ?? {}).filter(([k]) => own.has(k) || k === "event")) : {};
+      const fresh = Object.fromEntries(Object.entries(d.vars ?? {}).filter(([k]) => pnames.has(k) && !(k in known)));
+      const soft = Object.fromEntries(Object.entries(defaults).filter(([k]) => !(k in known)));
+      d.vars = { ...soft, ...fresh, ...known, ...mine };
+      let r;
+      try { r = loaded.engine.evaluateTable(table, d); } catch { continue; }
+      if (r?.proposal?.event !== st.event) continue;
+      const next = { ...fresh, ...known, ...mine, ...(r.proposal.assign ?? {}) };
+      for (const k of pnames) if (!(k in next) && k in soft && JSON.stringify(table).includes(k)) next[k] = soft[k]; // a default this step read
+      const sig = JSON.stringify(next);
+      if (seen.has(sig)) continue; // the same state reached by another case: nothing new below it
+      seen.add(sig);
+      const res = go(i + 1, next, [...forms, { leaf: st.leaf, event: st.event, forms: d.forms ?? {} }]);
+      if (res) return res;
+    }
+    return undefined;
+  };
+  const defaults = { ...params };
+  const res = go(0, {}, []);
+  return res ?? { ok: false, at: steps[deepest] ? `${steps[deepest].leaf}:${steps[deepest].event}` : "?" };
+}
+const paramsOf = (pname) => Object.fromEntries(Object.entries(lib[pname].manifest.parameters?.properties ?? {}).map(([k, v]) => [k, v.default]).filter(([, v]) => v !== undefined));
+
 // ---- 1. data flow
 const must = mustAssigned(lib, routes);
 const flow = [];
@@ -79,7 +131,10 @@ for (const [pname, o] of Object.entries(routes.processes)) {
     const reads = new Set();
     for (const v of s.inputs?.variables ?? []) if (v.required !== false) reads.add(v.name);
     for (const f of s.inputs?.files ?? []) if (f.required !== false) reads.add(`file:${f.path}`);
-    for (const v of varsIn([s.asks, s.write, s.spawn])) reads.add(v);
+    // a form text, write or spawn reading vars.x, unless guarded (has(vars.x)) or declared "required": false (A1 s1)
+    const optional = new Set((s.inputs?.variables ?? []).filter((v) => v.required === false).map((v) => v.name));
+    const guarded = new Set([...JSON.stringify([s.asks, s.write, s.spawn] ?? "").matchAll(/has\(vars\.(\w+)\)/g)].map((m) => m[1]));
+    for (const v of varsIn([s.asks, s.write, s.spawn])) if (!optional.has(v) && !guarded.has(v)) reads.add(v);
     const have = must[`${pname}/${key}`];
     if (!have) continue; // not on any route (layer 1 reports it) or the first leaf
     for (const r of reads) {
@@ -122,6 +177,7 @@ const produced = (pname, path, ev) => {
 };
 const proof = ["# Proof per end (static.mjs)", "", "Each end each process can reach, with the shortest sequence of events from the start (layer 1, routes) and, per step, whether a layer-2 case of that leaf's table sends that event (✓), or the engine sends it (engine), or no case does (✗). No run.", ""];
 const proofSummary = [];
+const walked = {}; // process → end → the route that walks with the data (the per-end paths below)
 for (const [pname, o] of Object.entries(routes.processes)) {
   proof.push(`## ${pname}${spawned.has(pname) ? " (spawned)" : " (root)"}`, "");
   const ends = [...new Set(o.routes.map((r) => r.end).filter(Boolean))];
@@ -129,8 +185,34 @@ for (const [pname, o] of Object.entries(routes.processes)) {
   const engineSent = (st) => ENGINE.has(st.event) || byP[st.leaf]?.s?.rounds?.onExhausted === st.event || Object.values(byP[st.leaf]?.s?.after ?? {}).includes(st.event);
   let ok = 0;
   for (const end of ends) {
-    const best = o.routes.filter((r) => r.end === end).sort((a, b) => a.route.length - b.route.length)[0];
-    let all = true;
+    const toEnd = o.routes.filter((r) => r.end === end).sort((a, b) => a.route.length - b.route.length);
+    let sims = toEnd.slice(0, 30).map((r) => simulate(pname, r.route, paramsOf(pname)));
+    let fi = sims.findIndex((x) => x.ok);
+    if (fi < 0) {
+      // no covering route walks: splice a prefix of any route onto a suffix of a route to this end, at a leaf both enter
+      const sig = new Set(toEnd.map((r) => r.route.join()));
+      const more = [];
+      for (const R of toEnd.slice(0, 10))
+        for (let k = 1; k < R.route.length; k++) {
+          const x = stepOf(R.route[k]).path;
+          for (const Q of o.routes) {
+            const j = Q.route.findIndex((p) => stepOf(p).path === x);
+            if (j < 1) continue;
+            const route = [...Q.route.slice(0, j), ...R.route.slice(k)];
+            const key = route.join();
+            if (!sig.has(key)) { sig.add(key); more.push({ end, route }); }
+          }
+        }
+      more.sort((a, b) => a.route.length - b.route.length);
+      for (const r of more.slice(0, 80)) {
+        const sim = simulate(pname, r.route, paramsOf(pname));
+        if (sim.ok) { toEnd.unshift(r); sims = [sim, ...sims]; fi = 0; break; }
+      }
+    }
+    const best = fi >= 0 ? toEnd[fi] : toEnd[0];
+    if (fi >= 0) ((walked[pname] ??= {})[end] = { end, route: best.route, sim: sims[fi] });
+    if (process.env.STATIC_DEBUG && fi < 0) for (let q = 0; q < sims.length; q++) console.error(`DEBUG ${end}: ${toEnd[q].route.map((p) => stepOf(p).leaf + ":" + stepOf(p).event).join(" ")} BREAKS ${sims[q].at}`);
+    let all = fi >= 0;
     const steps = best.route.map((p) => {
       const st = stepOf(p);
       const pr = engineSent(st) ? "engine" : produced(pname, st.path, st.event) === false ? "✗" : "✓";
@@ -138,7 +220,7 @@ for (const [pname, o] of Object.entries(routes.processes)) {
       return `${st.leaf}:${st.event} ${pr}`;
     });
     if (all) ok++;
-    proof.push(`- \`${end}\`${all ? "" : " (a step without a case)"}: ${steps.join(" → ")}`);
+    proof.push(`- \`${end}\`${all ? "" : ` (no route to it walks with the data: the shortest breaks at ${sims[0]?.at ?? "?"}; a rule case in processes/cases.json may give it, else the end is unreachable with real data)`}: ${steps.join(" → ")}`);
   }
   proof.push("");
   proofSummary.push(`${pname} ${ok}/${ends.length} ends`);
@@ -158,7 +240,7 @@ if (!argv.includes("--no-smoke")) {
     }
   const roots = Object.keys(lib).filter((n) => !spawned.has(n));
   if (own) console.log("smoke: paths/smoke.json is the session's own (no \"generated\": true): kept");
-  else if (roots.length) {
+  if (roots.length) {
     const valueOf = (sch, name) => {
       if (!sch) return `smoke ${name}`;
       if (sch.default !== undefined) return sch.default;
@@ -175,12 +257,15 @@ if (!argv.includes("--no-smoke")) {
         case "object":
           return {};
         default:
-          return sch.format === "date" ? "2026-01-15" : sch.format === "email" ? "someone@example.com" : `Smoke test ${name}`.slice(0, sch.maxLength ?? 99);
+          return sch.format === "date" ? "2026-01-15" : sch.format === "email" ? "someone@example.com" : sch.format === "uri" ? "https://example.com/smoke" : `Smoke test: ${sch.description ? sch.description.replace(/\.$/, "") : name}`.slice(0, sch.maxLength ?? 160);
       }
     };
+    // a case's placeholder text ("x", "") becomes a readable value, so a real agent fed the smoke answers has something to work on
+    const smokeParams = (pname) => Object.fromEntries(Object.entries(lib[pname].manifest.parameters?.properties ?? {}).filter(([, v]) => v.default === undefined).map(([k, v]) => [k, valueOf(v, k)]));
     const complete = (value, schema) => {
       const v = { ...(value ?? {}) };
       for (const k of Object.keys(v)) if (v[k] === null || typeof v[k] === "symbol") delete v[k];
+      for (const k of Object.keys(v)) if (typeof v[k] === "string" && /^(x|other|)$/.test(v[k]) && !schema?.properties?.[k]?.enum) { if (v[k] === "" && !(schema?.required ?? []).includes(k)) delete v[k]; else v[k] = valueOf(schema?.properties?.[k], k); }
       for (const k of schema?.required ?? []) if (v[k] === undefined || v[k] === "") v[k] = valueOf(schema.properties?.[k], k);
       return v;
     };
@@ -212,15 +297,19 @@ if (!argv.includes("--no-smoke")) {
       }
       return want;
     };
-    const answersFor = (pname, route) => {
+    const answersFor = (pname, route, sim) => {
       const by = leafIndex(lib[pname].chart);
+      const tableStep = (p) => cases.tables[stepOf(p).path] && !engineSentIn(pname, stepOf(p));
+      const simForms = sim?.ok ? sim.forms.slice() : undefined;
       const want = wantedFields(pname, route);
       const ans = [];
       for (const p of route) {
         const st = stepOf(p);
         const s = by[st.leaf]?.s;
         if (!s) continue;
-        const sample = cases.leaves[st.path]?.samples?.[st.event]?.forms ?? {};
+        const simStep = tableStep(p) ? simForms?.shift() : undefined;
+        const raw = simStep && simStep.leaf === st.leaf ? simStep.forms : undefined;
+        const sample = raw ? Object.fromEntries(Object.entries(raw).filter(([, f]) => f.status === "answered" || f.status === "declined").map(([id, f]) => [id, f.status === "answered" ? { value: f.value } : { decline: f.reason || "declined" }])) : cases.leaves[st.path]?.samples?.[st.event]?.forms ?? {};
         for (const [id, ask] of Object.entries(s.asks ?? {})) {
           const f = sample[id];
           if (f?.decline) ans.push({ request: id, decline: f.decline });
@@ -232,7 +321,7 @@ if (!argv.includes("--no-smoke")) {
         // a spawned child: its own smoke answers, for up to three children
         for (const child of spawnedBy(s)) {
           const cr = pick(child);
-          if (cr) for (let i = 0; i < 3; i++) ans.push(...answersFor(child, cr.route));
+          if (cr) for (let i = 0; i < 3; i++) ans.push(...answersFor(child, cr.route, cr.sim));
         }
       }
       return ans;
@@ -247,37 +336,81 @@ if (!argv.includes("--no-smoke")) {
     };
     function pick(pname) {
       const rs = routes.processes[pname]?.routes ?? [];
-      const loopless = (r) => new Set(r.route.map((p) => stepOf(p).leaf)).size === r.route.length;
+      // one loop round through a person (a send-back to an earlier form, answered again the same way) is wanted;
+      // an agent's own revise round and any second round are not
+      const by = leafIndex(lib[pname].chart);
+      const loopless = (r) => {
+        const leaves = r.route.map((p) => stepOf(p).leaf);
+        const counts = {};
+        for (const l of leaves) counts[l] = (counts[l] ?? 0) + 1;
+        if (Object.values(counts).some((n) => n > 2)) return false;
+        if (r.route.some((p) => ["revise", "reask"].includes(stepOf(p).event))) return false;
+        const twice = Object.keys(counts).filter((l) => counts[l] === 2);
+        return twice.length === 0 ? 1 : twice.every((l) => by[l]?.s?.asks && Object.keys(by[l].s.asks).length) ? 2 : false;
+      };
       const happy = rs.filter((r) => r.end && !UNHAPPY.test(r.end) && !/failure/.test(r.kind));
       const pool = (happy.length ? happy : rs).filter((r) => !clocky(pname, r));
       const cands = (pool.length ? pool : happy.length ? happy : rs).slice();
-      cands.sort((a, b) => (loopless(b) - loopless(a)) || (new Set(b.route.map((p) => stepOf(p).leaf)).size - new Set(a.route.map((p) => stepOf(p).leaf)).size) || a.route.length - b.route.length);
+      // a loop through a person spliced onto a success route: a route's prefix up to its second entry of a form
+      // leaf, then a success route's suffix from that leaf (no covering route takes a loop to a success end)
+      for (const L of rs)
+        for (let j = 1; j < L.route.length; j++) {
+          const x = stepOf(L.route[j]).leaf;
+          const i = L.route.slice(0, j).findIndex((p) => stepOf(p).leaf === x);
+          if (i < 0 || !(by[x]?.s?.asks && Object.keys(by[x].s.asks).length)) continue;
+          for (const H of cands.slice()) {
+            const k = H.route.findIndex((p) => stepOf(p).leaf === x);
+            if (k < 0) continue;
+            const route = [...L.route.slice(0, j), ...H.route.slice(k)];
+            if (!cands.some((c) => c.route.join() === route.join())) cands.push({ kind: "spliced", end: H.end, route });
+          }
+          break;
+        }
+      cands.sort((a, b) => (Number(loopless(b)) - Number(loopless(a))) || (new Set(b.route.map((p) => stepOf(p).leaf)).size - new Set(a.route.map((p) => stepOf(p).leaf)).size) || a.route.length - b.route.length);
+      // the first of the 20 best that walks with the data
+      for (const c of cands.slice(0, 20)) {
+        c.sim = simulate(pname, c.route, paramsOf(pname));
+        if (c.sim.ok) return c;
+      }
       return cands[0];
     }
     const root = roots[0];
-    const r = pick(root);
-    if (!r) console.log(`smoke: no route of ${root} reaches an end: no smoke path`);
-    else {
+    const pathFor = (r, note) => {
       const props = lib[root].manifest.parameters?.properties ?? {};
-      const required = new Set(lib[root].manifest.parameters?.required ?? []);
       const params = {};
-      for (const [k, sch] of Object.entries(props)) if (sch.default === undefined && (required.has(k) || true)) params[k] = valueOf(sch, k);
+      for (const [k, sch] of Object.entries(props)) if (sch.default === undefined) params[k] = r.sim?.ok && r.sim.known[k] !== undefined && !/^(x|)$/.test(String(r.sim.known[k])) ? r.sim.known[k] : valueOf(sch, k);
+      // a parameter the route's cases fixed differently from its default (a decision on it)
+      for (const [k, sch] of Object.entries(props)) if (sch.default !== undefined && r.sim?.ok && r.sim.known[k] !== undefined && JSON.stringify(r.sim.known[k]) !== JSON.stringify(sch.default)) params[k] = r.sim.known[k];
+      // a path-like parameter with a fake: point it at the fixtures
+      for (const [k, v] of Object.entries(params)) if (typeof v === "string" && /^Smoke test/.test(v) && /repo|path|dir|folder|file/i.test(k) && existsSync(join(work, "fixtures"))) params[k] = "$FIXTURES";
       const by = leafIndex(lib[root].chart);
       const routeCheck = r.route.filter((p) => !by[stepOf(p).leaf]?.s?.states?.length).map((p) => `${stepOf(p).leaf}:${stepOf(p).event}`);
-      const path = {
-        generated: true,
-        note: "Generated by static.mjs from layer 1's covering route and layer 2's cases (skill v20). Edit it and remove \"generated\" to keep your version.",
-        process: root,
-        expect: r.end,
-        params,
-        answers: answersFor(root, r.route),
-        route: routeCheck,
-      };
-      mkdirSync(join(work, "paths"), { recursive: true });
-      writeFileSync(file, `${JSON.stringify(path, null, 2)}\n`);
-      const others = readdirSync(join(work, "paths")).filter((f) => f.endsWith(".json") && f !== "smoke.json" && !f.startsWith("real-"));
-      console.log(`smoke: paths/smoke.json generated: ${root} to \`${r.end}\` through ${routeCheck.length} steps, ${path.answers.length} answers${roots.length > 1 ? ` (other roots not smoked: ${roots.slice(1).join(", ")})` : ""}${others.length ? `; ${others.length} other path file(s) run too` : ""}`);
+      return { generated: true, note, process: root, expect: r.end, params, answers: answersFor(root, r.route, r.sim), route: routeCheck };
+    };
+    mkdirSync(join(work, "paths"), { recursive: true });
+    let smokeEnd;
+    if (!own) {
+      const r = pick(root);
+      if (!r) console.log(`smoke: no route of ${root} reaches an end: no smoke path`);
+      else {
+        const path = pathFor(r, "Generated by static.mjs from a route that walks with layer 2's cases (skill v21). Edit it and remove \"generated\" to keep your version.");
+        smokeEnd = r.end;
+        writeFileSync(file, `${JSON.stringify(path, null, 2)}\n`);
+        console.log(`smoke: paths/smoke.json generated: ${root} to \`${r.end}\` through ${path.route.length} steps, ${path.answers.length} answers${roots.length > 1 ? ` (other roots not smoked: ${roots.slice(1).join(", ")})` : ""}`);
+      }
+    } else smokeEnd = (() => { try { return JSON.parse(readFileSync(file, "utf8")).expect; } catch { return undefined; } })();
+    // v21: one path per domain end of the root the shared generator (paths/gen-<end>*.json) and the smoke leave without
+    // one, from the route proof.md walked; engine ends (failed, childFailed, timedOut, checkFailed) need a failing stand-in
+    const have = readdirSync(join(work, "paths")).filter((f) => f.endsWith(".json"));
+    for (const f of have) if (/^walk-/.test(f)) { try { if (JSON.parse(readFileSync(join(work, "paths", f), "utf8")).generated) rmSync(join(work, "paths", f)); } catch {} }
+    const covered = new Set([smokeEnd, ...have.filter((f) => /^gen-/.test(f)).map((f) => { try { return JSON.parse(readFileSync(join(work, "paths", f), "utf8")).expect; } catch { return undefined; } })]);
+    const made = [];
+    for (const [end, r] of Object.entries(walked[root] ?? {})) {
+      if (covered.has(end) || ["failed", "childFailed", "timedOut", "checkFailed", "cancel"].includes(end) || argv.includes("--no-walk")) continue;
+      writeFileSync(join(work, "paths", `walk-${end}.json`), `${JSON.stringify(pathFor(r, "Generated by static.mjs: a route to this end that walks with layer 2's cases (skill v21)."), null, 2)}\n`);
+      made.push(end);
     }
+    if (made.length) console.log(`walk: paths/walk-<end>.json generated for ${made.map((e) => `\`${e}\``).join(", ")} (ends no other generated path reaches)`);
   }
 }
 writeFileSync(join(out, "static.json"), `${JSON.stringify({ flow, proof: proofSummary }, null, 1)}\n`);

@@ -74,12 +74,16 @@ const realWalk = (p) => {
 };
 for (const d of fs.existsSync(home) ? fs.readdirSync(home).filter((x) => x.startsWith("real-")) : []) realWalk(path.join(home, d));
 const wallFile = path.join(logs, "wall-sec.txt");
-const wall = Number(fs.existsSync(wallFile) ? fs.readFileSync(wallFile, "utf8") : perStage.session.sec);
+const driverWall = Number(fs.existsSync(wallFile) ? fs.readFileSync(wallFile, "utf8") : perStage.session.sec);
+// the session's own duration when it ended with a result: a background command it left running can hold the process
+// open after its answer (A1 s8: about 5 min); the driver's wall time is kept beside it
+const wall = results.length ? Math.min(driverWall, perStage.session.sec) : driverWall;
 const round = (x) => Math.round(x * 100) / 100;
 for (const s of Object.values(perStage)) s.costUsd = round(s.costUsd);
 const tok = (k) => Object.values(perStage).reduce((a, s) => a + s.tokens[k], 0);
 const m = {
   wallSec: wall,
+  driverWallSec: driverWall,
   ownerWaitSec: ownerWait,
   machineSec: wall - ownerWait,
   agentCalls: perStage.session.calls + perStage.owner.calls,

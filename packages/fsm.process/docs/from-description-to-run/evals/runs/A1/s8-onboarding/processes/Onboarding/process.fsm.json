@@ -1,0 +1,1009 @@
+{
+  "key": "Onboarding",
+  "description": "Onboard a new employee, from the signed offer to the end of their first week.",
+  "outcome": "The onboarding is complete: the survey is in and, when its rating is low, the follow-up conversation is held; or it is closed as incomplete with what is missing, or cancelled with its cause.",
+  "roles": ["People Ops", "hiring manager", "Head of People", "buddy", "new hire", "IT", "Facilities", "Payroll"],
+  "constants": {
+    "datePattern": "^[0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))$|^[0-9]{2}([02468][048]|[13579][26])-02-29$"
+  },
+  "cells": {
+    "files": [{ "path": "welcome-email.md", "description": "The welcome email, in Markdown." }],
+    "variables": [
+      { "name": "startDay", "description": "The start date as a count of days since 1970-01-01." },
+      { "name": "newHire", "description": "The new hire's name." },
+      { "name": "hireRole", "description": "The new hire's role." },
+      { "name": "hireTeam", "description": "The team the new hire joins." },
+      { "name": "startDate", "description": "The start date, YYYY-MM-DD." },
+      { "name": "laptop", "description": "The laptop the manager chose: Mac or Linux." },
+      { "name": "buddy", "description": "The buddy's name; empty when none is named." },
+      { "name": "note", "description": "What the returned request is missing." },
+      { "name": "startAt", "description": "The start of day one, in epoch milliseconds." },
+      { "name": "emailAt", "description": "When the welcome email goes out, in epoch milliseconds." },
+      { "name": "escalateAt", "description": "When unconfirmed teams are escalated, in epoch milliseconds." },
+      { "name": "weekEndAt", "description": "The end of the first week, in epoch milliseconds." },
+      { "name": "deskNumber", "description": "The desk number Facilities confirmed." },
+      { "name": "assetTag", "description": "The laptop's asset tag IT confirmed." },
+      { "name": "changeRounds", "description": "The rounds of changes the manager asked for so far." },
+      { "name": "managerComment", "description": "The changes the manager asks of the welcome email; empty for a first draft." },
+      { "name": "emailStatus", "description": "How the welcome email left its review: approved, asItStands or reviewDeclined." },
+      { "name": "meeting", "description": "The day-one meeting with the buddy: met, notMet or noBuddy." },
+      { "name": "rating", "description": "The survey's rating, 1 to 5; 0 when the survey was declined." },
+      { "name": "surveyComment", "description": "The survey's comment." },
+      { "name": "followUp", "description": "The follow-up conversation: notNeeded, held or notHeld." },
+      { "name": "gap", "description": "What keeps the onboarding from being complete; empty when nothing does." },
+      { "name": "cancelCause", "description": "Why the onboarding is cancelled." },
+      { "name": "cancelReason", "description": "What the person cancelling said." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "FillRequest"],
+    ["FillRequest", "submitted", "CheckRequest"],
+    ["FillRequest", "notRequested", "Cancel"],
+    ["FillRequest", "withdrawn", "Cancel"],
+    ["CheckRequest", "complete", "CountDays"],
+    ["CountDays", "counted", "Schedule"],
+    ["CheckRequest", "incomplete", "CompleteRequest"],
+    ["CompleteRequest", "submitted", "CheckRequest"],
+    ["CompleteRequest", "notRequested", "Cancel"],
+    ["CompleteRequest", "withdrawn", "Cancel"],
+    ["Schedule", "scheduled", "Prepare"],
+    ["Prepare", "prepared", "WriteEmail"],
+    ["Prepare", "teamUnconfirmed", "Escalate"],
+    ["Prepare", "escalated", "Escalate"],
+    ["Prepare", "withdrawn", "Cancel"],
+    ["Prepare", "childFailed", ""],
+    ["Escalate", "moved", "CountDays"],
+    ["Escalate", "dateUnusable", "Escalate"],
+    ["Escalate", "notMoved", "Cancel"],
+    ["Escalate", "withdrawn", "Cancel"],
+    ["WriteEmail", "drafted", "CheckRounds"],
+    ["WriteEmail", "revise", "WriteEmail"],
+    ["WriteEmail", "withdrawn", "Cancel"],
+    ["WriteEmail", "checkFailed", ""],
+    ["WriteEmail", "failed", ""],
+    ["CheckRounds", "reviewDue", "ReviewEmail"],
+    ["CheckRounds", "asItStands", "HoldEmail"],
+    ["ReviewEmail", "approved", "HoldEmail"],
+    ["ReviewEmail", "changesAsked", "WriteEmail"],
+    ["ReviewEmail", "reviewDeclined", "HoldEmail"],
+    ["ReviewEmail", "withdrawn", "Cancel"],
+    ["HoldEmail", "emailDue", "SendEmail"],
+    ["HoldEmail", "kept", "HoldEmail"],
+    ["HoldEmail", "withdrawn", "Cancel"],
+    ["SendEmail", "sent", "AwaitDayOne"],
+    ["AwaitDayOne", "dayOne", "CheckBuddy"],
+    ["AwaitDayOne", "kept", "AwaitDayOne"],
+    ["AwaitDayOne", "withdrawn", "Cancel"],
+    ["CheckBuddy", "named", "MeetNewHire"],
+    ["CheckBuddy", "unnamed", "AssignBuddy"],
+    ["AssignBuddy", "assigned", "MeetNewHire"],
+    ["AssignBuddy", "noBuddy", "AwaitWeekEnd"],
+    ["MeetNewHire", "met", "AwaitWeekEnd"],
+    ["MeetNewHire", "notMet", "AwaitWeekEnd"],
+    ["AwaitWeekEnd", "weekEnded", "Survey"],
+    ["Survey", "answered", "CheckRating"],
+    ["Survey", "surveyDeclined", "Close"],
+    ["CheckRating", "followUpNeeded", "FollowUp"],
+    ["CheckRating", "satisfied", "Close"],
+    ["FollowUp", "held", "Close"],
+    ["FollowUp", "notHeld", "Close"],
+    ["Close", "completed", ""],
+    ["Close", "incomplete", ""],
+    ["Cancel", "cancelled", ""]
+  ],
+  "states": [
+    {
+      "key": "FillRequest",
+      "description": "Fill in the onboarding request: the new hire's name, role, team, start date and laptop choice, and the buddy if one is chosen.",
+      "outcome": "newHire, hireRole, hireTeam, startDate, laptop and buddy hold what the manager gave, empty where nothing was given.",
+      "roles": ["hiring manager", "People Ops"],
+      "outputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "hireRole", "description": "The new hire's role.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "hireTeam", "description": "The team.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "startDate", "description": "The start date, YYYY-MM-DD.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "laptop", "description": "Mac or Linux.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "buddy", "description": "The buddy's name, or empty.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled.", "required": false, "schema": { "type": "string" } },
+          { "name": "cancelReason", "description": "What the person cancelling said.", "required": false, "schema": { "type": "string" } }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "message": "Hiring manager: fill in the onboarding request for the new hire.",
+          "addressee": { "kinds": ["person"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "newHire": { "type": "string", "title": "New hire's name" },
+              "hireRole": { "type": "string", "title": "Role" },
+              "hireTeam": { "type": "string", "title": "Team" },
+              "startDate": { "type": "string", "title": "Start date", "description": "YYYY-MM-DD.", "format": "date" },
+              "laptop": { "type": "string", "title": "Laptop", "enum": ["Mac", "Linux"] },
+              "buddy": { "type": "string", "title": "Buddy", "description": "Who meets the new hire on day one. Leave it empty and People Ops assigns someone from the team." }
+            }
+          }
+        },
+        "withdrawFillRequest": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawFillRequest.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawFillRequest.value.reason) ? forms.withdrawFillRequest.value.reason : \"\""
+          }
+        },
+        {
+          "event": "submitted",
+          "description": "The hiring manager submitted the request.",
+          "when": "forms.request.status == \"answered\"",
+          "set": {
+            "newHire": "has(forms.request.value.newHire) ? trim(forms.request.value.newHire) : \"\"",
+            "hireRole": "has(forms.request.value.hireRole) ? trim(forms.request.value.hireRole) : \"\"",
+            "hireTeam": "has(forms.request.value.hireTeam) ? trim(forms.request.value.hireTeam) : \"\"",
+            "startDate": "has(forms.request.value.startDate) ? trim(forms.request.value.startDate) : \"\"",
+            "laptop": "has(forms.request.value.laptop) ? forms.request.value.laptop : \"\"",
+            "buddy": "has(forms.request.value.buddy) ? trim(forms.request.value.buddy) : \"\""
+          }
+        },
+        {
+          "event": "notRequested",
+          "description": "The hiring manager declined the request.",
+          "when": "forms.request.status == \"declined\"",
+          "set": { "cancelCause": "\"The hiring manager declined to fill in the request.\"", "cancelReason": "forms.request.reason" }
+        }
+      ]
+    },
+    {
+      "key": "CheckRequest",
+      "description": "Check that the request holds a name, role, team, start date and laptop choice.",
+      "outcome": "The request is complete, or note names each thing it is missing.",
+      "roles": ["People Ops"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "hireRole", "description": "The role." },
+          { "name": "hireTeam", "description": "The team." },
+          { "name": "startDate", "description": "The start date." },
+          { "name": "laptop", "description": "The laptop choice." }
+        ]
+      },
+      "outputs": {
+        "variables": [{ "name": "note", "description": "What the request is missing.", "required": false, "creates": true, "schema": { "type": "string" } }]
+      },
+      "events": [
+        {
+          "event": "complete",
+          "description": "The check found the request complete.",
+          "when": "vars.newHire != \"\" && vars.hireRole != \"\" && vars.hireTeam != \"\" && vars.laptop != \"\" && vars.startDate.matches(constants.datePattern)"
+        },
+        {
+          "event": "incomplete",
+          "description": "The check found the request incomplete.",
+          "when": "true",
+          "reason": "\"The request is incomplete.\"",
+          "set": {
+            "note": "join([[\"the new hire's name\", vars.newHire], [\"the role\", vars.hireRole], [\"the team\", vars.hireTeam], [\"the start date\", vars.startDate], [\"the laptop choice\", vars.laptop]].filter(f, f[1] == \"\").map(f, f[0]) + (vars.startDate != \"\" && !vars.startDate.matches(constants.datePattern) ? [\"a start date that exists, written YYYY-MM-DD (\" + vars.startDate + \" is not one)\"] : []), \"; \")"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CompleteRequest",
+      "description": "Complete the returned request with what the note says is missing.",
+      "outcome": "newHire, hireRole, hireTeam, startDate, laptop and buddy hold the completed request.",
+      "roles": ["hiring manager", "People Ops"],
+      "inputs": {
+        "variables": [
+          { "name": "note", "description": "What the request is missing." },
+          { "name": "newHire", "description": "The name given so far." },
+          { "name": "hireRole", "description": "The role given so far." },
+          { "name": "hireTeam", "description": "The team given so far." },
+          { "name": "startDate", "description": "The start date given so far." },
+          { "name": "laptop", "description": "The laptop choice given so far." },
+          { "name": "buddy", "description": "The buddy named so far." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name.", "required": false },
+          { "name": "hireRole", "description": "The role.", "required": false },
+          { "name": "hireTeam", "description": "The team.", "required": false },
+          { "name": "startDate", "description": "The start date.", "required": false },
+          { "name": "laptop", "description": "The laptop choice.", "required": false },
+          { "name": "buddy", "description": "The buddy's name, or empty.", "required": false },
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled.", "required": false },
+          { "name": "cancelReason", "description": "What the person cancelling said.", "required": false }
+        ]
+      },
+      "asks": {
+        "completion": {
+          "kind": "questions",
+          "message": "Hiring manager: People Ops returns your onboarding request. It is missing: ${vars.note}. Complete it.",
+          "addressee": { "kinds": ["person"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "newHire": { "type": "string", "title": "New hire's name" },
+              "hireRole": { "type": "string", "title": "Role" },
+              "hireTeam": { "type": "string", "title": "Team" },
+              "startDate": { "type": "string", "title": "Start date", "description": "YYYY-MM-DD.", "format": "date" },
+              "laptop": { "type": "string", "title": "Laptop", "description": "Chosen so far: ${vars.laptop == \"\" ? \"none\" : vars.laptop}.", "enum": ["Mac", "Linux"] },
+              "buddy": { "type": "string", "title": "Buddy", "description": "Optional: who meets the new hire on day one." }
+            }
+          },
+          "defaults": {
+            "newHire": "vars.newHire",
+            "hireRole": "vars.hireRole",
+            "hireTeam": "vars.hireTeam",
+            "startDate": "vars.startDate",
+            "buddy": "vars.buddy"
+          }
+        },
+        "withdrawCompleteRequest": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawCompleteRequest.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawCompleteRequest.value.reason) ? forms.withdrawCompleteRequest.value.reason : \"\""
+          }
+        },
+        {
+          "event": "submitted",
+          "description": "The hiring manager submitted the request again.",
+          "when": "forms.completion.status == \"answered\"",
+          "set": {
+            "newHire": "has(forms.completion.value.newHire) ? trim(forms.completion.value.newHire) : vars.newHire",
+            "hireRole": "has(forms.completion.value.hireRole) ? trim(forms.completion.value.hireRole) : vars.hireRole",
+            "hireTeam": "has(forms.completion.value.hireTeam) ? trim(forms.completion.value.hireTeam) : vars.hireTeam",
+            "startDate": "has(forms.completion.value.startDate) ? trim(forms.completion.value.startDate) : vars.startDate",
+            "laptop": "has(forms.completion.value.laptop) ? forms.completion.value.laptop : vars.laptop",
+            "buddy": "has(forms.completion.value.buddy) ? trim(forms.completion.value.buddy) : vars.buddy"
+          }
+        },
+        {
+          "event": "notRequested",
+          "description": "The hiring manager declined to complete the request.",
+          "when": "forms.completion.status == \"declined\"",
+          "set": { "cancelCause": "\"The hiring manager declined to complete the request.\"", "cancelReason": "forms.completion.reason" }
+        }
+      ]
+    },
+    {
+      "key": "CountDays",
+      "description": "Turn the start date into a count of days, for the schedule.",
+      "outcome": "startDay holds the days from 1970-01-01 to the start date.",
+      "inputs": { "variables": [{ "name": "startDate", "description": "The start date, YYYY-MM-DD." }] },
+      "outputs": {
+        "variables": [{ "name": "startDay", "description": "The start date as a count of days.", "creates": true, "schema": { "type": "integer" } }]
+      },
+      "events": [
+        {
+          "event": "counted",
+          "description": "The count follows from the start date.",
+          "when": "vars.startDate.matches(constants.datePattern)",
+          "set": {
+            "startDay": "[vars.startDate.split(\"-\").map(p, int(p))].map(p, [p[1] <= 2 ? p[0] - 1 : p[0]].map(y, 365 * y + y / 4 - y / 100 + y / 400 + (153 * (p[1] > 2 ? p[1] - 3 : p[1] + 9) + 2) / 5 + p[2] - 1 - 719468)[0])[0]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Schedule",
+      "description": "Work out the onboarding's dates from the start date, in working days (Monday to Friday, UTC).",
+      "outcome": "startAt, emailAt, escalateAt and weekEndAt hold the times of day one, the welcome email, the escalation and the end of the first week.",
+      "inputs": { "variables": [{ "name": "startDay", "description": "The start date as a count of days since 1970-01-01." }] },
+      "outputs": {
+        "variables": [
+          { "name": "startAt", "description": "The start of day one.", "creates": true, "schema": { "type": "integer" } },
+          { "name": "emailAt", "description": "When the welcome email goes out.", "creates": true, "schema": { "type": "integer" } },
+          { "name": "escalateAt", "description": "When unconfirmed teams are escalated.", "creates": true, "schema": { "type": "integer" } },
+          { "name": "weekEndAt", "description": "The Friday ending the first week, 15:00.", "creates": true, "schema": { "type": "integer" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "scheduled",
+          "description": "The dates follow from the start date.",
+          "when": "true",
+          "set": {
+            "startAt": "int(vars.startDay) * 86400000",
+            "emailAt": "[(int(vars.startDay) + 4) % 7].map(w, (int(vars.startDay) - params.emailLeadDays - 2 * ((params.emailLeadDays - (w == 0 ? 6 : w) + 5) / 5) - (w == 0 ? 1 : 0)) * 86400000)[0]",
+            "escalateAt": "[(int(vars.startDay) + 4) % 7].map(w, (int(vars.startDay) - params.escalationLeadDays - 2 * ((params.escalationLeadDays - (w == 0 ? 6 : w) + 5) / 5) - (w == 0 ? 1 : 0)) * 86400000)[0]",
+            "weekEndAt": "[(int(vars.startDay) + 4) % 7].map(w, (int(vars.startDay) + (w == 6 ? 6 : 5 - w)) * 86400000 + 54000000)[0]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Prepare",
+      "description": "Have IT, Facilities and Payroll prepare at once: one TeamPreparation child per team that has not confirmed yet.",
+      "outcome": "Every team has confirmed: assetTag holds the laptop's asset tag, deskNumber the desk number, and Payroll has registered the contract.",
+      "roles": ["People Ops"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "hireRole", "description": "The role." },
+          { "name": "hireTeam", "description": "The team." },
+          { "name": "startDate", "description": "The start date." },
+          { "name": "laptop", "description": "The laptop choice." },
+          { "name": "escalateAt", "description": "When unconfirmed teams are escalated." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "deskNumber", "description": "The desk number.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "assetTag", "description": "The laptop's asset tag.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "changeRounds", "description": "0 before the first review.", "required": false, "creates": true, "schema": { "type": "integer" } },
+          { "name": "managerComment", "description": "Empty before the first review.", "required": false, "creates": true, "schema": { "type": "string" } },
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled.", "required": false },
+          { "name": "cancelReason", "description": "What the person cancelling said.", "required": false }
+        ]
+      },
+      "spawns": ["TeamPreparation"],
+      "spawn": {
+        "forEach": "[\"it\", \"facilities\", \"payroll\"]",
+        "key": "item + \"-v\" + string(state.visit)",
+        "process": "TeamPreparation",
+        "parameters": {
+          "team": "item",
+          "newHire": "vars.newHire",
+          "hireRole": "vars.hireRole",
+          "hireTeam": "vars.hireTeam",
+          "startDate": "vars.startDate",
+          "laptop": "\"preparation/it.txt\" in shared ? shared[\"preparation/it.txt\"] : vars.laptop",
+          "contract": "\"preparation/payroll.txt\" in shared ? shared[\"preparation/payroll.txt\"] : params.contract"
+        },
+        "skipIf": "(\"confirmations/\" + item + \".txt\") in shared"
+      },
+      "at": { "escalateAt": "escalated" },
+      "asks": {
+        "withdrawPrepare": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer to ${vars.newHire} is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawPrepare.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawPrepare.value.reason) ? forms.withdrawPrepare.value.reason : \"\""
+          }
+        },
+        {
+          "event": "prepared",
+          "description": "The join found every team confirmed.",
+          "when": "children.all(c, c.status == \"done\" && c.end == \"confirmed\") && \"confirmations/it.txt\" in shared && \"confirmations/facilities.txt\" in shared && \"confirmations/payroll.txt\" in shared",
+          "set": {
+            "deskNumber": "shared[\"confirmations/facilities.txt\"]",
+            "assetTag": "shared[\"confirmations/it.txt\"]",
+            "changeRounds": "0",
+            "managerComment": "\"\""
+          }
+        },
+        {
+          "event": "teamUnconfirmed",
+          "description": "The join found a team that cannot confirm.",
+          "when": "children.all(c, c.status == \"done\")"
+        },
+        {
+          "event": "escalated",
+          "description": "The escalation date arrived before every confirmation.",
+          "when": "false"
+        }
+      ]
+    },
+    {
+      "key": "Escalate",
+      "description": "Decide, as Head of People, whether to move the start date or cancel the onboarding, because a team has not confirmed.",
+      "outcome": "startDate holds the new start date, or the onboarding is cancelled.",
+      "roles": ["Head of People", "People Ops"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "startDate", "description": "The current start date." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "startDate", "description": "The new start date.", "required": false },
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled.", "required": false },
+          { "name": "cancelReason", "description": "What the person cancelling said.", "required": false }
+        ]
+      },
+      "asks": {
+        "escalation": {
+          "kind": "questions",
+          "message": "Head of People: the onboarding of ${vars.newHire}, starting on ${vars.startDate}, is not ready. Not confirmed: ${join([\"it\", \"facilities\", \"payroll\"].filter(t, !((\"confirmations/\" + t + \".txt\") in shared)), \", \")}. Move the start date or cancel the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "title": "Decision", "enum": ["move", "cancel"] },
+              "newStartDate": { "type": "string", "title": "New start date", "description": "YYYY-MM-DD, when you move it from ${vars.startDate}.", "format": "date" },
+              "reason": { "type": "string", "title": "Reason" }
+            },
+            "required": ["decision"]
+          }
+        },
+        "withdrawEscalate": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer to ${vars.newHire} is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawEscalate.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawEscalate.value.reason) ? forms.withdrawEscalate.value.reason : \"\""
+          }
+        },
+        {
+          "event": "moved",
+          "description": "The Head of People moved the start date.",
+          "when": "forms.escalation.status == \"answered\" && forms.escalation.value.decision == \"move\" && has(forms.escalation.value.newStartDate) && trim(forms.escalation.value.newStartDate) != vars.startDate && trim(forms.escalation.value.newStartDate).matches(constants.datePattern)",
+          "set": { "startDate": "trim(forms.escalation.value.newStartDate)" }
+        },
+        {
+          "event": "dateUnusable",
+          "description": "The check found no usable new start date.",
+          "when": "forms.escalation.status == \"answered\" && forms.escalation.value.decision == \"move\"",
+          "reason": "\"To move the start date, give a new date that exists, written YYYY-MM-DD, other than \" + vars.startDate + \".\""
+        },
+        {
+          "event": "notMoved",
+          "description": "The Head of People did not move the start date.",
+          "when": "forms.escalation.status in [\"answered\", \"declined\"]",
+          "set": {
+            "cancelCause": "forms.escalation.status == \"declined\" ? \"The Head of People declined to move the start date.\" : \"The Head of People cancelled the onboarding.\"",
+            "cancelReason": "forms.escalation.status == \"declined\" ? forms.escalation.reason : (has(forms.escalation.value.reason) ? forms.escalation.value.reason : \"\")"
+          }
+        }
+      ]
+    },
+    {
+      "key": "WriteEmail",
+      "description": "Write the welcome email to the new hire for People Ops, or revise it as the manager asks.",
+      "outcome": "welcome-email.md states the start time, the desk number, who to ask for at reception and the first-week schedule; on a revision it also carries the changes the manager asked for.",
+      "roles": ["People Ops"],
+      "agent": { "tools": ["read_data", "Read", "Write"], "tier": "normal", "effort": "medium" },
+      "inputs": {
+        "files": [{ "path": "welcome-email.md", "required": false, "description": "The previous version, on a revision." }],
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "hireRole", "description": "The role." },
+          { "name": "hireTeam", "description": "The team." },
+          { "name": "startDate", "description": "The start date." },
+          { "name": "startTime", "description": "When the new hire arrives." },
+          { "name": "deskNumber", "description": "The desk number." },
+          { "name": "receptionContact", "description": "Who to ask for at reception." },
+          { "name": "firstWeekSchedule", "description": "The first-week schedule, one line per entry." },
+          { "name": "managerComment", "description": "The changes the manager asks for; empty for a first draft." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "welcome-email.md", "description": "The welcome email, in Markdown, with a section ## Your first week." }],
+        "variables": [
+          { "name": "event", "description": "drafted, once the email is written." }
+        ]
+      },
+      "asks": {
+        "withdrawWriteEmail": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer to ${vars.newHire} is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawWriteEmail.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawWriteEmail.value.reason) ? forms.withdrawWriteEmail.value.reason : \"\""
+          }
+        },
+        {
+          "event": "drafted",
+          "description": "The check found the welcome email holding every required item.",
+          "when": "outputs.event == \"drafted\" && containsLoose(files[\"welcome-email.md\"], params.startTime) && containsLoose(files[\"welcome-email.md\"], vars.deskNumber) && containsLoose(files[\"welcome-email.md\"], params.receptionContact) && hasHeading(files[\"welcome-email.md\"], \"Your first week\") && lines(params.firstWeekSchedule).filter(l, trim(l) != \"\").all(l, containsLoose(files[\"welcome-email.md\"], l))",
+          "message": "welcome-email.md must state the start time, the desk number and who to ask for at reception exactly as the inputs give them, and have a section \"## Your first week\" with every line of firstWeekSchedule word for word. Return event \"drafted\"."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "CheckRounds",
+      "description": "Send the email to the manager's review, unless the manager's rounds of changes are used up.",
+      "outcome": "A review is due, or changeRounds has reached maxChangeRounds and the email goes out as it stands.",
+      "inputs": { "variables": [{ "name": "changeRounds", "description": "The rounds of changes asked for so far." }] },
+      "outputs": {
+        "variables": [{ "name": "emailStatus", "description": "asItStands when the rounds are used up.", "required": false, "schema": { "type": "string" } }]
+      },
+      "events": [
+        {
+          "event": "asItStands",
+          "description": "The rounds of changes are used up.",
+          "when": "int(vars.changeRounds) >= params.maxChangeRounds",
+          "set": { "emailStatus": "\"asItStands\"" }
+        },
+        { "event": "reviewDue", "description": "A review round is left.", "when": "true" }
+      ]
+    },
+    {
+      "key": "ReviewEmail",
+      "description": "Review the welcome email as the hiring manager: approve it or ask for changes.",
+      "outcome": "The email is approved, or managerComment holds the changes asked for.",
+      "roles": ["hiring manager", "People Ops"],
+      "inputs": {
+        "files": [{ "path": "welcome-email.md", "description": "The welcome email." }],
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "changeRounds", "description": "The rounds of changes asked for so far." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "emailStatus", "description": "approved or reviewDeclined.", "required": false },
+          { "name": "managerComment", "description": "The changes asked for.", "required": false },
+          { "name": "changeRounds", "description": "One more on each request for changes.", "required": false },
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled.", "required": false },
+          { "name": "cancelReason", "description": "What the person cancelling said.", "required": false }
+        ]
+      },
+      "asks": {
+        "emailReview": {
+          "kind": "approval",
+          "message": "Hiring manager: approve the welcome email to ${vars.newHire}, or reject it with the changes you want in the comment (rounds of changes left: ${params.maxChangeRounds - int(vars.changeRounds)}).\n\n${files[\"welcome-email.md\"]}",
+          "addressee": { "kinds": ["person"] }
+        },
+        "withdrawReviewEmail": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer to ${vars.newHire} is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawReviewEmail.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawReviewEmail.value.reason) ? forms.withdrawReviewEmail.value.reason : \"\""
+          }
+        },
+        {
+          "event": "approved",
+          "description": "The hiring manager approved the welcome email.",
+          "when": "forms.emailReview.status == \"answered\" && forms.emailReview.value.decision == \"approve\"",
+          "set": { "emailStatus": "\"approved\"" }
+        },
+        {
+          "event": "changesAsked",
+          "description": "The hiring manager asked for changes to the welcome email.",
+          "when": "forms.emailReview.status == \"answered\" && forms.emailReview.value.decision == \"reject\"",
+          "reason": "has(forms.emailReview.value.comment) && trim(forms.emailReview.value.comment) != \"\" ? \"The manager asks for changes: \" + forms.emailReview.value.comment : \"The manager asks for changes, without saying which.\"",
+          "set": {
+            "managerComment": "has(forms.emailReview.value.comment) && trim(forms.emailReview.value.comment) != \"\" ? forms.emailReview.value.comment : \"The manager asks for changes, without saying which.\"",
+            "changeRounds": "int(vars.changeRounds) + 1"
+          }
+        },
+        {
+          "event": "reviewDeclined",
+          "description": "The hiring manager declined the review.",
+          "when": "forms.emailReview.status == \"declined\"",
+          "set": { "emailStatus": "\"reviewDeclined\"" }
+        }
+      ]
+    },
+    {
+      "key": "HoldEmail",
+      "description": "Hold the welcome email until it is due, the set number of working days before the start date.",
+      "outcome": "The sending date has come, or the offer is withdrawn.",
+      "roles": ["People Ops"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "emailAt", "description": "When the email goes out." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled.", "required": false },
+          { "name": "cancelReason", "description": "What the person cancelling said.", "required": false }
+        ]
+      },
+      "at": { "emailAt": "emailDue" },
+      "asks": {
+        "withdrawHoldEmail": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer to ${vars.newHire} is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawHoldEmail.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawHoldEmail.value.reason) ? forms.withdrawHoldEmail.value.reason : \"\""
+          }
+        },
+        {
+          "event": "kept",
+          "description": "People Ops kept the offer.",
+          "when": "forms.withdrawHoldEmail.status == \"declined\""
+        },
+        { "event": "emailDue", "description": "The sending date arrived.", "when": "false" }
+      ]
+    },
+    {
+      "key": "SendEmail",
+      "description": "Send the welcome email, and tell the manager when it goes out as it stands.",
+      "outcome": "sent-email.md holds the email as sent; manager-notice.md tells the manager when it went out as it stands.",
+      "inputs": {
+        "files": [{ "path": "welcome-email.md", "description": "The welcome email." }],
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "managerComment", "description": "The last changes the manager asked for." },
+          { "name": "emailStatus", "description": "How the email left its review." }
+        ]
+      },
+      "outputs": {
+        "files": [
+          { "path": "sent-email.md", "description": "The email as sent." },
+          { "path": "manager-notice.md", "required": false, "description": "The notice to the manager, when the email went out as it stands." }
+        ]
+      },
+      "write": [
+        { "path": "\"sent-email.md\"", "content": "\"To: \" + vars.newHire + \"\\n\\n\" + files[\"welcome-email.md\"]" },
+        {
+          "path": "\"manager-notice.md\"",
+          "content": "\"To: the hiring manager\\n\\nThe welcome email to \" + vars.newHire + \" goes out as it stands: its rounds of changes are used up. The last changes you asked for: \" + vars.managerComment + \"\\n\"",
+          "when": "vars.emailStatus == \"asItStands\""
+        }
+      ],
+      "events": [
+        { "event": "sent", "description": "The handler wrote sent-email.md.", "when": "files[\"sent-email.md\"] != \"\"" }
+      ]
+    },
+    {
+      "key": "AwaitDayOne",
+      "description": "Wait for the start date; until then a withdrawn offer cancels the onboarding.",
+      "outcome": "Day one has come, or the offer is withdrawn.",
+      "roles": ["People Ops"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "startAt", "description": "The start of day one." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled.", "required": false },
+          { "name": "cancelReason", "description": "What the person cancelling said.", "required": false }
+        ]
+      },
+      "at": { "startAt": "dayOne" },
+      "asks": {
+        "withdrawAwaitDayOne": {
+          "kind": "questions",
+          "message": "People Ops: answer this only if the offer to ${vars.newHire} is withdrawn. It cancels the onboarding.",
+          "addressee": { "kinds": ["person"] },
+          "schema": { "type": "object", "properties": { "reason": { "type": "string", "title": "Why the offer is withdrawn" } } }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops recorded that the offer is withdrawn.",
+          "when": "forms.withdrawAwaitDayOne.status == \"answered\"",
+          "set": {
+            "cancelCause": "\"The offer was withdrawn.\"",
+            "cancelReason": "has(forms.withdrawAwaitDayOne.value.reason) ? forms.withdrawAwaitDayOne.value.reason : \"\""
+          }
+        },
+        {
+          "event": "kept",
+          "description": "People Ops kept the offer.",
+          "when": "forms.withdrawAwaitDayOne.status == \"declined\""
+        },
+        { "event": "dayOne", "description": "The start date arrived.", "when": "false" }
+      ]
+    },
+    {
+      "key": "CheckBuddy",
+      "description": "Check whether the manager named a buddy in the request.",
+      "outcome": "buddy holds a name, or People Ops has to assign one.",
+      "inputs": { "variables": [{ "name": "buddy", "description": "The buddy's name, or empty." }] },
+      "events": [
+        { "event": "named", "description": "The request names a buddy.", "when": "vars.buddy != \"\"" },
+        { "event": "unnamed", "description": "The request names no buddy.", "when": "true" }
+      ]
+    },
+    {
+      "key": "AssignBuddy",
+      "description": "Assign a buddy from the new hire's team.",
+      "outcome": "buddy holds the name of a team member.",
+      "roles": ["People Ops"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "hireTeam", "description": "The team." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "buddy", "description": "The assigned buddy.", "required": false },
+          { "name": "meeting", "description": "noBuddy when nobody is assigned.", "required": false, "schema": { "type": "string" } }
+        ]
+      },
+      "asks": {
+        "buddyChoice": {
+          "kind": "questions",
+          "message": "People Ops: the request names no buddy for ${vars.newHire}. Assign one from the team ${vars.hireTeam}.",
+          "addressee": { "kinds": ["person"] },
+          "schema": {
+            "type": "object",
+            "properties": { "buddy": { "type": "string", "title": "Buddy", "description": "A member of ${vars.hireTeam}.", "minLength": 1 } },
+            "required": ["buddy"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "assigned",
+          "description": "People Ops assigned a buddy.",
+          "when": "forms.buddyChoice.status == \"answered\" && trim(forms.buddyChoice.value.buddy) != \"\"",
+          "message": "Give the buddy's name.",
+          "set": { "buddy": "trim(forms.buddyChoice.value.buddy)" }
+        },
+        {
+          "event": "noBuddy",
+          "description": "People Ops assigned nobody.",
+          "when": "forms.buddyChoice.status == \"declined\"",
+          "set": { "meeting": "\"noBuddy\"" }
+        }
+      ]
+    },
+    {
+      "key": "MeetNewHire",
+      "description": "Meet the new hire on day one, as their buddy.",
+      "outcome": "meeting says whether the buddy met the new hire.",
+      "roles": ["buddy"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "buddy", "description": "The buddy's name." }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "meeting", "description": "met or notMet." }] },
+      "asks": {
+        "buddyMeeting": {
+          "kind": "approval",
+          "message": "${vars.buddy}: you are the buddy of ${vars.newHire}, who starts today. Meet them, then approve this to confirm that you did.",
+          "addressee": { "kinds": ["person"] }
+        }
+      },
+      "events": [
+        {
+          "event": "met",
+          "description": "The buddy met the new hire.",
+          "when": "forms.buddyMeeting.status == \"answered\" && forms.buddyMeeting.value.decision == \"approve\"",
+          "set": { "meeting": "\"met\"" }
+        },
+        {
+          "event": "notMet",
+          "description": "The buddy did not meet the new hire.",
+          "when": "forms.buddyMeeting.status in [\"answered\", \"declined\"]",
+          "set": { "meeting": "\"notMet\"" }
+        }
+      ]
+    },
+    {
+      "key": "AwaitWeekEnd",
+      "description": "Wait for the end of the first week.",
+      "outcome": "The first week is over.",
+      "inputs": { "variables": [{ "name": "weekEndAt", "description": "The end of the first week." }] },
+      "at": { "weekEndAt": "weekEnded" },
+      "events": [{ "event": "weekEnded", "description": "The first week ended.", "when": "false" }]
+    },
+    {
+      "key": "Survey",
+      "description": "Answer the end-of-week survey, as the new hire: a rating from 1 to 5 and a comment.",
+      "outcome": "rating and surveyComment hold the new hire's answer, or gap says the survey was declined.",
+      "roles": ["new hire"],
+      "inputs": { "variables": [{ "name": "newHire", "description": "The new hire's name." }] },
+      "outputs": {
+        "variables": [
+          { "name": "rating", "description": "1 to 5; 0 when declined.", "creates": true, "schema": { "type": "integer" } },
+          { "name": "surveyComment", "description": "The comment.", "creates": true, "schema": { "type": "string" } },
+          { "name": "followUp", "description": "notNeeded when the survey is declined.", "required": false, "schema": { "type": "string" } },
+          { "name": "gap", "description": "Set when the survey is declined.", "required": false, "schema": { "type": "string" } }
+        ]
+      },
+      "asks": {
+        "survey": {
+          "kind": "questions",
+          "message": "${vars.newHire}: how was your first week?",
+          "addressee": { "kinds": ["person"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "rating": { "type": "integer", "title": "Rating", "description": "1 (poor) to 5 (great).", "minimum": 1, "maximum": 5 },
+              "comment": { "type": "string", "title": "Comment", "minLength": 1 }
+            },
+            "required": ["rating", "comment"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "description": "The new hire answered the survey.",
+          "when": "forms.survey.status == \"answered\"",
+          "set": { "rating": "forms.survey.value.rating", "surveyComment": "forms.survey.value.comment" }
+        },
+        {
+          "event": "surveyDeclined",
+          "description": "The new hire declined the survey.",
+          "when": "forms.survey.status == \"declined\"",
+          "set": {
+            "rating": "0",
+            "surveyComment": "forms.survey.reason",
+            "followUp": "\"notNeeded\"",
+            "gap": "\"The new hire declined the survey.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "CheckRating",
+      "description": "Check whether the rating calls for a follow-up conversation.",
+      "outcome": "A follow-up is needed when rating is at followUpRating or below; otherwise the onboarding can close.",
+      "inputs": { "variables": [{ "name": "rating", "description": "The survey's rating." }] },
+      "outputs": {
+        "variables": [
+          { "name": "followUp", "description": "notNeeded above the bound.", "required": false },
+          { "name": "gap", "description": "Empty above the bound.", "required": false }
+        ]
+      },
+      "events": [
+        { "event": "followUpNeeded", "description": "The rating calls for a follow-up.", "when": "vars.rating <= params.followUpRating" },
+        {
+          "event": "satisfied",
+          "description": "The rating is above the follow-up bound.",
+          "when": "true",
+          "set": { "followUp": "\"notNeeded\"", "gap": "\"\"" }
+        }
+      ]
+    },
+    {
+      "key": "FollowUp",
+      "description": "Hold a follow-up conversation with the new hire about their first week.",
+      "outcome": "followUp says whether the conversation was held.",
+      "roles": ["People Ops", "new hire"],
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "rating", "description": "The survey's rating." },
+          { "name": "surveyComment", "description": "The survey's comment." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "followUp", "description": "held or notHeld." },
+          { "name": "gap", "description": "Set when the conversation was not held." }
+        ]
+      },
+      "asks": {
+        "followUpTalk": {
+          "kind": "approval",
+          "message": "People Ops: ${vars.newHire} rated their first week ${vars.rating} of 5: \"${vars.surveyComment}\". Hold a follow-up conversation, then approve this to confirm that it took place.",
+          "addressee": { "kinds": ["person"] }
+        }
+      },
+      "events": [
+        {
+          "event": "held",
+          "description": "People Ops held the follow-up conversation.",
+          "when": "forms.followUpTalk.status == \"answered\" && forms.followUpTalk.value.decision == \"approve\"",
+          "set": { "followUp": "\"held\"", "gap": "\"\"" }
+        },
+        {
+          "event": "notHeld",
+          "description": "People Ops did not hold the follow-up conversation.",
+          "when": "forms.followUpTalk.status in [\"answered\", \"declined\"]",
+          "set": { "followUp": "\"notHeld\"", "gap": "\"The follow-up conversation was not held.\"" }
+        }
+      ]
+    },
+    {
+      "key": "Close",
+      "description": "Close the onboarding with its record.",
+      "outcome": "onboarding-record.md holds the start date, asset tag, desk, buddy meeting, survey, follow-up and anything missing; the onboarding is complete when gap is empty.",
+      "inputs": {
+        "variables": [
+          { "name": "newHire", "description": "The new hire's name." },
+          { "name": "startDate", "description": "The start date." },
+          { "name": "assetTag", "description": "The laptop's asset tag." },
+          { "name": "deskNumber", "description": "The desk number." },
+          { "name": "buddy", "description": "The buddy's name, or empty." },
+          { "name": "meeting", "description": "met, notMet or noBuddy." },
+          { "name": "rating", "description": "The rating, 0 when declined." },
+          { "name": "surveyComment", "description": "The comment." },
+          { "name": "followUp", "description": "notNeeded, held or notHeld." },
+          { "name": "gap", "description": "What is missing, or empty." }
+        ]
+      },
+      "outputs": { "files": [{ "path": "onboarding-record.md", "description": "The onboarding's record." }] },
+      "write": [
+        {
+          "path": "\"onboarding-record.md\"",
+          "content": "\"# Onboarding of \" + vars.newHire + \"\\n\\n- Start date: \" + vars.startDate + \"\\n- Laptop asset tag: \" + vars.assetTag + \"\\n- Desk: \" + vars.deskNumber + \"\\n- Buddy: \" + (vars.buddy == \"\" ? \"none\" : vars.buddy) + \" (\" + vars.meeting + \")\\n- Survey: \" + (vars.rating == 0 ? \"declined\" : string(vars.rating) + \" of 5\") + \", \" + vars.surveyComment + \"\\n- Follow-up: \" + vars.followUp + \"\\n- Missing: \" + (vars.gap == \"\" ? \"nothing\" : vars.gap) + \"\\n\""
+        }
+      ],
+      "events": [
+        { "event": "completed", "description": "The record lacks nothing.", "when": "vars.gap == \"\"" },
+        { "event": "incomplete", "description": "The record names what is missing.", "when": "true" }
+      ]
+    },
+    {
+      "key": "Cancel",
+      "description": "Close the onboarding as cancelled.",
+      "outcome": "cancellation.md holds the cause and the reason given.",
+      "inputs": {
+        "variables": [
+          { "name": "cancelCause", "description": "Why the onboarding is cancelled." },
+          { "name": "cancelReason", "description": "What the person cancelling said." }
+        ]
+      },
+      "outputs": { "files": [{ "path": "cancellation.md", "description": "The cancellation's record." }] },
+      "write": [
+        {
+          "path": "\"cancellation.md\"",
+          "content": "\"# Onboarding cancelled\\n\\n\" + vars.cancelCause + \"\\n\\nReason given: \" + (vars.cancelReason == \"\" ? \"none\" : vars.cancelReason) + \"\\n\""
+        }
+      ],
+      "events": [
+        { "event": "cancelled", "description": "The handler wrote cancellation.md.", "when": "files[\"cancellation.md\"] != \"\"" }
+      ]
+    }
+  ]
+}

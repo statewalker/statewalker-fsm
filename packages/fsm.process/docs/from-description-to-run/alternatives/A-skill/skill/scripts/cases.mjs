@@ -58,7 +58,8 @@ function material(work, lib) {
     for (const rs of Object.values(p.standins ?? {})) for (const r of Array.isArray(rs) ? rs : []) for (const [fp, t] of Object.entries(r.files ?? {})) (standinFiles[fp] ??= new Set()).add(String(t));
   const tdir = join(work, "logs", "check");
   if (existsSync(tdir))
-    for (const f of readdirSync(tdir).filter((f) => f.endsWith(".trace.json")).sort()) {
+    // v21: only the traces of path files that exist (a stale trace changed the findings, A1 s7), the scripted ones first
+    for (const f of readdirSync(tdir).filter((f) => f.endsWith(".trace.json") && existsSync(join(work, "paths", f.replace(/\.trace\.json$/, ".json")))).sort((a, b) => Number(a.startsWith("real-")) - Number(b.startsWith("real-")) || a.localeCompare(b))) {
       try {
         const t = JSON.parse(readFileSync(join(tdir, f), "utf8"));
         traceVars.push(t.vars ?? {});
@@ -369,6 +370,8 @@ export function casesOf(work, loaded, routes) {
   const must = mustAssigned(lib, routes);
   const endsOf = (chart) => (chart?.transitions ?? []).filter((t) => t[2] === "").map((t) => t[1]);
   const leaves = {};
+  const allSamples = {};
+  const compiled = {};
   const totals = { leaves: 0, cases: 0, handCases: 0 };
   for (const [pname, { chart, manifest, prompts }] of Object.entries(lib)) {
     const defaults = Object.fromEntries(Object.entries(manifest.parameters?.properties ?? {}).map(([k, v]) => [k, v.default]).filter(([, v]) => v !== undefined));
@@ -386,6 +389,7 @@ export function casesOf(work, loaded, routes) {
       const kind = agent ? "agent" : leaf.asks && Object.keys(leaf.asks).length ? "form" : leaf.spawn ? "join" : "decision";
       for (const p of problems ?? []) findings.push({ kind: "CHART", where, reason: `${p.where ?? ""}: ${p.message}` });
       if (!table) continue;
+      compiled[where] = table;
       totals.leaves++;
       const exprs = leaf.table.flatMap((x) => [x.when, ...Object.values(x.set ?? {}), x.reason ?? ""]);
       for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(e)))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
@@ -413,6 +417,8 @@ export function casesOf(work, loaded, routes) {
       for (const sl of slots) if (sl.kind === "children") sl.values = childrenCases(leaf, childEnds);
       const bases = (mat.traceVars.length ? mat.traceVars.slice(0, 3) : [{}]).map((v) => ({ vars: v, params }));
       const produced = {};
+      let standinCase = false;
+      const pool = (allSamples[where] = {}); // event → up to 40 whole cases producing it (static.mjs walks routes with them)
       const samples = {}; // event → the forms (and agent outputs) of one case producing it: the smoke path's answers (static.mjs)
       const holdsCount = new Array(leaf.table.length).fill(0);
       const firstCount = new Array(leaf.table.length).fill(0);
@@ -458,6 +464,7 @@ export function casesOf(work, loaded, routes) {
         if (first >= 0) firstCount[first]++;
         const ev = a.proposal?.event ?? (a.failure ? "FAIL" : "WAIT");
         produced[ev] = (produced[ev] ?? 0) + 1;
+        if (ev !== "WAIT" && ev !== "FAIL" && ((pool[ev] ??= []).length < 40 || standinCase)) pool[ev].push(Object.assign(structuredClone(data), standinCase ? { _standin: true } : {}));
         if (ev !== "WAIT" && ev !== "FAIL") {
           const forms = Object.fromEntries(Object.entries(data.forms).filter(([, f]) => f.status === "answered" || f.status === "declined").map(([id, f]) => [id, f.status === "answered" ? { value: f.value } : { decline: f.reason || "declined" }]));
           const score = Object.keys(forms).length;
@@ -519,14 +526,14 @@ export function casesOf(work, loaded, routes) {
             }),
           );
           const data = { vars: { ...vars, ...filled.outputs }, files: { ...filled.files }, forms: {}, children: [], shared: {}, state: { visit: row.attempt ?? 1, enteredAt: 0, key: leaf.key, reason: "" } };
-          if (!JSON.stringify(data).includes("{{")) evalCase(data);
+          if (!JSON.stringify(data).includes("{{")) { standinCase = true; evalCase(data); standinCase = false; }
         }
       // hand cases
       const own = [...(hand[leaf.key] ?? []), ...(hand[`${pname}/${leaf.key}`] ?? [])];
       if (own.length) handUsed.add(leaf.key).add(`${pname}/${leaf.key}`);
       for (const c of own) {
         totals.handCases++;
-        const data = { vars: { ...params, ...(c.vars ?? {}) }, files: { ...(c.files ?? {}) }, forms: structuredClone(c.forms ?? {}), children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" } };
+        const data = { vars: { ...params, ...(c.vars ?? {}), ...(c.outputs ?? {}) }, files: { ...(c.files ?? {}) }, forms: structuredClone(c.forms ?? {}), children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" } };
         for (const f of Object.values(data.forms)) {
           f.reason ??= "";
           f.value ??= {};
@@ -561,7 +568,10 @@ export function casesOf(work, loaded, routes) {
   }
   for (const k of Object.keys(hand)) if (k !== "_params" && !handUsed.has(k)) findings.push({ kind: "CASE FAILS", where: "processes/cases.json", reason: `${k} is no table leaf of the library` });
   for (const f of findings) f.layer = "RULE";
-  return { findings, warnings, leaves, totals };
+  const result = { findings, warnings, leaves, totals };
+  Object.defineProperty(result, "tables", { value: compiled, enumerable: false });
+  Object.defineProperty(result, "pool", { value: allSamples, enumerable: false });
+  return result;
 }
 
 async function main() {

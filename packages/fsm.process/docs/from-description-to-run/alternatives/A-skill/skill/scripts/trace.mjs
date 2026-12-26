@@ -279,7 +279,7 @@ function waits(home) {
     if (existsSync(jobs))
       for (const f of readdirSync(jobs).filter((n) => n.endsWith(".json"))) {
         const j = read(join(jobs, f));
-        if (!["pending", "blocked", "running"].includes(String(j.status))) continue;
+        if (!["pending", "blocked", "running", "started"].includes(String(j.status))) continue; // a call in progress is "started" (A1 s5)
         if (j.kind !== "spawn" || j.child === undefined) return false;
         if (!idle(`${id}.${j.child}`, depth + 1)) return false;
       }
