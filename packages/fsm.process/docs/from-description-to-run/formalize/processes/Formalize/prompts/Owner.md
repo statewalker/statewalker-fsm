@@ -5,7 +5,7 @@ Read `model/questions.json` (the open questions, each with `id`, `about`, `quest
 For each question:
 
 1. If the source or the notes settle it, answer with what they say, and give the line or sentence as `reason`.
-2. Otherwise answer `assume: <the choice you recommend>`, and give the reason in `reason`: the reading that keeps the process closest to the source, the safe choice for an end that changes something outside (doing nothing outside rather than guessing), and the choice that keeps loops bounded.
+2. Otherwise answer `assume: <the choice you recommend>`, and give the reason in `reason`: the reading that keeps the process closest to the source, the safe choice for an end that changes something outside (doing nothing outside rather than guessing), and the choice that keeps loops no person can leave bounded.
 
 Answer every question, and only those of `model/questions.json`. Where a question gives `options`, pick one of them (or say why none fits). Keep each answer to what a later stage can act on: a role, an end, a route, a number, a rule.
 

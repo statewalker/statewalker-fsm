@@ -64,9 +64,20 @@ export async function CheckPaths(ctx: Ctx) {
     for (const c of list(p?.covers)) covers.add(String(c));
   }
   for (const e of list(model?.states?.ends)) if (!covers.has(String(e?.name))) problems.push(`no path ends on ${e?.name}`);
+  // Every loop: twice and exit; its bound only when it has one (a loop through a person may have none); a loop
+  // through a person (a person's state in it with a way out of it) also the repeat: the same question twice, the
+  // work back unchanged, the visits pinned and the reviewer's next form checked.
+  const states = list(model?.states?.states);
+  const throughPerson = (l: any) => {
+    const inLoop = [String(l?.from), String(l?.back)];
+    return states.some((s) => inLoop.includes(String(s?.id)) && s?.kind === "person" && list(s?.next).some((n) => !inLoop.includes(String(n?.to))));
+  };
   for (const l of list(model?.states?.loops)) {
     const id = String(l?.item ?? `${l?.from}-${l?.back}`);
-    for (const how of ["twice", "bound", "exit"]) if (!covers.has(`loop:${id}:${how}`)) problems.push(`no path covers loop:${id}:${how}`);
+    const bounded = l?.bound !== null && l?.bound !== undefined;
+    const hows = ["twice", ...(bounded ? ["bound"] : []), "exit", ...(throughPerson(l) ? ["repeat"] : [])];
+    for (const how of hows) if (!covers.has(`loop:${id}:${how}`)) problems.push(`no path covers loop:${id}:${how}`);
+    if (!bounded && covers.has(`loop:${id}:bound`)) problems.push(`loop ${id} has no bound: drop the loop:${id}:bound cover and its path`);
   }
   for (const s of list(model?.states?.states)) if (s?.kind === "person" && !covers.has(`decline:${s.id}`)) problems.push(`no path covers decline:${s.id}`);
   ctx.variables.pathProblems = problems;

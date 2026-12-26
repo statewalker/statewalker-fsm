@@ -39,7 +39,9 @@ A working step's `outcome` becomes the facts of the state it leads to. Two state
 
 ## Loops
 
-- `{ from, back, bound, item }`: the state sending work back, the state it returns to, the bound (whole rounds: "retry up to two times" is 3), the `loop` item. A loop with no person is always bounded; where the source gives no bound, choose one and ask about it.
+- `{ from, back, bound, item }`: the state sending work back, the state it returns to, the bound (whole rounds: "retry up to two times" is 3), the `loop` item.
+- A loop **through a person** needs no bound: every round waits on a person's state (`from` or `back` is a `person` state), and that person can leave it (approve, decline). Where the source gives none, write `"bound": null` and ask nothing: the person ends it. So does a loop an answer in `model/answers.json` says has no limit (`"noLimit": "<answer id>"`).
+- A loop **no person can leave** (an agent's revise, a retry, a poll) always has a whole-number bound: the source's, else your choice, and a question about it.
 
 ## For an agent skill as source
 
@@ -48,7 +50,7 @@ A working step's `outcome` becomes the facts of the state it leads to. Two state
 ## Conflicts and questions
 
 - Two sentences deciding one case differently: `conflicts` gets `{ items: [ids], note }` (the more specific wins).
-- What the source leaves open (a step with no way on, a decision with one branch, a loop without a bound) is a question, unless an answer settles it. Keep ids across rounds; never re-ask what `model/answers.json` answers.
+- What the source leaves open (a step with no way on, a decision with one branch, the bound of a loop no person can leave) is a question, unless an answer settles it. Never ask the limit of a loop through a person. A question states what is open, never a number you assumed ("5 rounds are assumed"): put your choice in `options`. Keep ids across rounds; never re-ask what `model/answers.json` answers.
 
 ## Write
 
@@ -61,10 +63,10 @@ A working step's `outcome` becomes the facts of the state it leads to. Two state
     { "id": "Review", "process": "editing", "from": ["I3", "I4"], "kind": "person", "role": "editor / deputy", "description": "Accept the draft or send it back.", "holds": { "label": "drafted", "facts": ["draft.md holds a title and a summary"] }, "outcome": "verdict is accept or sendBack.", "next": [{ "when": "accepted", "to": "published" }, { "when": "sent back", "to": "Draft" }, { "when": "declined", "to": "dropped" }] }
   ],
   "ends": [{ "name": "published", "from": ["I10"], "requires": "draft.md was accepted" }, { "name": "dropped", "from": ["I11"], "requires": "status names who declined" }],
-  "loops": [{ "from": "Review", "back": "Draft", "bound": 3, "item": "I5" }],
+  "loops": [{ "from": "Review", "back": "Draft", "bound": null, "item": "I5" }],
   "conflicts": [],
   "questions": []
 }
 ```
 
-Done when every state has a `process` and `holds` with a label, no two states in sequence have the same `holds`, every `step`, `decision` and `wait` item has a state, every `end` item an end, every `loop` item a loop with a bound, every non-code, non-decision state a role, and every `next.to` is a state or an end.
+Done when every state has a `process` and `holds` with a label, no two states in sequence have the same `holds`, every `step`, `decision` and `wait` item has a state, every `end` item an end, every `loop` item a loop (with a whole-number bound unless a person can leave it or an answer says it has no limit), every non-code, non-decision state a role, and every `next.to` is a state or an end.

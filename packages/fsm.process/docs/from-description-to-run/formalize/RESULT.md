@@ -12,17 +12,20 @@ PASS       cast-bound (checkFailed)
 PASS       child-fails (childFailed)
 PASS       dedup (formalized)
 PASS       formalized (formalized)
+PASS       idle-role (formalized)
 PASS       inventory-bound (checkFailed)
 PASS       missing-source (failed)
 PASS       paths-bound (checkFailed)
 PASS       person-declines (formalized)
 PASS       person (formalized)
+PASS       repeat-cover (formalized)
 PASS       two-rounds (formalized)
+PASS       unbounded-loop (formalized)
 PASS       unverified (unverified)
 PASS       verify-sendback (formalized)
 ```
 
-No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. Counts: 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
+No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. Counts (before the fz1/s1 fixes; LOG.md has theirs): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
 
 ## Paths
 
@@ -40,6 +43,9 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `verify-sendback` | `sendback.md` | `formalized` | Verify sends back to Code once (Code twice, Paths once) |
 | `unverified` | `offline.md` | `unverified` | Verify faults chart, paths, code; the rounds run out; Report still runs |
 | `paths-bound` | `expires.md` | `checkFailed` | the Paths child's CheckPaths bound (the clock's end `expired` never gets a path) |
+| `unbounded-loop` | `unbounded.md` | `formalized` | a send-back loop through the lead with `bound: null` passes the States check; no `gap:unbounded` question; Paths writes twice, exit and repeat, no bound path; MAPPING.md says "no limit" (evaluation fz1/s1, finding 1) |
+| `repeat-cover` | `repeat.md` | `formalized` | the Paths child leaves out the person loop's repeat path; CheckPaths sends it back (`loop:I10:repeat`), the second visit passes (finding 2) |
+| `idle-role` | `idle-role.md` | `formalized` | States folds the head's step into the lead's, so the department head has no state; Gaps sends States back alone (`redoStates`, the reason naming the role, item I15 and its quote in the child's `context.json`), no idle-role question; then the usual question round (finding 3) |
 | `real-s1`, `real-s3` | the s1 and s3 `source.md` | `formalized` (expected) | for the real agent only; dry runs below |
 
 The sample source (`processes/Formalize/scripted/sources.json`, written to `$FIXTURES/sources/` by `fixtures/setup.sh`) is a leave request: the request's lifecycle (pending, signed by the lead, approved, booked; expired when nobody reviews it within two days) driven by a two-step approval workflow (lead, then head), with one agent step (a coverage note) and one send-back. Each variant adds one line that its stand-ins key on.
@@ -64,9 +70,10 @@ Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). T
 - **Rewritten outputs of the build children are optional**: the engine wants every required output changed on a state's first visit (src/core/instance.ts `checkOutputs`), and a later round is given the previous files.
 - **Agent timeouts are leaf `timeout`s** (Chart, Code, Verify 45m; the others 20m), so `timedOut` is an end; a child's `timedOut` goes to its `TimedOut` leaf, which fails it.
 
+- **After evaluation fz1/s1** (three faults): a loop through a person, or one an answer says has no limit, may have `bound: null` (States check, Gaps, CheckPaths, the prompts; a loop no person can leave keeps its bound, and no question pre-assumes a number); CheckPaths requires a `loop:<item>:repeat` path for each loop through a person; a role a step names but no state has sends States back from Gaps (`redoStates`, a round within the three analysis rounds, `checkFailed` after them), and the idle-role question's default keeps the role.
 - **Each child is given `context`** (the coordinator's request): the root's outcome as `goal`, the spawning state's chart entry as `parent` (constants in the handler, compared with the chart by `fixtures/setup.sh`), its own `part`, its `siblings`, and on a later round `previous`; Gaps merges duplicate questions across stages.
 
 ## Assumptions and untested
 
 - Every scripted answer is a stand-in's (`Owner` assumes; `person` paths answer by script).
-- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's `revise`, `toChart` followed by a pass, and every real agent state. The real runs on s1 and s3 are the next step.
+- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's `revise`, `toChart` followed by a pass, Gaps' `checkFailed` after three rounds with a role still omitted (seen once, by a stand-in that forgot its fix, before that stand-in kept its previous result), and every real agent state. The real runs on s1 and s3 are the next step.

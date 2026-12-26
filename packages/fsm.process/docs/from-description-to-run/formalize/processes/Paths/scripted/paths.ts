@@ -1,4 +1,4 @@
-// Paths' stand-in: a path per end, the loop's three rounds and each person's decline; a source with an expiry leaves
+// Paths' stand-in: a path per end, the loop's rounds (twice, bound, exit; repeat through a person) and each person's decline; a source with an expiry leaves
 // its end without a path on every visit (the check's bound).
 type Call = {
   prompt: string;
@@ -46,11 +46,18 @@ export async function WritePaths(call: Call) {
     written.push(file);
   };
   for (const e of ends) await add(e, e, [e]);
+  // The stand-in's other blind spot, keyed by a line of the source: on its first visit the person loop's repeat
+  // path is left out (the check sends it back, the reason naming the cover).
+  const reason = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1] ?? "";
+  const noRepeat = source.includes("The lead reads every note.") && !/:repeat/.test(reason);
+  const states = list(model.states?.states);
+  const throughPerson = (l: any) => states.some((s) => [l.from, l.back].includes(s.id) && s.kind === "person" && list(s.next).some((n) => ![l.from, l.back].includes(n.to)));
   for (const l of list(model.states?.loops)) {
     const to = ends[0] ?? "done";
     await add(`${l.item}-twice`, to, [`loop:${l.item}:twice`]);
-    await add(`${l.item}-bound`, to, [`loop:${l.item}:bound`]);
+    if (l.bound !== null && l.bound !== undefined) await add(`${l.item}-bound`, to, [`loop:${l.item}:bound`]);
     await add(`${l.item}-exit`, to, [`loop:${l.item}:exit`]);
+    if (throughPerson(l) && !noRepeat) await add(`${l.item}-repeat`, to, [`loop:${l.item}:repeat`]);
   }
   for (const s of list(model.states?.states).filter((s) => s.kind === "person")) await add(`decline-${s.id}`, ends[ends.length - 1] ?? "done", [`decline:${s.id}`]);
   await put(call, "/model/paths.json", { paths: index });

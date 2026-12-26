@@ -33,10 +33,11 @@ Read the charts in `out/processes/<Name>/process.fsm.json` (states, events, form
 ## Paths to write, in this order
 
 1. Every end, with what the source requires there.
-2. Every loop of the model: one path looping twice (`visits` ≥ 2), one reaching its bound (`visits` pinned), one leaving normally after a round.
-3. Every person's decline, answered with `decline` (never a reject): one path per place declines lead.
-4. A `failed` route through an input the real agent reads (a parameter naming a missing resource, `"$FIXTURES/missing"`); a child's `childFailed` the same way.
-5. Each branch of a "done when" with alternatives; each outside system's partial effect when a check after it fails.
+2. Every loop of the model: one path looping twice (`visits` ≥ 2), one reaching its bound (`visits` pinned) when it has one, one leaving normally after a round. A loop with no bound (`bound: null`, a person leaves it) gets no bound path.
+3. Every loop through a person (a person's state sends the work back or does it again), the **repeat**: the reviewer asks the same question twice and the work comes back unchanged the second time; `visits` pinned, and `forms` checks the reviewer's next form (what it shows of the unchanged work), then the run leaves the loop.
+4. Every person's decline, answered with `decline` (never a reject): one path per place declines lead.
+5. A `failed` route through an input the real agent reads (a parameter naming a missing resource, `"$FIXTURES/missing"`); a child's `childFailed` the same way.
+6. Each branch of a "done when" with alternatives; each outside system's partial effect when a check after it fails.
 
 A spawned child is given the spawning state's context as parameters (the goal, the state's description, its part, on a redo the reason and previous result): one path pins a child's part through its files (`root.1/<path>`) or the parent's `vars`.
 
@@ -51,12 +52,13 @@ Repositories, trackers, folders and linked documents a parameter names. `fixture
 ```json
 { "paths": [
   { "file": "out/paths/sendback.json", "expect": "published", "covers": ["published", "loop:I5:twice", "loop:I5:exit"] },
+  { "file": "out/paths/same-question.json", "expect": "published", "covers": ["loop:I5:repeat"] },
   { "file": "out/paths/drop.json", "expect": "dropped", "covers": ["dropped", "decline:Review"] }
 ] }
 ```
 
-`covers` names each end (by name), each loop as `loop:<loop item>:twice`, `loop:<item>:bound`, `loop:<item>:exit`, and each person's decline as `decline:<state id>`.
+`covers` names each end (by name), each loop as `loop:<loop item>:twice`, `loop:<item>:bound` (only a loop with a bound), `loop:<item>:exit`, `loop:<item>:repeat` (a loop through a person), and each person's decline as `decline:<state id>`.
 
 Return the variable `written`: every file you wrote under `out/`, as paths from your folder.
 
-Done when every end, loop round (twice, bound, exit) and person's decline of the model is covered by a path whose file exists and whose `expect` matches the index.
+Done when every end, loop round (twice, exit, bound when it has one, repeat through a person) and person's decline of the model is covered by a path whose file exists and whose `expect` matches the index.

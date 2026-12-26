@@ -25,7 +25,7 @@ On a later visit, `out/logs/check/summary.txt` and the reason below say which pa
 - **States are facts**: each state's `holds` (label and facts) goes into its `outcome` or `description`. A label can be kept as a `status` variable the transition's trigger assigns. A `rest` state becomes a waiting leaf (a form for the role that moves it on, an outside reply, a clock), its `outcome` its `holds`.
 - **Observed events** (`model/events.json`'s `observedOn`): a `clock` event becomes a timer or deadline (Waits below; its window a parameter, so a path shortens it); a `measure` event a decision on the measured variable against its threshold.
 - **Lifecycles and workflows**: a workflow is a composite of its stages; a lifecycle of an entity a workflow drives becomes the states the workflow's stages leave, named for the entity's facts (`Approved`, not `AfterReview`), or a composite of its own when its states hold work.
-- **Loops**: a transition back (`["Review", "sendBack", "Draft"]`); bounded loops end on `checkFailed` (or the source's own event when it accepts at the bound).
+- **Loops**: a transition back (`["Review", "sendBack", "Draft"]`); bounded loops end on `checkFailed` (or the source's own event when it accepts at the bound); a loop with `bound: null` (a person leaves it) gets no counter and no guard.
 
 ## Ends
 

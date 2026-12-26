@@ -126,10 +126,20 @@ export const Analyse = observe(
   (d) => join(d, d.get("var:pending"), "analysed"),
 );
 
-export const Gaps = observe({ watch: ["var:openQuestions", "var:rounds"] }, (d) => {
+// Three analysis rounds at most (the first, then two more): a round of questions or a redo of States each takes one.
+// A role a step names but no state has is States' omission: States runs again with the reason (redoStates), before
+// any question is asked; when the rounds are spent with the omission still there, the stage's check failed.
+const ANALYSE_ROUNDS = 3;
+export const Gaps = observe({ watch: ["var:openQuestions", "var:omissions", "var:analyseRounds"] }, (d) => {
   const open = Number(d.get("var:openQuestions") ?? 0);
-  const rounds = Number(d.get("var:rounds") ?? 0);
-  return open > 0 && rounds < 2 ? "ask" : "settled";
+  const omissions = list(d.get("var:omissions")).map(String);
+  const round = Number(d.get("var:analyseRounds") ?? 1);
+  if (omissions.length) {
+    const reason = `Check: ${brief(omissions).join("; ")}.`;
+    if (round < ANALYSE_ROUNDS) return { event: "redoStates", facts: { reason }, assign: { statesRedo: reason } };
+    return { event: CHECK_FAILED, facts: { reason: `Check: states: ${brief(omissions).join("; ")}, after ${round} rounds.` } };
+  }
+  return open > 0 && round < ANALYSE_ROUNDS ? "ask" : "settled";
 });
 
 export const Answerer = observe({ watch: ["var:answerer"] }, (d) => (d.get("var:answerer") === "person" ? "byPerson" : "byAgent"));
@@ -183,7 +193,8 @@ export const OwnerForm = observe({ watch: ["form:answers", "file:/model/question
   return { event: "answered", assign: { formAnswers: given, note: "", ownerDeclined: false } };
 });
 
-export const Record = observe({ watch: ["var:rounds"] }, (d) => (d.get("var:rounds") !== undefined ? "recorded" : undefined));
+// A round of answers runs every analysis again: no redo of States alone is pending.
+export const Record = observe({ watch: ["var:rounds"] }, (d) => (d.get("var:rounds") !== undefined ? { event: "recorded", assign: { statesRedo: "" } } : undefined));
 
 // --- Events: one fact per event (the skill's event lint, ported from scripts/mapping.mjs), senders, ways out, ends.
 

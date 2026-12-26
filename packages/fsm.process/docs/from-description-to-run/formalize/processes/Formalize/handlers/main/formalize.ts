@@ -63,7 +63,7 @@ const PARTS: Record<string, string> = {
   Cast: "model/cast.json: the roles (who starts, acts, decides, receives) and questions about who an actor is. Which role each state has is the States part; a step with no role is asked by Gaps after the join.",
   Data: "model/data.json: the start parameters, variables and files, each with the steps producing and using it. Something used and never produced is asked by Gaps after the join.",
   Outside: "model/outside.json: the outside systems the run reads or changes, their actions, capabilities and fakes. An outside write no state takes is asked by Gaps after the join.",
-  States: "model/states.json: the states, ends, loops and conflicting rules, each state's role a name of the Cast part. A state with no role, a decision with one way out, an unbounded loop or an unreached end is asked by Gaps after the join.",
+  States: "model/states.json: the states, ends, loops and conflicting rules, each state's role a name of the Cast part. A state with no role, a decision with one way out, a loop no person can leave without a bound or an unreached end is asked by Gaps after the join; a role a step names but no state has is sent back to you.",
   Code: "out/processes/<Name>/triggers/, handlers/, prompts/ and scripted/, and out/logs/validate.txt; never the charts, the paths or the fixtures.",
   Paths: "out/paths/*.json, out/fixtures/ and model/paths.json: a path for every end, loop round and person's decline; never the charts or the code.",
 };
@@ -89,11 +89,15 @@ export async function Analyse(ctx: Ctx) {
     answers: answersText,
     round: ctx.visit,
   };
-  const fresh = list(parse(answersText)).filter((a) => a?.round === ctx.visit - 1).map((a) => String(a?.id));
-  const reason = fresh.length ? `The owner answered ${fresh.join(", ")} since round ${ctx.visit - 1}.` : `Round ${ctx.visit} runs again with no new answer.`;
+  // Gaps sent States back (a role a step names, no state has it): only States runs again, given that reason.
+  const redo = String(ctx.variables.statesRedo ?? "");
+  const rounds = Number(ctx.variables.rounds ?? 0);
+  const fresh = rounds ? list(parse(answersText)).filter((a) => a?.round === rounds).map((a) => String(a?.id)) : [];
+  const reason = redo || (fresh.length ? `The owner answered ${fresh.join(", ")} since round ${rounds}.` : `Round ${ctx.visit} runs again with no new answer.`);
   const all = ANALYSES.map(([, p]) => p as string);
   const keys: string[] = [];
   for (const [kind, process] of ANALYSES) {
+    if (redo && process !== "States") continue;
     const last = ctx.visit > 1 ? (await ctx.shared.read(`model/${kind}.json`))?.content : undefined;
     const previous = last !== undefined ? { result: parse(last) ?? last, reason } : undefined;
     keys.push(`${kind}-r${ctx.visit}`);
@@ -110,10 +114,10 @@ type Q = { id: string; about: string; question: string; options?: string[]; reco
 // The formalizer's own choice for a gap nobody answers (an expert's omission, a declined form).
 const RECOMMENDED: Record<string, string> = {
   "no-role": "the role the step's own wording names",
-  "idle-role": "the role takes no part in the run: drop it",
+  "idle-role": "keep the role and add the step the source names for it",
   "one-way": "otherwise the work ends at the source's non-success end",
   "no-condition": "the value and threshold the source's sentence names",
-  unbounded: "at most three rounds, then the work ends as failed its check",
+  unbounded: "at most three rounds, then the work ends as failed its check (a loop no person can leave)",
   "unreached-end": "the last state before it in the source's order leads there",
   "dead-end": "the state leads to the source's non-success end",
   unproduced: "a start parameter",
@@ -122,7 +126,38 @@ const RECOMMENDED: Record<string, string> = {
   conflict: "the more specific rule wins",
 };
 
-function detectGaps(m: { cast: any; data: any; outside: any; states: any }): Q[] {
+// A loop needs no bound when a person can leave it (a person's state in it with a way out of it) or an answer says
+// it has no limit: the same rule as States' check.
+const NO_LIMIT = /\b(no (round )?limit|unlimited|no bound|unbounded|as often as|as many times as|any number of)\b/i;
+function needsBound(loop: any, states: any[], answers: any[]): boolean {
+  const inLoop = [String(loop?.from), String(loop?.back)];
+  if (states.some((s) => inLoop.includes(String(s?.id)) && s?.kind === "person" && list(s?.next).some((n) => !inLoop.includes(String(n?.to))))) return false;
+  const item = String(loop?.item ?? "");
+  const named = (id: string) => id === String(loop?.noLimit ?? "") || (item !== "" && new RegExp(`(^|[^A-Za-z0-9])${item}([^A-Za-z0-9]|$)`).test(id));
+  return !answers.some((a) => named(String(a?.id ?? "")) && NO_LIMIT.test(String(a?.answer ?? "")));
+}
+
+// A role no state has, which a step, decision or wait item names (in its text or quote, or through the role's own
+// from): States left it out, so it goes back to States rather than to the owner. One reason per role.
+function omittedRoles(m: { cast: any; states: any; inventory?: any }): string[] {
+  const states = list(m.states?.states);
+  const roleParts = (r: unknown) => String(r ?? "").split(/\s*\/\s*/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const stateRoles = new Set(states.flatMap((s) => roleParts(s.role)));
+  const acts = list(m.inventory?.items).filter((i) => ["step", "decision", "wait"].includes(i?.kind));
+  const reasons: string[] = [];
+  for (const r of list(m.cast?.roles)) {
+    if (r?.outOfRun || r?.starts) continue;
+    const parts = roleParts(r?.name);
+    if (parts.some((p) => stateRoles.has(p))) continue;
+    const from = list(r?.from).map(String);
+    const words = (t: unknown) => parts.some((p) => new RegExp(`\\b${p.replace(/[^a-z0-9 ]/g, ".")}\\b`, "i").test(String(t ?? "")));
+    const item = acts.find((i) => from.includes(String(i?.id)) || words(i?.text) || words(i?.quote));
+    if (item) reasons.push(`role ${r.name} is named by item ${item.id} ("${item.quote ?? item.text}") but no state has it`);
+  }
+  return reasons;
+}
+
+function detectGaps(m: { cast: any; data: any; outside: any; states: any; inventory?: any; answers?: any }): Q[] {
   const qs: Q[] = [];
   const states = list(m.states?.states);
   const ends = list(m.states?.ends).map((e) => String(e?.name));
@@ -134,8 +169,10 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any }): Q[]
     if (["person", "agent", "wait", "rest", "perItem", "parallel"].includes(s.kind) && !roleParts(s.role).length)
       qs.push({ id: `gap:no-role:${s.id}`, about: s.id, question: `Who does "${s.description ?? s.id}"?` });
   }
+  const omitted = omittedRoles(m).join("\n");
   for (const r of roles) {
     if (r?.outOfRun || r?.starts) continue;
+    if (omitted.includes(`role ${r?.name} is named`)) continue; // States' omission: sent back, not asked
     if (!roleParts(r?.name).some((p) => stateRoles.has(p)))
       qs.push({ id: `gap:idle-role:${r?.name}`, about: String(r?.name), question: `What does ${r?.name} do in the run? No state names this role.` });
   }
@@ -145,7 +182,7 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any }): Q[]
   }
   for (const l of list(m.states?.loops)) {
     const bound = Number(l?.bound);
-    if (!(Number.isInteger(bound) && bound > 0))
+    if (needsBound(l, states, list(m.answers)) && !(l?.bound !== null && Number.isInteger(bound) && bound > 0))
       qs.push({ id: `gap:unbounded:${l?.item ?? l?.from}`, about: String(l?.item ?? l?.from), question: `How many times may the work go back from ${l?.from} to ${l?.back}?` });
   }
   for (const e of ends) {
@@ -251,6 +288,8 @@ export async function Gaps(ctx: Ctx) {
   await ctx.files.write("model/model.json", pretty(model));
   await ctx.files.write("model/questions.json", pretty({ questions: open }));
   ctx.variables.openQuestions = open.length;
+  ctx.variables.omissions = omittedRoles(model as any); // States' own omissions: the trigger sends States back
+  ctx.variables.analyseRounds = ctx.visit; // the analysis rounds so far, question rounds and States' redos alike
 }
 
 // The owner's form shows every open question, by id; a re-ask shows the trigger's note first.

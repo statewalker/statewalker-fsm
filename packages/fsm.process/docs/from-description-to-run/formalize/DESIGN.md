@@ -76,14 +76,14 @@ Every agent stage is followed by its **check**, a code trigger over the stage's 
      Check: every `system` item has an entry, and every writing action names its step.
    - **States** → `model/states.json`. `states` are `{ id, process, from: [item ids], kind: person|agent|code|decision|wait|rest|perItem|parallel, role, description, holds, outcome }`. `holds` is `{ label, facts: [...] }`: the entity's stage and its observable characteristics while in the state (`rest`: a lifecycle state the entity stays in until an event); `outcome` is what the state's work leaves true (empty for `rest`). `ends` are `{ name, from, requires }`, and `loops` are `{ from, back, bound, item }`. An outcome is a fact a trigger can check in a file or variable, true on every route in. An end is named for its result, and results the caller acts on differently are different ends.
 
-     Check: every `step`, `decision` and `wait` item has a state; every `end` item has an end; every `loop` item has a loop with a bound; every non-code state has a role; every state has `holds` with a label, and no two states in sequence have the same `holds`.
+     Check: every `step`, `decision` and `wait` item has a state; every `end` item has an end; every `loop` item has a loop, with a whole-number bound unless a person can leave it (`bound: null`) or an answer says it has no limit; every non-code state has a role; every state has `holds` with a label, and no two states in sequence have the same `holds`.
 
    The join waits for all four. A child that fails ends the run `childFailed`.
 
 4. **Gaps** (code). Merge the four files into `model/model.json` and detect what is missing. Each gap becomes a question, added to those the children asked:
-   - a state with no role, or a role with no state;
+   - a state with no role, or a role with no state that no step names (a role a `step`, `decision` or `wait` item names but no state has is the States child's omission: States runs again with that reason, a round of its own within the rounds of step 5; the question's default keeps the role, never drops it);
    - a decision with fewer than two ways out, or with no condition it reads;
-   - a loop with no bound;
+   - a loop no person can leave with no bound;
    - an end the source names that no state reaches, or a state with no way to an end;
    - a file or variable used and never produced;
    - an outside write with no state;
@@ -115,7 +115,7 @@ Every agent stage is followed by its **check**, a code trigger over the stage's 
 
 8. **Build**, two children in parallel:
    - **Code**: triggers, handlers, prompts and scripted stand-ins for every state, under `out/processes/`. Done when `fsmCli validate` prints `valid:` with no warnings; its output goes to `out/logs/validate.txt`.
-   - **Paths**: `out/paths/*.json` and `out/fixtures/`, giving every end a path; every loop a path that loops twice, one reaching its bound and one leaving normally after a round; and every person's decline on some path. Done when each end and loop of the model has a path naming it.
+   - **Paths**: `out/paths/*.json` and `out/fixtures/`, giving every end a path; every loop a path that loops twice, one reaching its bound (when it has one) and one leaving normally after a round; every loop through a person a repeat path (the same question twice, the work back unchanged, the reviewer's next form checked); and every person's decline on some path. Done when each end and loop of the model has a path naming it.
 
 9. **Verify.** Run `checkScript out` and keep its summary in `out/logs/check/summary.txt`. A failing path goes back to the stage at fault: a wrong route or end to **Chart**, a code error to **Build**'s Code child, a wrong check to its Paths child. At most three rounds.
 

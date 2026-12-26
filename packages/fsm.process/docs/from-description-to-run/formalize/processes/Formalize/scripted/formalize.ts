@@ -179,7 +179,7 @@ export async function Report(call: Call) {
     "| --- | --- | --- |",
     ...list(model.states?.states).map((s) => `| "${s.description}" | \`Leave/${s.id}\` | ${s.kind} |`),
     ...ends.map((e) => `| end | \`${e.name}\` | ${e.requires} |`),
-    ...loops.map((l) => `| loop | \`${l.from}\` back to \`${l.back}\` | at most ${l.bound} rounds |`),
+    ...loops.map((l) => `| loop | \`${l.from}\` back to \`${l.back}\` | ${l.bound === null || l.bound === undefined ? "no limit: the person leaves it" : `at most ${l.bound} rounds`} |`),
     "",
     "## Cast",
     "",

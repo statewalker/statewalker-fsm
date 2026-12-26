@@ -44,9 +44,23 @@ const itemIds = (inv: any) => new Set(list(inv?.items).map((i) => String(i?.id))
 
 export const Prepare = observe({ watch: ["file:/model/answers.json"] }, (d) => (d.get("file:/model/answers.json") !== undefined ? "prepared" : undefined));
 
+// A loop needs no bound when it runs through a person (every round waits on a person's state, which has a way
+// out of the loop: approve, decline) or when an owner's answer says it has no limit (the answer's id names the
+// loop item, or the loop's noLimit names the answer). A loop with no person (an agent's revise, a retry) is bounded.
+const NO_LIMIT = /\b(no (round )?limit|unlimited|no bound|unbounded|as often as|as many times as|any number of)\b/i;
+function personLoop(loop: any, states: any[]): boolean {
+  const inLoop = [String(loop?.from), String(loop?.back)];
+  return states.some((s) => inLoop.includes(String(s?.id)) && s?.kind === "person" && list(s?.next).some((n) => !inLoop.includes(String(n?.to))));
+}
+function noLimitAnswer(loop: any, answers: any[]): boolean {
+  const item = String(loop?.item ?? "");
+  const named = (id: string) => id === String(loop?.noLimit ?? "") || (item !== "" && new RegExp(`(^|[^A-Za-z0-9])${item}([^A-Za-z0-9]|$)`).test(id));
+  return list(answers).some((a) => named(String(a?.id ?? "")) && NO_LIMIT.test(String(a?.answer ?? "")));
+}
+
 const STATE_KINDS = ["person", "agent", "code", "decision", "wait", "rest", "perItem", "parallel"];
 const NEEDS_ROLE = ["person", "agent", "wait", "rest", "perItem", "parallel"];
-function statesProblems(m: any, inv: any): string[] {
+function statesProblems(m: any, inv: any, answers: any[] = []): string[] {
   if (!m || !Array.isArray(m.states) || !Array.isArray(m.ends) || !Array.isArray(m.loops))
     return ["model/states.json is not { states: [...], ends: [...], loops: [...], conflicts: [...], questions: [...] }"];
   const problems: string[] = [];
@@ -80,13 +94,20 @@ function statesProblems(m: any, inv: any): string[] {
   for (const id of itemsOf(inv, "loop")) {
     const loop = list(m.loops).find((l) => String(l?.item) === id);
     if (!loop) problems.push(`loop item ${id} has no loop`);
-    else if (!(Number.isInteger(Number(loop.bound)) && Number(loop.bound) > 0)) problems.push(`loop ${id} has no bound (a whole number of rounds)`);
+    else if (loop.bound === null || loop.bound === undefined) {
+      if (!personLoop(loop, states) && !noLimitAnswer(loop, answers))
+        problems.push(`loop ${id} has no bound: a loop no person can leave (an agent's revise, a retry) needs a whole number of rounds; only a loop through a person, or one an answer says has no limit, may give bound null`);
+    } else if (!(Number.isInteger(Number(loop.bound)) && Number(loop.bound) > 0)) problems.push(`loop ${id}'s bound is not a whole number of rounds (give null for a loop through a person with no limit)`);
   }
   if (m.conflicts !== undefined && !Array.isArray(m.conflicts)) problems.push("conflicts is not a list");
   return [...problems, ...questionProblems(m.questions)];
 }
-export const ListStates = observe({ watch: ["file:/model/states.json", "file:/model/inventory.json", "var:tries"] }, (d) =>
-  bounded(statesProblems(json(d.get("file:/model/states.json")), json(d.get("file:/model/inventory.json"))), d.get("var:tries"), "listed"),
+export const ListStates = observe({ watch: ["file:/model/states.json", "file:/model/inventory.json", "file:/model/answers.json", "var:tries"] }, (d) =>
+  bounded(
+    statesProblems(json(d.get("file:/model/states.json")), json(d.get("file:/model/inventory.json")), list(json(d.get("file:/model/answers.json")))),
+    d.get("var:tries"),
+    "listed",
+  ),
 );
 
 export const Publish = observe({ watch: ["var:published"] }, (d) => (d.get("var:published") ? "published" : undefined));

@@ -1,5 +1,6 @@
 // States' stand-in: the request's lifecycle (pending, signed by the lead, approved, booked; expired when nobody reviews it) driven by the approval workflow.
-// The head's decline is open until the owner answers it (a question round); HR adds a second round.
+// The head's decline is open until the owner answers it (a question round); HR adds a second round. Marker lines of
+// the source: a loop the lead may repeat without limit (no bound), the head's step folded into the lead's (an omission).
 type Call = {
   prompt: string;
   inputs: Record<string, any>;
@@ -52,7 +53,20 @@ export async function ListStates(call: Call) {
     { name: "closed", from: ["I12"], requires: "the employee was told why" },
     { name: "expired", from: ["I26"], requires: "the review window passed with no review" },
   ];
-  const loops = [{ from: "Review", back: "Draft", bound: 2, item: "I10" }];
+  // A source letting the lead send back as often as needed: a loop through a person, with no bound.
+  const loops = [{ from: "Review", back: "Draft", bound: has("The lead may send the note back as often as needed.") ? null : 2, item: "I10" }];
+  // The stand-in's blind spot, keyed by a line of the source: the head's step is folded into the lead's review, so the
+  // department head has no state, until Gaps sends States back naming the role (context.previous.reason).
+  // A later round keeps what the previous result fixed, as the real agent changes only what the reason requires.
+  const previous = call.inputs.context?.previous;
+  const fixed = String(previous?.reason ?? "").includes("role department head") || list(previous?.result?.states).some((s) => s?.id === "HeadApproval");
+  if (has("The head signs last.") && !fixed) {
+    const at = states.findIndex((s) => s.id === "HeadApproval");
+    const review = states.find((s) => s.id === "Review");
+    review.from.push(...states[at].from);
+    review.next[0].to = states[at].next[0].to;
+    states.splice(at, 1);
+  }
   await put(call, "/model/states.json", { states, ends, loops, conflicts: [], questions: [] });
   return { outputs: {}, summary: `${states.length} states.` };
 }
