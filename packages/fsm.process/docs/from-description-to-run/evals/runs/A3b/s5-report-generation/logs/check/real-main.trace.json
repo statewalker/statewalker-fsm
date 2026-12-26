@@ -1,0 +1,466 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "TechnicalReport",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Outline"
+   ],
+   "event": "briefed",
+   "from": [
+    "TechnicalReport",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "outlined",
+   "from": [
+    "TechnicalReport",
+    "Outline"
+   ]
+  },
+  {
+   "entered": [
+    "Outline"
+   ],
+   "event": "sentBack",
+   "from": [
+    "TechnicalReport",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "outlined",
+   "from": [
+    "TechnicalReport",
+    "Outline"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "outlineApproved",
+   "from": [
+    "TechnicalReport",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Assembly",
+    "Gather"
+   ],
+   "event": "written",
+   "from": [
+    "TechnicalReport",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "gathered",
+   "from": [
+    "TechnicalReport",
+    "Assembly",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Compose"
+   ],
+   "event": "framed",
+   "from": [
+    "TechnicalReport",
+    "Assembly",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "TechnicalReport",
+    "Assembly",
+    "Compose"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "changesAsked",
+   "from": [
+    "TechnicalReport",
+    "FinalApproval"
+   ]
+  },
+  {
+   "entered": [
+    "Assembly",
+    "Gather"
+   ],
+   "event": "written",
+   "from": [
+    "TechnicalReport",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "gathered",
+   "from": [
+    "TechnicalReport",
+    "Assembly",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Compose"
+   ],
+   "event": "framed",
+   "from": [
+    "TechnicalReport",
+    "Assembly",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "TechnicalReport",
+    "Assembly",
+    "Compose"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "TechnicalReport",
+    "FinalApproval"
+   ]
+  }
+ ],
+ "visits": {
+  "TechnicalReport": 1,
+  "Brief": 1,
+  "Outline": 2,
+  "ApproveOutline": 2,
+  "Sections": 2,
+  "Assembly": 2,
+  "Gather": 2,
+  "Frame": 2,
+  "Compose": 2,
+  "FinalApproval": 2
+ },
+ "children": {
+  "ReportSection": 4
+ },
+ "files": {
+  "body.md": "## How Retries Amplify an Outage\n\nA **retry storm** is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency (such as a database or an API) that is already struggling.\n\nThe load grows quickly. With up to three retries per job, one request can become four. For example, if 100 jobs call a failing database, it can receive 400 requests instead of 100.\n\nRetries at several layers multiply. If three layers each make up to four attempts, one original request can become 4 × 4 × 4 = 64 calls to the bottom dependency. For those 100 jobs, that is up to 6,400 calls.\n\nTiming makes it worse. Jobs that fail at the same moment and wait the same delay come back together, in synchronized waves. A wave arriving just as the dependency starts to recover can knock it down again.\n\nRetries also cost you capacity. Workers (the processes that take jobs from the queue) spend time on retried jobs that they could spend on new ones. New jobs wait, and the backlog grows. Even after the original fault is fixed, that backlog can take a long time to drain, because workers must clear it while new jobs keep arriving.\n\n## A Default Back-off: Capped Exponential with Jitter\n\nUse **capped exponential back-off with full jitter** by default. After a failure, wait a random time between zero and an upper limit that doubles with each attempt, up to a cap:\n\n`delay = random(0, min(cap, base × 2^attempts))`\n\nHere, `attempts` counts the tries already made. A fixed delay, or exponential back-off without randomness, keeps jobs that failed together retrying together. Jitter spreads them out.\n\nLimit both the delay and the number of attempts. As assumed starting values, not universal standards, try:\n\n- **Base delay:** 1 second\n- **Maximum delay (cap):** 30 seconds\n- **Maximum attempts:** 6, including the first\n\nThe five retry delays are then random waits of up to 2, 4, 8, 16 and 30 seconds, at most one minute in total (excluding processing and queueing time). Tune these to how long your dependency usually takes to recover. If outages typically last several minutes, this window is too short.\n\nIf your queue supports **delayed redelivery** (making a message available again only after a set time), schedule retries that way. Calling `sleep` inside a worker (the process handling jobs) keeps it idle when it could be processing other work.\n\n## Jobs That Keep Failing: Dead-Letter Queues\n\nA job that still fails after its attempt limit should go to a **dead-letter queue** (DLQ): a separate queue that holds failed jobs for inspection. Don't retry it forever, and don't silently drop it. Store the payload, last error and attempt count with it. Errors that can never succeed, such as an invalid payload, should go there immediately, without retries.\n\nA DLQ only helps if someone looks at it. Give it an owner and an alert, so that someone investigates what lands there.\n\nReplay jobs (send them back for processing) only after the cause is fixed, and do so at a limited rate to avoid overloading the recovering system. Make job handlers **idempotent**: running the same job again does no harm. For example, a job that charges a customer should check whether that charge has already happened. This matters because a failed job may have completed some of its work before failing.\n",
+  "conclusion.md": "Retries can make an outage worse because they multiply load, especially across several layers, return in synchronized waves and take workers away from new jobs, leaving a backlog that can be slow to drain.\n\nBy default, use capped exponential back-off with full jitter, and limit both the delay and the number of attempts. A 1-second base delay, a 30-second cap and 6 attempts in total are assumed starting values, not universal standards. Tune them to how long your dependency usually takes to recover, and use your queue's delayed redelivery, if it has it, instead of sleeping inside a worker.\n\nWhen a job still fails after its last attempt, move it to a dead-letter queue with its payload, last error and attempt count. Send errors that can never succeed there immediately. Give that queue an owner and an alert. Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm.\n",
+  "introduction.md": "Retrying a failed job seems like a safe choice, but retries add load, and they can add it to a system that is already struggling. This report is about retrying failed jobs in a message queue. It is written for backend engineers who write services every day but are new to message queues.\n\nIt answers three questions:\n\n1. Why can retries make an outage worse?\n2. Which back-off strategy should a service use by default?\n3. What should happen to a job that keeps failing?\n",
+  "report.md": "# Retrying Failed Jobs in a Message Queue\n\n## Introduction\n\nRetrying a failed job seems like a safe choice, but retries add load, and they can add it to a system that is already struggling. This report is about retrying failed jobs in a message queue. It is written for backend engineers who write services every day but are new to message queues.\n\nIt answers three questions:\n\n1. Why can retries make an outage worse?\n2. Which back-off strategy should a service use by default?\n3. What should happen to a job that keeps failing?\n\n## How Retries Amplify an Outage\n\nA **retry storm** is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency (such as a database or an API) that is already struggling.\n\nThe load grows quickly. With up to three retries per job, one request can become four. For example, if 100 jobs call a failing database, it can receive 400 requests instead of 100.\n\nRetries at several layers multiply. If three layers each make up to four attempts, one original request can become 4 × 4 × 4 = 64 calls to the bottom dependency. For those 100 jobs, that is up to 6,400 calls.\n\nTiming makes it worse. Jobs that fail at the same moment and wait the same delay come back together, in synchronized waves. A wave arriving just as the dependency starts to recover can knock it down again.\n\nRetries also cost you capacity. Workers (the processes that take jobs from the queue) spend time on retried jobs that they could spend on new ones. New jobs wait, and the backlog grows. Even after the original fault is fixed, that backlog can take a long time to drain, because workers must clear it while new jobs keep arriving.\n\n## A Default Back-off: Capped Exponential with Jitter\n\nUse **capped exponential back-off with full jitter** by default. After a failure, wait a random time between zero and an upper limit that doubles with each attempt, up to a cap:\n\n`delay = random(0, min(cap, base × 2^attempts))`\n\nHere, `attempts` counts the tries already made. A fixed delay, or exponential back-off without randomness, keeps jobs that failed together retrying together. Jitter spreads them out.\n\nLimit both the delay and the number of attempts. As assumed starting values, not universal standards, try:\n\n- **Base delay:** 1 second\n- **Maximum delay (cap):** 30 seconds\n- **Maximum attempts:** 6, including the first\n\nThe five retry delays are then random waits of up to 2, 4, 8, 16 and 30 seconds, at most one minute in total (excluding processing and queueing time). Tune these to how long your dependency usually takes to recover. If outages typically last several minutes, this window is too short.\n\nIf your queue supports **delayed redelivery** (making a message available again only after a set time), schedule retries that way. Calling `sleep` inside a worker (the process handling jobs) keeps it idle when it could be processing other work.\n\n## Jobs That Keep Failing: Dead-Letter Queues\n\nA job that still fails after its attempt limit should go to a **dead-letter queue** (DLQ): a separate queue that holds failed jobs for inspection. Don't retry it forever, and don't silently drop it. Store the payload, last error and attempt count with it. Errors that can never succeed, such as an invalid payload, should go there immediately, without retries.\n\nA DLQ only helps if someone looks at it. Give it an owner and an alert, so that someone investigates what lands there.\n\nReplay jobs (send them back for processing) only after the cause is fixed, and do so at a limited rate to avoid overloading the recovering system. Make job handlers **idempotent**: running the same job again does no harm. For example, a job that charges a customer should check whether that charge has already happened. This matters because a failed job may have completed some of its work before failing.\n\n## Conclusion\n\nRetries can make an outage worse because they multiply load, especially across several layers, return in synchronized waves and take workers away from new jobs, leaving a backlog that can be slow to drain.\n\nBy default, use capped exponential back-off with full jitter, and limit both the delay and the number of attempts. A 1-second base delay, a 30-second cap and 6 attempts in total are assumed starting values, not universal standards. Tune them to how long your dependency usually takes to recover, and use your queue's delayed redelivery, if it has it, instead of sleeping inside a worker.\n\nWhen a job still fails after its last attempt, move it to a dead-letter queue with its payload, last error and attempt count. Send errors that can never succeed there immediately. Give that queue an owner and an alert. Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm.\n",
+  "root.1/section.md": "A **retry storm** is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency (such as a database or an API) that is already struggling.\n\nThe load grows quickly. With up to three retries per job, one request can become four. Retries at several layers multiply: if three layers each make up to four attempts, the bottom dependency can receive 4 × 4 × 4 = 64 calls for one original request.\n\nTiming makes it worse. Jobs that fail at the same moment and wait the same delay come back together, in synchronized waves. A wave arriving just as the dependency starts to recover can knock it down again.\n\nRetries also cost you capacity. Workers (the processes that take jobs from the queue) spend time on retried jobs that they could spend on new ones. New jobs wait, and the backlog grows. Even after the original fault is fixed, that backlog can take a long time to drain, because workers must clear it while new jobs keep arriving.\n",
+  "root.2/section.md": "Use **capped exponential back-off with full jitter** by default. After a failure, wait a random time between zero and an upper limit that doubles with each attempt, up to a cap:\n\n`delay = random(0, min(cap, base × 2^attempts))`\n\nHere, `attempts` counts the tries already made. A fixed delay, or exponential back-off without randomness, keeps jobs that failed together retrying together. Jitter spreads them out.\n\nLimit both the delay and the number of attempts. As assumed starting values, not universal standards, try:\n\n- **Base delay:** 1 second\n- **Maximum delay (cap):** 30 seconds\n- **Maximum attempts:** 6, including the first\n\nThe five retry delays are then random waits of up to 2, 4, 8, 16 and 30 seconds, at most one minute in total (excluding processing and queueing time). Tune these to how long your dependency usually takes to recover. If outages typically last several minutes, this window is too short.\n\nIf your queue supports **delayed redelivery** (making a message available again only after a set time), schedule retries that way. Calling `sleep` inside a worker (the process handling jobs) keeps it idle when it could be processing other work.\n",
+  "root.3/section.md": "A job that still fails after its attempt limit should go to a **dead-letter queue** (DLQ): a separate queue that holds failed jobs for inspection. Don't retry it forever, and don't silently drop it. Store the payload, last error and attempt count with it. Errors that can never succeed, such as an invalid payload, should go there immediately, without retries.\n\nA DLQ only helps if someone looks at it. Give it an owner and an alert, so that someone investigates what lands there.\n\nReplay jobs (send them back for processing) only after the cause is fixed, and do so at a limited rate to avoid overloading the recovering system. Make job handlers **idempotent**: running the same job again does no harm. For example, a job that charges a customer should check whether that charge has already happened. This matters because a failed job may have completed some of its work before failing.\n",
+  "root.4/section.md": "A **retry storm** is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency (such as a database or an API) that is already struggling.\n\nThe load grows quickly. With up to three retries per job, one request can become four. For example, if 100 jobs call a failing database, it can receive 400 requests instead of 100.\n\nRetries at several layers multiply. If three layers each make up to four attempts, one original request can become 4 × 4 × 4 = 64 calls to the bottom dependency. For those 100 jobs, that is up to 6,400 calls.\n\nTiming makes it worse. Jobs that fail at the same moment and wait the same delay come back together, in synchronized waves. A wave arriving just as the dependency starts to recover can knock it down again.\n\nRetries also cost you capacity. Workers (the processes that take jobs from the queue) spend time on retried jobs that they could spend on new ones. New jobs wait, and the backlog grows. Even after the original fault is fixed, that backlog can take a long time to drain, because workers must clear it while new jobs keep arriving.\n",
+  "shared/notes/1.md": "",
+  "shared/notes/2.md": "",
+  "shared/notes/3.md": "",
+  "shared/sections/1.md": "## How Retries Amplify an Outage\n\nA **retry storm** is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency (such as a database or an API) that is already struggling.\n\nThe load grows quickly. With up to three retries per job, one request can become four. For example, if 100 jobs call a failing database, it can receive 400 requests instead of 100.\n\nRetries at several layers multiply. If three layers each make up to four attempts, one original request can become 4 × 4 × 4 = 64 calls to the bottom dependency. For those 100 jobs, that is up to 6,400 calls.\n\nTiming makes it worse. Jobs that fail at the same moment and wait the same delay come back together, in synchronized waves. A wave arriving just as the dependency starts to recover can knock it down again.\n\nRetries also cost you capacity. Workers (the processes that take jobs from the queue) spend time on retried jobs that they could spend on new ones. New jobs wait, and the backlog grows. Even after the original fault is fixed, that backlog can take a long time to drain, because workers must clear it while new jobs keep arriving.\n",
+  "shared/sections/2.md": "## A Default Back-off: Capped Exponential with Jitter\n\nUse **capped exponential back-off with full jitter** by default. After a failure, wait a random time between zero and an upper limit that doubles with each attempt, up to a cap:\n\n`delay = random(0, min(cap, base × 2^attempts))`\n\nHere, `attempts` counts the tries already made. A fixed delay, or exponential back-off without randomness, keeps jobs that failed together retrying together. Jitter spreads them out.\n\nLimit both the delay and the number of attempts. As assumed starting values, not universal standards, try:\n\n- **Base delay:** 1 second\n- **Maximum delay (cap):** 30 seconds\n- **Maximum attempts:** 6, including the first\n\nThe five retry delays are then random waits of up to 2, 4, 8, 16 and 30 seconds, at most one minute in total (excluding processing and queueing time). Tune these to how long your dependency usually takes to recover. If outages typically last several minutes, this window is too short.\n\nIf your queue supports **delayed redelivery** (making a message available again only after a set time), schedule retries that way. Calling `sleep` inside a worker (the process handling jobs) keeps it idle when it could be processing other work.\n",
+  "shared/sections/3.md": "## Jobs That Keep Failing: Dead-Letter Queues\n\nA job that still fails after its attempt limit should go to a **dead-letter queue** (DLQ): a separate queue that holds failed jobs for inspection. Don't retry it forever, and don't silently drop it. Store the payload, last error and attempt count with it. Errors that can never succeed, such as an invalid payload, should go there immediately, without retries.\n\nA DLQ only helps if someone looks at it. Give it an owner and an alert, so that someone investigates what lands there.\n\nReplay jobs (send them back for processing) only after the cause is fixed, and do so at a limited rate to avoid overloading the recovering system. Make job handlers **idempotent**: running the same job again does no harm. For example, a job that charges a customer should check whether that charge has already happened. This matters because a failed job may have completed some of its work before failing.\n"
+ },
+ "vars": {
+  "maxQuestions": 8,
+  "maxFixRounds": 2,
+  "subject": "Retrying failed jobs in a message queue",
+  "audience": "Backend engineers who are new to message queues but write services every day",
+  "questions": [
+   "Why can retries make an outage worse?",
+   "Which back-off strategy should a service use by default?",
+   "What should happen to a job that keeps failing?"
+  ],
+  "questionCount": 3,
+  "comments": "Keep every section under 200 words, and have the first section say what a retry storm is.",
+  "event": "framed",
+  "title": "Retrying Failed Jobs in a Message Queue",
+  "sections": [
+   {
+    "number": 1,
+    "question": "Why can retries make an outage worse?",
+    "heading": "How Retries Amplify an Outage",
+    "points": [
+     "A retry storm is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency that is already struggling: up to three retries per job can turn one request into four, and retries at several layers of a system multiply each other.",
+     "Jobs that fail at the same moment and retry after the same delay return in synchronized waves, which can knock the dependency down again just as it starts to recover.",
+     "Retried jobs compete with new jobs for workers, so the backlog grows and can take a long time to drain even after the original fault is fixed. (Keep the whole section under 200 words.)"
+    ]
+   },
+   {
+    "number": 2,
+    "question": "Which back-off strategy should a service use by default?",
+    "heading": "A Default Back-off: Capped Exponential with Jitter",
+    "points": [
+     "By default, use exponential back-off with full jitter: wait a random time between zero and the smaller of the cap and the base delay doubled for each earlier attempt, which spreads retries out in a way that fixed or unjittered delays do not.",
+     "Limit both the delay and the number of attempts, with concrete starting values that a service should tune to how long its dependency usually takes to recover.",
+     "Schedule the delay through the queue's delayed redelivery where it has one, instead of sleeping inside a worker and holding it idle. (Keep the whole section under 200 words.)"
+    ]
+   },
+   {
+    "number": 3,
+    "question": "What should happen to a job that keeps failing?",
+    "heading": "Jobs That Keep Failing: Dead-Letter Queues",
+    "points": [
+     "After the attempt limit, move the job to a dead-letter queue with its payload, last error and attempt count, rather than retrying forever or silently dropping it; send errors that can never succeed, such as an invalid payload, there at once.",
+     "Give the dead-letter queue an owner and an alert, so that someone investigates what lands in it.",
+     "Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm. (Keep the whole section under 200 words.)"
+    ]
+   }
+  ],
+  "outline": [
+   {
+    "number": 1,
+    "question": "Why can retries make an outage worse?",
+    "heading": "How Retries Amplify an Outage",
+    "points": [
+     "A retry storm is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency that is already struggling: up to three retries per job can turn one request into four, and retries at several layers of a system multiply each other.",
+     "Jobs that fail at the same moment and retry after the same delay return in synchronized waves, which can knock the dependency down again just as it starts to recover.",
+     "Retried jobs compete with new jobs for workers, so the backlog grows and can take a long time to drain even after the original fault is fixed. (Keep the whole section under 200 words.)"
+    ]
+   },
+   {
+    "number": 2,
+    "question": "Which back-off strategy should a service use by default?",
+    "heading": "A Default Back-off: Capped Exponential with Jitter",
+    "points": [
+     "By default, use exponential back-off with full jitter: wait a random time between zero and the smaller of the cap and the base delay doubled for each earlier attempt, which spreads retries out in a way that fixed or unjittered delays do not.",
+     "Limit both the delay and the number of attempts, with concrete starting values that a service should tune to how long its dependency usually takes to recover.",
+     "Schedule the delay through the queue's delayed redelivery where it has one, instead of sleeping inside a worker and holding it idle. (Keep the whole section under 200 words.)"
+    ]
+   },
+   {
+    "number": 3,
+    "question": "What should happen to a job that keeps failing?",
+    "heading": "Jobs That Keep Failing: Dead-Letter Queues",
+    "points": [
+     "After the attempt limit, move the job to a dead-letter queue with its payload, last error and attempt count, rather than retrying forever or silently dropping it; send errors that can never succeed, such as an invalid payload, there at once.",
+     "Give the dead-letter queue an owner and an alert, so that someone investigates what lands in it.",
+     "Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm. (Keep the whole section under 200 words.)"
+    ]
+   }
+  ],
+  "redo": [
+   "1"
+  ],
+  "changes": "Section 1: add a short numeric example of how retries multiply the load.",
+  "status": "approved"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "ReportSection",
+     "Write"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "ReportSection",
+     "Write"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "ReportSection",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "ReportSection",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "ReportSection",
+     "Write"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "ReportSection",
+     "Write"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "ReportSection",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "ReportSection",
+     "Publish"
+    ]
+   }
+  ],
+  "root.3": [
+   {
+    "entered": [
+     "ReportSection",
+     "Write"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "ReportSection",
+     "Write"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "ReportSection",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "ReportSection",
+     "Publish"
+    ]
+   }
+  ],
+  "root.4": [
+   {
+    "entered": [
+     "ReportSection",
+     "Write"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "ReportSection",
+     "Write"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "ReportSection",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "ReportSection",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What technical report do you need?"
+  },
+  {
+   "instance": "root",
+   "id": "review",
+   "message": "Is this outline right?\n\n# Retrying Failed Jobs in a Message Queue\n\n1. How Retries Amplify an Outage (Why can retries make an outage worse?)\n   - Retries add load to a dependency that is already struggling: up to three retries per job can turn one request into four, and retries at several layers of a system multiply each other.\n   - Jobs that fail at the same moment and retry after the same delay return in synchronized waves, which can knock the dependency down again just as it starts to recover.\n   - Retried jobs compete with new jobs for workers, so the backlog grows and can take a long time to drain even after the original fault is fixed.\n2. A Default Back-off: Capped Exponential with Jitter (Which back-off strategy should a service use by default?)\n   - By default, use exponential back-off with full jitter: wait a random time between zero and the smaller of the cap and the base delay doubled for each earlier attempt, which spreads retries out in a way that fixed or unjittered delays do not.\n   - Limit both the delay and the number of attempts, with concrete starting values that a service should tune to how long its dependency usually takes to recover.\n   - Schedule the delay through the queue's delayed redelivery where it has one, instead of sleeping inside a worker and holding it idle.\n3. Jobs That Keep Failing: Dead-Letter Queues (What should happen to a job that keeps failing?)\n   - After the attempt limit, move the job to a dead-letter queue with its payload, last error and attempt count, rather than retrying forever or silently dropping it; send errors that can never succeed, such as an invalid payload, there at once.\n   - Give the dead-letter queue an owner and an alert, so that someone investigates what lands in it.\n   - Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm."
+  },
+  {
+   "instance": "root",
+   "id": "review",
+   "message": "Is this outline right?\n\n# Retrying Failed Jobs in a Message Queue\n\n1. How Retries Amplify an Outage (Why can retries make an outage worse?)\n   - A retry storm is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency that is already struggling: up to three retries per job can turn one request into four, and retries at several layers of a system multiply each other.\n   - Jobs that fail at the same moment and retry after the same delay return in synchronized waves, which can knock the dependency down again just as it starts to recover.\n   - Retried jobs compete with new jobs for workers, so the backlog grows and can take a long time to drain even after the original fault is fixed. (Keep the whole section under 200 words.)\n2. A Default Back-off: Capped Exponential with Jitter (Which back-off strategy should a service use by default?)\n   - By default, use exponential back-off with full jitter: wait a random time between zero and the smaller of the cap and the base delay doubled for each earlier attempt, which spreads retries out in a way that fixed or unjittered delays do not.\n   - Limit both the delay and the number of attempts, with concrete starting values that a service should tune to how long its dependency usually takes to recover.\n   - Schedule the delay through the queue's delayed redelivery where it has one, instead of sleeping inside a worker and holding it idle. (Keep the whole section under 200 words.)\n3. Jobs That Keep Failing: Dead-Letter Queues (What should happen to a job that keeps failing?)\n   - After the attempt limit, move the job to a dead-letter queue with its payload, last error and attempt count, rather than retrying forever or silently dropping it; send errors that can never succeed, such as an invalid payload, there at once.\n   - Give the dead-letter queue an owner and an alert, so that someone investigates what lands in it.\n   - Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm. (Keep the whole section under 200 words.)"
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Do you approve this report?\n\n# Retrying Failed Jobs in a Message Queue\n\n## Introduction\n\nRetrying a failed job seems like a safe choice, but retries add load, and they can add it to a system that is already struggling. This report is about retrying failed jobs in a message queue. It is written for backend engineers who write services every day but are new to message queues.\n\nIt answers three questions:\n\n1. Why can retries make an outage worse?\n2. Which back-off strategy should a service use by default?\n3. What should happen to a job that keeps failing?\n\n## How Retries Amplify an Outage\n\nA **retry storm** is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency (such as a database or an API) that is already struggling.\n\nThe load grows quickly. With up to three retries per job, one request can become four. Retries at several layers multiply: if three layers each make up to four attempts, the bottom dependency can receive 4 × 4 × 4 = 64 calls for one original request.\n\nTiming makes it worse. Jobs that fail at the same moment and wait the same delay come back together, in synchronized waves. A wave arriving just as the dependency starts to recover can knock it down again.\n\nRetries also cost you capacity. Workers (the processes that take jobs from the queue) spend time on retried jobs that they could spend on new ones. New jobs wait, and the backlog grows. Even after the original fault is fixed, that backlog can take a long time to drain, because workers must clear it while new jobs keep arriving.\n\n## A Default Back-off: Capped Exponential with Jitter\n\nUse **capped exponential back-off with full jitter** by default. After a failure, wait a random time between zero and an upper limit that doubles with each attempt, up to a cap:\n\n`delay = random(0, min(cap, base × 2^attempts))`\n\nHere, `attempts` counts the tries already made. A fixed delay, or exponential back-off without randomness, keeps jobs that failed together retrying together. Jitter spreads them out.\n\nLimit both the delay and the number of attempts. As assumed starting values, not universal standards, try:\n\n- **Base delay:** 1 second\n- **Maximum delay (cap):** 30 seconds\n- **Maximum attempts:** 6, including the first\n\nThe five retry delays are then random waits of up to 2, 4, 8, 16 and 30 seconds, at most one minute in total (excluding processing and queueing time). Tune these to how long your dependency usually takes to recover. If outages typically last several minutes, this window is too short.\n\nIf your queue supports **delayed redelivery** (making a message available again only after a set time), schedule retries that way. Calling `sleep` inside a worker (the process handling jobs) keeps it idle when it could be processing other work.\n\n## Jobs That Keep Failing: Dead-Letter Queues\n\nA job that still fails after its attempt limit should go to a **dead-letter queue** (DLQ): a separate queue that holds failed jobs for inspection. Don't retry it forever, and don't silently drop it. Store the payload, last error and attempt count with it. Errors that can never succeed, such as an invalid payload, should go there immediately, without retries.\n\nA DLQ only helps if someone looks at it. Give it an owner and an alert, so that someone investigates what lands there.\n\nReplay jobs (send them back for processing) only after the cause is fixed, and do so at a limited rate to avoid overloading the recovering system. Make job handlers **idempotent**: running the same job again does no harm. For example, a job that charges a customer should check whether that charge has already happened. This matters because a failed job may have completed some of its work before failing.\n\n## Conclusion\n\nRetries can make an outage worse because they multiply load, especially across several layers, return in synchronized waves and take workers away from new jobs, leaving a backlog that can be slow to drain.\n\nBy default, use capped exponential back-off with full jitter, and limit both the delay and the number of attempts. A 1-second base delay, a 30-second cap and 6 attempts in total are assumed starting values, not universal standards. Tune them to how long your dependency usually takes to recover, and use your queue's delayed redelivery, if it has it, instead of sleeping inside a worker.\n\nWhen a job still fails after its last attempt, move it to a dead-letter queue with its payload, last error and attempt count. Send errors that can never succeed there immediately. Give that queue an owner and an alert. Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm.\n"
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Do you approve this report?\n\n# Retrying Failed Jobs in a Message Queue\n\n## Introduction\n\nRetrying a failed job seems like a safe choice, but retries add load, and they can add it to a system that is already struggling. This report is about retrying failed jobs in a message queue. It is written for backend engineers who write services every day but are new to message queues.\n\nIt answers three questions:\n\n1. Why can retries make an outage worse?\n2. Which back-off strategy should a service use by default?\n3. What should happen to a job that keeps failing?\n\n## How Retries Amplify an Outage\n\nA **retry storm** is a surge of repeated attempts, triggered by failures, that piles extra load onto a dependency (such as a database or an API) that is already struggling.\n\nThe load grows quickly. With up to three retries per job, one request can become four. For example, if 100 jobs call a failing database, it can receive 400 requests instead of 100.\n\nRetries at several layers multiply. If three layers each make up to four attempts, one original request can become 4 × 4 × 4 = 64 calls to the bottom dependency. For those 100 jobs, that is up to 6,400 calls.\n\nTiming makes it worse. Jobs that fail at the same moment and wait the same delay come back together, in synchronized waves. A wave arriving just as the dependency starts to recover can knock it down again.\n\nRetries also cost you capacity. Workers (the processes that take jobs from the queue) spend time on retried jobs that they could spend on new ones. New jobs wait, and the backlog grows. Even after the original fault is fixed, that backlog can take a long time to drain, because workers must clear it while new jobs keep arriving.\n\n## A Default Back-off: Capped Exponential with Jitter\n\nUse **capped exponential back-off with full jitter** by default. After a failure, wait a random time between zero and an upper limit that doubles with each attempt, up to a cap:\n\n`delay = random(0, min(cap, base × 2^attempts))`\n\nHere, `attempts` counts the tries already made. A fixed delay, or exponential back-off without randomness, keeps jobs that failed together retrying together. Jitter spreads them out.\n\nLimit both the delay and the number of attempts. As assumed starting values, not universal standards, try:\n\n- **Base delay:** 1 second\n- **Maximum delay (cap):** 30 seconds\n- **Maximum attempts:** 6, including the first\n\nThe five retry delays are then random waits of up to 2, 4, 8, 16 and 30 seconds, at most one minute in total (excluding processing and queueing time). Tune these to how long your dependency usually takes to recover. If outages typically last several minutes, this window is too short.\n\nIf your queue supports **delayed redelivery** (making a message available again only after a set time), schedule retries that way. Calling `sleep` inside a worker (the process handling jobs) keeps it idle when it could be processing other work.\n\n## Jobs That Keep Failing: Dead-Letter Queues\n\nA job that still fails after its attempt limit should go to a **dead-letter queue** (DLQ): a separate queue that holds failed jobs for inspection. Don't retry it forever, and don't silently drop it. Store the payload, last error and attempt count with it. Errors that can never succeed, such as an invalid payload, should go there immediately, without retries.\n\nA DLQ only helps if someone looks at it. Give it an owner and an alert, so that someone investigates what lands there.\n\nReplay jobs (send them back for processing) only after the cause is fixed, and do so at a limited rate to avoid overloading the recovering system. Make job handlers **idempotent**: running the same job again does no harm. For example, a job that charges a customer should check whether that charge has already happened. This matters because a failed job may have completed some of its work before failing.\n\n## Conclusion\n\nRetries can make an outage worse because they multiply load, especially across several layers, return in synchronized waves and take workers away from new jobs, leaving a backlog that can be slow to drain.\n\nBy default, use capped exponential back-off with full jitter, and limit both the delay and the number of attempts. A 1-second base delay, a 30-second cap and 6 attempts in total are assumed starting values, not universal standards. Tune them to how long your dependency usually takes to recover, and use your queue's delayed redelivery, if it has it, instead of sleeping inside a worker.\n\nWhen a job still fails after its last attempt, move it to a dead-letter queue with its payload, last error and attempt count. Send errors that can never succeed there immediately. Give that queue an owner and an alert. Replay jobs only after the cause is fixed, at a limited rate, and make job handlers idempotent so that running a job again does no harm.\n"
+  }
+ ],
+ "errors": []
+}
