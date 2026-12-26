@@ -66,6 +66,25 @@ export const Review = observe({ watch: ["form:ok", "form:actions"] }, (d) => {
 calling it again is the idempotent form. An answer, a decline, an expiry (a deadline) and an
 action's run are data the trigger reads; the step it proposes assigns what it needs.
 
+**Forms are declarative for every leaf.** A leaf with `asks` and no handler needs no handler to
+open them: the engine opens each form on entry, whether the leaf has an events table or a trigger
+in `triggers/`, with the `${}` messages and field descriptions, the `defaults` and the `write`s
+and `spawn` of [form states](#events-tables-no-trigger-code). Its trigger then only decides
+events from the answers. On a revisit (a self-loop such as `invalid`, a send-back), each form's
+message gets the reason the previous visit ended with (the proposal's `facts.reason`) appended,
+unless the message shows `${state.reason}` itself. A handler, when the leaf has one, opens its
+forms itself, and the engine does none of this.
+
+A trigger form leaf can leave the re-ask to the engine: it routes `reask` back to itself
+(`["Review", "reask", "Review"]`, the event declared). Once its forms are answered or declined,
+none still open, and its trigger proposes nothing, the engine proposes `reask` with the reason
+"The answer was not accepted.", counted in `<State>_rounds` (reset when another event leaves);
+`rounds` (`{ "max": 3, "onExhausted": "gaveUp" }`, its `event` instead of `reask`) bound the
+askings. Neither checks the visit's outputs. Without that transition, a trigger proposing nothing
+leaves the leaf waiting; a trigger may also return its own self-loop event with a reason.
+A form leaf (asks, no prompt) need not declare outputs (P4), and a composite's asks need a
+handler (H1): the engine opens only a leaf's.
+
 ## Triggers: `observe` and `subscribe`
 
 - **`observe({ watch }, view => event | Proposal | undefined)`**: what the data is now. Use it for
@@ -149,7 +168,8 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
   calls are counted in `rounds.counter` (default `<State>_rounds`), reset when an event fires.
   Without `rounds`, an agent state where nothing holds fails. A form leaf asks its form again
   (below); any other state waits for its data to change.
-- **Form states.** A table leaf with `asks` and no handler opens each ask when it is entered.
+- **Form states.** A leaf with `asks` and no handler opens each ask when it is entered (a table
+  leaf, and a trigger leaf too: [forms are declarative for every leaf](#forms-and-actions)).
   The ask's `message` and its fields' `description`s may hold `${<cel>}` interpolations, written
   from the run's data as the form opens (the same environment, plus `shared`; `$${` is a literal
   `${`), and `defaults` maps fields to CEL expressions giving their initial values:
@@ -198,8 +218,8 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
   the leaf itself; neither a re-ask nor its exhaustion checks the visit's declared outputs. An
   expired or withdrawn form is not asked again. A leaf whose rules test only `status` waits as
   before.
-- **Entry: spawn.** A table leaf without a handler may declare its children (`spawns` must list
-  the process):
+- **Entry: spawn.** A leaf without a handler (a table leaf or a trigger leaf) may declare its
+  children (`spawns` must list the process):
 
   ```json
   "spawn": {
@@ -218,7 +238,8 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
   this visit's children. Two items of one key fail the visit. The table joins with its rules:
   `children.all(c, c.status == "done")`, `children.exists(c, c.end == "failed")`
   (`children` entries also carry the child's `process` and `parameters`).
-- **Entry: write.** A table leaf without a handler may write files on entry:
+- **Entry: write.** A leaf without a handler (a table leaf or a trigger leaf) may write files on
+  entry:
 
   ```json
   "write": [

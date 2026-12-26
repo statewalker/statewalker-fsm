@@ -26,6 +26,8 @@ import {
   type ProcessState,
   parseDuration,
   parseKey,
+  type TriggerReask,
+  triggerReaskOf,
 } from "../definitions/index.ts";
 import {
   createWorkflowStep,
@@ -97,7 +99,15 @@ import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnJob } from "./spawn-jobs.ts";
 import { STEP_HOST, type StepHost } from "./step-host.ts";
 import { loadStepJournal, type StepJournal } from "./step-journal.ts";
-import { bundleTable, entryWatch, tableData, tableTrigger } from "./table-trigger.ts";
+import {
+  bundleEntry,
+  bundleTable,
+  entryWatch,
+  hasEntry,
+  tableData,
+  tableTrigger,
+  withTriggerReask,
+} from "./table-trigger.ts";
 import {
   byFireAt,
   deadlineRequest,
@@ -1959,7 +1969,11 @@ export class Instance {
   private triggerOf(visit: Visit): LoadedTrigger | undefined {
     if (!visit.info.isLeaf) return undefined;
     const exported = this.options.process.module.triggers[visit.info.key];
-    if (exported) return exported;
+    if (exported) {
+      // A trigger form leaf that routes `reask` back to itself is asked again by the engine.
+      const reask = this.triggerReask(visit);
+      return reask ? withTriggerReask(exported, reask) : exported;
+    }
     // A leaf with an events table and no trigger export: the built-in table trigger, evaluated
     // here, in the host engine (table-trigger.ts).
     const config = visit.chain[visit.chain.length - 1];
@@ -1990,7 +2004,10 @@ export class Instance {
    * it is, a file already holding its content is not written, a spawn is created once per key.
    */
   private async tableEntry(visit: Visit, ctx: StateContext, config: ProcessState) {
-    const compiled = bundleTable(this.options.process.bundle, config);
+    const compiled = bundleEntry(this.options.process.bundle, config);
+    // A table leaf whose table does not compile fails by its trigger; a trigger leaf's entry
+    // that does not compile fails the visit here, before it opens a form with raw `${}` texts.
+    if (typeof compiled === "string" && !config.table) return this.fail(visit, "error", compiled);
     const table = typeof compiled === "object" ? compiled : undefined;
     const entry = table?.entry;
     let plan: ReturnType<typeof evaluateEntry> | undefined;
@@ -2005,17 +2022,24 @@ export class Instance {
       }
     }
     // A re-asked visit (its counter counts the askings that satisfied no rule): each form it asks
-    // again names why, unless its message shows `state.reason` itself.
+    // again names why, unless its message shows `state.reason` itself. A trigger leaf's forms
+    // name the reason of every revisit (how its previous visit ended: its trigger's or the
+    // engine's re-ask's `facts.reason`).
     const reask = table?.reask;
-    const reasked =
-      reask && Number(this.options.variables[reask.counter] ?? 0) > 0
+    const reasked = config.table
+      ? reask && Number(this.options.variables[reask.counter] ?? 0) > 0
         ? this.reasons[visit.info.key]
+        : undefined
+      : visit.number > 1
+        ? this.reasons[visit.info.key] || undefined
         : undefined;
     for (const [id, spec] of Object.entries(config.asks ?? {})) {
       if (!visit.active) return;
       const form = plan?.forms.find((f) => f.id === id);
       const why =
-        reasked && reask?.forms.includes(id) && !/\bstate\s*\.\s*reason\b/.test(spec.message ?? "")
+        reasked &&
+        (!config.table || reask?.forms.includes(id)) &&
+        !/\bstate\s*\.\s*reason\b/.test(spec.message ?? "")
           ? reasked
           : undefined;
       if (!form && why === undefined) {
@@ -2091,9 +2115,11 @@ export class Instance {
 
   /** A table leaf's entry, evaluated over the visit's data as it is now. */
   private async entryPlan(visit: Visit, table: CompiledTable) {
+    const reason = this.reasons[visit.info.key];
     const input = await triggerInput(entryWatch(table), this.triggerData(visit), {
       now: this.options.now(),
-      state: this.triggerState(visit),
+      // `state.reason` reads in a trigger leaf's form texts too.
+      state: { ...this.triggerState(visit), ...(reason !== undefined ? { reason } : {}) },
       init: true,
     });
     const data = tableData(table, input, this.jobOrigin, { children: true });
@@ -2145,9 +2171,28 @@ export class Instance {
    * rounds' exhaustion. Neither ends the visit's work, so its outputs are not checked.
    */
   private reaskEvents(visit: Visit): string[] {
+    const trigger = this.triggerReask(visit);
+    if (trigger) {
+      return [trigger.event, ...(trigger.rounds ? [trigger.rounds.onExhausted] : [])];
+    }
     const compiled = bundleTable(this.options.process.bundle, visit.chain[visit.chain.length - 1]);
     if (typeof compiled !== "object" || !compiled.reask) return [];
     return [compiled.reask.event, ...(compiled.rounds ? [compiled.rounds.onExhausted] : [])];
+  }
+
+  /**
+   * The re-ask a trigger form leaf opts into (event-tables.ts `triggerReaskOf`): a leaf with
+   * `asks`, a trigger in triggers/ and no table, whose parent routes `reask` back to it.
+   */
+  private triggerReask(visit: Visit): TriggerReask | undefined {
+    if (!visit.info.isLeaf || !this.options.process.module.triggers[visit.info.key]) return;
+    const config = visit.chain[visit.chain.length - 1];
+    const parent = visit.chain[visit.chain.length - 2];
+    return triggerReaskOf(
+      config,
+      parent?.transitions,
+      isAgentState(this.options.process, visit.info.key),
+    );
   }
 
   /** One evaluation's input for the visit's trigger. */
@@ -2421,11 +2466,18 @@ export class Instance {
           );
         }
       }
-      // A table leaf without a handler does its entry declaratively: opens the forms it declares
-      // (their texts from the run's data), writes its files, spawns its children; its table reads
-      // them as `forms.<id>`, `files`, `children` (event-tables.ts).
+      // A leaf without a handler does its entry declaratively: opens the forms it declares (their
+      // texts from the run's data), writes its files, spawns its children; its table or trigger
+      // reads them as `forms.<id>`, `files`, `children` (event-tables.ts). A table leaf always; a
+      // trigger leaf (not an agent state, whose agent asks) when it declares forms, writes or a
+      // spawn.
       const config = visit.chain[visit.chain.length - 1];
-      if (!handled && visit.info.isLeaf && config.table && visit.active) {
+      if (
+        !handled &&
+        visit.info.isLeaf &&
+        (config.table || (hasEntry(config) && !agentState)) &&
+        visit.active
+      ) {
         await this.tableEntry(visit, ctx, config);
       }
     } catch (error) {

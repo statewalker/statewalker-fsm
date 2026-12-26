@@ -84,7 +84,7 @@ export type AskSpec = {
   schema: AnswerSchema;
   default?: Record<string, unknown>;
   /**
-   * In a table leaf the engine opens (no handler): initial field values as CEL expressions,
+   * In a leaf the engine opens (no handler, a table or a trigger): initial field values as CEL expressions,
    * evaluated when the form opens; they win over `default` field by field (event-tables.ts).
    */
   defaults?: Record<string, string>;

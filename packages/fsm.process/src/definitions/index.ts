@@ -104,9 +104,13 @@ export {
   type TableOutcome,
   type TableProblem,
   type TableSource,
+  TRIGGER_REASK_REASON,
+  type TriggerReask,
   tableEvents,
   tableFires,
   toCel,
+  triggerReaskOf,
+  triggerReaskOutcome,
 } from "./event-tables.ts";
 export { canonicalJson, sha256Hex } from "./hash.ts";
 export {

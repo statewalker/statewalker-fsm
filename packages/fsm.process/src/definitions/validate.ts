@@ -21,6 +21,7 @@ import {
   reaskFormsOf,
   sendBackEventOf,
   tableFires,
+  triggerReaskOf,
 } from "./event-tables.ts";
 import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
@@ -136,6 +137,44 @@ function declaredSpawnProblems(
   for (const required of schema?.required ?? []) {
     if (!(required in types)) out.push(`the required parameter "${required}" is not given`);
   }
+  return out;
+}
+
+/**
+ * E1 for a leaf without an events table (a trigger leaf): its declarative entry. Without a
+ * handler the engine opens its forms (`${}` texts, `defaults`), writes its files and spawns its
+ * children, so they check as a table leaf's entry does; with a handler it does neither its
+ * `spawn` nor its `write`. An agent state's asks are its agent's: not checked here.
+ */
+function entryProblems(
+  chart: ProcessState,
+  manifest: ProcessManifest | undefined,
+  node: StateNode,
+  handler: boolean,
+  spawnTypes?: Map<string, Record<string, string>>,
+): Array<{ where?: string; message: string }> {
+  const c = node.config;
+  const out: Array<{ where?: string; message: string }> = [];
+  if (handler) {
+    for (const field of ["spawn", "write"] as const) {
+      if (c[field] === undefined) continue;
+      out.push({
+        where: field,
+        message: `leaf "${c.key}" has a handler in handlers/ and a declared ${field}: the engine does the ${field} only for a leaf without a handler; keep one of them`,
+      });
+    }
+    return out;
+  }
+  if (!Object.keys(c.asks ?? {}).length && c.spawn === undefined && !c.write?.length) return out;
+  const { problems, spawnTypes: types } = compileTable({
+    state: c,
+    agent: false,
+    ...(manifest?.parameters ? { parameters: manifest.parameters } : {}),
+    variables: chartVariableSchemas(chart),
+    ...(chart.constants ? { constants: chart.constants } : {}),
+  });
+  for (const p of problems) out.push({ where: p.where, message: p.message });
+  if (c.spawn && types) spawnTypes?.set(c.key, types);
   return out;
 }
 
@@ -598,6 +637,14 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           : triggerEvents.get(c.key);
         if (returns?.complete) {
           const sent = new Set<string>(Object.values(ENGINE_EVENTS));
+          // A trigger form leaf's re-ask (and its rounds' exhaustion) is the engine's to send.
+          const reask = c.table
+            ? undefined
+            : triggerReaskOf(c, transitionsFrom(node), prompts[c.key] !== undefined);
+          if (reask) {
+            sent.add(reask.event);
+            if (reask.rounds) sent.add(reask.rounds.onExhausted);
+          }
           for (const timers of [c.after, c.at]) {
             if (typeof timers !== "object" || timers === null) continue;
             for (const e of Object.values(timers)) if (typeof e === "string") sent.add(e);
@@ -678,7 +725,14 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           }
         }
         // P4: declared outputs for a leaf that does work.
-        if (handled.has(c.key) && !(c.outputs?.files?.length || c.outputs?.variables?.length)) {
+        // A form leaf (asks, no prompt) does its work through its forms: its handler opens them,
+        // and what its trigger assigns needs no declaration.
+        const formLeaf = prompts[c.key] === undefined && Object.keys(c.asks ?? {}).length > 0;
+        if (
+          handled.has(c.key) &&
+          !formLeaf &&
+          !(c.outputs?.files?.length || c.outputs?.variables?.length)
+        ) {
           add(
             "P4",
             name,
@@ -777,6 +831,28 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         if (c.spawn && types) {
           spawns.push({ state: [...node.path, "spawn"], process: c.spawn.process, types });
         }
+      } else if (node.isLeaf && prompts[c.key] === undefined) {
+        for (const p of entryProblems(chart, manifest, node, handled.has(c.key), tableSpawnTypes)) {
+          add("E1", name, [...node.path, ...(p.where ? [p.where] : [])], p.message);
+        }
+        const types = tableSpawnTypes.get(c.key);
+        if (c.spawn && types) {
+          spawns.push({ state: [...node.path, "spawn"], process: c.spawn.process, types });
+        }
+      } else if (
+        !node.isLeaf &&
+        Object.keys(c.asks ?? {}).length &&
+        !handled.has(c.key) &&
+        prompts[c.key] === undefined
+      ) {
+        // H1: the engine opens the forms of a leaf without a handler; a composite's are opened
+        // only by its handler.
+        add(
+          "H1",
+          name,
+          node.path,
+          `composite "${c.key}" declares forms (${Object.keys(c.asks ?? {}).join(", ")}) and has no handler: nothing opens them; move them to a leaf, or open them in a handler`,
+        );
       }
     }
 
