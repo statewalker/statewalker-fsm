@@ -212,6 +212,43 @@ describe("the claude preset", () => {
     expect(events.filter((e) => e.type === "usage")).toHaveLength(1);
   });
 
+  it("adds the result's per-model usage as `<model>/<key>` counts", () => {
+    const [final] = parseAll(claudeParser, [
+      {
+        type: "result",
+        is_error: false,
+        total_cost_usd: 0.05,
+        usage: { input_tokens: 3, output_tokens: 40 },
+        modelUsage: {
+          "claude-a": {
+            inputTokens: 2,
+            outputTokens: 30,
+            cacheReadInputTokens: 100,
+            cacheCreationInputTokens: 5,
+            costUSD: 0.04,
+          },
+          "claude-b": { inputTokens: 1, outputTokens: 10, costUSD: 0.01 },
+        },
+      },
+    ]);
+    expect(final).toEqual({
+      type: "final",
+      usage: {
+        inputTokens: 3,
+        outputTokens: 40,
+        costUsd: 0.05,
+        "claude-a/inputTokens": 2,
+        "claude-a/outputTokens": 30,
+        "claude-a/cacheReadTokens": 100,
+        "claude-a/cacheWriteTokens": 5,
+        "claude-a/costUsd": 0.04,
+        "claude-b/inputTokens": 1,
+        "claude-b/outputTokens": 10,
+        "claude-b/costUsd": 0.01,
+      },
+    });
+  });
+
   it("reports an error result, and keeps plain lines as text", () => {
     expect(
       parseAll(claudeParser, [{ type: "result", subtype: "error_max_turns", is_error: true }]),

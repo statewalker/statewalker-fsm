@@ -61,6 +61,24 @@ function usageOf(raw: unknown, cost?: unknown): AgentUsage | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Adds claude's per-model usage (`modelUsage`) as `<model>/<key>` counts: which models a call used, and what each cost. */
+function withModelUsage(usage: AgentUsage | undefined, raw: unknown): AgentUsage | undefined {
+  if (!isObject(raw)) return usage;
+  const out: AgentUsage = { ...(usage ?? {}) };
+  for (const [model, m] of Object.entries(raw)) {
+    if (!isObject(m)) continue;
+    const put = (key: string, value: number | undefined) => {
+      if (value !== undefined) out[`${model}/${key}`] = value;
+    };
+    put("inputTokens", num(m.inputTokens));
+    put("outputTokens", num(m.outputTokens));
+    put("cacheReadTokens", num(m.cacheReadInputTokens));
+    put("cacheWriteTokens", num(m.cacheCreationInputTokens));
+    put("costUsd", num(m.costUSD));
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function parseJson(line: string): Json | undefined {
   try {
     const value = JSON.parse(line);
@@ -128,7 +146,7 @@ export const claudeParser: CliParserFactory = () => {
       const error = msg.is_error
         ? String(msg.result ?? msg.subtype ?? "the agent reported an error")
         : undefined;
-      const usage = usageOf(msg.usage, msg.total_cost_usd);
+      const usage = withModelUsage(usageOf(msg.usage, msg.total_cost_usd), msg.modelUsage);
       out.push({
         type: "final",
         ...(isObject(msg.structured_output) ? { outputs: msg.structured_output } : {}),
