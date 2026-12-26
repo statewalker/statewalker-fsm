@@ -1,0 +1,397 @@
+{
+  "key": "Data",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Find the parameters, variables and files of the source, with who produces and uses each. Its part of Analyse's outcome is model/data.json: the start parameters, variables and files, each with the steps producing and using it. Something used and never produced is asked by Gaps after the join.",
+  "outcome": "shared model/data.json holds the data analysis passing its check; or the check failed three times, shared failures/data.md naming why; or the work failed.",
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "round",
+        "description": "The round of the spawning state (its visit, 1 first)."
+      },
+      {
+        "name": "previous",
+        "required": false,
+        "description": "On a later round: the last result and why this child runs again (also in previous.json)."
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "model/data.json",
+        "required": false,
+        "description": "The checked result, also published to the shared data; absent when the agent failed."
+      }
+    ],
+    "variables": [
+      {
+        "name": "published",
+        "required": false,
+        "description": "Set when the result is published."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "ListData"
+    ],
+    [
+      "ListData",
+      "written",
+      "CheckData"
+    ],
+    [
+      "CheckData",
+      "listed",
+      "Publish"
+    ],
+    [
+      "CheckData",
+      "revise",
+      "ListData"
+    ],
+    [
+      "CheckData",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "ListData",
+      "failed",
+      ""
+    ],
+    [
+      "ListData",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's source, inventory and answers into this child's files.",
+      "outcome": "source.md, model/inventory.json and model/answers.json hold the parameters' texts; previous.json holds the previous parameter on a later round.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "sourceText"
+          },
+          {
+            "name": "inventory"
+          },
+          {
+            "name": "answers"
+          },
+          {
+            "name": "previous",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          },
+          {
+            "path": "previous.json",
+            "required": false,
+            "description": "The previous parameter, on a later round."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "prepared",
+          "when": "true",
+          "description": "The handler wrote the child's input files."
+        }
+      ],
+      "write": [
+        {
+          "path": "\"source.md\"",
+          "content": "has(vars.sourceText) ? vars.sourceText : \"\""
+        },
+        {
+          "path": "\"model/inventory.json\"",
+          "content": "has(vars.inventory) ? vars.inventory : \"{}\""
+        },
+        {
+          "path": "\"model/answers.json\"",
+          "content": "has(vars.answers) ? vars.answers : \"[]\""
+        },
+        {
+          "path": "\"previous.json\"",
+          "content": "join([vars.previous], \"\") + \"\\n\"",
+          "when": "has(vars.previous)"
+        }
+      ]
+    },
+    {
+      "key": "ListData",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "20m",
+      "description": "Find the parameters, variables and files of the source, with who produces and uses each.",
+      "outcome": "model/data.json lists parameters {name, type, from}, variables and files {name or path, producedBy, usedBy, result?}, everything used produced or a parameter, everything produced used or a result, and questions.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model/data.json"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "written",
+          "when": "true",
+          "description": "The formalizer wrote model/data.json."
+        }
+      ]
+    },
+    {
+      "key": "CheckData",
+      "description": "Check the data: model/data.json against the inventory (its problems listed by code, the decision by the table).",
+      "outcome": "model/data.json passes the check; or it goes back to ListData with the problems, the third time failing.",
+      "inputs": {
+        "files": [
+          {
+            "path": "model/data.json",
+            "required": false
+          },
+          {
+            "path": "model/inventory.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "tries",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "check",
+            "description": "The check's problems and the reason a send-back gives: { problems, reason }.",
+            "schema": {
+              "type": "object",
+              "required": [
+                "problems",
+                "reason"
+              ],
+              "properties": {
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "name": "tries",
+            "required": false,
+            "description": "The failed checks so far (reset when it passes).",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "listed",
+          "when": "has(vars.check) && has(vars.check.problems) && size(vars.check.problems) == 0",
+          "set": {
+            "tries": "0"
+          },
+          "description": "The formalizer's data passed the check."
+        },
+        {
+          "event": "checkFailed",
+          "when": "(has(vars.tries) ? int(vars.tries) : 0) + 1 >= 3",
+          "reason": "has(vars.check) && has(vars.check.reason) ? vars.check.reason : \"Check: the check left no result.\"",
+          "description": "The check found the data failing a third time."
+        },
+        {
+          "event": "revise",
+          "when": "true",
+          "reason": "has(vars.check) && has(vars.check.reason) ? vars.check.reason : \"Check: the check left no result.\"",
+          "set": {
+            "tries": "(has(vars.tries) ? int(vars.tries) : 0) + 1"
+          },
+          "description": "The check found the data failing its check."
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared model/data.json holds this round's result.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "when": "true",
+          "set": {
+            "published": "\"model/data.json@\" + string(int(vars.round))"
+          },
+          "description": "The handler copied the result to the shared data."
+        }
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "model/data.json"
+          },
+          {
+            "path": "model/data.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "round"
+          },
+          {
+            "name": "round"
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"model/data.json\"",
+          "content": "files[\"model/data.json\"]",
+          "shared": true
+        }
+      ]
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/data.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "checkFailed",
+          "when": "true",
+          "set": {
+            "stopped": "state.reason != \"\" ? state.reason : \"the check failed three times\""
+          },
+          "description": "The handler recorded the check's last reason."
+        }
+      ],
+      "write": [
+        {
+          "path": "\"failures/data.md\"",
+          "content": "state.reason != \"\" ? state.reason : \"the check failed three times\"",
+          "shared": true
+        }
+      ]
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": [
+        {
+          "event": "failed",
+          "when": "true",
+          "description": "The work ran out of time."
+        }
+      ]
+    }
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "model/answers.json",
+        "description": "The answers so far, by round, each with its question, kind and by."
+      },
+      {
+        "path": "model/inventory.json",
+        "description": "The checked inventory: every element the source names, with its quote."
+      },
+      {
+        "path": "source.md",
+        "description": "The source, copied unchanged."
+      }
+    ]
+  }
+}
