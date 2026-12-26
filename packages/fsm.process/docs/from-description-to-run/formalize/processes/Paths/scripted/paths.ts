@@ -90,6 +90,9 @@ export async function WritePaths(call: Call) {
   if (!declines) for (const s of list(model.states?.states).filter((s) => s.kind === "person")) await add(`decline-${s.id}`, ends[ends.length - 1] ?? "done", [`decline:${s.id}`]);
   // fz7: the owner's answer decided Review:approved; the stand-in takes it only once the check names it.
   if (source.includes(PROOF) && /no path takes Leave\/Review:approved/.test(reason)) await add("answer-review-approved", ends[0] ?? "done", [], { route: ["Review:approved"] });
+  // fz8: an event an answer decided that the check names untaken (a two-phase chart's HeadApproval decline): its path.
+  for (const m of new Set([...reason.matchAll(/no path takes Leave\/(\w+):(\w+)/g)].map((m) => `${m[1]}:${m[2]}`)))
+    if (!(source.includes(PROOF) && m === "Review:approved")) await add(`answer-${m.replace(":", "-").toLowerCase()}`, /declin/.test(m) ? (ends[ends.length - 1] ?? "done") : (ends[0] ?? "done"), [], { route: [m] });
   if (declines)
     for (const st of new Set([...reasonNow.matchAll(/"(\w+):reask"/g)].map((m) => m[1])))
       await add(`reask-${st.toLowerCase()}`, ends[0] ?? "done", [], { route: [`${st}:reask`], visits: { [st]: 2 } });
@@ -124,7 +127,7 @@ export async function WritePaths(call: Call) {
     written.push("out/fixtures/calendar/team.json");
   }
   await put(call, "/model/paths.json", { paths: index });
-  // fz6: on its first round the stand-in finds the chart at fault and proves the fix (the parent's Chart makes it).
+  // fz6: on its first round the stand-in finds the chart at fault and proves the fix (the parent's Detail children make it).
   const chartFault =
     source.includes(FAULT) && !(await read(call, "/previous.json"))
       ? { paths: [ends[0] ?? "done"], reason: "Leave's Review: the lead's form is never answered on this path.", fix: "Route Review:done to HeadApproval." }

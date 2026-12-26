@@ -1,0 +1,59 @@
+Plan the library **top-down**: first the clear **workflows** and **lifecycles** of the source, what each becomes and how they interact; then the **phases** they become, each with its exits, the **data contracts** between them and the **seams**. Do not design the states inside the phases: one call per phase details each, in parallel, from your plan, its contract and only its lines of the source.
+
+## Inputs
+
+- `source.lines.md`: the source, its lines numbered.
+- `model/model.json`: the inventory (`inventory`: items and processes), Cast (`cast.roles`), the states, ends and loops (`states`), data (`data`: parameters, variables, files), outside systems (`outside`) and the owner's answers (`answers`: follow them).
+- `model/plan.json`, on a later visit: your last plan; change only what the reason names.
+
+## Workflows and lifecycles
+
+- A **workflow** is a sequence of steps someone drives to an end (handling one request, writing one section): its `purpose` (imperative), the `entity` it works on, its `driver` (the role that moves it on), its `ends`, and what it `becomes` (`root`, `composite` or `child`: a child for work per item or several things at once).
+- A **lifecycle** is the states one entity goes through (a request's status, an issue's labels): its `entity`, its `states`, and each `transition` with `drivenBy: { phase, step, event }` (the phase and the source's step whose outcome is the transition) or `outside: "<who>"`. A lifecycle has a `driver` (the workflow or phase whose steps make its transitions); one that no step of this run moves is **data** (`"becomes": "data"`): the run only reads and writes it, never a process of forms that change nothing. Otherwise it `becomes` `tracked` (variables the phases read and change), `composite` or `child`.
+
+## Phases
+
+- A phase is one goal of the source, with an **outcome** (a fact a rule can check at its exit), worded as the state it leaves the entity in; `kind` `composite` (or `child`).
+- A **small exit interface**: few `exits`, each `{ event, meaning, to }` one fact the next phase or the root acts on differently. `failed`, `checkFailed`, `timedOut`, `childFailed` are the engine's: leave them out of exits and ends.
+- **One phase** when the library is small (one workflow of a handful of states, as a single request's approval): then the phase is the whole library.
+- Every state of `model/model.json`'s `states.states` belongs to exactly one phase (`states`: their ids), every `step`, `decision`, `wait` and `end` item too (`items`). Give each phase its `sourceLines` (ranges of `source.lines.md`), so its detail call reads only those, its `roles`, and its `stages`: each stage the source names or numbers inside the phase, `{ name, lines, states }` (a stage of two or more states becomes a composite).
+- Loops between phases (a send-back from a later phase to an earlier one) are top-level `transitions`; a loop inside a phase is the phase's own.
+
+With `grouping` `deep` (under "Where this state sits") the phases are the top level of a deep hierarchy: the same phases, at most about seven, each detail call grouping further inside its phase; plan nothing else differently.
+
+## Contracts and seams
+
+- `contracts.parameters`: the outside resources and the source's settings, `{ name, schema, description, default? }` (each `default` the source's value).
+- `contracts.variables`: only what crosses a phase boundary, `{ name, schema, description, producedBy, usedBy }`, `schema` JSON Schema with a `type` (an object's properties typed). Each phase's `inputs` are parameters or variables another phase hands on (its `outputs`), on every route into it; every `outputs` entry is read by some later phase.
+- `outputs` (the root's, as the engine declares them: `{ variables: [{ name }], files: [{ path }] }`): what the run hands its caller, each `"required": false` that some end leaves unwritten; left out, the merge takes the outputs of the phases that end the run.
+- `transitions`: the top-level routes `[from, event, to]`: `["", "*", "<first phase>"]`, every exit of every phase to a phase or `""` (an end), each end in `ends` (`{ name, requires }`).
+- `seams`: one line per interaction across phases, `{ kind: "drives" | "event" | "data", from, to, what, event?, data? }`: a step of one phase that drives a lifecycle's transition (`to` the lifecycle), an event one phase sends that another acts on, a value one phase sets that changes another's route. Both detail calls keep it.
+
+## Write
+
+`model/plan.json` (read it first if it exists: `Write` refuses to replace a file it has not read):
+
+```json
+{
+  "process": "Leave", "description": "imperative", "outcome": "a fact",
+  "roles": ["employee", "team lead"],
+  "workflows": [{ "key": "HandleRequest", "purpose": "…", "entity": "leave request", "driver": "employee", "ends": ["booked", "closed"], "becomes": "root" }],
+  "lifecycles": [{ "key": "RequestStatus", "entity": "leave request", "states": ["draft", "approved"], "driver": "Review", "becomes": "tracked",
+    "transitions": [{ "from": "draft", "to": "approved", "drivenBy": { "phase": "Review", "step": "the lead approves", "event": "approved" } }] }],
+  "phases": [{ "id": "Review", "kind": "composite", "purpose": "…", "outcome": "…", "roles": ["team lead"], "sourceLines": [[3, 9]], "items": ["I2"],
+    "states": ["Draft", "Review"], "stages": [{ "name": "Review", "lines": [5, 9], "states": ["Draft", "Review"] }],
+    "inputs": [], "outputs": ["request"], "exits": [{ "event": "approved", "meaning": "the lead approved", "to": "Booking" }] }],
+  "contracts": { "parameters": [], "variables": [{ "name": "request", "schema": { "type": "object" }, "description": "…", "producedBy": ["Review"], "usedBy": ["Booking"] }] },
+  "transitions": [["", "*", "Review"], ["Review", "approved", "Booking"], ["Booking", "booked", ""]],
+  "ends": [{ "name": "booked", "requires": "a fact true on every route in" }],
+  "seams": [{ "kind": "data", "from": "Review", "to": "Booking", "what": "Booking reads the approved request", "data": ["request"] }]
+}
+```
+
+Keys PascalCase, events camelCase; `agent` (optional) is the root's `{ "tier", "effort" }` for the commonest agent state.
+
+Then check it with `node -e` or `python3`: every model state in exactly one phase; every phase's input a parameter or another phase's output; every exit routed; every lifecycle driven or data. Fix and check again.
+
+Done when `model/plan.json` lists the workflows (purpose, entity, driver, ends), the lifecycles (each with a driver or marked data, each transition driven by a phase or outside), the phases (purpose, outcome, roles, source lines, items, states, stages, inputs, outputs, exits), the contract variables with their types, the top-level transitions, the ends and the seams.
+
+Commands you run keep any temporary file or copy in `./.scratch/` inside your folder (`mkdir -p .scratch`), never a fixed `/tmp/...` path: other runs share `/tmp`.

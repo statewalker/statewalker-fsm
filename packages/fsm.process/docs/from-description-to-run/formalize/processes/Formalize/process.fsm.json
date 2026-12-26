@@ -5,7 +5,7 @@
     "formalizer",
     "owner"
   ],
-  "description": "Turn a written process into a checked FSM process library and export it: read the source, model it and ask what it leaves open, draw the charts, make the paths and code, prove every path, then report and export.",
+  "description": "Turn a written process into a checked FSM process library and export it: read the source, model it and ask what it leaves open, design it top-down (a plan of phases and contracts, each phase detailed in parallel, merged and checked by code, reviewed once for gaps), make the paths and code, prove every path, then report and export.",
   "outcome": "target holds the work folder (MAPPING.md, RESULT.md, processes/, paths/, fixtures/) and every path passed; or Verify's rounds ran out and RESULT.md names the failing paths; or a stage's check failed three times, the reason naming the stage; or the work failed.",
   "agent": {
     "tier": "normal",
@@ -29,6 +29,10 @@
         "name": "style",
         "required": false,
         "description": "tables (the default) or code: how the library decides its events."
+      },
+      {
+        "name": "grouping",
+        "description": "How the written library groups its states: phases or deep."
       }
     ]
   },
@@ -116,12 +120,22 @@
     ],
     [
       "Draw",
+      "reviewed",
+      "Make"
+    ],
+    [
+      "Draw",
       "kept",
       "Prove"
     ],
     [
       "Draw",
       "checkFailed",
+      ""
+    ],
+    [
+      "Draw",
+      "childFailed",
       ""
     ],
     [
@@ -860,8 +874,8 @@
     },
     {
       "key": "Draw",
-      "description": "Write the library's charts from the model: each state's events as observable facts, then the charts with their tables, the agent states' prompts and the residue, validated and linted; on a send-back from Make or Prove, the charts alone, fixed as the reason says.",
-      "outcome": "model/events.json holds every state's events; out/processes/<Name>/ holds each process's chart, manifest and prompts, the validator reporting only the residue's missing triggers; out/logs/residue.json lists the leaves needing code; out/logs/chart-texts.json holds the charts' texts, passing the lint; processes names the processes; or a stage failed its check three times; or the work failed.",
+      "description": "Design the library top-down: plan its workflows, lifecycles and phases with their contracts and seams, detail every phase in parallel (one Detail child each: its states, events and prompts), merge the fragments by code with the seam and contract checks, validate and lint the library, then review it once for missing interactions; a fault goes back to the phases at fault alone.",
+      "outcome": "model/plan.json holds the workflows, lifecycles, phases, contracts and seams; out/processes/<Name>/ holds the merged charts, manifests and prompts, validating with only the residue's missing triggers and passing the lint; model/events.json the phases' events; out/logs/residue.json the leaves needing code; out/logs/merge.json no seam fault; processes names the processes; or a stage failed its check three times; or a phase's child failed; or the work failed.",
       "inputs": {
         "files": [
           {
@@ -875,29 +889,36 @@
       "outputs": {
         "files": [
           {
-            "path": "model/events.json"
+            "path": "model/plan.json",
+            "required": false,
+            "description": "Absent when Plan failed."
+          },
+          {
+            "path": "model/events.json",
+            "required": false,
+            "description": "Absent when Merge did not run."
           },
           {
             "path": "out/processes/*/process.fsm.json",
             "required": false,
-            "description": "Absent when Chart failed."
+            "description": "Absent when Merge did not run."
           },
           {
             "path": "out/logs/residue.json",
             "required": false,
-            "description": "Absent when Chart failed."
+            "description": "Absent when Merge did not run."
           },
           {
             "path": "out/logs/chart-texts.json",
             "required": false,
-            "description": "Absent when Chart failed."
+            "description": "Absent when Merge did not run."
           }
         ],
         "variables": [
           {
             "name": "processes",
             "required": false,
-            "description": "The library's processes, root first; absent when Chart failed."
+            "description": "The library's processes, root first; absent when Merge did not run."
           }
         ]
       },
@@ -905,136 +926,158 @@
         [
           "",
           "*",
-          "Events"
+          "Plan"
         ],
         [
           "",
           "chartFault",
-          "Chart"
+          "Slice"
         ],
         [
           "",
           "toChart",
-          "Chart"
+          "Slice"
         ],
         [
-          "Events",
-          "listed",
-          "Chart"
+          "Plan",
+          "planned",
+          "Slice"
         ],
         [
-          "Events",
+          "Plan",
           "revise",
-          "Events"
+          "Plan"
         ],
         [
-          "Events",
+          "Plan",
           "checkFailed",
           ""
         ],
         [
-          "Events",
+          "Plan",
           "failed",
           ""
         ],
         [
-          "Events",
+          "Plan",
           "timedOut",
           ""
         ],
         [
-          "Chart",
-          "drawn",
-          "ChartTexts"
+          "Slice",
+          "sliced",
+          "Detail"
         ],
         [
-          "Chart",
-          "revise",
-          "Chart"
+          "Detail",
+          "detailed",
+          "Merge"
         ],
         [
-          "Chart",
+          "Detail",
           "checkFailed",
           ""
         ],
         [
-          "Chart",
-          "failed",
+          "Detail",
+          "childFailed",
           ""
         ],
         [
-          "Chart",
-          "timedOut",
+          "Merge",
+          "merged",
+          "Validate"
+        ],
+        [
+          "Merge",
+          "sendBack",
+          "Slice"
+        ],
+        [
+          "Merge",
+          "checkFailed",
           ""
         ],
         [
-          "ChartTexts",
+          "Validate",
+          "valid",
+          "GapReview"
+        ],
+        [
+          "Validate",
           "checked",
           ""
         ],
         [
-          "ChartTexts",
+          "Validate",
           "kept",
           ""
         ],
         [
-          "ChartTexts",
-          "reword",
-          "Chart"
+          "Validate",
+          "sendBack",
+          "Slice"
         ],
         [
-          "ChartTexts",
+          "Validate",
+          "revise",
+          "Validate"
+        ],
+        [
+          "Validate",
           "checkFailed",
+          ""
+        ],
+        [
+          "Validate",
+          "failed",
+          ""
+        ],
+        [
+          "Validate",
+          "timedOut",
+          ""
+        ],
+        [
+          "GapReview",
+          "reviewed",
+          ""
+        ],
+        [
+          "GapReview",
+          "sendBack",
+          "Slice"
+        ],
+        [
+          "GapReview",
+          "revise",
+          "GapReview"
+        ],
+        [
+          "GapReview",
+          "checkFailed",
+          ""
+        ],
+        [
+          "GapReview",
+          "failed",
+          ""
+        ],
+        [
+          "GapReview",
+          "timedOut",
           ""
         ]
       ],
       "states": [
         {
-          "key": "Events",
+          "key": "Plan",
           "roles": [
             "formalizer"
           ],
-          "timeout": "20m",
-          "description": "Give each state of the model its events as observable facts, each with its sender.",
-          "outcome": "model/events.json lists {state, event, fact, sender, to}: one fact per event, every state with a way out, every end reached by some event.",
-          "agent": {
-            "tools": [
-              "read_data",
-              "Read",
-              "Write"
-            ]
-          },
-          "inputs": {
-            "files": [
-              {
-                "path": "source.md"
-              },
-              {
-                "path": "model/model.json"
-              }
-            ]
-          },
-          "outputs": {
-            "files": [
-              {
-                "path": "model/events.json"
-              }
-            ]
-          },
-          "events": {
-            "listed": "The formalizer's events passed the check.",
-            "revise": "The check found the events failing its check.",
-            "checkFailed": "The check found the events failing a third time."
-          }
-        },
-        {
-          "key": "Chart",
-          "roles": [
-            "formalizer"
-          ],
-          "timeout": "45m",
-          "description": "Write the charts and manifests of the library from the model, every leaf's events as a table where a table can express them, the agent states' prompts and the list of the residue; validate them.",
-          "outcome": "out/processes/<Name>/process.fsm.json and process.json exist for every name in processes, and prompts/<State>.md for every agent state; out/logs/residue.json lists every leaf needing code with its reason; out/logs/validate.txt is the validator output, reporting nothing but the missing triggers of the residue (P1), or code errors once code exists; on a texts-only visit (textOnly) only texts changed.",
+          "timeout": "30m",
+          "description": "Plan the library top-down from the model: its workflows and lifecycles (what drives each), the phases they become with their exits, the data contracts each phase reads and hands on, and the seams between phases; do not design the states inside the phases.",
+          "outcome": "model/plan.json lists the workflows (purpose, entity, driver, ends), the lifecycles (each driven by a named workflow or phase, or marked data), the phases (purpose, outcome, roles, source lines, items, model states, inputs, outputs, exits), the contract variables with their types, the top-level transitions, the ends and the seams; one phase when the library is small.",
           "agent": {
             "effort": "high",
             "tools": [
@@ -1047,30 +1090,220 @@
           "inputs": {
             "files": [
               {
-                "path": "source.md"
+                "path": "source.lines.md"
               },
               {
                 "path": "model/model.json"
               },
               {
-                "path": "model/events.json"
-              },
-              {
-                "path": "out/logs/check/summary.txt",
+                "path": "model/plan.json",
                 "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "model/plan.json"
+              }
+            ]
+          },
+          "events": {
+            "planned": "The formalizer's plan passed the check.",
+            "revise": "The check found the plan failing its check.",
+            "checkFailed": "The check found the plan failing a third time."
+          }
+        },
+        {
+          "key": "Slice",
+          "description": "Cut each phase's part of the work for its Detail child: the plan, its contract and siblings, its excerpt of the source by line numbers, its slice of the model with its seeded declines, and on a redo what it wrote and why; mark the phases to redo.",
+          "outcome": "phaseItems lists every phase of the plan with its files, its reason and whether it is redone this round (every phase on the first round; on a send-back the phases it names, else every phase); detailRedo is cleared.",
+          "inputs": {
+            "files": [
+              {
+                "path": "model/plan.json"
               },
               {
-                "path": "out/logs/residue.json",
+                "path": "model/model.json"
+              },
+              {
+                "path": "source.lines.md"
+              },
+              {
+                "path": "model/verify.json",
                 "required": false
               }
             ],
             "variables": [
               {
-                "name": "textOnly",
+                "name": "detailRedo",
                 "required": false
               },
               {
-                "name": "style",
+                "name": "detailReasons",
+                "required": false
+              },
+              {
+                "name": "stateToPhase",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "phaseItems",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "redo": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "style": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "object"
+                      },
+                      "previous": {},
+                      "grouping": {
+                        "type": "string",
+                        "enum": [
+                          "phases",
+                          "deep"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "detailRedo",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "sliced": "The handler cut every phase's files."
+          }
+        },
+        {
+          "key": "Detail",
+          "description": "Detail the phases marked for redo in parallel: one Detail child per phase, keyed phase-<id>-v<visit>; the phases not sent back keep their last fragment.",
+          "outcome": "Every child of this visit is done: shared phases/<id>.json holds each redone phase's fragment; or a child failed its check three times; or a child failed.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "phaseItems",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "redo": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "style": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "object"
+                      },
+                      "previous": {},
+                      "grouping": {
+                        "type": "string",
+                        "enum": [
+                          "phases",
+                          "deep"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "detailKeys",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "spawns": [
+            "Detail"
+          ],
+          "spawn": {
+            "forEach": "vars.phaseItems",
+            "key": "\"phase-\" + item.id + \"-v\" + string(state.visit)",
+            "process": "Detail",
+            "parameters": {
+              "phase": "item.id",
+              "files": "item.files",
+              "reason": "item.reason",
+              "round": "state.visit",
+              "style": "item.style",
+              "fsmCli": "params.fsmCli",
+              "skillDir": "params.skillDir",
+              "grouping": "item.grouping"
+            },
+            "skipIf": "!item.redo",
+            "into": "detailKeys"
+          },
+          "events": [
+            {
+              "event": "checkFailed",
+              "when": "children.all(c, c.status == \"done\") && children.exists(c, c.end == \"checkFailed\")",
+              "description": "The join found a phase's detail failing its check a third time.",
+              "reason": "\"Check: the detail of \" + join(children.filter(c, c.end == \"checkFailed\").map(c, c.key), \", \") + \" failed its check three times.\""
+            },
+            {
+              "event": "detailed",
+              "when": "children.all(c, c.status == \"done\")",
+              "description": "The join found every redone phase detailed."
+            }
+          ]
+        },
+        {
+          "key": "Merge",
+          "description": "Assemble the phases' fragments into the library's charts, manifests, prompts, residue and events, check the seams and contracts against the plan (keys, roles, types, exits and entries, every input produced on every route that reaches it, the event seams, every end reached), and collect the charts' texts for the lint.",
+          "outcome": "out/processes/<Name>/ holds the merged library and processes names it, root first; model/events.json and out/logs/residue.json the phases' rows; out/logs/merge.json the seam faults by phase and each state's phase; out/logs/chart-texts.json the charts' texts; a fault sends the phases at fault back with their reasons.",
+          "inputs": {
+            "files": [
+              {
+                "path": "model/plan.json"
+              },
+              {
+                "path": "model/model.json"
+              }
+            ],
+            "variables": [
+              {
+                "name": "phaseItems"
+              },
+              {
+                "name": "triesMerge",
                 "required": false
               }
             ]
@@ -1091,33 +1324,67 @@
                 "path": "out/logs/residue.json"
               },
               {
-                "path": "out/logs/validate.txt"
+                "path": "model/events.json"
+              },
+              {
+                "path": "out/logs/merge.json"
+              },
+              {
+                "path": "out/logs/chart-texts.json"
               }
             ],
             "variables": [
               {
-                "name": "processes",
-                "description": "The process names written, root first."
+                "name": "processes"
+              },
+              {
+                "name": "stateToPhase"
+              },
+              {
+                "name": "detailRedo",
+                "required": false
+              },
+              {
+                "name": "detailReasons",
+                "required": false
+              },
+              {
+                "name": "triesMerge",
+                "required": false
+              },
+              {
+                "name": "phaseItems",
+                "description": "The phases' items without their files."
               }
             ]
           },
           "events": {
-            "drawn": "The formalizer's chart passed the validator's check.",
-            "revise": "The check found the chart failing its check.",
-            "checkFailed": "The check found the chart failing a third time."
+            "merged": "The check found no seam fault.",
+            "sendBack": "The check found a seam fault in a phase.",
+            "checkFailed": "The check found seam faults a third time."
           }
         },
         {
-          "key": "ChartTexts",
-          "description": "Collect the charts' tables, event and outcome texts and lint them: the tables as Formalize writes them (agent states with an event output, rounds and output schemas; every leaf without a table in the residue), and the texts as the skill's mapping lint does.",
-          "outcome": "out/logs/chart-texts.json lists every state, event text, outcome, parameter default and table of the charts; every agent leaf has an event output, rounds, typed outputs and a prompt; every leaf without a table, and every spawning leaf, is in out/logs/residue.json; no text joins two facts, words an engine event as a role's act or names a parameter's default value; redo names both build children for a new chart, or textOnly is cleared for a texts-only fix.",
+          "key": "Validate",
+          "roles": [
+            "formalizer"
+          ],
+          "timeout": "10m",
+          "description": "Run the validator on the merged library once, keeping its whole output.",
+          "outcome": "out/logs/validate.txt is the validator's output on out/processes, reporting nothing but the residue's missing triggers (P1), and the charts' texts pass the lint; a fault sends the phases it names back; on a texts-only round only texts changed.",
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "Read",
+              "Write",
+              "Bash"
+            ]
+          },
           "inputs": {
             "files": [
               {
-                "path": "model/model.json"
-              },
-              {
-                "path": "model/events.json"
+                "path": "out/logs/chart-texts.json"
               },
               {
                 "path": "out/logs/residue.json"
@@ -1132,7 +1399,7 @@
                 "required": false
               },
               {
-                "name": "style",
+                "name": "gapRounds",
                 "required": false
               }
             ]
@@ -1140,29 +1407,70 @@
           "outputs": {
             "files": [
               {
+                "path": "out/logs/validate.txt"
+              }
+            ]
+          },
+          "events": {
+            "valid": "The check found the library valid for its first review.",
+            "checked": "The check found the reviewed library valid.",
+            "kept": "The check found the reworded texts passing, the build kept as it was.",
+            "sendBack": "The check found a phase's chart failing the validator.",
+            "revise": "The check found the validator's output missing.",
+            "checkFailed": "The check found the library failing a third time."
+          }
+        },
+        {
+          "key": "GapReview",
+          "roles": [
+            "formalizer"
+          ],
+          "timeout": "30m",
+          "description": "Review the merged library against the source once, as the one call that sees every phase: missing interactions between phases, declines, loops and data exchanges; write a work list per phase.",
+          "outcome": "model/gap-review.json lists, per phase of the plan, what it must add or change in the source's terms with the source lines (an empty list for a phase with nothing to do); a non-empty list sends those phases back to Detail, once.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "inputs": {
+            "files": [
+              {
+                "path": "source.lines.md"
+              },
+              {
+                "path": "model/plan.json"
+              },
+              {
+                "path": "model/model.json"
+              },
+              {
+                "path": "out/logs/merge.json"
+              },
+              {
                 "path": "out/logs/chart-texts.json"
               }
             ],
             "variables": [
               {
-                "name": "redo",
-                "required": false
-              },
+                "name": "processes"
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
               {
-                "name": "textOnly",
-                "required": false
-              },
-              {
-                "name": "triesChart",
-                "required": false
+                "path": "model/gap-review.json"
               }
             ]
           },
           "events": {
-            "checked": "The check found the chart texts passing for a new chart.",
-            "kept": "The check found the reworded texts passing, the build kept as it was.",
-            "reword": "The check found a chart text failing the lint.",
-            "checkFailed": "The check found the chart failing a third time."
+            "reviewed": "The check found no phase left to rework.",
+            "sendBack": "The check found work listed for a phase.",
+            "revise": "The check found the work list malformed.",
+            "checkFailed": "The check found the work list malformed a third time."
           }
         }
       ]
@@ -1292,7 +1600,7 @@
             "formalizer"
           ],
           "description": "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; in code style the Code child alone first, the Paths child then starting from its code (BuildPaths); wait for them.",
-          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; in code style with both due, shared build/code.json holds the code and the paths are left to BuildPaths; or a child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to Chart; or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
+          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; in code style with both due, shared build/code.json holds the code and the paths are left to BuildPaths; or a child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to the phases' Detail children (through Slice); or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
           "spawns": [
             "Paths",
             "Code"
@@ -1396,7 +1704,7 @@
             "formalizer"
           ],
           "description": "Code style: start the Paths child with the Code child's files among its inputs, so its paths run on the real triggers and handlers, and wait for it.",
-          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, written against the code in shared build/code.json and passing its check; or the Paths child ended on its check's bound, reason naming it; or it reported a chart fault (at most twice), its reason and fix given to Chart.",
+          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, written against the code in shared build/code.json and passing its check; or the Paths child ended on its check's bound, reason naming it; or it reported a chart fault (at most twice), its reason and fix given to the phases' Detail children (through Slice).",
           "spawns": [
             "Paths"
           ],

@@ -62,7 +62,7 @@ export async function Publish(ctx: Ctx) {
     if (t !== undefined) files[String(p)] = t;
   }
   // A chart fault the formalizer found and proved (fz5/s3: fixed in its scratch copy, then lost): the parent's Build
-  // sends it to Chart before Verify.
+  // sends it to Draw (the phases its states name) before Verify.
   const fault = ctx.variables.chartFault;
   const chartFault = fault && typeof fault === "object" && String((fault as any).reason ?? "").trim() ? fault : undefined;
   await share(ctx, "build/paths.json", JSON.stringify({ round: ctx.variables.round, files, ...(chartFault ? { chartFault } : {}) }));
@@ -465,6 +465,16 @@ export async function CheckPaths(ctx: Ctx) {
   // answers it blank or invalid and checks "<State>:reask" with the state visited twice.
   const bodies: any[] = [];
   for (const p of paths) { const b = parse(await ctx.files.read(String(p?.file ?? ""))); if (b) bodies.push(b); }
+  // fz8 (fz6/s5): an answer whose request no form of the library asks is never played.
+  const askIds = new Set<string>();
+  for (const l of leaves) for (const id of Object.keys(l.st?.asks ?? {})) askIds.add(id);
+  for (const p of paths) {
+    const b = parse(await ctx.files.read(String(p?.file ?? "")));
+    for (const a of list(b?.answers)) {
+      const r = String(a?.request ?? "");
+      if (r && !/^agent-ask-\d+$/.test(r) && !askIds.has(r)) problems.push(`${p?.file}: the answer to "${r}" is never asked (no form of the library asks "${r}"): drop it`);
+    }
+  }
   const reasked = (key: string) => bodies.some((b) => list(b?.route).some((r) => typeof r === "string" && (r === `${key}:reask` || r.endsWith(`/${key}:reask`))));
   // The stand-ins' rows: every agent state of the charts (but a coded stand-in of the residue) has rows, each with
   // outputs; a library with agent states has a real-* path.

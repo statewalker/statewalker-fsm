@@ -1,0 +1,309 @@
+{
+  "key": "Detail",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Detail one phase of the plan: its states, each leaf's events as a table (or, in code style, as facts), its agent states' prompts with a tier and an effort, and the residue a table cannot express, keeping to the phase's contract (its inputs, outputs and exits), then validate it in a harness. Its part of the library is the phase's composite and the processes it spawns; Formalize's Merge assembles the phases.",
+  "outcome": "shared phases/<phase>.json holds this round's fragment of the phase, validating in its harness with only the residue's missing triggers; or the check failed three times, shared failures/phase-<phase>.md naming why; or the work failed.",
+  "agent": {
+    "tier": "normal",
+    "effort": "high"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "phase",
+        "description": "The plan's id of the phase this child details."
+      },
+      {
+        "name": "round",
+        "description": "The round of the spawning state (its visit, 1 first)."
+      },
+      {
+        "name": "reason",
+        "description": "Why the phase is detailed again (\"\" on the first round): a seam, a lint line or a gap review item naming it."
+      },
+      {
+        "name": "style",
+        "required": false,
+        "description": "tables (the default) or code."
+      },
+      {
+        "name": "fsmCli",
+        "description": "The fsm.process CLI."
+      },
+      {
+        "name": "skillDir",
+        "description": "The skill's folder (reference/tables.md)."
+      },
+      {
+        "name": "previous",
+        "required": false,
+        "description": "On a later round: the phase's last fragment and why it runs again."
+      },
+      {
+        "name": "grouping",
+        "description": "phases or deep: how the phase groups its states."
+      }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "written",
+        "required": false,
+        "description": "Every file of the fragment."
+      },
+      {
+        "name": "published",
+        "required": false,
+        "description": "Set when the fragment is published."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "WritePhase"
+    ],
+    [
+      "WritePhase",
+      "listed",
+      "Publish"
+    ],
+    [
+      "WritePhase",
+      "revise",
+      "WritePhase"
+    ],
+    [
+      "WritePhase",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "WritePhase",
+      "failed",
+      ""
+    ],
+    [
+      "WritePhase",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's files for this phase into this child's files, and the harness.",
+      "outcome": "plan.json, context.json, source.md (the phase's lines), model/model.json (the phase's slice), events.seed.json, the phase's last fragment on a later round and tools/harness.mjs are written; given lists them.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "files"
+          },
+          {
+            "name": "previous",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "given"
+          }
+        ],
+        "files": [
+          {
+            "path": "tools/harness.mjs"
+          },
+          {
+            "path": "previous.json",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "prepared": "The handler wrote the child's input files."
+      }
+    },
+    {
+      "key": "WritePhase",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "45m",
+      "description": "Write the phase's events, its composite with every leaf's table, its prompts, its child processes and its residue, then validate it in the harness.",
+      "outcome": "events.json lists the phase's events with their facts, senders, targets and drafted rules; phase.json holds the phase as one composite whose exits are the plan's; prompts/ a prompt per agent state; residue.json the leaves needing code; logs/validate.txt the harness's validator output reporting only the residue's missing triggers; written lists every file.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "plan.json"
+          },
+          {
+            "path": "context.json"
+          },
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/model.json"
+          },
+          {
+            "path": "events.seed.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "phase"
+          },
+          {
+            "name": "reason"
+          },
+          {
+            "name": "style",
+            "required": false
+          },
+          {
+            "name": "fsmCli"
+          },
+          {
+            "name": "skillDir"
+          },
+          {
+            "name": "grouping",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "phase.json"
+          },
+          {
+            "path": "events.json"
+          },
+          {
+            "path": "residue.json"
+          },
+          {
+            "path": "logs/validate.txt"
+          },
+          {
+            "path": "prompts/**",
+            "required": false
+          },
+          {
+            "path": "children/**",
+            "required": false
+          },
+          {
+            "path": "notes.md",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "written",
+            "description": "Every file of the fragment written, as a list of paths."
+          }
+        ]
+      },
+      "events": {
+        "listed": "The formalizer's phase passed the check.",
+        "revise": "The check found the phase failing its check.",
+        "checkFailed": "The check found the phase failing a third time."
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked fragment to the run's shared data for the parent.",
+      "outcome": "shared phases/<phase>.json holds this round's fragment.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "written"
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "phase"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": {
+        "published": "The handler copied the fragment to the shared data."
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the phase.",
+      "outcome": "shared failures/phase-<phase>.md holds the check's last reason.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "phase"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": {
+        "checkFailed": "The handler recorded the check's last reason."
+      }
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": {
+        "failed": "The work ran out of time."
+      }
+    }
+  ]
+}

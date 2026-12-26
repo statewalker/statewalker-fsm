@@ -1,10 +1,10 @@
 # RESULT (Formalize)
 
-Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`: a root process `Formalize` and six children (`Cast`, `Data`, `Outside`, `States`, `Code`, `Paths`), each agent stage followed by a code check that sends the work back with `facts.reason` and ends `checkFailed` on the third failure. `MAPPING.md` maps each stage of DESIGN.md; `LOG.md` holds every action.
+Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`: a root process `Formalize` and seven children (`Cast`, `Data`, `Outside`, `States`, `Detail`, `Code`, `Paths`), each agent stage followed by a code check that sends the work back with `facts.reason` and ends `checkFailed` on the third failure. `MAPPING.md` maps each stage of DESIGN.md; `LOG.md` holds every action.
 
 ## Check
 
-`cli validate processes`: `valid: Cast, Code, Data, Formalize, Outside, Paths, States`, no warning. `check.sh .` (scripted stand-ins, `logs/check/summary.txt`):
+`cli validate processes`: `valid: Cast, Code, Data, Detail, Formalize, Outside, Paths, States`, no warning. `check.sh .` (scripted stand-ins, `logs/check/summary.txt`):
 
 ```
 validate: ok; build: ok
@@ -20,28 +20,37 @@ PASS       decline-after-approval (formalized)
 PASS       declines-generated (formalized)
 PASS       dedup-conflict (formalized)
 PASS       dedup (formalized)
+PASS       deep-grouping (formalized)
+PASS       detail-fails (childFailed)
 PASS       fan-out (formalized)
 PASS       form-interp (formalized)
 PASS       formalized (formalized)
+PASS       gap-sendback (formalized)
 PASS       hierarchy-lint (formalized)
+PASS       hierarchy-outputs (formalized)
 PASS       honest-repeat (formalized)
 PASS       idle-role (formalized)
 PASS       invented-condition (formalized)
 PASS       inventory-bound (checkFailed)
 PASS       last-round (formalized)
 PASS       missing-source (failed)
+PASS       one-phase (formalized)
 PASS       paths-bound (checkFailed)
 PASS       person-declines (formalized)
 PASS       person (formalized)
+PASS       plan-undriven (formalized)
 PASS       repeat-cover (formalized)
 PASS       required-output (formalized)
 PASS       rerun-touched (formalized)
 PASS       residue (formalized)
 PASS       rounds-generated (formalized)
+PASS       seam-one-phase (formalized)
 PASS       set-unread (formalized)
+PASS       stage-composite (formalized)
 PASS       standin-player (formalized)
 PASS       texts-only (formalized)
 PASS       tier-lint (formalized)
+PASS       two-phases (formalized)
 PASS       two-rounds (formalized)
 PASS       unbounded-loop (formalized)
 PASS       untraced (failed)
@@ -55,7 +64,16 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 
 | path | source (fixture) | end | what it shows |
 | --- | --- | --- | --- |
-| `formalized` | `sample.md` | `formalized` | one question round by the Owner agent, Events revised once (a fact joining two facts), every stage once; fz4: every leaf a table, no residue, so `BuildCode` `skipped` and no Code child (`codeLines` 0), the player and `standins.json` written, `coverage.json` names `real-leave` |
+| `formalized` | `sample.md` | `formalized` | one question round by the Owner agent; fz8: Plan one phase, one Detail child (`root.6`) revised once inside (a fact joining two facts), Merge, Validate, GapReview once; fz4: every leaf a table, no residue, so `BuildCode` `skipped` and no Code child (`codeLines` 0), the player and `standins.json` written, `coverage.json` names `real-leave` |
+| `plan-undriven` | `undriven.md` | `formalized` | fz8: the plan's lifecycle `RequestStatus` has no driver; Plan `revise`, the second plan marks it `becomes: "data"` |
+| `two-phases` | `phases.md` | `formalized` | fz8: two phases (`Approval`, `Booking`), two Detail children at once, Merge assembles a root with both composites and the route `Approval` `approved` → `Booking`; no seam, `model/events.json` rows tagged with their phase |
+| `seam-one-phase` | `seam.md` | `formalized` | fz8: Booking reads `vars.dates`, which its contract does not give; Merge `sendBack` to Booking alone (round 2), Approval kept (round 1), three Detail children in all |
+| `gap-sendback` | `gap.md` | `formalized` | fz8: the gap review finds the head's decline missing in Booking; `GapReview` `sendBack`, Booking alone detailed again, then `Validate` `checked` straight to Build (`gapRounds` 1) |
+| `one-phase` | `abandoned.md` | `formalized` | fz8: one phase, its state the root; the lead's decline is named `abandoned` and counted as a decline by its `when` (`forms.review.status == "declined"`) |
+| `detail-fails` | `detail-fails.md` | `childFailed` | fz8: the Booking child's agent fails; Detail ends `childFailed`, no Merge |
+| `hierarchy-outputs` | `flat.md` | `formalized` | fz8 (fz6/s5 findings 1, 2): the root declares no outputs and the Task child's root does not declare its `task` parameter; Validate `sendBack`, the second fragment declares both |
+| `stage-composite` | `stages.md` | `formalized` | fz8 (fz6/s5 finding 1): the source's review stage (Draft, Review) is left flat; Merge `sendBack` (`stageFlat`), the second fragment groups it in `ReviewStage` |
+| `deep-grouping` | `sample.md`, `grouping: deep` | `formalized` | fz8 (the user's grouping hypothesis): Detail groups the review and the booking as `ReviewStage` and `BookingStage`; the head's rule reads `coverNote`, which BookingStage does not declare; Validate `sendBack`, the second fragment declares it as BookingStage's input; `code-size.json` names `deep` |
 | `two-rounds` | `two-rounds.md` | `formalized` | the questions loop twice (a new role, then its state's missing decline), then settles at the two-round bound |
 | `person` | `sample.md`, `answerer: person` | `formalized` | the form's message (id, item, the source's quote, the default), answered as `[{ id, answer, kind }]`; `by: expert`, `kind: fact` in answers.json and RESULT.md |
 | `code-first` | `sample.md`, `style: code` | `formalized` | fz7: Build runs Code alone (`code-p1`, `codeBuilt`), then BuildPaths runs Paths (`paths-c1`) with Code's `triggers/leave.ts` among its files (the stand-in refuses to write paths without it); never `Build:built` |
@@ -131,8 +149,9 @@ Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). T
 - **After the fz5 evaluations and PERFORMANCE.md** (iteration fz6): Chart and WritePaths on Sonnet; the check run once per round by a Haiku `Check` state (the CLI host has no command job, so a code state cannot run it), `check.sh` running `CHECK_JOBS` paths at a time with the CLI bundled once, and reporting a run stalled on an answered form no rule took; Verify reads only. Fewer paths: declines generated per distinct end, one `bound-*` per process, `sendback-*` per distinct agent-state shape (with `visits`), the repeat being the twice path, a re-ask path required for a guarded form. ChartTexts refuses a computed `shared`/`files` read in a rule (and the engine's validate, E1), a guarded form rule without a `message`, and a required agent output another state also writes. `chartFault` from Paths to Chart before Verify, the paths kept when the chart's routes, asks and rules did not change. Prompts carry the engine facts and `model/brief.md`. Start parameter `style` (`tables`, `code`) for the experiment. Hand trial: LOG.md (fz6).
 - **The user's rule on models** (iteration fz7, tiers): Formalize's stages and the libraries it writes name a tier and an effort per agent state, inherited, never a model; ChartTexts refuses a written agent state with neither and any `agent.model` (path `tier-lint`); `code-size.json` counts agent states by tier and effort; the evaluator judges under C4 whether they fit the work. DESIGN.md's "Models by stage" lists a smaller tier each stage could later take.
 - **After the fz6 controlled comparison** (fz7, fixes from fz6): in code style Code runs before Paths (`BuildPaths`), and Paths runs its checks on Code's files; no rule compares a form's answer with what its defaults pre-filled; a person loop's repeat resubmits those values unchanged; every event an expert's answer decided is on some path; Events starts from a seeded decline per person's state; a code-style form trigger never waits on an answered form; agents' scratch files stay in `./.scratch/`.
+- **Top-down design** (iteration fz8): Draw is Plan (the workflows, lifecycles, phases, contracts and seams, checked in code), Slice, Detail (a child `Detail` per phase, run in parallel, keyed `phase-<id>-v<visit>`, redoing only the phases sent back), Merge (code: the fragments assembled and the seams and contracts checked), Validate (`cli validate`, with the old Chart and ChartTexts lints run in code) and GapReview (once). The Events, Chart and ChartTexts states are gone; their checks live in `lib/checks.ts` and the triggers. The root's outputs are the plan's, else those of the phases that end the run. Start parameter `grouping` (`phases`, `deep`) for the user's grouping experiment. Hand trial: LOG.md (fz8).
 
 ## Assumptions and untested
 
 - Every scripted answer is a stand-in's (`Owner` assumes; `person` paths answer by script).
-- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's validator `revise`, a route `toChart` (not texts only) followed by a pass, whether the cheaper models keep the quality (the next real run on s1 and s3 measures it), Gaps' `checkFailed` after three rounds with a role still omitted (seen once, by a stand-in that forgot its fix, before that stand-in kept its previous result), and every real agent state. The real runs on s1 and s3 are the next step. fz4: the player is tried in the engine on a copy of the `Proposal` example only (the s1 trial has no agent state), Formalize's own stand-ins stay code; a `Chart` send-back on an `E1` line is not scripted (the Chart stand-in writes its own validator output). fz5: the generated `bound-*` path is tried only on the `Proposal` copy (the scripted Leave chart has no transition for the rounds' `checkFailed`); Code beside Paths is tried only scripted; the s5 trial (spawn and write by a real Chart) is not run. fz6: `style: code` is tried only scripted (no real Chart or Code run in that style yet); the `Check` state's real run (Haiku running `check.sh`) and `chartFault` from a real formalizer are untried; the scripted Chart stand-in writes its own validator output, so the engine's new E1 shows only in the unit test; the fz6 trial runs single stages outside the engine, from fz5's models, so no full-run time or score is measured. fz7: the tiers are tried only scripted (the stand-ins ignore tier and effort); a real run's agent records should show the tier, the effort and today's models (Haiku, Sonnet, Opus as before), and the "could later be" tiers are untried; `edge` falls back to `small` on the claude preset.
+- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's validator `revise`, a route `toChart` (not texts only) followed by a pass, whether the cheaper models keep the quality (the next real run on s1 and s3 measures it), Gaps' `checkFailed` after three rounds with a role still omitted (seen once, by a stand-in that forgot its fix, before that stand-in kept its previous result), and every real agent state. The real runs on s1 and s3 are the next step. fz4: the player is tried in the engine on a copy of the `Proposal` example only (the s1 trial has no agent state), Formalize's own stand-ins stay code; a `Chart` send-back on an `E1` line is not scripted (the Chart stand-in writes its own validator output). fz5: the generated `bound-*` path is tried only on the `Proposal` copy (the scripted Leave chart has no transition for the rounds' `checkFailed`); Code beside Paths is tried only scripted; the s5 trial (spawn and write by a real Chart) is not run. fz6: `style: code` is tried only scripted (no real Chart or Code run in that style yet); the `Check` state's real run (Haiku running `check.sh`) and `chartFault` from a real formalizer are untried; the scripted Chart stand-in writes its own validator output, so the engine's new E1 shows only in the unit test; the fz6 trial runs single stages outside the engine, from fz5's models, so no full-run time or score is measured. fz7: the tiers are tried only scripted (the stand-ins ignore tier and effort); a real run's agent records should show the tier, the effort and today's models (Haiku, Sonnet, Opus as before), and the "could later be" tiers are untried; `edge` falls back to `small` on the claude preset. fz8: Plan, Detail and Merge were run by hand outside the engine (s3, s1), without the Detail child's own check, the Validate agent or GapReview; GapReview, `grouping: deep` and a several-phase library on a real run are untried; the scripted libraries' charts route through tables the stand-ins keep minimal, so the seam fixpoint is tried on the stand-ins' routes only.

@@ -1,6 +1,8 @@
 // Formalize's triggers: one per leaf, named as the state. Every agent stage is followed by its check, here, in code:
 // a failed check sends the work back with facts.reason ("Check: …"), and the third failure ends the run on checkFailed.
 import { observe } from "@statewalker/fsm.process/triggers";
+import { planProblems, faultsByPhase, phasesOf } from "../lib/merge.ts";
+import { eventProblems, chartProblems, roleNames, roleSubject, unquoted, TWO_FACTS, ENGINE_SENDERS, ENGINE_EVENTS } from "../lib/checks.ts";
 
 type Request = { status: string; answer?: { value?: any; reason?: string } };
 type Job = { status: string; outcome?: { status?: string; event?: string } };
@@ -8,14 +10,9 @@ type Job = { status: string; outcome?: { status?: string; event?: string } };
 const REVISE = "revise";
 const CHECK_FAILED = "checkFailed";
 const KINDS = ["entity", "step", "decision", "wait", "loop", "end", "actor", "artifact", "system", "rule", "context"];
-const ENGINE_SENDERS = ["(check)", "(decision)", "(handler)", "(join)", "(clock)"];
-const ENGINE_EVENTS = ["failed", "childFailed", "timedOut"];
-const OBSERVED_ON = ["entity", "clock", "measure", "actor", "system"];
 const FAULTS = ["chart", "code", "paths"];
 const ROUTE_BY_FAULT: Record<string, string> = { chart: "toChart", code: "toCode", paths: "toPaths" };
 const REDO_BY_FAULT: Record<string, string[]> = { chart: ["code", "paths"], code: ["code"], paths: ["paths"] };
-// Validator codes the Code stage fixes: the chart's check accepts them once code exists.
-const CODE_OWNED = ["P1", "P2", "P3", "P4", "P9", "P10", "P11", "A2", "A3", "B4"];
 
 const text = (v: unknown): string => (typeof v === "string" ? v : v && typeof v === "object" && "content" in (v as any) ? String((v as any).content) : "");
 const json = (v: unknown): any => {
@@ -205,123 +202,9 @@ export const Record = observe({ watch: ["var:rounds", "var:lastRound", "var:last
 });
 
 // --- Events: one fact per event (the skill's event lint, ported from scripts/mapping.mjs), senders, ways out, ends.
-
-const unquoted = (t: string) => t.replace(/"[^"]*"|“[^”]*”/g, '""');
-const VERB = "(?:\\w+ed|left|gave|found|kept|wrote|said|made|took|chose|put|got|ran|told|saw|knew|built)";
-const TWO_FACTS = new RegExp(`\\bor\\b|\\band (?!sent\\b)(?:(?:the|its|their|a|an|no) \\w+ )?${VERB}\\b`);
-const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
-const roleNames = (roles: any[]) =>
-  new Set(roles.flatMap((r) => String(r?.name ?? "").split(/\s*[/,]\s*/)).map(squash).filter(Boolean));
-
-/** "The <role> …" (not "The <role>'s …"): a role as the subject. */
-function roleSubject(fact: string, roles: Set<string>): boolean {
-  const words = fact.match(/^The ((?:[A-Za-z-]+ ?){1,3})/)?.[1]?.trim().split(" ") ?? [];
-  return words.some((_, i) => {
-    const name = words.slice(0, i + 1).join(" ");
-    return roles.has(squash(name)) && !fact.slice(4).startsWith(`${name}'`);
-  });
-}
-
-function eventProblems(model: any, events: any): string[] {
-  if (!events || !Array.isArray(events.events)) return ["model/events.json is not { events: [{ state, event, fact, sender, to }] }"];
-  const problems: string[] = [];
-  const states = list(model?.states?.states);
-  const ends = list(model?.states?.ends).map((e) => String(e?.name));
-  const roles = list(model?.cast?.roles);
-  const names = roleNames(roles);
-  const ids = new Set(states.map((s) => String(s.id)));
-  const evs = list(events.events);
-  for (const e of evs) {
-    const where = `${e?.state}.${e?.event}`;
-    const fact = String(e?.fact ?? "");
-    if (!ids.has(String(e?.state))) problems.push(`${where}: state ${e?.state} is not in the model`);
-    if (!/^[a-z][A-Za-z0-9]*$/.test(String(e?.event ?? ""))) problems.push(`${where}: an event name is camelCase`);
-    if (!norm(fact)) { problems.push(`${where}: no fact`); continue; }
-    const m = unquoted(fact).match(TWO_FACTS);
-    if (m) problems.push(`${where} "${fact}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
-    const sender = String(e?.sender ?? "");
-    const isEngine = ENGINE_SENDERS.includes(sender);
-    if (!isEngine && !names.has(squash(sender))) problems.push(`${where}: sender "${sender}" is neither a Cast role nor one of ${ENGINE_SENDERS.join(" ")}`);
-    if (isEngine && roleSubject(fact, names)) problems.push(`${where} "${fact}": sent by ${sender}, so its subject is not a role ("The check found …")`);
-    if (ENGINE_EVENTS.includes(String(e?.event)) && roleSubject(fact, names)) problems.push(`${where}: an engine failure carries no domain wording`);
-    const to = String(e?.to ?? "");
-    if (!ids.has(to) && !ends.includes(to) && !ENGINE_EVENTS.includes(to) && to !== CHECK_FAILED) problems.push(`${where}: to "${to}" is neither a state nor an end of the model`);
-  }
-  for (const s of states) {
-    const own = evs.filter((e) => String(e?.state) === String(s.id));
-    if (!own.length) problems.push(`state ${s.id} has no way out`);
-    if (s.kind === "person" && !own.some((e) => /declin/i.test(String(e?.event)) || /\.status\s*==\s*"declined"/.test(String(e?.when ?? "")))) problems.push(`person's state ${s.id} has no decline event`);
-    if (s.kind === "agent") {
-      if (!own.some((e) => e?.event === REVISE)) problems.push(`agent state ${s.id} has no revise event`);
-      if (!own.some((e) => e?.event === "failed")) problems.push(`agent state ${s.id} has no failed event`);
-    }
-  }
-  for (const end of ends) if (!evs.some((e) => String(e?.to) === end)) problems.push(`end ${end} is reached by no event`);
-  // Each event's rule drafted for Chart: when (CEL) and set, except the engine's own events, a send-back's (rounds) and a clock's (a timer).
-  for (const e of evs) {
-    const where = `${e?.state}.${e?.event}`;
-    const engine = [...ENGINE_EVENTS, REVISE, CHECK_FAILED].includes(String(e?.event)) || e?.observedOn === "clock";
-    if (!engine && !norm(e?.when)) problems.push(`${where}: no when: draft the event's rule as a CEL condition (forms.<id>.value.<field>, outputs.<name>, vars.<name>, params.<name>)`);
-    if (e?.set !== undefined && (typeof e.set !== "object" || Array.isArray(e.set) || Object.values(e.set).some((v) => typeof v !== "string")))
-      problems.push(`${where}: set is { "<variable>": "<CEL expression>" }`);
-  }
-  // An event is an observable fact of its own: where it is observed; a clock or a measure names what it measures and its threshold.
-  for (const e of evs) {
-    const where = `${e?.state}.${e?.event}`;
-    if (!OBSERVED_ON.includes(e?.observedOn)) problems.push(`${where}: observedOn is "${e?.observedOn ?? ""}", not one of ${OBSERVED_ON.join(", ")}`);
-    if (e?.observedOn === "clock" || e?.observedOn === "measure") {
-      if (!norm(e?.measure?.of) || !norm(e?.measure?.threshold)) problems.push(`${where}: a ${e.observedOn} event names what it measures and its threshold (measure: { of, threshold })`);
-      if (!["(clock)", "(check)"].includes(String(e?.sender))) problems.push(`${where}: a ${e.observedOn} event is sent by (clock) or (check), not "${e?.sender}"`);
-    }
-  }
-  return problems;
-}
-
-export const Events = observe({ watch: ["file:/model/model.json", "file:/model/events.json", "var:triesEvents"] }, (d) =>
-  bounded(eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json"))), d.get("var:triesEvents"), "triesEvents", "listed"),
-);
+// --- the events' lint and the validator's check: lib/checks.ts (the Detail child's check shares them).
 
 // --- Chart, Build (join), Assemble
-
-// Before any code exists the validator may report only the triggers the residue still lacks (P1 on a state that
-// out/logs/residue.json lists): a table leaf is complete, and an E1 (an expression that does not type-check) is the
-// chart's own error, sent back with the rest.
-const residueStates = (residue: any) => new Set(list(residue?.states).map((r) => `${r?.process}/${r?.state}`));
-function chartProblems(validate: string, processes: unknown, codeExists: boolean, residue: any): string[] {
-  const problems: string[] = [];
-  if (!validate.trim()) return ["out/logs/validate.txt is empty: keep the validator's whole output there"];
-  const names = list(processes).map(String);
-  if (!names.length) problems.push("processes lists no process name");
-  for (const n of names) {
-    if (!/^[A-Z][A-Za-z0-9]*$/.test(n)) problems.push(`process name ${n} is not PascalCase`);
-    else if (!new RegExp(`(^| |, )${n}([ ,/:]|$)`, "m").test(validate)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
-  }
-  if (!residue) problems.push("out/logs/residue.json is missing or not JSON: write { \"states\": [] } when every leaf has a table");
-  const owed = residueStates(residue);
-  for (const line of validate.split("\n")) {
-    if (/^error:/.test(line)) problems.push(`the validator stopped: ${line.slice(0, 160)}`);
-    const m = /^(error|warning) (\S+) (\S+) (\S+?):/.exec(line) ?? /^(error|warning) (\S+)/.exec(line);
-    if (!m) continue;
-    if (codeExists && CODE_OWNED.includes(m[2])) continue;
-    const leaf = m[4] ? `${m[3]}/${m[4].split("/").at(-1)}` : "";
-    if (m[2] === "P1" && owed.has(leaf)) continue;
-    problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table, or list it in out/logs/residue.json with the reason a table cannot express it` : line.slice(0, 200));
-  }
-  return problems;
-}
-
-// The chart's check has two halves: the validator's output here, its texts in ChartTexts (a trigger cannot read a
-// file at a computed path, so a handler collects the charts' texts first). One counter (triesChart) for both, reset
-// only once the texts pass too.
-export const Chart = observe({ watch: ["file:/out/logs/validate.txt", "file:/out/logs/residue.json", "var:processes", "var:codeFiles", "var:triesChart"] }, (d) => {
-  const r = bounded(
-    chartProblems(text(d.get("file:/out/logs/validate.txt")), d.get("var:processes"), list(d.get("var:codeFiles")).length > 0, json(d.get("file:/out/logs/residue.json"))),
-    d.get("var:triesChart"),
-    "triesChart",
-    "drawn",
-  );
-  return r.event === "drawn" ? "drawn" : r;
-});
 
 // The event-text lints of the skill's scripts/mapping.mjs, ported (a trigger cannot spawn the script): one fact per
 // event; an event sent by (check), (decision), (handler), (join) or (clock) not worded as a role's act; an engine
@@ -373,7 +256,7 @@ function codeStyleProblems(texts: any): string[] {
     if (leaf.spawn || leaf.writes) problems.push(`${where} declares spawn or write, but style is code: its handler spawns and writes (residue kind code)`);
     if (!r) problems.push(`${where} is not in out/logs/residue.json: in code style every leaf is (kind rule for a trigger alone, code for a handler and its trigger)`);
     else if (!RESIDUE_KINDS.includes(String(r?.kind))) problems.push(`out/logs/residue.json: ${leaf.proc}/${leaf.state} has kind "${r?.kind}", not one of ${RESIDUE_KINDS.join(", ")}`);
-    if (leaf.agent && !leaf.prompt) problems.push(`${where}: no prompts/${leaf.state}.md: Chart writes every agent state's prompt`);
+    if (leaf.agent && !leaf.prompt) problems.push(`${where}: no prompts/${leaf.state}.md: Detail writes every agent state's prompt`);
   }
   return problems;
 }
@@ -461,7 +344,7 @@ function tableProblems(texts: any, style?: unknown): string[] {
     const untyped = list(leaf.outputs).filter((o: any) => !o.schema && o.name !== "event").map((o: any) => o.name); // event: the engine makes it the enum of the table's events
     if (untyped.length) problems.push(`${where}: outputs ${untyped.join(", ")} have no schema: give each a JSON Schema so the validator type-checks the rules`);
     if (!leaf.rounds) problems.push(`${where}: an agent table needs rounds ({ max, onExhausted }) for its send-backs`);
-    if (!leaf.prompt) problems.push(`${where}: no prompts/${leaf.state}.md: Chart writes every agent state's prompt`);
+    if (!leaf.prompt) problems.push(`${where}: no prompts/${leaf.state}.md: Detail writes every agent state's prompt`);
   }
   return problems;
 }
@@ -487,12 +370,47 @@ function unreadSets(texts: any): string[] {
 }
 // fz6 (hierarchy): a composite (the root too) has a description and an outcome, which the engine shows every agent
 // call inside it; an agent prompt reads only variables it or an ancestor declares as inputs, whose values it then shows.
+// fz8 (grouping "deep", the user's hypothesis against "never a group for its own sake"): at each level at most
+// DEEP_CHILDREN states, and every composite below the root a group with a contract: a small exit interface (at most
+// DEEP_EXITS events leaving it) and every variable its states read either written inside or declared as its input.
+const DEEP_CHILDREN = 7;
+const DEEP_EXITS = 5;
+function deepProblems(texts: any): string[] {
+  const problems: string[] = [];
+  for (const c of list(texts?.composites)) {
+    const where = `processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state}`;
+    if (Number(c?.children ?? 0) > DEEP_CHILDREN)
+      problems.push(`${where} has ${c.children} states at one level (grouping "deep": at most ${DEEP_CHILDREN}): group the states that serve one purpose into composites, each with a description, an outcome, inputs, outputs and few exits`);
+    if (c.top) continue;
+    if (list(c?.exits).length > DEEP_EXITS)
+      problems.push(`${where} has ${list(c.exits).length} exits (${list(c.exits).join(", ")}; grouping "deep": at most ${DEEP_EXITS}): give the group a smaller exit interface, one event per outcome its parent acts on differently`);
+    if (list(c?.uncontracted).length)
+      problems.push(`${where} reads ${list(c.uncontracted).map((n: string) => `\`${n}\``).join(", ")}, which no state inside writes and it does not declare as inputs (grouping "deep": a group has a contract): declare them in its inputs.variables`);
+  }
+  return problems;
+}
 function hierarchyProblems(texts: any): string[] {
   const problems: string[] = [];
   for (const c of list(texts?.composites)) {
     const missing = [c?.description ? "" : "description", c?.outcome ? "" : "outcome"].filter(Boolean);
     if (missing.length)
       problems.push(`processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state} has no ${missing.join(" and no ")}: say what its states do together and what they leave true (every agent call inside it is shown both)`);
+    // fz8 (fz6/s5: the root declared no outputs): a composite, the root of the library too, declares what its leaves
+    // produce for later states or for the caller (a spawned child's root hands its result back by shared data instead).
+    const child = list(texts?.spawned).some((s) => s?.process === c.proc);
+    if (c.outputs === false && !(c.top && child))
+      problems.push(`processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state} declares no outputs: declare as outputs what its leaves write for ${c.top ? "the caller (the result files and variables)" : "later states"}, "required": false for what an exit leaves unwritten`);
+  }
+  // fz8 (fz6/s5): a spawned child's root declares every parameter as an input (its agents are shown the values), and
+  // the spawn gives each required one.
+  for (const s of list(texts?.spawned)) {
+    const child = list(texts?.procs).find((p) => p?.proc === s?.process);
+    if (!child) continue;
+    const undeclared = list(child.params).filter((n) => !list(child.rootInputs).includes(n));
+    if (undeclared.length)
+      problems.push(`processes/${child.proc}/process.fsm.json: the root of ${child.proc}, which ${s.proc}/${s.state} spawns, does not declare ${undeclared.map((n: string) => `\`${n}\``).join(", ")} as inputs: declare every parameter in the root's inputs.variables, so each agent call inside it is shown its value`);
+    const missing = list(child.required).filter((n) => !list(s.given).includes(n));
+    if (missing.length) problems.push(`processes/${s.proc}/process.fsm.json: ${s.state}'s spawn gives ${child.proc} no ${missing.join(", ")}, which its manifest requires: pass what the child's agents need in the spawn's parameters`);
   }
   for (const leaf of list(texts?.leaves)) {
     if (!leaf?.agent) continue;
@@ -519,12 +437,13 @@ function tierProblems(texts: any): string[] {
   }
   return problems;
 }
-function chartTextProblems(texts: any, model: any, events: any, style?: unknown): string[] {
+function chartTextProblems(texts: any, model: any, events: any, style?: unknown, grouping?: unknown): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
   problems.push(...tableProblems(texts, style));
   problems.push(...unreadSets(texts));
   problems.push(...hierarchyProblems(texts));
+  if (grouping === "deep") problems.push(...deepProblems(texts));
   problems.push(...tierProblems(texts));
   const names = roleNames(list(model?.cast?.roles));
   const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
@@ -551,21 +470,83 @@ function chartTextProblems(texts: any, model: any, events: any, style?: unknown)
 
 // After the texts pass: a new chart goes to both build children; a fix of texts only (Verify found nothing but lint
 // lines) keeps the code and the paths and goes back to Verify.
-export const ChartTexts = observe(
-  { watch: ["file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "var:triesChart", "var:textOnly", "var:style"] },
+// --- fz8 (top-down): Plan, Slice, Detail (a table: the spawn and its join), Merge, Validate, GapReview.
+
+export const Plan = observe({ watch: ["file:/model/plan.json", "file:/model/model.json", "var:triesPlan"] }, (d) =>
+  bounded(planProblems(json(d.get("file:/model/plan.json")), json(d.get("file:/model/model.json"))), d.get("var:triesPlan"), "triesPlan", "planned"),
+);
+export const Slice = observe({ watch: ["var:phaseItems"] }, (d) => (Array.isArray(d.get("var:phaseItems")) && list(d.get("var:phaseItems")).length ? "sliced" : undefined));
+
+// One counter for the design's rounds (triesDesign): a seam fault, a validator or lint fault, each sends the phases
+// at fault back to Detail with their reasons; the third is checkFailed. A fault naming no phase goes to every phase.
+function sendBack(problems: string[], phases: string[], stateToPhase: Record<string, string>, tries: unknown, source: string) {
+  const byPhase = faultsByPhase(problems, stateToPhase, phases);
+  const n = Number(tries ?? 0) + 1;
+  const reason = `${source}: ${brief(problems).join("; ")}.`;
+  if (n >= 3) return { event: CHECK_FAILED, facts: { reason } };
+  const detailReasons = Object.fromEntries(Object.entries(byPhase).map(([id, ps]) => [id, `${source}: ${brief(ps).join("; ")}.`]));
+  return { event: "sendBack", facts: { reason }, assign: { triesDesign: n, detailRedo: Object.keys(byPhase), detailReasons } };
+}
+export const Merge = observe({ watch: ["file:/out/logs/merge.json", "file:/model/plan.json", "var:triesDesign"] }, (d) => {
+  const merge = json(d.get("file:/out/logs/merge.json"));
+  if (!merge) return undefined;
+  const seams = list(merge.seams);
+  if (!seams.length) return "merged";
+  const phases = phasesOf(json(d.get("file:/model/plan.json"))).map((p) => p.id);
+  const byPhase: Record<string, string[]> = {};
+  for (const s of seams) (byPhase[phases.includes(String(s?.phase)) ? String(s.phase) : "*"] ??= []).push(`${s.kind} in ${s.phase}: ${s.detail}`);
+  // Each seam goes to its own phase: the problems are worded with the phase, so faultsByPhase keeps them there.
+  const problems = Object.entries(byPhase).flatMap(([, ps]) => ps);
+  const owner: Record<string, string> = Object.fromEntries(phases.map((p) => [p, p]));
+  return sendBack(problems, phases, owner, d.get("var:triesDesign"), "Merge");
+});
+
+// The library's check, after the merge: the validator's output against the residue, the charts' texts and tables
+// (ChartTexts' lint), and the whole model's events; faults go to the phases whose states they name.
+export const Validate = observe(
+  {
+    watch: ["file:/out/logs/validate.txt", "file:/out/logs/residue.json", "file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "file:/model/plan.json", "var:processes", "var:codeFiles", "var:stateToPhase", "var:triesDesign", "var:triesValidate", "var:textOnly", "var:gapRounds", "var:style", "var:grouping"],
+  },
   (d) => {
-    const r = bounded(
-      chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), d.get("var:style")),
-      d.get("var:triesChart"),
-      "triesChart",
-      "checked",
-    );
-    if (r.event === REVISE) return { ...r, event: "reword" };
-    if (r.event !== "checked") return r;
-    if (d.get("var:textOnly") === true) return { event: "kept", assign: { ...r.assign, textOnly: false } };
-    return { ...r, assign: { ...r.assign, redo: ["code", "paths"] } }; // a new chart: both children again
+    const validate = text(d.get("file:/out/logs/validate.txt"));
+    if (!validate.trim()) return bounded(["out/logs/validate.txt is empty: run the validator on out/processes into it"], d.get("var:triesValidate"), "triesValidate", "valid");
+    const problems = [
+      ...chartProblems(validate, d.get("var:processes"), d.get("var:codeFiles") !== undefined, json(d.get("file:/out/logs/residue.json"))),
+      ...chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), d.get("var:style"), d.get("var:grouping")),
+      ...eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), (json(d.get("file:/out/logs/chart-texts.json"))?.states ?? []).map((s: any) => String(s?.state))),
+    ];
+    const phases = phasesOf(json(d.get("file:/model/plan.json"))).map((p) => p.id);
+    if (problems.length) return sendBack(problems, phases, (d.get("var:stateToPhase") as any) ?? {}, d.get("var:triesDesign"), "Check");
+    if (d.get("var:textOnly") === true) return { event: "kept", assign: { textOnly: false, triesDesign: 0, triesValidate: 0 } };
+    if (Number(d.get("var:gapRounds") ?? 0) >= 1) return { event: "checked", assign: { redo: ["code", "paths"], triesDesign: 0, triesValidate: 0 } }; // a new library: both children again
+    return { event: "valid", assign: { triesValidate: 0 } };
   },
 );
+
+// The gap review's work list: one list per phase of the plan; a non-empty one sends those phases back once.
+function gapProblems(review: any, phases: string[]): string[] {
+  if (!review || typeof review !== "object") return ["model/gap-review.json is missing or not JSON"];
+  const problems: string[] = [];
+  const lists = review.phases;
+  if (!lists || typeof lists !== "object" || Array.isArray(lists)) return ['model/gap-review.json has no "phases": { "<phase>": [ … ] }'];
+  for (const id of phases) if (!Array.isArray(lists[id])) problems.push(`model/gap-review.json gives phase ${id} no list ([] when it has nothing to do)`);
+  for (const id of Object.keys(lists)) if (!phases.includes(id)) problems.push(`model/gap-review.json names ${id}, not a phase of the plan`);
+  for (const [id, items] of Object.entries(lists)) for (const it of list(items)) if (!norm((it as any)?.what)) problems.push(`model/gap-review.json: an item of ${id} has no what`);
+  return problems;
+}
+export const GapReview = observe({ watch: ["file:/model/gap-review.json", "file:/model/plan.json", "var:gapRounds", "var:triesGap"] }, (d) => {
+  const review = json(d.get("file:/model/gap-review.json"));
+  const phases = phasesOf(json(d.get("file:/model/plan.json"))).map((p) => p.id);
+  const r = bounded(gapProblems(review, phases), d.get("var:triesGap"), "triesGap", "reviewed");
+  if (r.event !== "reviewed") return r;
+  const work = Object.entries(review.phases as Record<string, any[]>).filter(([, items]) => list(items).length);
+  if (work.length && Number(d.get("var:gapRounds") ?? 0) < 1) {
+    const detailReasons = Object.fromEntries(work.map(([id, items]) => [id, `Gap review: ${list(items).map((it) => `${norm(it?.kind)}: ${norm(it?.what)}${list(it?.lines).length ? ` (lines ${JSON.stringify(it.lines)})` : ""}`).join("; ")}.`]));
+    const reason = `Gap review: work for ${work.map(([id]) => id).join(", ")}.`;
+    return { event: "sendBack", facts: { reason }, assign: { gapRounds: 1, triesGap: 0, detailRedo: work.map(([id]) => id), detailReasons } };
+  }
+  return { event: "reviewed", assign: { gapRounds: 1, triesGap: 0, triesDesign: 0, redo: ["code", "paths"] } };
+});
 
 // A round with no Paths child (Verify found the code at fault) or no Code child (no residue, or the code kept) goes
 // on at once.

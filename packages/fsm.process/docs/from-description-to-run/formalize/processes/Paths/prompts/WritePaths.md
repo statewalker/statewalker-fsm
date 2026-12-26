@@ -51,6 +51,8 @@ The engine's `rounds` (an agent's malformed answer sent back, `max` times then `
 
 A spawned child's agent calls see the spawning state through the engine (its description and outcome); a child takes as parameters only its item and, on a redo, its previous result and the reason: one path pins a child's part through its files (`root.1/<path>`) or the parent's `vars`.
 
+**One path per expectation, at the least loop count**: each path checks what it is for and loops only as often as that needs (twice for a loop's twice, its bound for the bound, once elsewhere). Give only answers some form of the path asks (an answer no form asks is never played, and the check refuses it). When the library spawns children, one path ends a child on `failed` (item 6) and checks the parent's `childFailed`.
+
 **Tell paths apart**: two paths ending on one event need a check the other fails (name the inner state making the difference, or a `vars`/`files` value only one reaches).
 
 ## Stand-ins: `out/processes/<Name>/scripted/standins.json`

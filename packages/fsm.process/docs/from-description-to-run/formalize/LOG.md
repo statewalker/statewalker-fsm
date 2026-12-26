@@ -224,3 +224,79 @@ Coordinator: the next fixes from the controlled comparison of fz6 (`evals/runs/f
 - Counts:
   - full check runs: 3, the first failing every path (BuildCode lost its `residue` binding in the refactor);
   - subset runs: 3 (`invented-condition` and `honest-repeat` failed once because `repeatProblems` read `value` where path answers hold `answer`).
+
+## fz8 (top-down)
+
+Coordinator: replace the design stages (Events → Chart → ChartTexts) with the hierarchy study's recommended variant L (`HIERARCHY.md`): Plan the workflows, lifecycles, phases, contracts and seams; Detail each phase in parallel; Merge by code; a gap review once. Then the coordinator's fz6/s5 findings (a flat hierarchy, a child's agents seeing only descriptions, the decline lint, the paths), and the user's `grouping` experiment.
+
+- Starting point: fz7 (fixes from fz6), 39 PASS.
+- **Draw is now Plan → Slice → Detail → Merge → Validate → GapReview** (`Formalize/process.fsm.json`, written by a script in the scratchpad from the old chart).
+  - **Plan**: an agent call (normal, high), `prompts/Plan.md`. Its check is `planProblems` in the new `processes/Formalize/lib/merge.ts`, bounded by `triesPlan`.
+  - **Slice** (code) gives each phase its files: plan, `context.json`, its source lines, its model slice, the seeded declines, and `previous/` on a redo. It chooses the phases to redo.
+  - **Detail** is a table leaf with `spawn` (`phase-<id>-v<visit>`, `skipIf: !item.redo`, `into: detailKeys`). Its rules are `checkFailed` when a child ended on its bound, and `detailed`. The engine emits `childFailed` itself.
+  - **Merge** (code) runs `mergeLibrary` and `stageSeams`. It writes the charts, the manifest, the prompts, the child processes, `model/events.json`, `out/logs/residue.json`, `out/logs/merge.json` and `out/logs/chart-texts.json`, then slims `phaseItems`.
+  - **Validate** (small, low) runs `cli validate`. Its trigger runs the old Chart and ChartTexts lints on the merged library.
+  - **GapReview** (normal, medium), `prompts/GapReview.md`, writes `model/gap-review.json`. A non-empty list sends its phases back once (`gapRounds`).
+  - Faults from Merge, Validate and GapReview go to the phases they name (`sendBack` → Slice, `detailRedo`, `detailReasons`, `stateToPhase`), on one counter (`triesDesign`).
+- **New child process `Detail`**: Prepare → WritePhase (agent, normal/high, Bash, 45 min) → Publish (shared `phases/<id>.json`), with Stopped and TimedOut.
+  - `prompts/WritePhase.md` merges the old `Events.md` and `Chart.md` with the study's `detail-L.md`.
+  - `lib/harness.json` is the study's harness. It validates the phase alone as `<Phase>Alone`, or as the root when there is one phase.
+  - WritePhase's check is `phaseProblems`, plus `eventProblems` on the slice and `chartProblems` on the harness output.
+  - `lib/checks.ts` is a copy of Formalize's, because the validator's P6 forbids imports from outside a process folder. `fixtures/setup.sh` compares the two copies, and the `formalized` path fails when they differ.
+- **What became of the old states:**
+  - The Events, Chart and ChartTexts states are removed, and so are the prompts `Events.md` and `Chart.md`.
+  - Their checks moved to `lib/checks.ts` (`eventProblems`, `chartProblems`) and stay in the triggers (`chartTextProblems`, `hierarchyProblems`, `tierProblems`).
+  - The ChartTexts collector became `chartTexts(ctx)`, which Merge calls.
+  - The Events handler's decline seeding became `seededDeclines`, which Slice calls.
+- **The coordinator's fz6/s5 findings:**
+  1. A source stage of two or more states is a composite. Plan lists `stages` per phase, and Merge's `stageSeams` (`stageFlat`) sends a flat stage back. `hierarchyProblems` refuses a composite, or the root, that declares no outputs; a spawned child's root is exempt. With no `plan.outputs`, the root takes the outputs of the phases that end the run, as optional (a fix found in the s3 trial).
+  2. A spawned child's root must declare every manifest parameter as an input, and each spawn must give the child's required parameters. Both are linted (`procs`, `spawned` in `chart-texts.json`).
+  3. The decline lint already counted any event whose `when` tests `status == "declined"`, whatever its name. Path `one-phase` confirms it with an `abandoned` decline.
+  4. `WritePaths.md` asks for one path per expectation at the least loop count, no answers that are never asked, and a `childFailed` path when the library spawns. CheckPaths refuses an answer whose `request` no form of the library asks. A `childFailed` lint was tried and dropped: the stand-ins cannot make a written library's child fail, so only the prompt asks for it.
+- **The user's grouping experiment.** A new start parameter `grouping` takes `phases` (the default) or `deep`. Slice passes it to each Detail child, and `WritePhase.md` has a grouping paragraph. In `deep`, Validate's `deepProblems` refuses:
+  - a level of more than 7 states;
+  - a group with more than 5 exits;
+  - a group that reads a `vars.<name>` that no state inside it writes and that it does not declare as an input (`groupContract` in the chart-texts collector).
+
+  Plan's prompt says the phases are the top level and nothing else changes. `code-size.json` names the grouping. Everything else is the same in both modes.
+- **Fixes found on the way:**
+  - `eventProblems` takes the chart's own state keys (decision leaves and stage composites beyond the model) as valid states and targets. Both copies changed, and the Detail trigger and Validate pass them.
+  - `stateToPhase` also maps the model states the plan gives a phase, so a fault on a lifecycle's rest state goes to that phase and not to every phase.
+  - A redone phase's last fragment goes under `previous/`: a first visit must change each required output.
+  - Slice reads `previousReason` as well as `enteredReason`.
+- **Scripted:**
+  - New Plan, Validate and GapReview stand-ins.
+  - A Detail/WritePhase stand-in ported from the old Events and Chart stand-ins, with the multi-phase builder `phaseOf`.
+  - New sources: `undriven.md`, `phases.md`, `seam.md`, `gap.md`, `abandoned.md`, `detail-fails.md`, `flat.md` and `stages.md`.
+  - The Paths stand-in writes a path for every event the check names as untaken.
+- **Paths:**
+  - Every route was moved to the new states. The child instances shift by one (Detail is `root.6`), and the `files` keys shift with them.
+  - New paths:
+    - `plan-undriven`
+    - `two-phases`
+    - `seam-one-phase`: Booking redone alone
+    - `gap-sendback`
+    - `one-phase`
+    - `detail-fails`: `childFailed`
+    - `hierarchy-outputs`
+    - `stage-composite`
+    - `deep-grouping`
+- **Checks:**
+  - `check.sh .`: 48 PASS, no AMBIGUOUS, no lint line.
+  - `--mapping`: `MAPPING.md: ok`.
+  - `check.sh . scripted real-s1 real-s3`: both PASS.
+  - The skill's example: 8 PASS; its `.home/` and `logs/` were removed.
+  - `cli validate processes`: `valid: Cast, Code, Data, Detail, Formalize, Outside, Paths, States`.
+- **Hand trial** (`/tmp/claude-0/s/095379950585/scratchpad/fz8-trial/`, `drive.mjs`, `lint.mjs`, `trial.sh`). It used real `claude -p` calls on the claude preset's tiers: normal is Sonnet 5.6 with `--effort high`. It started from fz5's final `model/model.json` for each scenario.
+  - The calls were Plan, Detail per phase in parallel, and Merge (`mergeLibrary`). Then Formalize's own Merge handler and Validate trigger ran on the fragments, and one redo of the phases at fault followed.
+  - Not run: the Detail child's own check (WritePhase's revise inside the child), the Validate agent call (one `cli validate`), GapReview, and the engine's overhead.
+
+  | | Plan | Detail round 1 (critical) | Merge seams | Validate lint | Detail round 2 (critical) | after | critical path | cost |
+  |---|---|---|---|---|---|---|---|---|
+  | s3 | 134 s, $0.49, 5 phases, check passed first time | 313 s (Apply; phases 153–313 s), $4.42 | 0 | sendBack to all 5 phases (cross-phase required outputs, an agent state without `revise`/`failed`, rest states without a way out, the root's outputs) | 66 s, $2.27 | valid, lint clean | **513 s** | **$7.18** |
+  | s1 | 36 s, $0.13, one phase | 113 s, $0.43 | 0 | 1 line (a `set` nobody reads) | 25 s, $0.21 | valid, lint clean | **174 s** | **$0.77** |
+
+  Against fz5's design stages:
+  - **s3**: the coordinator's figure is 1,182 s critical and $7.07. fz5's `metrics.json` gives 611 s and $3.41 for the first Events and Chart calls (Chart on Opus). fz8 cuts the critical path by more than half for about the same cost: the parallel phases are each smaller, but together they write more than one Chart call did.
+  - **s1**: fz5 took 109 s and $0.66. One phase gains nothing from running in parallel, and the extra Plan call makes it slower.
+  - The merged libraries validated at once on both scenarios, with no seam fault. The faults were the merged-library lints, and one redo round cleared them.

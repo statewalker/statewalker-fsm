@@ -2,6 +2,7 @@
 // The fixed stand-in player (the skill's scripts/standins.ts, copied here as text: a handler cannot read host files;
 // fixtures/setup.sh compares the copy with the skill's file before every path).
 import player from "../../lib/player.json";
+import { contextOf, excerpt, mergeLibrary, modelSlice, phasesNamed, phasesOf, seededDeclines, stageSeams } from "../../lib/merge.ts";
 type Shared = { content: string; version: string };
 type Ctx = {
   variables: Record<string, any>;
@@ -444,53 +445,84 @@ function promptReads(text: string): string[] {
   return [...out];
 }
 
+// --- fz8 (top-down): Slice cuts each phase's part for its Detail child; Merge assembles the fragments (lib/merge.ts).
+
+// The phases to detail this round: those a send-back names (detailRedo, with each one's reason), else those a later
+// stage's reason names by their states (a chart fault, a Verify send-back), else every phase. Each item carries the
+// files its child works from: the plan, its context, its source lines, its slice of the model with the seeded
+// declines, and on a redo its last fragment (shared phases/<id>.json), so it edits what it wrote.
+export async function Slice(ctx: Ctx) {
+  const plan = parse(await ctx.files.read("model/plan.json"));
+  const model = parse(await ctx.files.read("model/model.json"));
+  const lines = (await ctx.files.read("source.lines.md")) ?? "";
+  const phases = phasesOf(plan);
+  const ids = phases.map((p) => p.id);
+  const redo = list(ctx.variables.detailRedo).map(String).filter((id) => ids.includes(id));
+  const reasons: Record<string, string> = ctx.variables.detailReasons ?? {};
+  const later = norm(ctx.enteredReason ?? ctx.previousReason);
+  const named = redo.length ? redo : later ? phasesNamed(later, ctx.variables.stateToPhase ?? {}).filter((id) => ids.includes(id)) : [];
+  const fresh = !(await ctx.shared.read(`phases/${ids[0]}.json`));
+  const chosen = new Set(fresh || !named.length ? ids : named);
+  const style = styleOf(ctx);
+  const items: any[] = [];
+  for (const p of phases) {
+    const slice = modelSlice(model, plan, p.id);
+    const files: Record<string, string> = {
+      "plan.json": pretty(plan),
+      "context.json": pretty(contextOf(plan, p.id)),
+      "source.md": phases.length === 1 ? lines : excerpt(lines, list(p.sourceLines)),
+      "model/model.json": pretty(slice),
+    };
+    const seeds = seededDeclines(slice);
+    if (seeds.length) files["events.seed.json"] = pretty({ events: seeds });
+    const last = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
+    // Under previous/: the child writes its fragment afresh (a first visit must change each required output).
+    if (chosen.has(p.id) && last?.files) for (const [path, text] of Object.entries(last.files)) files[`previous/${path}`] = String(text);
+    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(reasons[p.id] ?? later ?? "") : "", style, grouping: groupingOf(ctx), files });
+  }
+  ctx.variables.phaseItems = items;
+  ctx.variables.detailRedo = [];
+}
+
+// The library from the plan and every phase's last fragment: the charts, manifests and prompts under out/processes
+// (stale process folders removed), model/events.json and out/logs/residue.json from the phases' rows, the seams and
+// each state's phase in out/logs/merge.json, the charts' texts in out/logs/chart-texts.json.
+export async function Merge(ctx: Ctx) {
+  const plan = parse(await ctx.files.read("model/plan.json"));
+  const model = parse(await ctx.files.read("model/model.json"));
+  const fragments: Record<string, any> = {};
+  for (const p of phasesOf(plan)) fragments[p.id] = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
+  const before = list(ctx.variables.processes).map(String);
+  const merged = mergeLibrary(plan, fragments, model);
+  for (const s of stageSeams(plan, fragments)) merged.seams.push(s);
+  for (const [path, text] of Object.entries(merged.files)) await ctx.files.write(path, text);
+  await removeStale(ctx, before, merged.processes);
+  ctx.variables.processes = merged.processes;
+  // The items' files were the children's; keep the list lean for the rest of the run (and every agent shown it).
+  ctx.variables.phaseItems = list(ctx.variables.phaseItems).map(({ files: _files, ...rest }: any) => rest);
+  ctx.variables.stateToPhase = merged.stateToPhase;
+  await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, stateToPhase: merged.stateToPhase, notes: merged.notes, phases: phasesOf(plan).map((p) => ({ id: p.id, round: fragments[p.id]?.round ?? null })) }));
+  await chartTexts(ctx);
+}
+
 // The texts and tables of the charts for the chart's check (ChartTexts' trigger cannot read a file at a computed path):
 // every state key, every leaf's event texts and every state's outcome, the parameters with a default, and per leaf
 // what the table check needs (its table, agent block, outputs, rounds, spawns, asks, prompt), per process of processes;
 // and out/logs/residue.json as read. Report reads it too: the charts' keys without the charts.
-// fz7: a decline row per person's state, seeded before the agent writes (fz6/s1's only Events send-back was "person's
-// state FillIn has no decline event"). Each form a person answers can be declined; the row goes where the state's
-// declined next goes, else where the model's other declines go; a state with neither is left to the agent (and to the
-// check). The agent keeps it (rewording the fact, the when for the form's id) or renames it; nothing it wrote is changed.
-export async function Events(ctx: Ctx) {
-  const model = parse(await ctx.files.read("model/model.json"));
-  const states = list(model?.states?.states);
-  const ends = list(model?.states?.ends).map((e: any) => String(e?.name));
-  const old = parse(await ctx.files.read("model/events.json"));
-  const rows = list(old?.events);
-  const declining = (when: unknown) => /declin/i.test(String(when ?? ""));
-  const anywhere = states.flatMap((s: any) => list(s?.next)).find((n: any) => declining(n?.when))?.to;
-  const seeded: any[] = [];
-  for (const s of states) {
-    if (s?.kind !== "person" || rows.some((e: any) => String(e?.state) === String(s?.id) && /declin/i.test(String(e?.event)))) continue;
-    const to = list(s?.next).find((n: any) => declining(n?.when))?.to ?? anywhere;
-    if (!to || (!ends.includes(String(to)) && !states.some((x: any) => String(x?.id) === String(to)))) continue;
-    const ask = String(s.id).charAt(0).toLowerCase() + String(s.id).slice(1);
-    seeded.push({
-      state: String(s.id),
-      event: "declined",
-      fact: `The ${String(s?.role ?? "person")} declined the form.`,
-      sender: String(s?.role ?? ""),
-      observedOn: "actor",
-      to: String(to),
-      when: `forms.${ask}.status == "declined"`,
-      seeded: true,
-    });
-  }
-  if (!seeded.length) return;
-  await ctx.files.write("model/events.json", pretty({ ...(old && typeof old === "object" ? old : {}), events: [...rows, ...seeded] }));
-}
-
-export async function ChartTexts(ctx: Ctx) {
+async function chartTexts(ctx: Ctx) {
   const states: { proc: string; state: string }[] = [];
   const events: { proc: string; state: string; event: string; text: string }[] = [];
   const outcomes: { proc: string; state: string; text: string }[] = [];
   const parameters: { proc: string; name: string; default: unknown }[] = [];
   const leaves: any[] = [];
-  const composites: { proc: string; state: string; top: boolean; description: boolean; outcome: boolean }[] = [];
+  const composites: { proc: string; state: string; top: boolean; description: boolean; outcome: boolean; outputs?: boolean; children?: number; exits?: string[]; uncontracted?: string[] }[] = [];
   // fz7 (tiers): every state whose agent block pins a vendor's model (agent.model); the lint refuses them all.
   const models: { proc: string; state: string; model: string }[] = [];
   const unreadable: string[] = [];
+  // fz8 (fz6/s5: a child's agents saw descriptions, not the subject): what each spawn gives its child, and per process
+  // its parameters (required ones) and its root's declared inputs.
+  const spawned: { proc: string; state: string; process: string; given: string[] }[] = [];
+  const procs: { proc: string; params: string[]; required: string[]; rootInputs: string[] }[] = [];
   // For the set-unread lint: every rule's set target, and per process what reads variables (each piece an
   // expression or text, a set's own value marked with its target so a counter's self-read does not count).
   const sets: { proc: string; state: string; event: string; target: string }[] = [];
@@ -515,7 +547,8 @@ export async function ChartTexts(ctx: Ctx) {
       };
       // fz6 (hierarchy): a composite (the root too) says what its states do together and what they leave true.
       if (top || list(st?.states).length)
-        composites.push({ proc, state: String(st?.key), top, description: !!norm(st?.description), outcome: !!norm(st?.outcome) });
+        composites.push({ proc, state: String(st?.key), top, description: !!norm(st?.description), outcome: !!norm(st?.outcome), outputs: list(st?.outputs?.variables).length + list(st?.outputs?.files).length > 0, ...groupContract(st) });
+      if (st?.spawn) spawned.push({ proc, state: String(st?.key), process: String(st.spawn.process ?? ""), given: Object.keys(st.spawn.parameters ?? {}) });
       for (const v of [...list(st?.inputs?.variables), ...list(st?.outputs?.variables)]) known.add(String(v?.name));
       for (const r of Array.isArray(st?.events) ? st.events : []) for (const t of Object.keys(r?.set ?? {})) known.add(t);
       if (st?.spawn?.into) known.add(String(st.spawn.into));
@@ -590,6 +623,7 @@ export async function ChartTexts(ctx: Ctx) {
     const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
     for (const name of Object.keys(manifest?.parameters?.properties ?? {})) known.add(name);
     walk(chart, true);
+    procs.push({ proc, params: Object.keys(manifest?.parameters?.properties ?? {}), required: list(manifest?.parameters?.required).map(String), rootInputs: list(chart?.inputs?.variables).map((v: any) => String(v?.name)) });
     for (const leaf of found) {
       if (leaf.agent) {
         const text = await ctx.files.read(`out/processes/${proc}/prompts/${leaf.state}.md`);
@@ -603,7 +637,7 @@ export async function ChartTexts(ctx: Ctx) {
   }
   const residueText = await ctx.files.read("out/logs/residue.json");
   const residue = residueText === undefined ? null : (parse(residueText) ?? { unreadable: true });
-  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, models, sets, reads, residue, unreadable }));
+  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, models, sets, reads, spawned, procs, residue, unreadable }));
 }
 
 // The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
@@ -635,6 +669,31 @@ function agentLeaves(chart: any): string[] {
   return out;
 }
 // The library's style (fz6, for the experiment): tables (the default) or code, a trigger per leaf as fz3 wrote them.
+// fz8 (grouping): a composite's contract as the deep grouping lints it: its children, the distinct events leaving it
+// (its exit interface), and the variables its states read
+// (`vars.<name>`) that no state inside writes and it does not declare as inputs.
+function groupContract(st: any): { children: number; exits: string[]; uncontracted: string[] } {
+  const inside = new Set<string>();
+  const written = new Set<string>();
+  const leaves: any[] = [];
+  const walk = (s: any) => {
+    inside.add(String(s?.key));
+    for (const v of list(s?.outputs?.variables)) written.add(String(v?.name));
+    for (const r of Array.isArray(s?.events) ? s.events : []) for (const k of Object.keys(r?.set ?? {})) written.add(k);
+    if (s?.spawn?.into) written.add(String(s.spawn.into));
+    if (list(s?.states).length) list(s.states).forEach(walk);
+    else leaves.push(s);
+  };
+  list(st?.states).forEach(walk);
+  // Its exits: the events of its own transitions that leave it (`[child, event, ""]`).
+  const exits = new Set<string>();
+  for (const tr of list(st?.transitions)) if (tr?.[0] !== "" && tr?.[2] === "" && !["failed", "timedOut", "childFailed"].includes(String(tr?.[1]))) exits.add(String(tr?.[1]));
+  const declared = new Set(list(st?.inputs?.variables).map((v: any) => String(v?.name)));
+  const reads = new Set<string>();
+  for (const m of JSON.stringify(st?.states ?? []).matchAll(/\bvars\.([A-Za-z_]\w*)/g)) reads.add(m[1]);
+  return { children: list(st?.states).length, exits: [...exits].sort(), uncontracted: [...reads].filter((n) => !written.has(n) && !declared.has(n)).sort() };
+}
+const groupingOf = (ctx: Ctx) => (ctx.variables.grouping === "deep" ? "deep" : "phases");
 const styleOf = (ctx: Ctx) => (ctx.variables.style === "code" ? "code" : "tables");
 const residueOf = async (ctx: Ctx) => list(parse(await ctx.files.read("out/logs/residue.json"))?.states);
 
@@ -847,7 +906,7 @@ export async function Measure(ctx: Ctx) {
   const total = Object.values(size).reduce((k: number, s: any) => k + s.triggers + s.handlers + s.scripted, 0);
   await ctx.files.write(
     "out/logs/code-size.json",
-    pretty({ style: styleOf(ctx), processes: size, codeLines: total, interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
+    pretty({ style: styleOf(ctx), grouping: groupingOf(ctx), processes: size, codeLines: total, interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
   );
   const paths: Record<string, string[]> = {};
   const real = files

@@ -7,3 +7,6 @@ node -e 'const fs=require("fs");const s=require(process.argv[1]);for(const[n,t]o
 node -e 'const fs=require("fs");const [w]=process.argv.slice(1);
 const skill=`${w}/../../../../../.claude/skills/fsm-process-from-description/scripts/standins.ts`;
 if(fs.existsSync(skill)&&require(`${w}/processes/Formalize/lib/player.json`).text!==fs.readFileSync(skill,"utf8"))fs.writeFileSync("player-stale.txt","lib/player.json differs from the skill scripts/standins.ts\n")' "$WORK"
+# fz8: the Detail child's checks are a copy of Formalize's lib/checks.ts (a process imports only its own files): when
+# they differ, checks-stale.txt says so (the path formalized fails).
+cmp -s "$WORK/processes/Formalize/lib/checks.ts" "$WORK/processes/Detail/lib/checks.ts" || echo "Detail/lib/checks.ts differs from Formalize/lib/checks.ts" > checks-stale.txt
