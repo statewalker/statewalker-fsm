@@ -126,6 +126,15 @@ No sub-agent asked for a contract change: on isolated parts, the frozen contract
 - **F2i1 s3, $58 and 34 minutes.** Contract noise led to three root restarts over a 25-state library, in one long context (15.8M tokens read from cache). F2i2 cost $14 and $9 on the same source.
 - **F2i2 s7, $31.89.** It had three real restarts at the root and used no sub-agent. Its `--paths` run failed on this library (P3 on a generated prompt name), and it hit `LAYERS FAILED` after `static: ok`.
 
+## Shared-script updates not in these runs
+
+Every F2 run used the shared skill's scripts as of commit 99553df8. The parent's updates to the shared `--paths` generator reached this session only after iteration 2 had finished:
+- 901d0ccb;
+- b0479f66: gen paths carry visits and end vars (no `AMBIGUOUS`), each way of taking a branch gets a path, and the visit-restore bug is fixed;
+- 57d830c4: start parameters from smoke-params or cases `_params`, `RULE UNGUARDED`, and D5 accepting composites that declare their leaves' outputs.
+
+They are merged into this branch now (merge a852abf3), and they target lessons 3 and 4 directly. An F2 iteration 3 on them would show how much of the C2, C4 and C8 loss they recover.
+
 ## Verdict
 
 F2 reaches the skill's level: 157 on s1–s7 against 158 for i17 and 155 for A. Its real-agent runs passed 6 of 6 in iteration 2. It clearly beats F1, the same idea as an HFSM, at 111. That difference is mostly F1's export and validation failures, not the idea.
