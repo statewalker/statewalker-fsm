@@ -1,0 +1,59 @@
+{
+  "process": "PurchaseRequest",
+  "description": "Take one purchase request from the requester through its approvals to an order or a rejection.",
+  "outcome": "The request is ordered with its order number recorded, or it is rejected.",
+  "roles": ["requester", "manager", "finance team", "purchasing team"],
+  "parts": [
+    {
+      "id": "HandleRequest",
+      "purpose": "Have the requester fill in what to buy, why and its cost in euros; have their manager (their own manager or another designated approver, never the requester) approve it, reject it or send it back with a question the requester answers by editing the request, which then returns to the manager; when the amount is above 1000 euros, have the finance team approve or reject it after the manager; once approved, have the purchasing team order it and record the order number. Every step waits without a time limit.",
+      "outcome": "Either orderNumber is recorded for a request the manager approved (and, above 1000 euros, finance approved too), or the manager or finance rejected the request and no orderNumber exists.",
+      "sourceLines": [[1, 11]],
+      "roles": ["requester", "manager", "finance team", "purchasing team"],
+      "inputs": [],
+      "outputs": ["request", "orderNumber"],
+      "exits": [
+        { "event": "ordered", "meaning": "the purchasing team recorded the order number of the approved request", "to": "" },
+        { "event": "rejected", "meaning": "an approver (the manager or the finance team) rejected the request", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [],
+    "variables": [
+      {
+        "name": "request",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "item": { "type": "string", "description": "What the requester wants to buy." },
+            "reason": { "type": "string", "description": "Why they want to buy it." },
+            "amount": { "type": "number", "description": "How much it costs, in euros." }
+          },
+          "required": ["item", "reason", "amount"]
+        },
+        "description": "The purchase request as the requester last edited it: what to buy, why, and the cost in euros.",
+        "producedBy": "HandleRequest",
+        "usedBy": []
+      },
+      {
+        "name": "orderNumber",
+        "schema": { "type": "string" },
+        "description": "The order number the purchasing team recorded; absent when the request was rejected.",
+        "producedBy": "HandleRequest",
+        "usedBy": []
+      }
+    ]
+  },
+  "outputs": { "variables": [{ "name": "request" }, { "name": "orderNumber" }], "files": [] },
+  "transitions": [
+    ["", "*", "HandleRequest"],
+    ["HandleRequest", "ordered", ""],
+    ["HandleRequest", "rejected", ""]
+  ],
+  "ends": [
+    { "name": "ordered", "requires": "The manager approved the request, finance approved it too when its amount is above 1000 euros, and orderNumber is recorded." },
+    { "name": "rejected", "requires": "The manager or the finance team rejected the request; nothing was ordered." }
+  ],
+  "agent": { "tier": "small", "effort": "low" }
+}
