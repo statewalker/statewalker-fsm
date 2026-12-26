@@ -1,0 +1,150 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff on one axis and publish the report.",
+  "outcome": "reviews/<axis>.md and reviews/<axis>.summary.txt are in the run's shared data.",
+  "roles": ["standards reviewer", "spec reviewer"],
+  "agent": { "tier": "normal", "effort": "high" },
+  "cells": {
+    "files": [{ "path": "report.md", "description": "The axis's review report, in Markdown." }],
+    "variables": [
+      { "name": "findings", "description": "The report's findings, one line each." },
+      { "name": "worst", "description": "The worst issue of this axis, on one line." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "PickAxis"],
+    ["PickAxis", "standards", "Standards"],
+    ["PickAxis", "spec", "Spec"],
+    ["Standards", "reviewed", "Publish"],
+    ["Standards", "revise", "Standards"],
+    ["Standards", "checkFailed", "GiveUp"],
+    ["Standards", "failed", ""],
+    ["Spec", "reviewed", "Publish"],
+    ["Spec", "revise", "Spec"],
+    ["Spec", "checkFailed", "GiveUp"],
+    ["Spec", "failed", ""],
+    ["GiveUp", "failed", ""],
+    ["Publish", "reported", ""]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Take the reviewer of the axis given.",
+      "outcome": "The axis's reviewer is picked.",
+      "inputs": {
+        "variables": [{ "name": "axis", "description": "The axis reviewed." }]
+      },
+      "events": [
+        { "event": "standards", "description": "The decision read the Standards axis.", "when": "params.axis == \"standards\"" },
+        { "event": "spec", "description": "The decision read the Spec axis.", "when": "true" }
+      ]
+    },
+    {
+      "key": "Standards",
+      "description": "Review whether the diff conforms to the repository's documented coding standards and the smell baseline.",
+      "outcome": "report.md lists the standards breaches and baseline smells; findings and worst summarise them.",
+      "roles": ["standards reviewer"],
+      "inputs": {
+        "variables": [
+          { "name": "repoDir", "description": "The folder of the git repository under review." },
+          { "name": "diffCommand", "description": "The git command printing the reviewed diff." },
+          { "name": "commits", "description": "The reviewed commits." },
+          { "name": "standardsSources", "description": "The standards-source files, relative to repoDir." },
+          { "name": "reportWordLimit", "description": "The number of words the report should stay under." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The Standards report." }],
+        "variables": [
+          { "name": "event", "description": "reviewed." },
+          { "name": "findings", "schema": { "type": "array", "items": { "type": "string" } }, "description": "The report's findings, one line each." },
+          { "name": "worst", "schema": { "type": "string" }, "description": "The worst of the findings, on one line; empty when there is none." }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The standards reviewer's report passed the check.",
+          "when": "outputs.event == \"reviewed\" && !lines(files[\"report.md\"]).exists(l, l.startsWith(\"# \") || l.startsWith(\"## \")) && !outputs.worst.contains(\"\\n\") && (size(outputs.findings) == 0 || (trim(outputs.worst) != \"\" && trim(files[\"report.md\"]) != \"\"))",
+          "message": "report.md must have no heading of level 1 or 2 and worst must be one line; when there are findings, both must be non-empty."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Spec",
+      "description": "Review whether the diff faithfully implements the spec.",
+      "outcome": "report.md lists missing, unasked and wrongly implemented behaviour; findings and worst summarise them.",
+      "roles": ["spec reviewer"],
+      "inputs": {
+        "variables": [
+          { "name": "repoDir", "description": "The folder of the git repository under review." },
+          { "name": "diffCommand", "description": "The git command printing the reviewed diff." },
+          { "name": "commits", "description": "The reviewed commits." },
+          { "name": "specText", "description": "The spec's contents." },
+          { "name": "reportWordLimit", "description": "The number of words the report should stay under." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The Spec report." }],
+        "variables": [
+          { "name": "event", "description": "reviewed." },
+          { "name": "findings", "schema": { "type": "array", "items": { "type": "string" } }, "description": "The report's findings, one line each." },
+          { "name": "worst", "schema": { "type": "string" }, "description": "The worst of the findings, on one line; empty when there is none." }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The spec reviewer's report passed the check.",
+          "when": "outputs.event == \"reviewed\" && !lines(files[\"report.md\"]).exists(l, l.startsWith(\"# \") || l.startsWith(\"## \")) && !outputs.worst.contains(\"\\n\") && (size(outputs.findings) == 0 || (trim(outputs.worst) != \"\" && trim(files[\"report.md\"]) != \"\"))",
+          "message": "report.md must have no heading of level 1 or 2 and worst must be one line; when there are findings, both must be non-empty."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "GiveUp",
+      "description": "Fail the review whose report kept failing its check.",
+      "outcome": "The child ended as failed.",
+      "events": [
+        {
+          "event": "failed",
+          "description": "The work failed.",
+          "when": "true",
+          "reason": "\"The report kept failing its check.\""
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the report and its one-line summary to the run's shared data.",
+      "outcome": "reviews/<axis>.md and reviews/<axis>.summary.txt hold them.",
+      "inputs": {
+        "files": [{ "path": "report.md", "description": "The review report." }],
+        "variables": [
+          { "name": "axis", "description": "The axis reviewed." },
+          { "name": "findings", "description": "The report's findings." },
+          { "name": "worst", "description": "The worst issue." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"reviews/\" + params.axis + \".md\"",
+          "content": "trim(files[\"report.md\"]) != \"\" ? files[\"report.md\"] : \"No findings.\"",
+          "shared": true
+        },
+        {
+          "path": "\"reviews/\" + params.axis + \".summary.txt\"",
+          "content": "string(size(vars.findings)) + (size(vars.findings) == 1 ? \" finding\" : \" findings\") + (size(vars.findings) > 0 ? \", worst: \" + trim(vars.worst) : \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        { "event": "reported", "description": "The report is in the shared data.", "when": "true" }
+      ]
+    }
+  ]
+}

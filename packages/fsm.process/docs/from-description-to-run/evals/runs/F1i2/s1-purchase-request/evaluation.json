@@ -1,0 +1,19 @@
+{ "scenario": "s1-purchase-request", "iteration": 2, "formalizer": "F1",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 }, "total": 24, "C9": "n/a",
+  "findings": [
+    { "target": "skill", "severity": "medium",
+      "text": "The generated paths (check.sh --static --paths) pin route, visits and request.amount only. No path pins an end's outputs (orderNumber set at ordered, absent at rejected), none checks that the manager's question reaches the requester's EditRequest form, and none takes the person loop twice: the expectations' robustness path (send back twice with the same question, resubmit unchanged) is not among the 13 paths. It passes when the evaluator adds it by hand. Twin paths that differ only in decline against answer (gen-rejected-3/4, gen-rejected-1/6) carry identical checks.",
+      "fix": "In .claude/skills/fsm-process-from-description/scripts/static.mjs (path generation): add a vars check for each root output at each end (present at ends that require it, absent otherwise); add a forms check where a cell crosses into a form message (question -> editRequest); for each loop through a person, add a variant that takes the loop twice with an unchanged answer; and pin the form status (declined or answered) on twin paths." },
+    { "target": "engine", "severity": "medium",
+      "text": "F1's rough plan narrowed the source's 'when anyone rejects it' to an approver's rejection. Every form can be declined, so the refined part asked for a contract restart (addExit cancelled). Revise refused the restart and widened 'rejected' back to the source's meaning. That cost one Revise call and a second Draft call: about $0.57 of $1.33, and about 110 s of 303 s machine time (logs/restarts.json, logs/metrics.json perStage).",
+      "fix": "alternatives/F1-fractal-hfsm/src/prompts/fractal/Rough.md: make each exit's meaning keep the source's own quantifier ('anyone', 'any'), and name, for each role that answers a form, the exit a decline leaves by. Then add a check in alternatives/F1-fractal-hfsm/src/tools/skeleton.mjs that each part with person roles has an exit whose meaning covers a decline by each of those roles." },
+    { "target": "engine", "severity": "low",
+      "text": "The exported logs/check/summary.txt is stale. Its '## default check' section says 'MAPPING.md: missing or empty' and lists the states MAPPING.md lacks, because the Check stage ran check.sh before the Report stage wrote MAPPING.md. RESULT.md has to explain this away ('The path summary was not rerun'). The mapping lint passes when rerun (logs/mapping.txt, and the evaluator's check.sh --mapping prints MAPPING.md: ok).",
+      "fix": "alternatives/F1-fractal-hfsm/src/build.mjs (the Report stage) or src/tools/final-check.sh: after Report writes MAPPING.md, rerun the default check (or only its mapping section) and rewrite logs/check/summary.txt; or have the Check stage skip the mapping lint and leave it to Report." },
+    { "target": "engine", "severity": "low",
+      "text": "The root carries agent { tier: normal, effort: medium } (process.fsm.json:489-492) though the library has no agent state. It is harmless but it is noise, copied from the rough plan's default.",
+      "fix": "alternatives/F1-fractal-hfsm/src/prompts/fractal/Rough.md (or src/lib/merge.ts): emit or keep the root's agent block only when some leaf has an agent." },
+    { "target": "scenario", "severity": "low",
+      "text": "The expectations list 'rejected by manager' and 'rejected by finance' as separate ends, but the source names one rejected end. The chart has one rejected end, reached from five states, and the generated paths tell the routes apart only by route. That is fair, but the expectations could say that one 'rejected' end with distinct routes is acceptable.",
+      "fix": "scenarios/s1-purchase-request/expectations.md: state that the ends may be a single rejected event, told apart by route." }
+  ] }
