@@ -1,0 +1,19 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "fz3",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 3, "C5": 2, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 22,
+  "C9": "pass",
+  "C9_detail": "bug-to-agent PASS (handedToAgent) with 7 real agents in 81 s; grill-one-round (agent loop) not ended: the real AskRound asked a second round the path does not answer, and the fixture skills were unknown to the Skill tool",
+  "metrics": { "machineSec": 4303, "personWaitSec": 42, "costUsd": 13.48, "agentCalls": 20, "reworkCalls": 3, "verifyRounds": 2, "verifySec": 2479 },
+  "compared_with": { "fz2": { "total": 23, "machineSec": 3747, "costUsd": 19.62 } },
+  "expert_answers_honoured": "14/14",
+  "findings": [
+    { "target": "skill", "severity": "high", "text": "Code and Paths built two different worlds in parallel (Code's stand-ins an orders app, Paths r1's fixtures a garden planner), costing Verify 1, a Paths round and Verify 2; Assemble only writes returned files and never removes those a rework dropped, so out/fixtures kept both worlds and setup.sh copies a garden diff into PR 51, which should hold no change.", "fix": "Keep the sequential BuildCode after Paths (working tree) with out/fixtures/** among Code's files; in processes/Formalize/handlers/main/formalize.ts Assemble, delete files of the previous round's codeFiles/pathFiles that the new round no longer names; add a Code check that scripted/*.json names only items present in out/fixtures/." },
+    { "target": "skill", "severity": "high", "text": "About 1800 s of Verify 1's 2341 s were check.sh waiting: a foreground check killed at 590 s by the agent's own timeout, then four paths hanging the full 300 s CHECK_LIMIT on forms with no answer left. Sonnet's own work was under two minutes.", "fix": "Verify the working tree's check.sh early quit and CHECK_LIMIT=60 in processes/Formalize/prompts/Verify.md; also tell Verify to run the check in the background and poll, never inside a shorter timeout." },
+    { "target": "skill", "severity": "medium", "text": "The agent loop cannot run with a real agent: no real-* path was exported, grill-one-round's single scripted round leaves AnswerRound open when a real AskRound asks follow-ups, and fixtures/repo/.claude/skills is not where the agent's Skill tool looks (Unknown skill: grilling).", "fix": "In processes/Paths/prompts/WritePaths.md require real-<path> files for a straight path and an agent loop, with answers that tolerate extra rounds; install stub skills where the agent looks and name the folder in the prompt." },
+    { "target": "skill", "severity": "medium", "text": "A real situation is made a check failure: ReadItem's output check refuses a PR without a diff (triggers/triage.ts:216), so an empty PR ends on checkFailed (pr-without-change) instead of a failed verification reported to the maintainer.", "fix": "In processes/Code/prompts/WriteCode.md: an output check refuses only malformed agent output, never a state of the item that the source handles." },
+    { "target": "skill", "severity": "low", "text": "Paths r2 ran the full check itself before submitting, duplicating Verify.", "fix": "In processes/Paths/prompts/WritePaths.md run check.sh only on the paths changed." },
+    { "target": "skill", "severity": "low", "text": "RESULT.md names paths with Formalize's out/ prefix (out/fixtures/bin/gh, out/logs/check/summary.txt) that do not exist in the export.", "fix": "In processes/Formalize/prompts/Report.md write paths relative to the exported folder." }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "states": [
+    {"id": "Unlabeled", "process": "issue / PR triage state lifecycle", "from": ["I29", "I39"], "kind": "rest", "role": "triage agent", "description": "Stay untriaged until a first triage or an override.", "holds": {"label": "unlabeled", "facts": ["the item carries no state role"]}, "outcome": "", "next": [
+      {"when": "a triage or an override settles needs-triage", "to": "NeedsTriage"},
+      {"when": "a triage or an override settles needs-info", "to": "NeedsInfo"},
+      {"when": "a triage or an override settles ready-for-agent", "to": "handedToAgent"},
+      {"when": "a triage or an override settles ready-for-human", "to": "handedToHuman"},
+      {"when": "a triage or an override settles wontfix", "to": "closedWontfix"}]},
+    {"id": "NeedsTriage", "process": "issue / PR triage state lifecycle", "from": ["I13", "I29", "I32"], "kind": "person", "role": "maintainer", "description": "Evaluate the item and settle its next state role.", "holds": {"label": "needs-triage", "facts": ["the item's only state role is needs-triage"]}, "outcome": "The item carries exactly one category role and one state role.", "next": [
+      {"when": "more information is needed from the reporter", "to": "NeedsInfo"},
+      {"when": "fully specified for an agent", "to": "handedToAgent"},
+      {"when": "needs a human to implement or merge", "to": "handedToHuman"},
+      {"when": "will not be actioned", "to": "closedWontfix"},
+      {"when": "declined", "to": "leftInTriage"}]},
+    {"id": "NeedsInfo", "process": "issue / PR triage state lifecycle", "from": ["I14", "I30", "I32"], "kind": "wait", "role": "reporter", "description": "Wait, with no time limit, for the reporter's reply to the triage notes or the maintainer's override.", "holds": {"label": "needs-info", "facts": ["the item's only state role is needs-info"]}, "outcome": "The item has a reporter reply newer than the last triage notes, or the maintainer named another state role.", "next": [
+      {"when": "the reporter replied", "to": "NeedsTriage"},
+      {"when": "the maintainer overrides to needs-triage", "to": "NeedsTriage"},
+      {"when": "the maintainer overrides to ready-for-agent", "to": "handedToAgent"},
+      {"when": "the maintainer overrides to ready-for-human", "to": "handedToHuman"},
+      {"when": "the maintainer overrides to wontfix", "to": "closedWontfix"}]},
+    {"id": "CheckMapping", "process": "invocation routing", "from": ["I26", "I25"], "kind": "decision", "description": "Check that the role-to-label mapping was provided.", "holds": {"label": "invoked", "facts": ["the maintainer's request text is given"]}, "outcome": "labelMapping names a label for each of the seven roles, or is missing.", "reads": ["labelMapping"], "next": [
+      {"when": "labelMapping is missing", "to": "TellSetup"},
+      {"when": "labelMapping is present", "to": "InterpretRequest"}]},
+    {"id": "TellSetup", "process": "invocation routing", "from": ["I27"], "kind": "agent", "role": "triage agent", "description": "Tell the user to run /setup-matt-pocock-skills.", "holds": {"label": "unmapped", "facts": ["labelMapping is missing"]}, "outcome": "The message to the user names /setup-matt-pocock-skills as the command to run.", "next": [
+      {"when": "the user was told", "to": "setupNeeded"}]},
+    {"id": "InterpretRequest", "process": "invocation routing", "from": ["I34", "I35", "I36"], "kind": "agent", "role": "triage agent", "description": "Interpret the maintainer's request.", "holds": {"label": "mapped", "facts": ["labelMapping names a label for each role"]}, "outcome": "request.intent is attention, query, triage, override or unclear, query covering any other question about the tracker; request.number is set when the intent is triage or override; request.targetState is set when the intent is override; request.clarifyingQuestion holds one question when the intent is unclear, including when the item or change meant is unclear.", "next": [
+      {"when": "the request was interpreted", "to": "RouteRequest"}]},
+    {"id": "RouteRequest", "process": "invocation routing", "from": ["I35"], "kind": "decision", "description": "Route the request by its intent.", "holds": {"label": "interpreted", "facts": ["request.intent is attention, query, triage, override or unclear"]}, "outcome": "request.intent equals attention, query, triage, override or unclear.", "reads": ["request.intent"], "next": [
+      {"when": "request.intent is attention", "to": "ShowAttention"},
+      {"when": "request.intent is query", "to": "AnswerQuery"},
+      {"when": "request.intent is triage or override", "to": "ReadItem"},
+      {"when": "request.intent is unclear", "to": "ClarifyRequest"}]},
+    {"id": "ClarifyRequest", "process": "invocation routing", "from": ["I35"], "kind": "person", "role": "maintainer", "description": "Answer the clarifying question about the request.", "holds": {"label": "request unclear", "facts": ["request.intent is unclear", "request.clarifyingQuestion holds one question"]}, "outcome": "The request text holds the maintainer's answer to the clarifying question.", "next": [
+      {"when": "answered", "to": "InterpretRequest"},
+      {"when": "declined", "to": "stopped"}]},
+    {"id": "AnswerQuery", "process": "invocation routing", "from": ["I36"], "kind": "agent", "role": "triage agent", "description": "Answer the maintainer's question about the tracker, such as which items are ready for agents.", "holds": {"label": "query asked", "facts": ["request.intent is query"]}, "outcome": "The answer shown to the maintainer addresses the question and, when it asks for items, lists every tracker item matching it; nothing on the tracker was changed.", "next": [
+      {"when": "the answer was shown", "to": "listed"}]},
+    {"id": "ShowAttention", "process": "show what needs attention", "from": ["I37", "I38", "I39", "I40", "I41", "I42", "I43", "I44"], "kind": "agent", "role": "triage agent", "description": "Query the tracker and present the three buckets, oldest first.", "holds": {"label": "attention asked", "facts": ["request.intent is attention"]}, "outcome": "The attention list holds the buckets unlabeled, needs-triage and needs-info with reporter activity since the last notes, each oldest first with its count and a one-line summary per item; when the tracker config puts PRs in scope, it includes external PRs only and tags each line [PR] or [issue]; when it does not, it holds issues only.", "next": [
+      {"when": "the list holds at least one item", "to": "PickItem"},
+      {"when": "the list is empty", "to": "listed"}]},
+    {"id": "PickItem", "process": "show what needs attention", "from": ["I45"], "kind": "person", "role": "maintainer", "description": "Pick an item to triage.", "holds": {"label": "attention shown", "facts": ["the attention list holds at least one item"]}, "outcome": "request.number is the picked item and request.intent is triage.", "next": [
+      {"when": "an item was picked", "to": "ReadItem"},
+      {"when": "declined", "to": "listed"}]},
+    {"id": "ReadItem", "process": "triage a specific issue or PR", "from": ["I5", "I46", "I43"], "kind": "agent", "role": "triage agent", "description": "Resolve the number to an issue or PR and read it in full.", "holds": {"label": "item named", "facts": ["request.number is set", "request.intent is triage or override"]}, "outcome": "item.json holds the item's type (issue or PR, per the tracker config), body, comments, labels, author and dates, its state roles, whether it has prior triage notes, whether the reporter replied since the last ones and, when it is a PR, its diff.", "next": [
+      {"when": "the item was read", "to": "CheckRoles"}]},
+    {"id": "CheckRoles", "process": "issue / PR triage state lifecycle", "from": ["I22", "I21"], "kind": "decision", "description": "Check whether the item's state roles conflict.", "holds": {"label": "item read", "facts": ["item.json holds the item's body, comments and labels"]}, "outcome": "item.stateRoles holds more than 1 role (conflict), or at most 1.", "reads": ["item.stateRoles"], "next": [
+      {"when": "item.stateRoles holds more than 1 role", "to": "ResolveConflict"},
+      {"when": "item.stateRoles holds at most 1 role", "to": "RouteItem"}]},
+    {"id": "ResolveConflict", "process": "issue / PR triage state lifecycle", "from": ["I23"], "kind": "person", "role": "maintainer", "description": "Say which of the conflicting state roles holds.", "holds": {"label": "roles in conflict", "facts": ["item.stateRoles holds more than 1 role"]}, "outcome": "item.stateRoles holds the one role the maintainer chose.", "next": [
+      {"when": "one role was chosen", "to": "RouteItem"},
+      {"when": "declined", "to": "stopped"}]},
+    {"id": "RouteItem", "process": "quick state override", "from": ["I78"], "kind": "decision", "description": "Route the item to a quick override or a full triage.", "holds": {"label": "roles consistent", "facts": ["item.stateRoles holds at most 1 role"]}, "outcome": "request.intent equals override or triage.", "reads": ["request.intent"], "next": [
+      {"when": "request.intent is override", "to": "PlanOverride"},
+      {"when": "request.intent is triage", "to": "CheckNotes"}]},
+    {"id": "CheckNotes", "process": "resume a previous session", "from": ["I87"], "kind": "decision", "description": "Check whether prior triage notes exist on the item.", "holds": {"label": "triage asked", "facts": ["item.stateRoles holds at most 1 role", "request.intent is triage"]}, "outcome": "item.hasTriageNotes is true or false.", "reads": ["item.hasTriageNotes"], "next": [
+      {"when": "item.hasTriageNotes is true", "to": "ReviewNotes"},
+      {"when": "item.hasTriageNotes is false", "to": "GatherContext"}]},
+    {"id": "ReviewNotes", "process": "resume a previous session", "from": ["I47", "I88", "I89"], "kind": "agent", "role": "triage agent", "description": "Read the prior notes, check the reporter's answers and present the updated picture.", "holds": {"label": "resumed", "facts": ["item.hasTriageNotes is true"]}, "outcome": "notes.json lists each point established and each outstanding question with the reporter's answer or none, and the updated picture shown to the maintainer states them.", "next": [
+      {"when": "the updated picture was presented", "to": "GatherContext"}]},
+    {"id": "GatherContext", "process": "triage a specific issue or PR", "from": ["I46", "I48", "I52", "I54"], "kind": "agent", "role": "triage agent", "description": "Explore the codebase and check for redundancy and prior rejection.", "holds": {"label": "in triage", "facts": ["when prior triage notes exist, notes.json lists their points and questions"]}, "outcome": "context.json holds a codebase summary in the glossary's terms with the ADRs of the area, the places searched for an existing implementation and its location when found, and each .out-of-scope/ entry resembling the request.", "next": [
+      {"when": "the context was gathered", "to": "Recommend"}]},
+    {"id": "Recommend", "process": "triage a specific issue or PR", "from": ["I53", "I55", "I33"], "kind": "agent", "role": "triage agent", "description": "Recommend a category and a state to the maintainer.", "holds": {"label": "context gathered", "facts": ["context.json holds the codebase summary and the results of the redundancy and prior rejection checks"]}, "outcome": "recommendation.json, shown to the maintainer, names one category role and one state role with the reasoning, the codebase summary, the places searched and whether the request is already implemented; when it is, the state is wontfix with the reason alreadyImplemented and the implementation's location; when the recommended transition is unusual, it says so.", "next": [
+      {"when": "the recommendation was presented", "to": "GiveDirection"}]},
+    {"id": "GiveDirection", "process": "triage a specific issue or PR", "from": ["I56", "I32"], "kind": "person", "role": "maintainer", "description": "Give direction on the recommendation.", "holds": {"label": "recommended", "facts": ["recommendation.json names a category role and a state role with the reasoning"]}, "outcome": "direction is continue, closeImplemented or override; when it is closeImplemented, outcome.json holds one category role, the state wontfix and the reason alreadyImplemented; when it is override, request.targetState is set.", "next": [
+      {"when": "go on with the triage", "to": "VerifyClaim"},
+      {"when": "close as already implemented", "to": "RouteOutcome"},
+      {"when": "apply a named state right away", "to": "PlanOverride"},
+      {"when": "declined", "to": "stopped"}]},
+    {"id": "VerifyClaim", "process": "triage a specific issue or PR", "from": ["I57", "I58", "I59", "I60", "I61"], "kind": "agent", "role": "triage agent", "description": "Verify the claim: reproduce the bug, check out the PR and run its tests, or check the current behaviour an enhancement describes against the codebase.", "holds": {"label": "directed", "facts": ["direction is continue"]}, "outcome": "verification.json holds the result (confirmed, failed or insufficientDetail), what was run or checked, the code path when confirmed, and needsGrilling (true or false) with its reason; the report shown to the maintainer states the result.", "next": [
+      {"when": "the result was reported", "to": "CheckGrilling"}]},
+    {"id": "CheckGrilling", "process": "triage a specific issue or PR", "from": ["I62"], "kind": "decision", "description": "Check whether the request needs fleshing out.", "holds": {"label": "verified", "facts": ["verification.json holds the result and needsGrilling"]}, "outcome": "verification.needsGrilling is true or false.", "reads": ["verification.needsGrilling"], "next": [
+      {"when": "verification.needsGrilling is true", "to": "AskRound"},
+      {"when": "verification.needsGrilling is false", "to": "ChooseOutcome"}]},
+    {"id": "AskRound", "process": "triage a specific issue or PR", "from": ["I63", "I65", "I66", "I89"], "kind": "agent", "role": "triage agent", "description": "Record the decisions landed so far and prepare the next round of questions.", "holds": {"label": "grilling", "facts": ["verification.needsGrilling is true", "no question of an earlier round is unanswered"]}, "outcome": "questions.json lists the round's open questions, none already resolved, and is empty when the request is in shape; GLOSSARY.md and the ADRs hold, as uncommitted changes in the working copy, each term and decision settled by the answers so far; when the grilling or domain-modeling skill is missing, each question has a recommended answer and questions.json has a notice to the maintainer naming the missing skill.", "next": [
+      {"when": "questions remain", "to": "AnswerRound"},
+      {"when": "the request is in shape", "to": "ChooseOutcome"}]},
+    {"id": "AnswerRound", "process": "triage a specific issue or PR", "from": ["I63", "I64"], "kind": "person", "role": "maintainer", "description": "Answer the round of questions, or end the grilling.", "holds": {"label": "questions asked", "facts": ["questions.json lists at least one open question"]}, "outcome": "answers.json holds an answer to each question of the round, or grillingEnded is true.", "next": [
+      {"when": "answered", "to": "AskRound"},
+      {"when": "enough questions", "to": "ChooseOutcome"},
+      {"when": "declined", "to": "stopped"}]},
+    {"id": "ChooseOutcome", "process": "triage a specific issue or PR", "from": ["I67", "I21"], "kind": "person", "role": "maintainer", "description": "Confirm the final category and state, given the verification and any grilling.", "holds": {"label": "ready to settle", "facts": ["verification.json holds the result", "the request needs no further grilling or the maintainer ended it"]}, "outcome": "outcome.json holds one category role and one state role and, when the state is wontfix, the reason alreadyImplemented or rejected.", "next": [
+      {"when": "an outcome was chosen", "to": "CheckTransition"},
+      {"when": "declined", "to": "stopped"}]},
+    {"id": "CheckTransition", "process": "issue / PR triage state lifecycle", "from": ["I33", "I29"], "kind": "decision", "description": "Check whether the state transition looks unusual.", "holds": {"label": "outcome chosen", "facts": ["outcome.json holds one category role and one state role"]}, "outcome": "The transition is usual (item.stateRoles is empty or needs-triage, or is needs-info with item.reporterReplied true, to any outcome.state), or is not (any other case).", "reads": ["item.stateRoles", "item.reporterReplied", "outcome.state"], "next": [
+      {"when": "item.stateRoles is empty or needs-triage, or is needs-info and item.reporterReplied is true", "to": "RouteOutcome"},
+      {"when": "item.stateRoles is ready-for-agent, ready-for-human or wontfix, or is needs-info and item.reporterReplied is false", "to": "ConfirmUnusual"}]},
+    {"id": "ConfirmUnusual", "process": "issue / PR triage state lifecycle", "from": ["I33"], "kind": "person", "role": "maintainer", "description": "Confirm the transition flagged as unusual.", "holds": {"label": "flagged unusual", "facts": ["the transition from item.stateRoles to outcome.state is not a usual one"]}, "outcome": "transitionConfirmed is true or false.", "next": [
+      {"when": "confirmed", "to": "RouteOutcome"},
+      {"when": "declined", "to": "stopped"}]},
+    {"id": "PlanOverride", "process": "quick state override", "from": ["I78", "I32", "I33", "I80", "I81"], "kind": "agent", "role": "triage agent", "description": "Prepare the changes the override makes, flagging an unusual transition.", "holds": {"label": "override asked", "facts": ["request.targetState is set", "item.json holds the item's labels"]}, "outcome": "outcome.json holds one category role, the state role equal to request.targetState and, when it is wontfix, the reason alreadyImplemented or rejected; plan.json lists the role changes, the comment and the close it brings, a flag when the transition is unusual, and asksBrief, true when the target is ready-for-agent and no grilling session was held, else false.", "next": [
+      {"when": "the plan was prepared", "to": "ConfirmOverride"}]},
+    {"id": "ConfirmOverride", "process": "quick state override", "from": ["I79", "I81", "I33"], "kind": "person", "role": "maintainer", "description": "Confirm the planned role changes, comment and close, and say whether an agent brief is wanted when the plan asks.", "holds": {"label": "override planned", "facts": ["plan.json lists the role changes, the comment, the close and asksBrief"]}, "outcome": "overrideConfirmed is true or false; when it is true and plan.asksBrief is true, wantsBrief is true or false.", "next": [
+      {"when": "confirmed", "to": "RouteOutcome"},
+      {"when": "declined", "to": "stopped"}]},
+    {"id": "RouteOutcome", "process": "triage a specific issue or PR", "from": ["I67"], "kind": "decision", "description": "Route to the action of the chosen state.", "holds": {"label": "outcome settled", "facts": ["outcome.json holds one category role and one state role, agreed by the maintainer"]}, "outcome": "outcome.state equals ready-for-agent, ready-for-human, needs-info, needs-triage or wontfix; when wontfix, outcome.reason equals alreadyImplemented or rejected and outcome.category equals bug or enhancement.", "reads": ["outcome.state", "outcome.reason", "outcome.category"], "next": [
+      {"when": "outcome.state is ready-for-agent", "to": "HandToAgent"},
+      {"when": "outcome.state is ready-for-human", "to": "HandToHuman"},
+      {"when": "outcome.state is needs-info", "to": "PostNotes"},
+      {"when": "outcome.state is wontfix and outcome.reason is alreadyImplemented", "to": "CloseImplemented"},
+      {"when": "outcome.state is wontfix, outcome.reason is rejected and outcome.category is bug", "to": "CloseRejectedBug"},
+      {"when": "outcome.state is wontfix, outcome.reason is rejected and outcome.category is enhancement", "to": "RecordRejection"},
+      {"when": "outcome.state is needs-triage", "to": "KeepInTriage"}]},
+    {"id": "HandToAgent", "process": "triage a specific issue or PR", "from": ["I68", "I69", "I6", "I15", "I18"], "kind": "agent", "role": "triage agent", "description": "Apply ready-for-agent and post the agent brief, unless the maintainer wanted none on an override.", "holds": {"label": "outcome ready-for-agent", "facts": ["outcome.state is ready-for-agent"]}, "outcome": "The item carries one category role and only the state role ready-for-agent; unless wantsBrief is false, a comment starting with the AI disclaimer holds the agent brief as AGENT-BRIEF.md describes.", "next": [
+      {"when": "the role was applied", "to": "handedToAgent"}]},
+    {"id": "HandToHuman", "process": "triage a specific issue or PR", "from": ["I70", "I6", "I16", "I18"], "kind": "agent", "role": "triage agent", "description": "Apply ready-for-human and post the brief with why it can't be delegated.", "holds": {"label": "outcome ready-for-human", "facts": ["outcome.state is ready-for-human"]}, "outcome": "The item carries one category role and only the state role ready-for-human, its assignees are unchanged, and a comment starting with the AI disclaimer holds a brief with an agent brief's structure and the reason it can't be delegated.", "next": [
+      {"when": "the brief was posted", "to": "handedToHuman"}]},
+    {"id": "PostNotes", "process": "triage a specific issue or PR", "from": ["I71", "I82", "I83", "I84", "I85", "I86", "I6"], "kind": "agent", "role": "triage agent", "description": "Apply needs-info and post the triage notes.", "holds": {"label": "outcome needs-info", "facts": ["outcome.state is needs-info"]}, "outcome": "The item carries one category role and only the state role needs-info, and a comment starting with the AI disclaimer holds the triage notes: everything established so far, including each point resolved during grilling, and specific, actionable questions to the reporter.", "next": [
+      {"when": "the notes were posted", "to": "waitingOnReporter"}]},
+    {"id": "CloseImplemented", "process": "triage a specific issue or PR", "from": ["I72", "I73", "I74", "I6"], "kind": "agent", "role": "triage agent", "description": "Point to the existing implementation and close the item.", "holds": {"label": "outcome already implemented", "facts": ["outcome.state is wontfix", "outcome.reason is alreadyImplemented"]}, "outcome": "The item is closed with one category role and only the state role wontfix, a comment starting with the AI disclaimer points to where the change lives, and .out-of-scope/ is unchanged.", "next": [
+      {"when": "the item was closed", "to": "closedWontfix"}]},
+    {"id": "CloseRejectedBug", "process": "triage a specific issue or PR", "from": ["I72", "I75", "I6"], "kind": "agent", "role": "triage agent", "description": "Explain the rejection politely and close the bug.", "holds": {"label": "outcome rejected bug", "facts": ["outcome.state is wontfix", "outcome.reason is rejected", "outcome.category is bug"]}, "outcome": "The item is closed with the category role bug and only the state role wontfix, and a comment starting with the AI disclaimer politely explains why.", "next": [
+      {"when": "the item was closed", "to": "closedWontfix"}]},
+    {"id": "RecordRejection", "process": "triage a specific issue or PR", "from": ["I76"], "kind": "agent", "role": "triage agent", "description": "Write the rejection to .out-of-scope/.", "holds": {"label": "outcome rejected enhancement", "facts": ["outcome.state is wontfix", "outcome.reason is rejected", "outcome.category is enhancement"]}, "outcome": "One file in .out-of-scope/, the existing one when the concept already has one, records the concept, the reason for rejection and a link to the item as OUT-OF-SCOPE.md describes; rejection.path names it.", "next": [
+      {"when": "the entry was written", "to": "ApprovePush"}]},
+    {"id": "ApprovePush", "process": "triage a specific issue or PR", "from": ["I76"], "kind": "person", "role": "maintainer", "description": "Approve committing and pushing the .out-of-scope/ entry.", "holds": {"label": "rejection recorded", "facts": ["the file at rejection.path records the rejection"]}, "outcome": "pushApproved is true or false.", "next": [
+      {"when": "approved", "to": "PushRejection"},
+      {"when": "declined", "to": "CloseRejectedEnhancement"}]},
+    {"id": "PushRejection", "process": "triage a specific issue or PR", "from": ["I76"], "kind": "agent", "role": "triage agent", "description": "Commit and push the .out-of-scope/ entry by the repo's usual route.", "holds": {"label": "push approved", "facts": ["pushApproved is true"]}, "outcome": "The pushed commit holds the file at rejection.path and no other file, and rejection.url is a link to it.", "next": [
+      {"when": "the entry was pushed", "to": "CloseRejectedEnhancement"}]},
+    {"id": "CloseRejectedEnhancement", "process": "triage a specific issue or PR", "from": ["I72", "I76", "I6"], "kind": "agent", "role": "triage agent", "description": "Comment with the rejection and its .out-of-scope/ entry, then close the item.", "holds": {"label": "rejection ready to post", "facts": ["the file at rejection.path records the rejection", "rejection.url is set, or pushApproved is false"]}, "outcome": "The item is closed with the category role enhancement and only the state role wontfix; a comment starting with the AI disclaimer links to rejection.url when pushApproved is true, and gives the reason and names rejection.path without a link when it is false.", "next": [
+      {"when": "the item was closed", "to": "closedWontfix"}]},
+    {"id": "KeepInTriage", "process": "triage a specific issue or PR", "from": ["I77", "I6"], "kind": "agent", "role": "triage agent", "description": "Apply needs-triage, with a comment if there is partial progress.", "holds": {"label": "outcome needs-triage", "facts": ["outcome.state is needs-triage"]}, "outcome": "The item carries one category role and only the state role needs-triage; when a progress comment was posted, it starts with the AI disclaimer.", "next": [
+      {"when": "the role was applied", "to": "leftInTriage"}]}
+  ],
+  "ends": [
+    {"name": "handedToAgent", "from": ["I91"], "requires": "the item's only state role is ready-for-agent"},
+    {"name": "handedToHuman", "from": ["I92"], "requires": "the item's only state role is ready-for-human"},
+    {"name": "waitingOnReporter", "from": ["I93"], "requires": "the item's only state role is needs-info and the triage notes are posted on it"},
+    {"name": "closedWontfix", "from": ["I94"], "requires": "the item is closed and its only state role is wontfix"},
+    {"name": "leftInTriage", "from": ["I95"], "requires": "the item's only state role is needs-triage"},
+    {"name": "listed", "from": ["I44", "I36"], "requires": "the list or answer the maintainer asked for was shown and nothing on the tracker was changed"},
+    {"name": "setupNeeded", "from": ["I27"], "requires": "the user was told to run /setup-matt-pocock-skills"},
+    {"name": "stopped", "from": ["I32"], "requires": "the maintainer declined to go on and nothing on the tracker was changed"}
+  ],
+  "loops": [
+    {"from": "NeedsInfo", "back": "NeedsTriage", "bound": null, "item": "I30"},
+    {"from": "ClarifyRequest", "back": "InterpretRequest", "bound": null, "item": "I35"},
+    {"from": "AnswerRound", "back": "AskRound", "bound": null, "item": "I64"}
+  ],
+  "conflicts": [
+    {"items": ["I53", "I55", "I56"], "note": "I53 sends an already implemented request to step 5 at once; I55 and I56 have the maintainer told whether it is already implemented and direction awaited first. I55 names this very case, so it wins, as the owner confirmed: wontfix is recommended, and the maintainer's agreement is the final confirmation, so the item goes to step 5 without verification, grilling or a second question."},
+    {"items": ["I33", "I78", "I79"], "note": "I78 says to trust an override and apply it directly; I33 asks before an unusual transition and I79 confirms before acting. I79, the more specific for a quick override, wins, as the owner confirmed: one confirmation, which also carries the unusual-transition flag."},
+    {"items": ["I68", "I81"], "note": "I68 always posts an agent brief for ready-for-agent; I81 asks whether one is wanted. I81, the more specific, wins for a quick override, as the owner confirmed, and is asked together with the override's confirmation; a full triage always posts the brief."}
+  ],
+  "questions": []
+}
