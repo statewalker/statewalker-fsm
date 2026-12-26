@@ -1,6 +1,6 @@
 Write the work folder's **report**, lint it, and **export** the work folder.
 
-Read only these: `model/model.json` (inventory with the source's quotes, Cast, data, outside systems, states, ends, loops), `model/events.json`, `model/answers.json` (the answers, by round, each with its `question`, `kind` and `by`), `out/logs/chart-texts.json` (every state key, event key and text, and outcome of the charts), `out/logs/check/summary.txt`, `out/logs/coverage.json` (the static check's counts: states reached, ends witnessed, cases, reads checked, errors and warnings, the generated paths' line, the agent states), `out/logs/size.json` (the table leaves and rules, uses of `${}`, `spawn` and `write`, and the agent states by tier and effort, per process), `out/logs/residue.json` (the departures) and, when `verified` is not true, `checkTimedOut` (in your inputs when the check ran out of time) and `stageFailures` (in your inputs when a stage failed). A file a failed stage never wrote is absent: report what is there. Do not run the check again: its summary is current. Do not open the charts: these files hold all the report needs, and the lint below names any key you missed. `target` and `verified` are in your inputs, `checkScript` and `skillDir` under "Where this state sits". Your model, read with `cat`: `<skillDir>/example/MAPPING.md`.
+Read only these: `model/model.json` (inventory with the source's quotes, Cast, data, outside systems, states, ends, loops), `model/events.json`, `model/answers.json` (the answers, by round, each with its `question`, `kind` and `by`), `out/logs/chart-texts.json` (every state key, event key and text, and outcome of the charts), `out/logs/check/summary.txt`, `out/logs/coverage.json` (the static check's counts: states reached, ends witnessed, cases, reads checked, errors and warnings, the generated paths' line, the agent states), `out/logs/size.json` (the table leaves and rules, uses of `${}`, `spawn` and `write`, and the agent states by tier and effort, per process), `out/logs/residue.json` (the departures) and, when `verified` is not true, `checkTimedOut` (in your inputs when the check ran out of time) and `stageFailures` (in your inputs when a stage failed). A file a failed stage never wrote is absent: report what is there. Do not run the check on `out/` again: its summary is current (the export is checked once, below). Do not open the charts: these files hold all the report needs, and the lint below names any key you missed. `target` and `verified` are in your inputs, `fsmCli`, `checkScript` and `skillDir` under "Where this state sits". Your model, read with `cat`: `<skillDir>/example/MAPPING.md`.
 
 ## `out/MAPPING.md`
 
@@ -33,14 +33,22 @@ Name every file of the work folder as it will be in the export, without the `out
 - `## Departures`: each entry of `out/logs/residue.json` (what the source says that the tables do not express, and what the library does instead), those with `routes` marked as asked of the owner, with the answer; `None: the tables express the whole source.` when there is none.
 - The next step: when `coverage.json` lists agent states, a run of the library with the real agents on a real input; else none.
 
-## Export
+## Export, then the receiver's check
+
+Write `out/RESULT.md` with a `## Export check` section left to fill, export, then run on the export exactly what its receiver runs (the library with its paths, `paths/`, and its players, `processes/*/scripted/`, as Check left them), and write each exit code:
 
 ```sh
 mkdir -p "<target>" && cp -R out/. "<target>/" && rm -rf "<target>/.home" "<target>/.formalize"
+CHECK_LIMIT=120 FSM_CLI="<fsmCli>" timeout 540 bash "<checkScript>" "<target>" > .scratch/export-default.txt 2>&1; a=$?
+CHECK_LIMIT=120 FSM_CLI="<fsmCli>" timeout 540 bash "<checkScript>" --static --paths "<target>" > .scratch/export-static.txt 2>&1; b=$?
+bash "<checkScript>" --mapping "<target>" > .scratch/export-mapping.txt 2>&1; c=$?
+printf 'default: exit %s\nstatic --paths: exit %s\nmapping: exit %s\n' "$a" "$b" "$c" > out/logs/export-check.txt
 ```
+
+Fill `## Export check` with the three lines of `out/logs/export-check.txt`, quoted as they stand. When one is not `exit 0`, add a `## Unverified` section naming the command and the last lines of its output (`.scratch/export-*.txt`): the library is exported unverified, whatever `verified` says. Then copy the final `out/RESULT.md` and `out/logs/export-check.txt` into the export (`cp out/RESULT.md "<target>/RESULT.md"; cp out/logs/export-check.txt "<target>/logs/"`).
 
 Return the variable `exportedTo`: the target path, as given.
 
-Done when `out/MAPPING.md` and `out/RESULT.md` exist, every end and loop of the model is named in `MAPPING.md`, `out/logs/mapping.txt` holds `MAPPING.md: ok`, `out/logs/check/summary.txt` holds it in place of the check's `MAPPING.md` lines, and `<target>` holds the work folder.
+Done when `out/MAPPING.md` and `out/RESULT.md` exist, every end and loop of the model is named in `MAPPING.md`, `out/logs/mapping.txt` holds `MAPPING.md: ok`, `out/logs/check/summary.txt` holds it in place of the check's `MAPPING.md` lines, `<target>` holds the work folder, and `out/logs/export-check.txt` the exit code of each of the three commands run on it.
 
 Commands you run keep any temporary file or copy in `./.scratch/` inside your folder (`mkdir -p .scratch`), never a fixed `/tmp/...` path: other runs share `/tmp`.

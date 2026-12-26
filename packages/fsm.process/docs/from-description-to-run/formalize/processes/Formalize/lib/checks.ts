@@ -122,3 +122,33 @@ export function chartProblems(validate: string, processes: unknown, residue: any
   return problems;
 }
 
+
+// v1.3 (v12/s3: ResolveItem was offered five events, of which its rules accepted two as claims): an agent state's
+// event list is exactly what its rules accept from claims. The engine makes the `event` output's enum the table's
+// events, so every claim a rule accepts (`outputs.event == "x"`) is an event of the table, every table event a rule
+// reads the claim for is claimed by some rule, and a declared enum lists exactly the claims.
+const claimsOf = (when: unknown): string[] => {
+  const w = String(when ?? "");
+  const out = [...w.matchAll(/outputs\.event\s*==\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  for (const m of w.matchAll(/outputs\.event\s+in\s*\[([^\]]*)\]/g)) out.push(...[...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]));
+  return out;
+};
+export type AgentLeaf = { proc?: string; state: string; agent: boolean; table: { event?: string; when?: unknown }[] | null; eventEnum?: string[] };
+export function agentEventProblems(leaves: AgentLeaf[]): string[] {
+  const problems: string[] = [];
+  for (const l of leaves) {
+    if (!l?.agent || !Array.isArray(l.table)) continue;
+    const where = `${l.proc ? `processes/${l.proc}/process.fsm.json: ` : ""}agent state ${l.state}`;
+    const events = [...new Set(l.table.map((r) => String(r?.event ?? "")).filter(Boolean))];
+    const claims = [...new Set(l.table.flatMap((r) => claimsOf(r?.when)))];
+    if (!claims.length) continue;
+    for (const c of claims.filter((c) => !events.includes(c)))
+      problems.push(`${where}: a rule accepts the claim "${c}", which is no event of its table, so the agent is never offered it (the engine's enum is the table's events): claim an event of the table`);
+    const unclaimed = events.filter((e) => !claims.includes(e) && l.table!.filter((r) => r?.event === e).every((r) => claimsOf(r?.when).length > 0));
+    if (unclaimed.length)
+      problems.push(`advisory: ${where}: its event list offers ${unclaimed.map((e) => `"${e}"`).join(", ")}, which no rule accepts as a claim (claims: ${claims.join(", ")}): the agent may return it and be sent back; make the list exactly the claims: claim each in its own rule (outputs.event == "<event>"), or decide it from data with a rule that reads no claim (an event fired on another claim, as acceptedAsIs on sendBack, may stand: contest it with that reason)`);
+    if (Array.isArray(l.eventEnum) && JSON.stringify([...l.eventEnum].map(String).sort()) !== JSON.stringify([...claims].sort()))
+      problems.push(`${where}: its \`event\` enum (${l.eventEnum.join(", ")}) is not the events its rules accept from claims (${claims.join(", ")}): list exactly those`);
+  }
+  return problems;
+}
