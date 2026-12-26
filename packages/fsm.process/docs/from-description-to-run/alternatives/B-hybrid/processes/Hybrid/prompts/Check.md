@@ -10,4 +10,6 @@ Check the work folder `target` by code and write the summary. You judge nothing 
 - the mapping lint: `bash <checkScript> --mapping <target>`;
 - the generated paths: `CHECK_LIMIT=30 CHECK_JOBS=2 bash <checkScript> --static --paths <target>` (one path per reachable end, decision branch and one-repeat person loop, made by code and run once; `--smoke`, one path, where the script has no `--paths`): their PASS, FAIL or NOT ENDED lines.
 
+- the full check: `CHECK_LIMIT=60 bash <checkScript> <target>` (every path of `paths/`, scripted, as an evaluator runs them): its FAIL, NOT ENDED, AMBIGUOUS and LAYERS FAILED lines.
+
 Write `check/summary.txt`: `# Hard refusals` with the hard lines (or `none`), then `# Advice` with each heading and its lines. Return `event` `checked`, `hardCount` (the number of hard lines) and `hardLines` (the hard lines, at most 20).

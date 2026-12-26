@@ -77,6 +77,13 @@ ${r.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED)/.test(l)).join
     const gen = sh("bash", [checkScript, "--static", hasPaths ? "--paths" : "--smoke", work], { env: { ...env, CHECK_LIMIT: "30", CHECK_JOBS: "2" }, timeout: 15 * 60 * 1000 });
     const keep = gen.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|smoke|paths|  )/.test(l)).slice(0, 60).join("\n");
     section(`generated paths (check.sh --static ${hasPaths ? "--paths" : "--smoke"})`, keep || gen.out.slice(-3000));
+    // every path of paths/ once, scripted, as the evaluator runs it: its FAIL, NOT ENDED and AMBIGUOUS lines are advice
+    if (existsSync(join(work, "paths"))) {
+      const full = sh("bash", [checkScript, work], { env: { ...env, CHECK_LIMIT: "60", CHECK_JOBS: "2" }, timeout: 20 * 60 * 1000 });
+      const lines = full.out.split("\n").filter((l) => /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|LAYERS FAILED|RULE|ROUTE|VALIDATE)/.test(l));
+      const pass = lines.filter((l) => l.startsWith("PASS")).length;
+      section("full check (check.sh <work>, every path, scripted)", `${pass} PASS\n${lines.filter((l) => !l.startsWith("PASS")).slice(0, 40).join("\n")}`);
+    }
   }
   const summary = ["# Hard refusals", ...(hard.length ? hard : ["none"]), "", "# Advice", "", ...advice].join("\n");
   put(dir, "check/summary.txt", `${summary}\n`);
