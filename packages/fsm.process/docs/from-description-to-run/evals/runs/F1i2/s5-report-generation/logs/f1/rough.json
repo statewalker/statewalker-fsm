@@ -1,0 +1,98 @@
+{
+  "process": "TechnicalReport",
+  "description": "Write a technical report on a subject from the requester's brief: agree on an outline, write and review every section in parallel, assemble the report and have it approved.",
+  "outcome": "The report is approved by the requester, or abandoned because the requester cancelled at the outline or at the final approval.",
+  "roles": ["requester", "assistant", "writer", "reviewer"],
+  "parts": [
+    {
+      "id": "Outline",
+      "purpose": "Take the requester's brief, propose an outline with a title and one section per question, and revise it on the requester's comments until the requester approves it or cancels.",
+      "outcome": "The brief and an outline with a title and one section per question of the brief are recorded and the requester approved that outline, or the requester cancelled.",
+      "sourceLines": [[3, 6], [11, 11]],
+      "roles": ["requester", "assistant"],
+      "inputs": [],
+      "outputs": ["brief", "outline"],
+      "exits": [
+        { "event": "outlineApproved", "meaning": "the requester approved the outline", "to": "Report" },
+        { "event": "abandoned", "meaning": "the requester cancelled at the outline", "to": "" }
+      ]
+    },
+    {
+      "id": "Report",
+      "purpose": "Write every section of the approved outline at the same time, each drafted by its own writer and checked by a reviewer for at most two rounds of fixes; assemble the accepted sections with an introduction, a conclusion and an appendix of remaining reviewer notes; have the requester approve the report, rewriting only the sections they name before assembling it again.",
+      "outcome": "report.md holds the title, the introduction, every section in outline order, the conclusion and the remaining reviewer notes in an appendix, and the requester approved it, or the requester cancelled.",
+      "sourceLines": [[7, 11]],
+      "roles": ["requester", "assistant", "writer", "reviewer"],
+      "inputs": ["brief", "outline"],
+      "outputs": [],
+      "exits": [
+        { "event": "approved", "meaning": "the requester approved the report", "to": "" },
+        { "event": "abandoned", "meaning": "the requester cancelled at the final approval", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [],
+    "variables": [
+      {
+        "name": "brief",
+        "schema": {
+          "type": "object",
+          "required": ["subject", "audience", "questions"],
+          "properties": {
+            "subject": { "type": "string", "minLength": 1 },
+            "audience": { "type": "string", "minLength": 1 },
+            "questions": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "description": "The requester's brief: the subject, the audience and the questions the report must answer.",
+        "producedBy": "Outline",
+        "usedBy": ["Report"]
+      },
+      {
+        "name": "outline",
+        "schema": {
+          "type": "object",
+          "required": ["title", "sections"],
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "sections": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["id", "question", "heading", "points"],
+                "properties": {
+                  "id": { "type": "string", "pattern": "^s[1-8]$" },
+                  "question": { "type": "string", "minLength": 1 },
+                  "heading": { "type": "string", "minLength": 1 },
+                  "points": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string", "minLength": 1 } }
+                }
+              }
+            }
+          }
+        },
+        "description": "The approved outline: the title and, in report order, one section per question of the brief, each with a unique id (s1, s2, …), its heading and the bullet points of what it will say.",
+        "producedBy": "Outline",
+        "usedBy": ["Report"]
+      }
+    ]
+  },
+  "outputs": {
+    "variables": [],
+    "files": [{ "path": "report.md", "required": false, "description": "The assembled report; absent when the run is abandoned at the outline." }]
+  },
+  "transitions": [
+    ["", "*", "Outline"],
+    ["Outline", "outlineApproved", "Report"],
+    ["Outline", "abandoned", ""],
+    ["Report", "approved", ""],
+    ["Report", "abandoned", ""]
+  ],
+  "ends": [
+    { "name": "approved", "requires": "The requester approved the assembled report, and report.md holds it." },
+    { "name": "abandoned", "requires": "The requester cancelled at the outline or at the final approval." }
+  ],
+  "agent": { "tier": "normal", "effort": "medium" }
+}

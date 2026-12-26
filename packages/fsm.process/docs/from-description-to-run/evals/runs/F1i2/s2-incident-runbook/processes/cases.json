@@ -1,0 +1,291 @@
+{
+  "Diagnose": [
+    {
+      "name": "first diagnosis may be sent back",
+      "files": {
+        "diagnosis.md": "## Probable cause\nPool exhausted.\n\n## Affected services\ncheckout-api\n\n## Severity\nSEV1\n"
+      },
+      "vars": {
+        "event": "diagnosed",
+        "diagnosis": {
+          "cause": "Pool exhausted.",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV1"
+        }
+      },
+      "expect": "diagnosed"
+    },
+    {
+      "name": "diagnosis after two rediagnoses is final",
+      "files": {
+        "diagnosis.md": "## Probable cause\nPool exhausted.\n\n## Affected services\ncheckout-api\n\n## Severity\nSEV1\n"
+      },
+      "vars": {
+        "event": "diagnosed",
+        "diagnosis": {
+          "cause": "Pool exhausted.",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV1"
+        },
+        "rediagnoses": 2
+      },
+      "expect": "diagnosedAfterTwoRediagnoses"
+    },
+    {
+      "name": "diagnosis.md without a severity is sent back",
+      "files": {
+        "diagnosis.md": "## Probable cause\nPool exhausted.\n\n## Affected services\ncheckout-api\n"
+      },
+      "vars": {
+        "event": "diagnosed",
+        "diagnosis": {
+          "cause": "Pool exhausted.",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV1"
+        }
+      },
+      "expect": "revise"
+    }
+  ],
+  "Decide": [
+    {
+      "name": "rediagnose with a reason",
+      "forms": {
+        "decide": {
+          "status": "answered",
+          "value": {
+            "decision": "rediagnose",
+            "reason": "Not the pool."
+          }
+        }
+      },
+      "vars": {
+        "objections": "Not the deployment.",
+        "rediagnoses": 1
+      },
+      "expect": "rediagnose"
+    },
+    {
+      "name": "rediagnose without a reason is asked again",
+      "forms": {
+        "decide": {
+          "status": "answered",
+          "value": {
+            "decision": "rediagnose"
+          }
+        }
+      },
+      "vars": {},
+      "expect": "reask"
+    }
+  ],
+  "DecideLast": [
+    {
+      "name": "mitigate with a correction",
+      "forms": {
+        "decideLast": {
+          "status": "answered",
+          "value": {
+            "decision": "mitigate",
+            "correctCause": "Expired certificate.",
+            "correctSeverity": "SEV2"
+          }
+        }
+      },
+      "vars": {
+        "diagnosis": {
+          "cause": "Pool exhausted.",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV1"
+        }
+      },
+      "expect": "mitigationChosen"
+    },
+    {
+      "name": "false alarm without a correction",
+      "forms": {
+        "decideLast": {
+          "status": "answered",
+          "value": {
+            "decision": "falseAlarm"
+          }
+        }
+      },
+      "vars": {
+        "diagnosis": {
+          "cause": "Pool exhausted.",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV1"
+        }
+      },
+      "expect": "falseAlarm"
+    },
+    {
+      "name": "half a correction is asked again",
+      "forms": {
+        "decideLast": {
+          "status": "answered",
+          "value": {
+            "decision": "mitigate",
+            "correctCause": "Expired certificate."
+          }
+        }
+      },
+      "vars": {
+        "diagnosis": {
+          "cause": "Pool exhausted.",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV1"
+        }
+      },
+      "expect": "reask"
+    }
+  ],
+  "Mitigate": [
+    {
+      "name": "sev1-goes-to-commander",
+      "vars": {
+        "acknowledgedBy": "on-call engineer",
+        "diagnosis": {
+          "cause": "Pool exhausted",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV1"
+        }
+      },
+      "forms": {
+        "mitigate": {
+          "status": "answered",
+          "value": {
+            "note": "Rolled back the deployment."
+          }
+        }
+      },
+      "expect": "recordedSev1"
+    },
+    {
+      "name": "sev2-goes-to-engineer",
+      "vars": {
+        "acknowledgedBy": "backup engineer",
+        "diagnosis": {
+          "cause": "Pool exhausted",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV2"
+        }
+      },
+      "forms": {
+        "mitigate": {
+          "status": "answered",
+          "value": {
+            "note": "Raised the pool size."
+          }
+        }
+      },
+      "expect": "recordedBelowSev1"
+    }
+  ],
+  "EngineerConfirm": [
+    {
+      "name": "sev2-back-needs-postmortem",
+      "vars": {
+        "acknowledgedBy": "on-call engineer",
+        "diagnosis": {
+          "cause": "Pool exhausted",
+          "affectedServices": [
+            "checkout-api"
+          ],
+          "severity": "SEV2"
+        },
+        "mitigationNotes": [
+          "Raised the pool size."
+        ]
+      },
+      "forms": {
+        "engineerConfirm": {
+          "status": "answered",
+          "value": {
+            "serviceBack": "yes"
+          }
+        }
+      },
+      "expect": "confirmed"
+    },
+    {
+      "name": "sev3-back-ends",
+      "vars": {
+        "acknowledgedBy": "on-call engineer",
+        "diagnosis": {
+          "cause": "Slow cache",
+          "affectedServices": [
+            "search"
+          ],
+          "severity": "SEV3"
+        },
+        "mitigationNotes": [
+          "Flushed the cache."
+        ]
+      },
+      "forms": {
+        "engineerConfirm": {
+          "status": "answered",
+          "value": {
+            "serviceBack": "yes"
+          }
+        }
+      },
+      "expect": "resolved"
+    },
+    {
+      "name": "sev3-not-back-mitigates-again",
+      "vars": {
+        "acknowledgedBy": "on-call engineer",
+        "diagnosis": {
+          "cause": "Slow cache",
+          "affectedServices": [
+            "search"
+          ],
+          "severity": "SEV3"
+        },
+        "mitigationNotes": [
+          "Flushed the cache."
+        ]
+      },
+      "forms": {
+        "engineerConfirm": {
+          "status": "answered",
+          "value": {
+            "serviceBack": "no"
+          }
+        }
+      },
+      "expect": "notBack"
+    }
+  ],
+  "Postmortem": [
+    {
+      "name": "drafted-with-its-sections",
+      "vars": {
+        "event": "resolved"
+      },
+      "files": {
+        "postmortem.md": "# Postmortem\n\n## Alert\n\nHTTP 5xx rate above 20%.\n\n## Diagnosis\n\nSEV2: pool exhausted.\n\n## Mitigation\n\nRaised the pool size.\n"
+      },
+      "expect": "resolved"
+    }
+  ]
+}

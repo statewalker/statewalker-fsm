@@ -1,0 +1,114 @@
+{
+  "process": "IncidentRunbook",
+  "description": "Handle a monitoring alert: get an engineer to acknowledge it, diagnose it, bring the service back and write the postmortem.",
+  "outcome": "The incident ended as resolved, false alarm or escalated, with the diagnosis, the mitigation notes and the postmortem that its end requires.",
+  "roles": ["on-call engineer", "backup engineer", "engineering manager", "incident commander", "assistant"],
+  "parts": [
+    {
+      "id": "Paging",
+      "purpose": "Get an engineer to acknowledge the alert: page the on-call engineer, then the backup engineer when the on-call engineer does not acknowledge within 15 minutes, and escalate to the engineering manager when the backup engineer does not acknowledge within 15 minutes either.",
+      "outcome": "acknowledgedBy names the engineer who acknowledged, or both 15-minute limits ran out and the incident is escalated to the engineering manager.",
+      "sourceLines": [[3, 5], [11, 11]],
+      "roles": ["on-call engineer", "backup engineer", "engineering manager"],
+      "inputs": ["alert"],
+      "outputs": ["acknowledgedBy"],
+      "exits": [
+        { "event": "acknowledged", "meaning": "an engineer acknowledged the page in time", "to": "Assessment" },
+        { "event": "escalated", "meaning": "nobody acknowledged in time", "to": "" }
+      ]
+    },
+    {
+      "id": "Assessment",
+      "purpose": "Establish what is wrong and whether to act: the assistant writes diagnosis.md from the alert; the engineer who acknowledged chooses to mitigate, to close as a false alarm, or to have it rediagnosed with the reason, at most twice. After two rediagnoses only mitigate and false alarm remain, and an engineer who still finds the diagnosis wrong records the correct cause and severity, which replace the assistant's. Wait for the engineer without a time limit.",
+      "outcome": "diagnosis.md exists, diagnosis holds the cause, the affected services and a severity from SEV1 to SEV3 as they stand after any correction, and the engineer chose mitigate or false alarm after at most two rediagnoses.",
+      "sourceLines": [[6, 7], [11, 11]],
+      "roles": ["assistant", "on-call engineer", "backup engineer"],
+      "inputs": ["alert", "acknowledgedBy"],
+      "outputs": ["diagnosis"],
+      "exits": [
+        { "event": "mitigationChosen", "meaning": "the engineer chose to fix the incident now", "to": "Recovery" },
+        { "event": "falseAlarm", "meaning": "the engineer judged the alert a false alarm", "to": "" }
+      ]
+    },
+    {
+      "id": "Recovery",
+      "purpose": "Bring the service back and close the incident: the engineer who acknowledged records what they did; the incident commander confirms the service is back for SEV1, the engineer for SEV2 and SEV3; while it is not confirmed back, the engineer mitigates again and adds to the notes, with no limit on attempts or time. Then the assistant drafts postmortem.md from the alert, the diagnosis and the mitigation notes for SEV1 and SEV2; SEV3 gets none.",
+      "outcome": "mitigationNotes records what was done in every attempt, the person the severity requires confirmed the service is back, and postmortem.md exists when the severity is SEV1 or SEV2.",
+      "sourceLines": [[8, 9], [11, 11]],
+      "roles": ["on-call engineer", "backup engineer", "incident commander", "assistant"],
+      "inputs": ["alert", "acknowledgedBy", "diagnosis"],
+      "outputs": ["mitigationNotes"],
+      "exits": [
+        { "event": "resolved", "meaning": "the incident is resolved", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      {
+        "name": "alert",
+        "schema": { "type": "object" },
+        "description": "The alert monitoring raised, as monitoring sent it: what fired, on which service, when and with what details.",
+        "examples": [
+          { "id": "ALR-1042", "service": "checkout-api", "summary": "HTTP 5xx rate above 20% for 5 minutes", "firedAt": "2025-03-14T02:17:00Z", "details": "Errors started two minutes after a deployment; the database connection pool is exhausted." }
+        ]
+      }
+    ],
+    "variables": [
+      {
+        "name": "acknowledgedBy",
+        "schema": { "type": "string", "enum": ["on-call engineer", "backup engineer"] },
+        "description": "The role of the engineer who acknowledged the page; this engineer owns the incident from then on.",
+        "producedBy": "Paging",
+        "usedBy": ["Assessment", "Recovery"]
+      },
+      {
+        "name": "diagnosis",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "cause": { "type": "string" },
+            "affectedServices": { "type": "array", "items": { "type": "string" } },
+            "severity": { "type": "string", "enum": ["SEV1", "SEV2", "SEV3"] }
+          },
+          "required": ["cause", "affectedServices", "severity"]
+        },
+        "description": "The diagnosis in force: the probable cause, the affected services and the severity, from the last diagnosis.md, with the engineer's correct cause and severity in place of the assistant's when they recorded them. Later parts read this, not diagnosis.md.",
+        "producedBy": "Assessment",
+        "usedBy": ["Recovery"]
+      },
+      {
+        "name": "mitigationNotes",
+        "schema": { "type": "array", "items": { "type": "string" } },
+        "description": "What the engineer did to mitigate, one entry per attempt, oldest first; handed to the run's caller.",
+        "producedBy": "Recovery",
+        "usedBy": []
+      }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Paging"],
+    ["Paging", "acknowledged", "Assessment"],
+    ["Paging", "escalated", ""],
+    ["Assessment", "mitigationChosen", "Recovery"],
+    ["Assessment", "falseAlarm", ""],
+    ["Recovery", "resolved", ""]
+  ],
+  "ends": [
+    { "name": "resolved", "requires": "The service is confirmed back by the incident commander for SEV1 or by the engineer for SEV2 and SEV3, mitigationNotes is recorded, and postmortem.md exists for SEV1 and SEV2." },
+    { "name": "falseAlarm", "requires": "diagnosis.md exists and the engineer who acknowledged chose false alarm." },
+    { "name": "escalated", "requires": "Neither the on-call engineer nor the backup engineer acknowledged within 15 minutes of their page, and the incident is escalated to the engineering manager." }
+  ],
+  "outputs": {
+    "variables": [
+      { "name": "acknowledgedBy", "required": false, "description": "The role of the engineer who acknowledged; absent when escalated." },
+      { "name": "diagnosis", "required": false, "description": "The diagnosis in force; absent when escalated." },
+      { "name": "mitigationNotes", "required": false, "description": "What was done in each attempt; present when resolved." }
+    ],
+    "files": [
+      { "path": "diagnosis.md", "required": false, "description": "The assistant's last diagnosis; absent when escalated." },
+      { "path": "postmortem.md", "required": false, "description": "The postmortem; present when resolved at SEV1 or SEV2." }
+    ]
+  },
+  "agent": { "tier": "normal", "effort": "medium" }
+}

@@ -1,0 +1,127 @@
+{
+  "key": "ReportSection",
+  "description": "Write one section of the report, have it reviewed for at most two rounds of fixes, then publish it.",
+  "outcome": "The run's shared data holds sections/<id>.md with the reviewer's remaining notes in notes/<id>.md.",
+  "roles": ["writer", "reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": {
+    "files": [{ "path": "section.md", "description": "The section's body, without a heading." }],
+    "variables": [
+      { "name": "notes", "description": "What the reviewer lists to fix; empty once accepted." },
+      { "name": "fixes", "description": "The number of rounds of fixes asked so far." },
+      { "name": "remaining", "description": "The reviewer's notes left when the section is accepted." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Write"],
+    ["Write", "written", "Review"],
+    ["Write", "revise", "Write"],
+    ["Write", "failed", ""],
+    ["Write", "checkFailed", ""],
+    ["Review", "fixesAsked", "Write"],
+    ["Review", "revise", "Review"],
+    ["Review", "accepted", "Publish"],
+    ["Review", "capped", "Publish"],
+    ["Review", "failed", ""],
+    ["Review", "checkFailed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Write",
+      "description": "Draft the section, or revise it to fix what the reviewer lists.",
+      "outcome": "section.md holds the section's body.",
+      "roles": ["writer"],
+      "inputs": {
+        "variables": [
+          { "name": "notes", "required": false, "description": "What to fix; absent on the first draft." },
+          { "name": "fixes", "required": false, "description": "The round of fixes; absent on the first draft." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section's body, without a heading." }],
+        "variables": [
+          { "name": "event", "description": "written once section.md holds the section.", "schema": { "type": "string", "enum": ["written"] } }
+        ]
+      },
+      "events": [
+        {
+          "event": "written",
+          "description": "The writer wrote the section.",
+          "when": "outputs.event == \"written\" && trim(files[\"section.md\"]) != \"\"",
+          "message": "Write the section's body to section.md."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Review",
+      "description": "Check the section against its bullet points and the audience, then accept it or list what to fix.",
+      "outcome": "The section is accepted, or notes lists what to fix.",
+      "roles": ["reviewer"],
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The section's body." }],
+        "variables": [{ "name": "fixes", "required": false, "description": "The rounds of fixes asked so far; absent at first." }]
+      },
+      "agent": { "tools": ["read_data", "Read"] },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "accepted when nothing needs fixing, else fixesAsked.", "schema": { "type": "string", "enum": ["accepted", "fixesAsked", "capped"] } },
+          { "name": "notes", "description": "What to fix, one sentence each; empty on accepted.", "schema": { "type": "array", "items": { "type": "string", "minLength": 1 } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "accepted",
+          "description": "The reviewer accepted the section.",
+          "when": "outputs.event == \"accepted\"",
+          "set": { "remaining": "[]" }
+        },
+        {
+          "event": "fixesAsked",
+          "description": "The reviewer listed fixes within the two rounds.",
+          "when": "outputs.event in [\"fixesAsked\", \"capped\"] && size(outputs.notes) > 0 && (!has(vars.fixes) || int(vars.fixes) < 2)",
+          "message": "To ask for fixes, list at least one in notes.",
+          "set": { "fixes": "has(vars.fixes) ? int(vars.fixes) + 1 : 1" }
+        },
+        {
+          "event": "capped",
+          "description": "The reviewer listed fixes after two rounds of them.",
+          "when": "outputs.event in [\"fixesAsked\", \"capped\"] && size(outputs.notes) > 0",
+          "message": "To ask for fixes, list at least one in notes.",
+          "set": { "remaining": "outputs.notes" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the section under its heading, with the reviewer's remaining notes beside it.",
+      "outcome": "sections/<id>.md holds the section; notes/<id>.md holds the remaining notes, empty when none.",
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The section's body." }],
+        "variables": [{ "name": "remaining", "description": "The reviewer's remaining notes." }]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + params.id + \".md\"",
+          "content": "\"## \" + params.heading + \"\\n\\n\" + trim(files[\"section.md\"]) + \"\\n\"",
+          "shared": true
+        },
+        {
+          "path": "\"notes/\" + params.id + \".md\"",
+          "content": "join(vars.remaining.map(n, \"- \" + n + \"\\n\"), \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The engine published the section.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

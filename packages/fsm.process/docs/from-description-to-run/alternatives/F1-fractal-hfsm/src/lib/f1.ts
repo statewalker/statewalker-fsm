@@ -324,3 +324,24 @@ export function staticFindings(summary: string): { errors: string[]; gaps: strin
   ];
   return { errors: [...new Set(errors)], gaps: [...new Set(gaps)], advisories: [...new Set(advisories)] };
 }
+
+/**
+ * Tidies a merged process (code, after F1i2/s3): drops prompts that name no agent state (a part renamed a state and its
+ * last round's prompt stayed: validator P3, an error) and, on each agent leaf, the declared outputs its own rules `set`
+ * (validator A2: the agent could write them). Returns what it removed; changes `files` and `root` in place.
+ */
+export function tidyProcess(name: string, root: any, files: Record<string, string>): string[] {
+  const removed: string[] = [];
+  const agents = new Set(allStates(root).filter((s) => s?.agent && !list(s?.states).length).map((s) => String(s.key)));
+  for (const p of Object.keys(files)) {
+    const m = new RegExp(`^out/processes/${name}/prompts/([^/]+)\\.md$`).exec(p);
+    if (m && !agents.has(m[1])) { delete files[p]; removed.push(`prompt ${m[1]}`); }
+  }
+  for (const s of allStates(root)) {
+    if (!s?.agent || !Array.isArray(s.events) || !s.outputs?.variables) continue;
+    const set = new Set(s.events.flatMap((r: any) => Object.keys(r?.set ?? {})));
+    const keep = list(s.outputs.variables).filter((v: any) => !set.has(String(v?.name)) || String(v?.name) === "event");
+    if (keep.length !== s.outputs.variables.length) { removed.push(...list(s.outputs.variables).filter((v: any) => !keep.includes(v)).map((v: any) => `${s.key} output ${v.name}`)); s.outputs.variables = keep; }
+  }
+  return removed;
+}

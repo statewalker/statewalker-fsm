@@ -1,0 +1,1276 @@
+{
+  "key": "IncidentRunbook",
+  "description": "Handle a monitoring alert: get an engineer to acknowledge it, diagnose it, bring the service back and write the postmortem.",
+  "outcome": "The incident ended as resolved, false alarm or escalated, with the diagnosis, the mitigation notes and the postmortem that its end requires.",
+  "roles": [
+    "on-call engineer",
+    "backup engineer",
+    "engineering manager",
+    "incident commander",
+    "assistant"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "acknowledgedBy",
+        "required": false,
+        "description": "The role of the engineer who acknowledged; absent when escalated."
+      },
+      {
+        "name": "diagnosis",
+        "required": false,
+        "description": "The diagnosis in force; absent when escalated."
+      },
+      {
+        "name": "mitigationNotes",
+        "required": false,
+        "description": "What was done in each attempt; present when resolved."
+      }
+    ],
+    "files": [
+      {
+        "path": "diagnosis.md",
+        "required": false,
+        "description": "The assistant's last diagnosis; absent when escalated."
+      },
+      {
+        "path": "postmortem.md",
+        "required": false,
+        "description": "The postmortem; present when resolved at SEV1 or SEV2."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PageOnCall"
+    ],
+    [
+      "PageOnCall",
+      "acknowledged",
+      "Assessment"
+    ],
+    [
+      "PageBackup",
+      "acknowledged",
+      "Assessment"
+    ],
+    [
+      "PageBackup",
+      "escalated",
+      ""
+    ],
+    [
+      "Assessment",
+      "mitigationChosen",
+      "Recovery"
+    ],
+    [
+      "Assessment",
+      "falseAlarm",
+      ""
+    ],
+    [
+      "Recovery",
+      "resolved",
+      ""
+    ],
+    [
+      "Assessment",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Assessment",
+      "failed",
+      ""
+    ],
+    [
+      "Recovery",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Recovery",
+      "failed",
+      ""
+    ],
+    [
+      "PageOnCall",
+      "unacknowledged",
+      "PageBackup"
+    ]
+  ],
+  "states": [
+    {
+      "key": "PageOnCall",
+      "description": "Page the on-call engineer with the alert, then wait 15 minutes at most for the acknowledgement.",
+      "outcome": "The on-call engineer acknowledged the page, or did not: they refused it or let 15 minutes pass.",
+      "roles": [
+        "on-call engineer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert",
+            "description": "The alert monitoring raised."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "acknowledgedBy",
+            "required": false,
+            "description": "\"on-call engineer\" when they acknowledged."
+          }
+        ]
+      },
+      "asks": {
+        "pageOnCall": {
+          "kind": "approval",
+          "message": "On-call engineer: monitoring raised an alert. Approve to acknowledge it within 15 minutes; reject to pass it to the backup engineer now.\n\n${has(params.alert) ? join([params.alert], \"\") : \"The run was started without the alert's details: look it up in monitoring.\"}",
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          },
+          "deadline": "15m",
+          "onExpiry": "expire"
+        }
+      },
+      "events": [
+        {
+          "event": "acknowledged",
+          "description": "The on-call engineer acknowledged the page.",
+          "when": "forms.pageOnCall.status == \"answered\" && forms.pageOnCall.value.decision == \"approve\"",
+          "set": {
+            "acknowledgedBy": "\"on-call engineer\""
+          }
+        },
+        {
+          "event": "unacknowledged",
+          "description": "The on-call engineer did not acknowledge the page.",
+          "when": "forms.pageOnCall.status in [\"declined\", \"expired\"] || (forms.pageOnCall.status == \"answered\" && forms.pageOnCall.value.decision == \"reject\")"
+        }
+      ]
+    },
+    {
+      "key": "PageBackup",
+      "description": "Page the backup engineer with the alert, then wait 15 minutes at most for the acknowledgement.",
+      "outcome": "The backup engineer acknowledged the page, or did not: they refused it or let 15 minutes pass.",
+      "roles": [
+        "backup engineer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert",
+            "description": "The alert monitoring raised."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "acknowledgedBy",
+            "required": false,
+            "description": "\"backup engineer\" when they acknowledged."
+          }
+        ]
+      },
+      "asks": {
+        "pageBackup": {
+          "kind": "approval",
+          "message": "Backup engineer: the on-call engineer did not acknowledge this alert. Approve to acknowledge it within 15 minutes; reject to escalate it to the engineering manager now.\n\n${has(params.alert) ? join([params.alert], \"\") : \"The run was started without the alert's details: look it up in monitoring.\"}",
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          },
+          "deadline": "15m",
+          "onExpiry": "expire"
+        }
+      },
+      "events": [
+        {
+          "event": "acknowledged",
+          "description": "The backup engineer acknowledged the page.",
+          "when": "forms.pageBackup.status == \"answered\" && forms.pageBackup.value.decision == \"approve\"",
+          "set": {
+            "acknowledgedBy": "\"backup engineer\""
+          }
+        },
+        {
+          "event": "escalated",
+          "description": "The backup engineer did not acknowledge the page.",
+          "when": "forms.pageBackup.status in [\"declined\", \"expired\"] || (forms.pageBackup.status == \"answered\" && forms.pageBackup.value.decision == \"reject\")"
+        }
+      ]
+    },
+    {
+      "key": "Assessment",
+      "description": "Establish what is wrong with the alerted service and whether to act on it.",
+      "outcome": "diagnosis.md exists, diagnosis holds the cause, the affected services and a severity from SEV1 to SEV3 as they stand after any correction, and the engineer chose mitigate or false alarm after at most two rediagnoses.",
+      "roles": [
+        "assistant",
+        "on-call engineer",
+        "backup engineer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert",
+            "description": "The alert monitoring raised, as monitoring sent it."
+          },
+          {
+            "name": "acknowledgedBy",
+            "description": "The role of the engineer who acknowledged the page and owns the incident."
+          }
+        ]
+      },
+      "cells": {
+        "files": [
+          {
+            "path": "diagnosis.md",
+            "description": "The assistant's last diagnosis."
+          }
+        ],
+        "variables": [
+          {
+            "name": "diagnosis",
+            "description": "The diagnosis in force: probable cause, affected services and severity.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "cause": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "affectedServices": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "SEV1",
+                    "SEV2",
+                    "SEV3"
+                  ]
+                }
+              },
+              "required": [
+                "cause",
+                "affectedServices",
+                "severity"
+              ]
+            }
+          },
+          {
+            "name": "objections",
+            "description": "Why the engineer found each rejected diagnosis wrong, one line per rediagnosis, oldest first.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rediagnoses",
+            "description": "How many times the engineer has had the diagnosis redone.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "diagnosis.md",
+            "description": "The assistant's last diagnosis."
+          }
+        ],
+        "variables": [
+          {
+            "name": "diagnosis",
+            "description": "The diagnosis in force, with the engineer's correct cause and severity when they recorded them."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "Diagnose"
+        ],
+        [
+          "Diagnose",
+          "diagnosed",
+          "Decide"
+        ],
+        [
+          "Diagnose",
+          "diagnosedAfterTwoRediagnoses",
+          "DecideLast"
+        ],
+        [
+          "Diagnose",
+          "revise",
+          "Diagnose"
+        ],
+        [
+          "Diagnose",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Diagnose",
+          "failed",
+          ""
+        ],
+        [
+          "Decide",
+          "mitigationChosen",
+          ""
+        ],
+        [
+          "Decide",
+          "falseAlarm",
+          ""
+        ],
+        [
+          "Decide",
+          "rediagnose",
+          "Diagnose"
+        ],
+        [
+          "Decide",
+          "declined",
+          "Decide"
+        ],
+        [
+          "DecideLast",
+          "mitigationChosen",
+          ""
+        ],
+        [
+          "DecideLast",
+          "falseAlarm",
+          ""
+        ],
+        [
+          "DecideLast",
+          "declined",
+          "DecideLast"
+        ]
+      ],
+      "states": [
+        {
+          "key": "Diagnose",
+          "description": "Diagnose the alert and write diagnosis.md.",
+          "outcome": "diagnosis.md holds the probable cause, the affected services and the severity, and diagnosis holds the same three.",
+          "roles": [
+            "assistant"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "alert",
+                "description": "The alert monitoring raised, as monitoring sent it."
+              },
+              {
+                "name": "objections",
+                "required": false,
+                "description": "Why the engineer found each earlier diagnosis wrong, oldest first.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "rediagnoses",
+                "required": false,
+                "description": "How many rediagnoses the engineer has asked for.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "diagnosis",
+                "required": false,
+                "description": "The diagnosis the engineer rejected, when this is a rediagnosis."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "diagnosis.md",
+                "description": "The diagnosis, with the sections ## Probable cause, ## Affected services and ## Severity."
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "description": "diagnosed once diagnosis.md is written.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "diagnosed"
+                  ]
+                }
+              },
+              {
+                "name": "diagnosis",
+                "description": "The probable cause, the affected services and the severity, as diagnosis.md states them.",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cause": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "affectedServices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "SEV1",
+                        "SEV2",
+                        "SEV3"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "cause",
+                    "affectedServices",
+                    "severity"
+                  ]
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "diagnosedAfterTwoRediagnoses",
+              "description": "The assistant wrote the diagnosis that follows the second rediagnosis.",
+              "when": "outputs.event == \"diagnosed\" && hasHeading(files[\"diagnosis.md\"], \"Probable cause\") && hasHeading(files[\"diagnosis.md\"], \"Affected services\") && hasHeading(files[\"diagnosis.md\"], \"Severity\") && has(vars.rediagnoses) && int(vars.rediagnoses) >= 2",
+              "message": "diagnosis.md needs the sections \"## Probable cause\", \"## Affected services\" and \"## Severity\"."
+            },
+            {
+              "event": "diagnosed",
+              "description": "The assistant wrote a diagnosis that may still be sent back.",
+              "when": "outputs.event == \"diagnosed\" && hasHeading(files[\"diagnosis.md\"], \"Probable cause\") && hasHeading(files[\"diagnosis.md\"], \"Affected services\") && hasHeading(files[\"diagnosis.md\"], \"Severity\") && (!has(vars.rediagnoses) || int(vars.rediagnoses) < 2)",
+              "message": "diagnosis.md needs the sections \"## Probable cause\", \"## Affected services\" and \"## Severity\"."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Decide",
+          "description": "Read the diagnosis and choose to mitigate, to close as a false alarm or to have it rediagnosed.",
+          "outcome": "The engineer who acknowledged chose mitigate, false alarm or rediagnose with a reason.",
+          "roles": [
+            "on-call engineer",
+            "backup engineer"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "diagnosis.md",
+                "description": "The assistant's last diagnosis."
+              }
+            ],
+            "variables": [
+              {
+                "name": "acknowledgedBy",
+                "description": "The role of the engineer who acknowledged the page."
+              },
+              {
+                "name": "diagnosis",
+                "description": "The diagnosis to judge.",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cause": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "affectedServices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "SEV1",
+                        "SEV2",
+                        "SEV3"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "cause",
+                    "affectedServices",
+                    "severity"
+                  ]
+                }
+              },
+              {
+                "name": "objections",
+                "required": false,
+                "description": "The reasons of the earlier rediagnoses.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "rediagnoses",
+                "required": false,
+                "description": "How many rediagnoses were asked for.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "objections",
+                "required": false,
+                "description": "The reasons of the rediagnoses, with the new one added.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "rediagnoses",
+                "required": false,
+                "description": "The number of rediagnoses, with this one.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "decide": {
+              "kind": "questions",
+              "message": "For the ${vars.acknowledgedBy}, who acknowledged the page: read diagnosis.md and decide.\n\nProbable cause: ${vars.diagnosis.cause}\nAffected services: ${join(vars.diagnosis.affectedServices, \", \")}\nSeverity: ${vars.diagnosis.severity}",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "title": "Decision",
+                    "enum": [
+                      "mitigate",
+                      "falseAlarm",
+                      "rediagnose"
+                    ],
+                    "description": "mitigate: you fix it now. falseAlarm: close the incident. rediagnose: the diagnosis is wrong."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "title": "Why the diagnosis is wrong",
+                    "description": "Needed for rediagnose only."
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              },
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "mitigationChosen",
+              "description": "The engineer chose to fix the incident now.",
+              "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"mitigate\""
+            },
+            {
+              "event": "falseAlarm",
+              "description": "The engineer judged the alert a false alarm.",
+              "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"falseAlarm\""
+            },
+            {
+              "event": "rediagnose",
+              "description": "The engineer sent the diagnosis back with a reason.",
+              "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"rediagnose\" && has(forms.decide.value.reason) && trim(forms.decide.value.reason) != \"\"",
+              "message": "To have it rediagnosed, say why the diagnosis is wrong.",
+              "reason": "forms.decide.value.reason",
+              "set": {
+                "objections": "has(vars.objections) ? string(vars.objections) + \"\\n\" + forms.decide.value.reason : forms.decide.value.reason",
+                "rediagnoses": "has(vars.rediagnoses) ? int(vars.rediagnoses) + 1 : 1"
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The engineer declined to answer the decision form.",
+              "when": "forms.decide.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "DecideLast",
+          "description": "Read the diagnosis after two rediagnoses, choose to mitigate or to close as a false alarm, and record the correct cause and severity when it is still wrong.",
+          "outcome": "The engineer who acknowledged chose mitigate or false alarm, and diagnosis holds their correct cause and severity when they recorded them.",
+          "roles": [
+            "on-call engineer",
+            "backup engineer"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "diagnosis.md",
+                "description": "The assistant's last diagnosis."
+              }
+            ],
+            "variables": [
+              {
+                "name": "acknowledgedBy",
+                "description": "The role of the engineer who acknowledged the page."
+              },
+              {
+                "name": "diagnosis",
+                "description": "The diagnosis to judge.",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cause": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "affectedServices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "SEV1",
+                        "SEV2",
+                        "SEV3"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "cause",
+                    "affectedServices",
+                    "severity"
+                  ]
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "diagnosis",
+                "required": false,
+                "description": "The diagnosis with the engineer's correct cause and severity in place of the assistant's.",
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cause": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "affectedServices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "SEV1",
+                        "SEV2",
+                        "SEV3"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "cause",
+                    "affectedServices",
+                    "severity"
+                  ]
+                }
+              }
+            ]
+          },
+          "asks": {
+            "decideLast": {
+              "kind": "questions",
+              "message": "For the ${vars.acknowledgedBy}, who acknowledged the page: read diagnosis.md and decide. It was rediagnosed twice, so it cannot be sent back again. If it is still wrong, record the correct cause and severity; they replace the assistant's.\n\nProbable cause: ${vars.diagnosis.cause}\nAffected services: ${join(vars.diagnosis.affectedServices, \", \")}\nSeverity: ${vars.diagnosis.severity}",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "title": "Decision",
+                    "enum": [
+                      "mitigate",
+                      "falseAlarm"
+                    ],
+                    "description": "mitigate: you fix it now. falseAlarm: close the incident."
+                  },
+                  "correctCause": {
+                    "type": "string",
+                    "title": "Correct cause",
+                    "minLength": 1,
+                    "description": "Only when the diagnosis is still wrong; give the severity too."
+                  },
+                  "correctSeverity": {
+                    "type": "string",
+                    "title": "Correct severity",
+                    "enum": [
+                      "SEV1",
+                      "SEV2",
+                      "SEV3"
+                    ],
+                    "description": "Only when the diagnosis is still wrong; give the cause too."
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              },
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "mitigationChosen",
+              "description": "The engineer chose to fix the incident now.",
+              "when": "forms.decideLast.status == \"answered\" && forms.decideLast.value.decision == \"mitigate\" && has(forms.decideLast.value.correctCause) == has(forms.decideLast.value.correctSeverity)",
+              "message": "To correct the diagnosis, give both the correct cause and the correct severity; otherwise leave both empty.",
+              "set": {
+                "diagnosis": "has(forms.decideLast.value.correctCause) ? {\"cause\": forms.decideLast.value.correctCause, \"affectedServices\": has(vars.diagnosis.affectedServices) ? vars.diagnosis.affectedServices : [], \"severity\": forms.decideLast.value.correctSeverity} : vars.diagnosis"
+              }
+            },
+            {
+              "event": "falseAlarm",
+              "description": "The engineer judged the alert a false alarm.",
+              "when": "forms.decideLast.status == \"answered\" && forms.decideLast.value.decision == \"falseAlarm\" && has(forms.decideLast.value.correctCause) == has(forms.decideLast.value.correctSeverity)",
+              "set": {
+                "diagnosis": "has(forms.decideLast.value.correctCause) ? {\"cause\": forms.decideLast.value.correctCause, \"affectedServices\": has(vars.diagnosis.affectedServices) ? vars.diagnosis.affectedServices : [], \"severity\": forms.decideLast.value.correctSeverity} : vars.diagnosis"
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The engineer declined to answer the decision form.",
+              "when": "forms.decideLast.status == \"declined\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "Recovery",
+      "description": "Bring the service back and close the incident: record each mitigation, have the service confirmed back by the person the severity requires, then draft the postmortem for SEV1 and SEV2.",
+      "outcome": "mitigationNotes records what was done in every attempt, the person the severity requires confirmed the service is back, and postmortem.md exists when the severity is SEV1 or SEV2.",
+      "roles": [
+        "on-call engineer",
+        "backup engineer",
+        "incident commander",
+        "assistant"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert",
+            "description": "The alert monitoring raised."
+          },
+          {
+            "name": "acknowledgedBy",
+            "description": "The role of the engineer who owns the incident."
+          },
+          {
+            "name": "diagnosis",
+            "description": "The diagnosis in force: cause, affected services and severity."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "mitigationNotes",
+            "description": "What the engineer did to mitigate, one entry per attempt, oldest first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "files": [
+          {
+            "path": "postmortem.md",
+            "required": false,
+            "description": "The postmortem, for SEV1 and SEV2."
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "notBackReason",
+            "description": "Why the last mitigation was not confirmed to have brought the service back."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "Mitigate"
+        ],
+        [
+          "Mitigate",
+          "recordedSev1",
+          "CommanderConfirm"
+        ],
+        [
+          "Mitigate",
+          "recordedBelowSev1",
+          "EngineerConfirm"
+        ],
+        [
+          "Mitigate",
+          "declined",
+          "Mitigate"
+        ],
+        [
+          "CommanderConfirm",
+          "confirmed",
+          "Postmortem"
+        ],
+        [
+          "CommanderConfirm",
+          "notBack",
+          "Mitigate"
+        ],
+        [
+          "CommanderConfirm",
+          "declined",
+          "CommanderConfirm"
+        ],
+        [
+          "EngineerConfirm",
+          "resolved",
+          ""
+        ],
+        [
+          "EngineerConfirm",
+          "confirmed",
+          "Postmortem"
+        ],
+        [
+          "EngineerConfirm",
+          "notBack",
+          "Mitigate"
+        ],
+        [
+          "EngineerConfirm",
+          "declined",
+          "EngineerConfirm"
+        ],
+        [
+          "Postmortem",
+          "resolved",
+          ""
+        ],
+        [
+          "Postmortem",
+          "revise",
+          "Postmortem"
+        ],
+        [
+          "Postmortem",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Postmortem",
+          "failed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Mitigate",
+          "description": "Ask the engineer who acknowledged to fix the incident and record what they did.",
+          "outcome": "mitigationNotes ends with what the engineer did in this attempt.",
+          "roles": [
+            "on-call engineer",
+            "backup engineer"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "acknowledgedBy",
+                "description": "The role of the engineer who owns the incident."
+              },
+              {
+                "name": "diagnosis",
+                "description": "The diagnosis in force."
+              },
+              {
+                "name": "mitigationNotes",
+                "required": false,
+                "description": "The earlier attempts, if any.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "notBackReason",
+                "required": false,
+                "description": "Why the last attempt was not confirmed."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "mitigationNotes",
+                "required": false,
+                "description": "What the engineer did to mitigate, one entry per attempt, oldest first.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "asks": {
+            "mitigate": {
+              "kind": "questions",
+              "message": "For the ${vars.acknowledgedBy} who acknowledged: mitigate this ${vars.diagnosis.severity} incident, then record what you did.\n\nProbable cause: ${vars.diagnosis.cause}\nAffected services: ${join(vars.diagnosis.affectedServices, \", \")}${has(vars.mitigationNotes) ? \"\\n\\nEarlier attempts:\\n- \" + join(vars.mitigationNotes, \"\\n- \") : \"\"}${has(vars.notBackReason) ? \"\\n\\nThe service is not confirmed back: \" + vars.notBackReason : \"\"}",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "title": "What you did",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "note"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "recordedSev1",
+              "description": "The engineer recorded a mitigation of a SEV1 incident.",
+              "when": "forms.mitigate.status == \"answered\" && trim(forms.mitigate.value.note) != \"\" && vars.diagnosis.severity == \"SEV1\"",
+              "set": {
+                "mitigationNotes": "has(vars.mitigationNotes) && size(vars.mitigationNotes) > 0 ? vars.mitigationNotes + [forms.mitigate.value.note] : [forms.mitigate.value.note]"
+              }
+            },
+            {
+              "event": "recordedBelowSev1",
+              "description": "The engineer recorded a mitigation of an incident below SEV1.",
+              "when": "forms.mitigate.status == \"answered\" && trim(forms.mitigate.value.note) != \"\"",
+              "message": "Say what you did: the note was blank.",
+              "set": {
+                "mitigationNotes": "has(vars.mitigationNotes) && size(vars.mitigationNotes) > 0 ? vars.mitigationNotes + [forms.mitigate.value.note] : [forms.mitigate.value.note]"
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The engineer left the mitigation form unanswered.",
+              "when": "forms.mitigate.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "CommanderConfirm",
+          "description": "Ask the incident commander to confirm the service is back after a SEV1 mitigation.",
+          "outcome": "The incident commander answered whether the service is back.",
+          "roles": [
+            "incident commander"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "acknowledgedBy",
+                "description": "The role of the engineer who owns the incident."
+              },
+              {
+                "name": "diagnosis",
+                "description": "The diagnosis in force."
+              },
+              {
+                "name": "mitigationNotes",
+                "description": "What the engineer did."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "notBackReason",
+                "required": false,
+                "description": "Why the service is not confirmed back.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "commanderConfirm": {
+              "kind": "questions",
+              "message": "SEV1: the ${vars.acknowledgedBy} recorded a mitigation. Is the service back?\n\nAffected services: ${join(vars.diagnosis.affectedServices, \", \")}\nAttempts:\n- ${join(vars.mitigationNotes, \"\\n- \")}",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "serviceBack": {
+                    "type": "string",
+                    "title": "Is the service back?",
+                    "enum": [
+                      "yes",
+                      "no"
+                    ]
+                  },
+                  "comment": {
+                    "type": "string",
+                    "title": "Comment",
+                    "description": "If it is not back, what you still see."
+                  }
+                },
+                "required": [
+                  "serviceBack"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "confirmed",
+              "description": "The incident commander confirmed the service is back.",
+              "when": "forms.commanderConfirm.status == \"answered\" && forms.commanderConfirm.value.serviceBack == \"yes\""
+            },
+            {
+              "event": "notBack",
+              "description": "The incident commander reported the service is still not back.",
+              "when": "forms.commanderConfirm.status == \"answered\" && forms.commanderConfirm.value.serviceBack == \"no\"",
+              "set": {
+                "notBackReason": "has(forms.commanderConfirm.value.comment) && trim(forms.commanderConfirm.value.comment) != \"\" ? forms.commanderConfirm.value.comment : \"The incident commander gave no comment.\""
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The incident commander left the confirmation unanswered.",
+              "when": "forms.commanderConfirm.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "EngineerConfirm",
+          "description": "Ask the engineer who acknowledged to confirm the service is back after a SEV2 or SEV3 mitigation.",
+          "outcome": "The engineer answered whether the service is back.",
+          "roles": [
+            "on-call engineer",
+            "backup engineer"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "acknowledgedBy",
+                "description": "The role of the engineer who owns the incident."
+              },
+              {
+                "name": "diagnosis",
+                "description": "The diagnosis in force."
+              },
+              {
+                "name": "mitigationNotes",
+                "description": "What the engineer did."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "notBackReason",
+                "required": false,
+                "description": "Why the service is not confirmed back.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "asks": {
+            "engineerConfirm": {
+              "kind": "questions",
+              "message": "For the ${vars.acknowledgedBy} who acknowledged: is the service back after this ${vars.diagnosis.severity} mitigation?\n\nAffected services: ${join(vars.diagnosis.affectedServices, \", \")}\nAttempts:\n- ${join(vars.mitigationNotes, \"\\n- \")}",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "serviceBack": {
+                    "type": "string",
+                    "title": "Is the service back?",
+                    "enum": [
+                      "yes",
+                      "no"
+                    ]
+                  },
+                  "comment": {
+                    "type": "string",
+                    "title": "Comment",
+                    "description": "If it is not back, what you still see."
+                  }
+                },
+                "required": [
+                  "serviceBack"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "resolved",
+              "description": "The engineer confirmed the service is back after a SEV3 incident.",
+              "when": "forms.engineerConfirm.status == \"answered\" && forms.engineerConfirm.value.serviceBack == \"yes\" && vars.diagnosis.severity == \"SEV3\""
+            },
+            {
+              "event": "confirmed",
+              "description": "The engineer confirmed the service is back after an incident that needs a postmortem.",
+              "when": "forms.engineerConfirm.status == \"answered\" && forms.engineerConfirm.value.serviceBack == \"yes\""
+            },
+            {
+              "event": "notBack",
+              "description": "The engineer reported the service is still not back.",
+              "when": "forms.engineerConfirm.status == \"answered\" && forms.engineerConfirm.value.serviceBack == \"no\"",
+              "set": {
+                "notBackReason": "has(forms.engineerConfirm.value.comment) && trim(forms.engineerConfirm.value.comment) != \"\" ? forms.engineerConfirm.value.comment : \"The engineer gave no comment.\""
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The engineer left the confirmation unanswered.",
+              "when": "forms.engineerConfirm.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "Postmortem",
+          "description": "Draft the postmortem of a SEV1 or SEV2 incident from the alert, the diagnosis and the mitigation notes.",
+          "outcome": "postmortem.md exists with the sections Alert, Diagnosis and Mitigation.",
+          "roles": [
+            "assistant"
+          ],
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "alert",
+                "description": "The alert monitoring raised."
+              },
+              {
+                "name": "diagnosis",
+                "description": "The diagnosis in force."
+              },
+              {
+                "name": "mitigationNotes",
+                "description": "What was done in each attempt, oldest first."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "postmortem.md",
+                "description": "The postmortem, in Markdown."
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "description": "resolved once postmortem.md is written.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "resolved"
+                  ]
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "resolved",
+              "description": "The assistant drafted the postmortem.",
+              "when": "outputs.event == \"resolved\" && hasHeading(files[\"postmortem.md\"], \"Alert\") && hasHeading(files[\"postmortem.md\"], \"Diagnosis\") && hasHeading(files[\"postmortem.md\"], \"Mitigation\")",
+              "message": "postmortem.md needs the sections \"## Alert\", \"## Diagnosis\" and \"## Mitigation\"."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        }
+      ]
+    }
+  ]
+}

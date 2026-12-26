@@ -1,0 +1,47 @@
+process IncidentRunbook
+cell                 scope                         readers                                                                          writers
+file diagnosis.md    IncidentRunbook › Assessment  Decide,DecideLast,Diagnose                                                       Diagnose
+file postmortem.md   local Postmortem              Postmortem                                                                       Postmortem
+var acknowledgedBy   IncidentRunbook               CommanderConfirm,Decide,DecideLast,EngineerConfirm,Mitigate                      PageBackup,PageOnCall
+var alert            IncidentRunbook (import)      Diagnose,PageBackup,PageOnCall,Postmortem                                        -
+var diagnosis        IncidentRunbook               CommanderConfirm,Decide,DecideLast,Diagnose,EngineerConfirm,Mitigate,Postmortem  DecideLast,Diagnose
+var mitigationNotes  IncidentRunbook › Recovery    CommanderConfirm,EngineerConfirm,Mitigate,Postmortem                             Mitigate
+var notBackReason    IncidentRunbook › Recovery    Mitigate                                                                         CommanderConfirm,EngineerConfirm
+var objections       IncidentRunbook › Assessment  Decide,Diagnose                                                                  Decide
+var rediagnoses      IncidentRunbook › Assessment  Decide,Diagnose                                                                  Decide
+imports: parameters alert
+exports: ends escalated, falseAlarm, resolved, checkFailed, failed
+IncidentRunbook: shares acknowledgedBy, alert, diagnosis; reads from outside -; writes up -
+IncidentRunbook › Assessment: shares diagnosis.md, objections, rediagnoses; reads from outside acknowledgedBy, alert, diagnosis; writes up diagnosis
+IncidentRunbook › Recovery: shares mitigationNotes, notBackReason; reads from outside acknowledgedBy, alert, diagnosis; writes up -
+flow Diagnose -> Decide: file diagnosis.md
+flow Diagnose -> DecideLast: file diagnosis.md
+flow PageBackup -> CommanderConfirm: variable acknowledgedBy
+flow PageBackup -> Decide: variable acknowledgedBy
+flow PageBackup -> DecideLast: variable acknowledgedBy
+flow PageBackup -> EngineerConfirm: variable acknowledgedBy
+flow PageBackup -> Mitigate: variable acknowledgedBy
+flow PageOnCall -> CommanderConfirm: variable acknowledgedBy
+flow PageOnCall -> Decide: variable acknowledgedBy
+flow PageOnCall -> DecideLast: variable acknowledgedBy
+flow PageOnCall -> EngineerConfirm: variable acknowledgedBy
+flow PageOnCall -> Mitigate: variable acknowledgedBy
+flow DecideLast -> CommanderConfirm: variable diagnosis
+flow DecideLast -> Decide: variable diagnosis
+flow DecideLast -> Diagnose: variable diagnosis
+flow DecideLast -> EngineerConfirm: variable diagnosis
+flow DecideLast -> Mitigate: variable diagnosis
+flow DecideLast -> Postmortem: variable diagnosis
+flow Diagnose -> CommanderConfirm: variable diagnosis
+flow Diagnose -> Decide: variable diagnosis
+flow Diagnose -> DecideLast: variable diagnosis
+flow Diagnose -> EngineerConfirm: variable diagnosis
+flow Diagnose -> Mitigate: variable diagnosis
+flow Diagnose -> Postmortem: variable diagnosis
+flow Mitigate -> CommanderConfirm: variable mitigationNotes
+flow Mitigate -> EngineerConfirm: variable mitigationNotes
+flow Mitigate -> Postmortem: variable mitigationNotes
+flow CommanderConfirm -> Mitigate: variable notBackReason
+flow EngineerConfirm -> Mitigate: variable notBackReason
+flow Decide -> Diagnose: variable objections
+flow Decide -> Diagnose: variable rediagnoses

@@ -1,0 +1,49 @@
+process ReportSection
+cell             scope          readers               writers
+file section.md  ReportSection  Publish,Review,Write  Write
+var fixes        ReportSection  Review,Write          Review
+var notes        ReportSection  Write                 Review
+var remaining    ReportSection  Publish               Review
+imports: parameters subject, audience, id, question, heading, points, comment, previous
+exports: shared sections/*.md (by id), notes/*.md (by id); ends failed, checkFailed, published
+ReportSection: shares section.md, fixes, notes, remaining; reads from outside -; writes up -
+flow Write -> Publish: file section.md
+flow Write -> Review: file section.md
+flow Review -> Write: variable fixes
+flow Review -> Write: variable notes
+flow Review -> Publish: variable remaining
+
+process TechnicalReport
+cell                  scope                      readers                                                            writers
+file body.md          TechnicalReport › Report   Assemble,Frame,Join                                                Join
+file conclusion.md    TechnicalReport › Report   Assemble,Frame                                                     Frame
+file introduction.md  TechnicalReport › Report   Assemble,Frame                                                     Frame
+file report.md        TechnicalReport › Report   Approve,Assemble                                                   Assemble
+var brief             TechnicalReport            Frame,ProposeOutline,Sections                                      GiveBrief
+var comment           TechnicalReport › Report   Sections                                                           Approve
+var outline           TechnicalReport            Approve,Assemble,Frame,Join,ProposeOutline,ReviewOutline,Sections  ProposeOutline
+var outlineComments   TechnicalReport › Outline  ProposeOutline                                                     GiveBrief,ReviewOutline
+var redo              TechnicalReport › Report   Sections                                                           Approve
+imports: shared notes/*.md, sections/*.md
+exports: ends abandoned, approved, checkFailed, failed, childFailed
+TechnicalReport: shares brief, outline; reads from outside -; writes up -
+TechnicalReport › Outline: shares outlineComments; reads from outside brief, outline; writes up brief, outline
+TechnicalReport › Report: shares body.md, conclusion.md, introduction.md, report.md, comment, redo; reads from outside brief, outline; writes up -
+flow Join -> Assemble: file body.md
+flow Join -> Frame: file body.md
+flow Frame -> Assemble: file conclusion.md
+flow Frame -> Assemble: file introduction.md
+flow Assemble -> Approve: file report.md
+flow GiveBrief -> Frame: variable brief
+flow GiveBrief -> ProposeOutline: variable brief
+flow GiveBrief -> Sections: variable brief
+flow Approve -> Sections: variable comment
+flow ProposeOutline -> Approve: variable outline
+flow ProposeOutline -> Assemble: variable outline
+flow ProposeOutline -> Frame: variable outline
+flow ProposeOutline -> Join: variable outline
+flow ProposeOutline -> ReviewOutline: variable outline
+flow ProposeOutline -> Sections: variable outline
+flow GiveBrief -> ProposeOutline: variable outlineComments
+flow ReviewOutline -> ProposeOutline: variable outlineComments
+flow Approve -> Sections: variable redo
