@@ -1,0 +1,337 @@
+{
+  "_params": {
+    "Followup": { "request": "acme/workspace#3", "docs": "/workspace", "laneBriefTemplate": "/workspace/LANE-BRIEF.md", "reviewerBrief": "/workspace/REVIEWER-BRIEF.md", "checkouts": "/checkouts", "rootCheckout": "/workspace", "branch": "claude/follow-up", "batchSize": 7, "maxPasses": 3 },
+    "Lane": { "id": "acme-parser", "repo": "acme/parser", "checkout": "/checkouts/parser", "branch": "claude/follow-up", "issues": [{ "ref": "acme/parser#12", "title": "parseRange accepts a reversed range", "note": "published API" }], "deferredBugs": [], "laneBrief": "# Lane brief", "docs": "/workspace", "reviewerBrief": "/workspace/REVIEWER-BRIEF.md", "batchSize": 7, "maxPasses": 3 },
+    "Gate": { "id": "acme-parser-14", "repo": "acme/parser", "pull": "14", "headSha": "1212121212121212121212121212121212121212", "ticket": "acme/parser#12", "title": "parseRange accepts a reversed range", "risk": "Published API", "checkout": "/checkouts/parser", "docs": "/workspace", "reviewerBrief": "/workspace/REVIEWER-BRIEF.md", "heldPublishes": [], "maxPasses": 3 },
+    "Release": { "id": "acme-parser", "repo": "acme/parser", "checkout": "/checkouts/parser", "mechanics": "Version packages", "heldPublishes": [], "docs": "/workspace", "reviewerBrief": "/workspace/REVIEWER-BRIEF.md", "maxPasses": 3 }
+  },
+  "Followup/Collect": [
+    {
+      "name": "lower layers first: a queue out of layer order is sent back",
+      "outputs": { "event": "collected", "named": ["acme/parser#12", "acme/cli#7"], "queue": [{ "repo": "acme/cli", "layer": 2, "issues": [{ "ref": "acme/cli#7", "title": "t", "note": "" }] }, { "repo": "acme/parser", "layer": 1, "issues": [{ "ref": "acme/parser#12", "title": "t", "note": "" }] }], "setAside": [], "rootRef": "", "wayfinder": false },
+      "expect": "revise"
+    },
+    {
+      "name": "one lane per repository, in layer order",
+      "outputs": { "event": "collected", "named": ["acme/parser#12", "acme/cli#7"], "queue": [{ "repo": "acme/parser", "layer": 1, "issues": [{ "ref": "acme/parser#12", "title": "t", "note": "" }] }, { "repo": "acme/cli", "layer": 2, "issues": [{ "ref": "acme/cli#7", "title": "t", "note": "" }] }], "setAside": [], "rootRef": "", "wayfinder": false },
+      "expect": "collected"
+    },
+    {
+      "name": "an issue both in a lane and set aside is sent back",
+      "outputs": { "event": "collected", "named": ["acme/parser#12"], "queue": [{ "repo": "acme/parser", "layer": 1, "issues": [{ "ref": "acme/parser#12", "title": "t", "note": "" }] }], "setAside": [{ "ref": "acme/parser#12", "reason": "claimed" }], "rootRef": "", "wayfinder": false },
+      "expect": "revise"
+    }
+  ],
+  "Followup/Prepare": [
+    {
+      "name": "the lane's repository is prepared",
+      "vars": { "lanes": [{ "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "blocked": "", "issues": [{ "ref": "acme/parser#12", "title": "t", "note": "" }] }] },
+      "outputs": { "event": "prepared", "prepared": [{ "repo": "acme/parser", "checkout": "/checkouts/parser", "deferredBugs": [], "mechanics": "Version packages" }] },
+      "expect": "prepared"
+    },
+    {
+      "name": "a repository left out is sent back",
+      "vars": { "lanes": [{ "id": "acme-cli", "repo": "acme/cli", "layer": 2, "branch": "claude/follow-up", "blocked": "", "issues": [] }] },
+      "outputs": { "event": "prepared", "prepared": [{ "repo": "acme/parser", "checkout": "/checkouts/parser", "deferredBugs": [], "mechanics": "Version packages" }] },
+      "expect": "revise"
+    }
+  ],
+  "Followup/Lanes": [
+    { "name": "a blocked lane and a finished one are both back", "children": [{ "key": "lane-a-r1", "status": "done", "end": "finished" }, { "key": "lane-b-r1", "status": "done", "end": "blocked" }], "expect": "returned" }
+  ],
+  "Followup/Gather": [
+    {
+      "name": "a round with a merged issue and nothing left",
+      "vars": { "reports": [], "lanes": [{ "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "checkout": "/checkouts/parser", "deferredBugs": [], "blocked": "", "issues": [{ "ref": "acme/parser#12", "title": "t", "note": "" }] }] },
+      "files": { "round.json": "[{\"id\":\"acme-parser\",\"repo\":\"acme/parser\",\"handled\":[{\"ref\":\"acme/parser#12\",\"title\":\"t\",\"state\":\"merged\",\"pull\":\"14\",\"fixes\":[],\"steps\":\"\"}],\"remaining\":[],\"problems\":[],\"stop\":\"\"}]" },
+      "expect": "gathered"
+    },
+    {
+      "name": "a blocked lane with an issue left",
+      "vars": { "reports": [], "lanes": [{ "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "checkout": "/checkouts/parser", "deferredBugs": [], "blocked": "", "issues": [{ "ref": "acme/parser#21", "title": "t", "note": "" }, { "ref": "acme/parser#22", "title": "u", "note": "" }] }] },
+      "files": { "round.json": "[{\"id\":\"acme-parser\",\"repo\":\"acme/parser\",\"handled\":[{\"ref\":\"acme/parser#21\",\"title\":\"t\",\"state\":\"waiting\",\"pull\":\"31\",\"fixes\":[],\"steps\":\"Waiting on human: decide.\"}],\"remaining\":[{\"ref\":\"acme/parser#22\",\"title\":\"u\",\"note\":\"\"}],\"problems\":[],\"stop\":\"Pull request #31 stays open: it waits on a human.\"}]" },
+      "expect": "gathered"
+    }
+  ],
+  "Followup/Dispatch": [
+    {
+      "name": "a blocked lane asks for another branch before the free one goes on",
+      "vars": { "lanes": [{ "id": "acme-cli", "repo": "acme/cli", "layer": 2, "branch": "claude/follow-up", "checkout": "/checkouts/cli", "deferredBugs": [], "blocked": "", "issues": [{ "ref": "acme/cli#7", "title": "t", "note": "" }] }, { "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "checkout": "/checkouts/parser", "deferredBugs": [], "blocked": "Pull request #31 stays open.", "issues": [{ "ref": "acme/parser#22", "title": "u", "note": "" }] }], "reports": [], "repos": [] },
+      "expect": "branchNeeded"
+    },
+    {
+      "name": "a lane whose batch is done goes on with its next batch",
+      "vars": { "lanes": [{ "id": "acme-cli", "repo": "acme/cli", "layer": 2, "branch": "claude/follow-up", "checkout": "/checkouts/cli", "deferredBugs": [], "blocked": "", "issues": [{ "ref": "acme/cli#7", "title": "t", "note": "" }] }], "reports": [], "repos": [] },
+      "expect": "nextBatch"
+    },
+    {
+      "name": "something was merged",
+      "vars": { "lanes": [], "repos": [{ "id": "acme-parser", "repo": "acme/parser", "checkout": "/checkouts/parser", "mechanics": "Version packages" }], "reports": [{ "id": "acme-parser", "repo": "acme/parser", "handled": [{ "ref": "acme/parser#12", "title": "t", "state": "merged", "pull": "14", "fixes": [], "steps": "" }], "remaining": [], "problems": [], "stop": "" }] },
+      "expect": "releasesDue"
+    },
+    {
+      "name": "every issue waits on a human",
+      "vars": { "lanes": [], "repos": [{ "id": "acme-parser", "repo": "acme/parser", "checkout": "/checkouts/parser", "mechanics": "Version packages" }], "reports": [{ "id": "acme-parser", "repo": "acme/parser", "handled": [{ "ref": "acme/parser#21", "title": "t", "state": "waiting", "pull": "31", "fixes": [], "steps": "Waiting on human: decide." }], "remaining": [], "problems": [], "stop": "Pull request #31 stays open." }] },
+      "expect": "nothingMerged"
+    }
+  ],
+  "Followup/AskBranch": [
+    {
+      "name": "another name",
+      "forms": { "branch": { "status": "answered", "value": { "name": "claude/follow-up-2" } } },
+      "vars": { "asked": { "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "checkout": "/checkouts/parser", "deferredBugs": [], "blocked": "Pull request #31 stays open.", "issues": [{ "ref": "acme/parser#22", "title": "u", "note": "" }] }, "lanes": [{ "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "checkout": "/checkouts/parser", "deferredBugs": [], "blocked": "Pull request #31 stays open.", "issues": [{ "ref": "acme/parser#22", "title": "u", "note": "" }] }], "reports": [] },
+      "expect": "branchNamed"
+    },
+    {
+      "name": "the blocked name again",
+      "forms": { "branch": { "status": "answered", "value": { "name": "claude/follow-up" } } },
+      "vars": { "asked": { "id": "acme-parser", "repo": "acme/parser", "branch": "claude/follow-up", "blocked": "Pull request #31 stays open.", "issues": [] }, "lanes": [], "reports": [] },
+      "expect": "reask"
+    },
+    {
+      "name": "no other branch",
+      "forms": { "branch": { "status": "declined", "reason": "not now" } },
+      "vars": { "asked": { "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "checkout": "/checkouts/parser", "deferredBugs": [], "blocked": "Pull request #31 stays open.", "issues": [{ "ref": "acme/parser#22", "title": "u", "note": "" }] }, "lanes": [{ "id": "acme-parser", "repo": "acme/parser", "layer": 1, "branch": "claude/follow-up", "checkout": "/checkouts/parser", "deferredBugs": [], "blocked": "Pull request #31 stays open.", "issues": [{ "ref": "acme/parser#22", "title": "u", "note": "" }] }], "reports": [] },
+      "expect": "noBranch"
+    }
+  ],
+  "Followup/RecordRelease": [
+    {
+      "name": "two repositories: the next one, lower layers first",
+      "vars": { "released": [], "releases": [{ "id": "acme-parser", "repo": "acme/parser", "checkout": "/checkouts/parser", "mechanics": "m" }, { "id": "acme-cli", "repo": "acme/cli", "checkout": "/checkouts/cli", "mechanics": "m" }] },
+      "files": { "release.json": "{\"id\":\"acme-parser\",\"repo\":\"acme/parser\",\"result\":\"waitingOnHuman\",\"pull\":\"15\",\"packages\":[],\"problems\":[],\"steps\":\"Waiting on human: re-run the failed publish job.\"}" },
+      "expect": "nextRelease"
+    },
+    {
+      "name": "the last repository",
+      "vars": { "released": [], "releases": [{ "id": "acme-parser", "repo": "acme/parser", "checkout": "/checkouts/parser", "mechanics": "m" }] },
+      "files": { "release.json": "{\"id\":\"acme-parser\",\"repo\":\"acme/parser\",\"result\":\"released\",\"pull\":\"15\",\"packages\":[{\"name\":\"@acme/parser\",\"version\":\"1.4.1\",\"isNew\":false}],\"problems\":[],\"steps\":\"\"}" },
+      "expect": "allReleased"
+    }
+  ],
+  "Followup/Problems": [
+    {
+      "name": "a lane found one",
+      "vars": { "reports": [{ "id": "acme-parser", "repo": "acme/parser", "handled": [], "remaining": [], "stop": "", "problems": [{ "repo": "acme/parser", "title": "The README does not document the range syntax", "body": "b" }] }], "released": [] },
+      "expect": "problemsFound"
+    }
+  ],
+  "Followup/FileProblems": [
+    {
+      "name": "a problem not filed is sent back",
+      "vars": { "reports": [{ "id": "acme-parser", "repo": "acme/parser", "handled": [], "remaining": [], "stop": "", "problems": [{ "repo": "acme/parser", "title": "A flaky test", "body": "b" }] }], "released": [] },
+      "outputs": { "event": "problemsFiled", "filed": [] },
+      "expect": "revise"
+    }
+  ],
+  "Followup/HumanNeeded": [
+    { "name": "nothing waits", "files": { "waiting.md": "" }, "expect": "nothingWaits" },
+    { "name": "something waits", "files": { "waiting.md": "1. acme/parser#21: decide.\n" }, "expect": "flagDue" }
+  ],
+  "Followup/Flag": [
+    { "name": "an ordinary ticket is labelled", "vars": { "wayfinder": false }, "outputs": { "event": "flagged", "flag": "label" }, "expect": "flagged" },
+    { "name": "a Wayfinder ticket gets a comment", "vars": { "wayfinder": true }, "outputs": { "event": "flagged", "flag": "comment" }, "expect": "flagged" },
+    { "name": "a Wayfinder ticket takes no label", "vars": { "wayfinder": true }, "outputs": { "event": "flagged", "flag": "label" }, "expect": "revise" }
+  ],
+  "Followup/Report": [
+    { "name": "nothing waits", "files": { "waiting.md": "", "progress.md": "Progress", "report.md": "# Follow-up report\n" }, "expect": "resolved" },
+    { "name": "something waits", "files": { "waiting.md": "1. acme/parser#21: decide.\n", "progress.md": "Progress", "report.md": "# Follow-up report\n" }, "expect": "waitingOnHuman" }
+  ],
+  "Lane/Start": [
+    { "name": "one issue", "expect": "started" }
+  ],
+  "Lane/Next": [
+    { "name": "the first issue", "vars": { "remaining": [{ "ref": "acme/parser#12", "title": "t", "note": "" }], "handled": [] }, "expect": "issueDue" },
+    { "name": "seven handled: the batch is full", "vars": { "remaining": [{ "ref": "acme/parser#12", "title": "t", "note": "" }], "handled": [1, 2, 3, 4, 5, 6, 7] }, "expect": "batchDone" }
+  ],
+  "Lane/Work": [
+    {
+      "name": "a handback for the current issue",
+      "vars": { "current": { "ref": "acme/parser#12", "title": "t", "note": "" }, "remaining": [{ "ref": "acme/parser#12", "title": "t", "note": "" }], "handled": [], "problems": [] },
+      "outputs": { "event": "handedBack", "worked": "acme/parser#12", "pull": "14", "headSha": "1212121212121212121212121212121212121212", "checksGreen": true, "tests": ["t"], "risk": "Published API", "foundProblems": [] },
+      "expect": "handedBack"
+    },
+    {
+      "name": "checks not green: sent back",
+      "vars": { "current": { "ref": "acme/parser#12", "title": "t", "note": "" }, "remaining": [], "handled": [], "problems": [] },
+      "outputs": { "event": "handedBack", "worked": "acme/parser#12", "pull": "14", "headSha": "1212121212121212121212121212121212121212", "checksGreen": false, "tests": ["t"], "risk": "Published API", "foundProblems": [] },
+      "expect": "revise"
+    },
+    {
+      "name": "only a person can go on",
+      "vars": { "current": { "ref": "acme/parser#23", "title": "t", "note": "" }, "remaining": [{ "ref": "acme/parser#23", "title": "t", "note": "" }], "handled": [], "problems": [] },
+      "outputs": { "event": "needsHuman", "worked": "acme/parser#23", "workSteps": "Waiting on human: create a key.", "foundProblems": [] },
+      "expect": "needsHuman"
+    }
+  ],
+  "Lane/Verdict": [
+    {
+      "name": "cleared",
+      "vars": { "gateOutcome": "cleared", "handback": { "id": "acme-parser-14", "pull": "14", "headSha": "1212121212121212121212121212121212121212", "risk": "r" }, "current": { "ref": "acme/parser#12", "title": "t", "note": "" }, "remaining": [{ "ref": "acme/parser#12", "title": "t", "note": "" }], "handled": [], "problems": [] },
+      "files": { "gate.json": "{\"pull\":\"14\",\"verdict\":\"cleared\",\"head\":\"1212121212121212121212121212121212121212\",\"records\":[],\"gateLine\":\"<!-- gate: pass -->\",\"problems\":[],\"steps\":\"\"}" },
+      "expect": "mergeable"
+    },
+    {
+      "name": "left open",
+      "vars": { "gateOutcome": "leftOpen", "handback": { "id": "acme-parser-31", "pull": "31", "headSha": "2121212121212121212121212121212121212121", "risk": "r" }, "current": { "ref": "acme/parser#21", "title": "t", "note": "" }, "remaining": [{ "ref": "acme/parser#21", "title": "t", "note": "" }], "handled": [], "problems": [] },
+      "files": { "gate.json": "{\"pull\":\"31\",\"verdict\":\"leftOpen\",\"head\":\"2121212121212121212121212121212121212121\",\"records\":[],\"gateLine\":\"\",\"problems\":[],\"steps\":\"Waiting on human: decide.\"}" },
+      "expect": "pullLeftOpen"
+    }
+  ],
+  "Lane/Merge": [
+    {
+      "name": "merged",
+      "vars": { "handback": { "id": "acme-parser-14", "pull": "14", "headSha": "1212121212121212121212121212121212121212", "risk": "r" }, "current": { "ref": "acme/parser#12", "title": "t", "note": "" }, "remaining": [{ "ref": "acme/parser#12", "title": "t", "note": "" }], "handled": [] },
+      "files": { "gate.json": "{\"pull\":\"14\",\"verdict\":\"cleared\",\"head\":\"1212121212121212121212121212121212121212\",\"records\":[],\"gateLine\":\"<!-- gate: pass -->\",\"problems\":[],\"steps\":\"\"}" },
+      "outputs": { "event": "merged", "mergedPull": "14", "mergeCommit": "abababababababababababababababababababab" },
+      "expect": "merged"
+    },
+    {
+      "name": "refused",
+      "vars": { "handback": { "id": "acme-parser-14", "pull": "14", "headSha": "1212121212121212121212121212121212121212", "risk": "r" }, "current": { "ref": "acme/parser#12", "title": "t", "note": "" }, "remaining": [{ "ref": "acme/parser#12", "title": "t", "note": "" }], "handled": [] },
+      "files": { "gate.json": "{\"pull\":\"14\",\"verdict\":\"cleared\",\"head\":\"1212121212121212121212121212121212121212\",\"records\":[],\"gateLine\":\"<!-- gate: pass -->\",\"problems\":[],\"steps\":\"\"}" },
+      "outputs": { "event": "mergeRefused", "refusal": "The head moved." },
+      "expect": "mergeRefused"
+    }
+  ],
+  "Gate/Judge": [
+    {
+      "name": "nothing found",
+      "vars": { "findings": [], "productionPath": true, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 1 },
+      "outputs": { "event": "cleared", "judged": [], "gateLine": "<!-- gate: pass -->" },
+      "expect": "cleared"
+    },
+    {
+      "name": "no production path: not cleared",
+      "vars": { "findings": [], "productionPath": false, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 1 },
+      "outputs": { "event": "cleared", "judged": [], "gateLine": "<!-- gate: pass -->" },
+      "expect": "revise"
+    },
+    {
+      "name": "evidence asked on the first pass",
+      "vars": { "findings": [], "productionPath": false, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 1 },
+      "outputs": { "event": "needsEvidence", "judged": [], "gateLine": "<!-- gate: open -->", "evidenceAsk": "Reproduce it through the package's public entry point." },
+      "expect": "needsEvidence"
+    },
+    {
+      "name": "no pass left for evidence",
+      "vars": { "findings": [], "productionPath": false, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 3 },
+      "outputs": { "event": "needsEvidence", "judged": [], "gateLine": "<!-- gate: open -->", "evidenceAsk": "Reproduce it through the package's public entry point." },
+      "expect": "revise"
+    },
+    {
+      "name": "a fail-open note is upgraded to high and fixed",
+      "vars": { "findings": [{ "id": "F1", "claim": "c", "severity": "low", "failsOpen": true, "evidence": "e" }], "productionPath": true, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 1 },
+      "outputs": { "event": "fixRequested", "judged": [{ "id": "F1", "severity": "high", "reason": "It fails open.", "mustFix": true, "row": "| c | high | fixed |" }], "gateLine": "<!-- gate: pass -->" },
+      "expect": "fixRequested"
+    },
+    {
+      "name": "a fail-open note kept low is sent back",
+      "vars": { "findings": [{ "id": "F1", "claim": "c", "severity": "low", "failsOpen": true, "evidence": "e" }], "productionPath": true, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 1 },
+      "outputs": { "event": "cleared", "judged": [{ "id": "F1", "severity": "low", "reason": "Below the gate.", "mustFix": false, "row": "" }], "gateLine": "<!-- gate: pass -->" },
+      "expect": "revise"
+    },
+    {
+      "name": "critical on the second pass: fix and verify again",
+      "vars": { "findings": [{ "id": "F1", "claim": "c", "severity": "medium", "failsOpen": true, "evidence": "e" }], "productionPath": true, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 2 },
+      "outputs": { "event": "criticalFound", "judged": [{ "id": "F1", "severity": "critical", "reason": "Class d.", "mustFix": true, "row": "| c | critical | fixed |" }], "gateLine": "<!-- gate: open -->" },
+      "expect": "criticalFound"
+    },
+    {
+      "name": "critical on the third pass: left open",
+      "vars": { "findings": [{ "id": "F1", "claim": "c", "severity": "critical", "failsOpen": true, "evidence": "e" }], "productionPath": true, "reviewedSha": "1212121212121212121212121212121212121212", "passes": 3 },
+      "outputs": { "event": "criticalFound", "judged": [{ "id": "F1", "severity": "critical", "reason": "Class d.", "mustFix": true, "row": "| c | critical | fixed |" }], "gateLine": "<!-- gate: open -->" },
+      "expect": "criticalRemains"
+    }
+  ],
+  "Gate/Fix": [
+    {
+      "name": "a critical finding fixed",
+      "vars": { "judged": [], "mustReverify": true, "reviewedSha": "1212121212121212121212121212121212121212" },
+      "outputs": { "event": "fixed", "fixedSha": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "fixChecksGreen": true },
+      "expect": "criticalFixed"
+    },
+    {
+      "name": "another finding fixed",
+      "vars": { "judged": [], "mustReverify": false, "reviewedSha": "1212121212121212121212121212121212121212" },
+      "outputs": { "event": "fixed", "fixedSha": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "fixChecksGreen": true },
+      "expect": "fixed"
+    },
+    {
+      "name": "the head did not move: sent back",
+      "vars": { "judged": [], "mustReverify": false, "reviewedSha": "1212121212121212121212121212121212121212" },
+      "outputs": { "event": "fixed", "fixedSha": "1212121212121212121212121212121212121212", "fixChecksGreen": true },
+      "expect": "revise"
+    }
+  ],
+  "Release/VersionPull": [
+    {
+      "name": "a version pull request with green checks",
+      "outputs": { "event": "handedBack", "pull": "15", "headSha": "1515151515151515151515151515151515151515", "checksGreen": true, "packages": [{ "name": "@acme/parser", "version": "1.4.1", "isNew": false }] },
+      "expect": "handedBack"
+    }
+  ],
+  "Release/Verdict": [
+    {
+      "name": "a cleared pull request with a new package is not merged",
+      "vars": { "gateOutcome": "cleared", "handback": { "id": "acme-cli-18", "pull": "18", "headSha": "1818181818181818181818181818181818181818", "risk": "r" }, "packages": [{ "name": "@acme/cli", "version": "1.0.0", "isNew": true }] },
+      "files": { "gate.json": "{\"pull\":\"18\",\"verdict\":\"cleared\",\"head\":\"1818181818181818181818181818181818181818\",\"records\":[],\"gateLine\":\"<!-- gate: pass -->\",\"problems\":[],\"steps\":\"\"}" },
+      "expect": "firstPublish"
+    },
+    {
+      "name": "a cleared pull request of known packages is merged",
+      "vars": { "gateOutcome": "cleared", "handback": { "id": "acme-parser-15", "pull": "15", "headSha": "1515151515151515151515151515151515151515", "risk": "r" }, "packages": [{ "name": "@acme/parser", "version": "1.4.1", "isNew": false }] },
+      "files": { "gate.json": "{\"pull\":\"15\",\"verdict\":\"cleared\",\"head\":\"1515151515151515151515151515151515151515\",\"records\":[],\"gateLine\":\"<!-- gate: pass -->\",\"problems\":[],\"steps\":\"\"}" },
+      "expect": "mergeable"
+    },
+    {
+      "name": "a pull request the gate left open stays open",
+      "vars": { "gateOutcome": "leftOpen", "handback": { "id": "acme-cli-18", "pull": "18", "headSha": "1818181818181818181818181818181818181818", "risk": "r" }, "packages": [{ "name": "@acme/cli", "version": "1.0.0", "isNew": true }] },
+      "files": { "gate.json": "{\"pull\":\"18\",\"verdict\":\"leftOpen\",\"head\":\"1818181818181818181818181818181818181818\",\"records\":[],\"gateLine\":\"\",\"problems\":[],\"steps\":\"Waiting on human: decide.\"}" },
+      "expect": "pullLeftOpen"
+    }
+  ],
+  "Release/MergeVersion": [
+    {
+      "name": "merged with a version the gate's fix changed",
+      "vars": { "handback": { "id": "acme-parser-15", "pull": "15", "headSha": "1515151515151515151515151515151515151515", "risk": "r" } },
+      "files": { "gate.json": "{}" },
+      "outputs": { "event": "merged", "mergeCommit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "packages": [{ "name": "@acme/parser", "version": "2.0.0", "isNew": false }] },
+      "expect": "merged"
+    }
+  ],
+  "Release/AwaitPublish": [
+    {
+      "name": "npm serves the version",
+      "vars": { "packages": [{ "name": "@acme/parser", "version": "1.4.1", "isNew": false }], "mergeCommit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" },
+      "outputs": { "event": "served", "served": [{ "name": "@acme/parser", "version": "1.4.1" }] },
+      "expect": "served"
+    },
+    {
+      "name": "npm still serves the old version: a green job is no proof",
+      "vars": { "packages": [{ "name": "@acme/parser", "version": "1.4.1", "isNew": false }], "mergeCommit": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" },
+      "outputs": { "event": "served", "served": [{ "name": "@acme/parser", "version": "1.4.0" }] },
+      "expect": "revise"
+    }
+  ],
+  "Release/TellHuman": [
+    {
+      "name": "a first publish names the package",
+      "vars": { "cause": "firstPublish", "handback": { "id": "acme-cli-18", "pull": "18", "headSha": "18", "risk": "r" }, "packages": [{ "name": "@acme/cli", "version": "1.0.0", "isNew": true }] },
+      "outputs": { "event": "commented", "steps": "Waiting on human: first publish of @acme/cli. Then merge." },
+      "expect": "commented"
+    },
+    {
+      "name": "a missing trusted publisher gives the commands",
+      "vars": { "cause": "noTrustedPublisher", "handback": { "id": "acme-parser-15", "pull": "15", "headSha": "15", "risk": "r" }, "packages": [{ "name": "@acme/parser", "version": "1.4.1", "isNew": false }] },
+      "outputs": { "event": "commented", "steps": "Waiting on human: run npm trust github @acme/parser --repo acme/parser --file release.yml, then re-run the failed publish job." },
+      "expect": "commented"
+    },
+    {
+      "name": "a missing trusted publisher without the commands is sent back",
+      "vars": { "cause": "noTrustedPublisher", "handback": { "id": "acme-parser-15", "pull": "15", "headSha": "15", "risk": "r" }, "packages": [{ "name": "@acme/parser", "version": "1.4.1", "isNew": false }] },
+      "outputs": { "event": "commented", "steps": "Waiting on human: fix npm." },
+      "expect": "revise"
+    }
+  ]
+}

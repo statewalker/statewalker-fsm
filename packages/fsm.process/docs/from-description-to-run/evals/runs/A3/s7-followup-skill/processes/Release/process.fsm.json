@@ -205,17 +205,33 @@
     {
       "key": "MergeVersion",
       "description": "Post the gate's record on the version pull request and merge it at the reviewed head.",
-      "outcome": "mergeCommit is the version pull request's merge commit, with the record posted; or detail says why the merge was refused.",
+      "outcome": "mergeCommit is the version pull request's merge commit, with the record posted, and packages the packages with their versions as merged; or detail says why the merge was refused.",
       "roles": ["session"],
       "agent": { "tools": ["read_data", "Read", "Bash"] },
       "inputs": {
         "files": [{ "path": "gate.json", "description": "The verdict: head, records, gateLine." }],
-        "variables": [{ "name": "handback", "description": "The version pull request." }]
+        "variables": [
+          { "name": "handback", "description": "The version pull request." },
+          { "name": "packages", "description": "The packages as handed back, before the gate." }
+        ]
       },
       "outputs": {
         "variables": [
           { "name": "event", "description": "merged, or mergeRefused." },
           { "name": "mergeCommit", "required": false, "description": "The merge commit, 40 hexadecimal characters.", "schema": { "type": "string" } },
+          {
+            "name": "packages",
+            "required": false,
+            "description": "The packages as merged: a fix at the gate may have changed a version.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "name": { "type": "string" }, "version": { "type": "string" }, "isNew": { "type": "boolean" } },
+                "required": ["name", "version", "isNew"]
+              }
+            }
+          },
           { "name": "detail", "required": false, "description": "Why the merge was refused.", "schema": { "type": "string" } }
         ]
       },
@@ -223,8 +239,8 @@
         {
           "event": "merged",
           "description": "The session's merge of the version pull request passed the check.",
-          "when": "outputs.event == \"merged\" && has(outputs.mergeCommit) && outputs.mergeCommit.matches(\"^[0-9a-f]{40}$\")",
-          "message": "merged needs mergeCommit (40 hexadecimal characters). Do not merge again: read it from the pull request."
+          "when": "outputs.event == \"merged\" && has(outputs.mergeCommit) && outputs.mergeCommit.matches(\"^[0-9a-f]{40}$\") && has(outputs.packages) && size(outputs.packages) > 0",
+          "message": "merged needs mergeCommit (40 hexadecimal characters) and packages, the packages with their versions as merged. Do not merge again: read both from the pull request."
         },
         {
           "event": "mergeRefused",

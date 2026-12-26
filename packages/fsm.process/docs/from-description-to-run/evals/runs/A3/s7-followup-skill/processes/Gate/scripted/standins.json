@@ -1,0 +1,126 @@
+{
+  "Review": [
+    {
+      "when": { "ticket": "acme/cli#25" },
+      "outputs": {
+        "event": "reviewed",
+        "reviewedSha": "{{inputs.headSha}}",
+        "attempts": ["Loaded an unsigned plugin through the shipped command."],
+        "productionPath": true,
+        "findings": [{ "id": "F1", "claim": "An unsigned plugin still loads", "severity": "high", "failsOpen": true, "evidence": "The command loaded it; it should refuse it." }],
+        "outOfScope": []
+      },
+      "summary": "A finding the lane cannot fix."
+    },
+    {
+      "when": { "ticket": "acme/parser#21", "fixedSha": { "absent": true } },
+      "outputs": {
+        "event": "reviewed",
+        "reviewedSha": "{{inputs.headSha}}",
+        "attempts": ["Opened a preview link without a token through the shipped server."],
+        "productionPath": true,
+        "findings": [{ "id": "F1", "claim": "A preview link opens without a token", "severity": "medium", "failsOpen": true, "evidence": "GET /preview/1 without a token answered 200; it should answer 401." }],
+        "outOfScope": []
+      },
+      "summary": "A finding that fails open, called below the gate by the reviewer."
+    },
+    {
+      "when": { "ticket": "acme/parser#21" },
+      "outputs": {
+        "event": "reviewed",
+        "reviewedSha": "{{inputs.fixedSha}}",
+        "attempts": ["Opened a preview link with an expired token through the shipped server."],
+        "productionPath": true,
+        "findings": [{ "id": "F1", "claim": "A preview link still opens with an expired token", "severity": "critical", "failsOpen": true, "evidence": "GET /preview/1 with an expired token answered 200; it should answer 401." }],
+        "outOfScope": []
+      },
+      "summary": "The critical finding is still open after a fix."
+    },
+    {
+      "when": { "ticket": "acme/parser#12", "reason": { "contains": "public entry point" } },
+      "outputs": {
+        "event": "reviewed",
+        "reviewedSha": "{{inputs.headSha}}",
+        "attempts": ["Called parseRange(\"5-2\") through the package's public entry point.", "Called parseRange(\"0-0\") the same way."],
+        "productionPath": true,
+        "findings": [{ "id": "F1", "claim": "Page 0 is accepted", "severity": "low", "failsOpen": true, "evidence": "parseRange(\"0-0\") returned { start: 0, end: 0 }; it should throw." }],
+        "outOfScope": []
+      },
+      "summary": "The evidence asked for, and a note that fails open."
+    },
+    {
+      "when": { "ticket": "acme/parser#12" },
+      "outputs": {
+        "event": "reviewed",
+        "reviewedSha": "{{inputs.headSha}}",
+        "attempts": ["Read the new test: it calls an inner function."],
+        "productionPath": false,
+        "findings": [],
+        "outOfScope": []
+      },
+      "summary": "A first review without the production path."
+    },
+    {
+      "outputs": {
+        "event": "reviewed",
+        "reviewedSha": "{{inputs.headSha}}",
+        "attempts": ["Ran the change through the package's public entry point with the issue's input."],
+        "productionPath": true,
+        "findings": [],
+        "outOfScope": []
+      }
+    }
+  ],
+  "Judge": [
+    {
+      "when": { "ticket": "acme/cli#25" },
+      "outputs": {
+        "event": "fixRequested",
+        "judged": [{ "id": "F1", "severity": "high", "reason": "An unsigned plugin still loads.", "mustFix": true, "row": "| An unsigned plugin still loads | high | fixed before merging |" }],
+        "gateLine": "<!-- gate: pass head=<the fixed head> passes=1 critical=0 -->"
+      }
+    },
+    {
+      "when": { "productionPath": false },
+      "outputs": { "event": "needsEvidence", "judged": [], "gateLine": "<!-- gate: open -->", "evidenceAsk": "Reproduce the fix through the package's public entry point, not the inner function." }
+    },
+    {
+      "when": { "ticket": "acme/parser#21" },
+      "outputs": {
+        "event": "criticalFound",
+        "judged": [{ "id": "F1", "severity": "critical", "reason": "Class d: the link opens to requests without authority.", "mustFix": true, "row": "| A preview link opens without authority | critical | fixed before merging |" }],
+        "gateLine": "<!-- gate: open critical=1 -->"
+      }
+    },
+    {
+      "when": { "ticket": "acme/parser#12" },
+      "outputs": {
+        "event": "fixRequested",
+        "judged": [{ "id": "F1", "severity": "high", "reason": "It fails open, and the fix is one comparison.", "mustFix": true, "row": "| Page 0 is accepted | high | fixed before merging |" }],
+        "gateLine": "<!-- gate: pass head=<the fixed head> passes=2 critical=0 -->"
+      }
+    },
+    {
+      "when": { "ticket": "acme/parser#24" },
+      "outputs": { "event": "waitingOnHuman", "judged": [], "gateLine": "<!-- gate: open -->", "humanSteps": "Decide whether the old export stays for one more major version, then comment the decision." },
+      "summary": "A question only a person can settle."
+    },
+    {
+      "outputs": { "event": "cleared", "judged": [], "gateLine": "<!-- gate: pass head={{inputs.reviewedSha}} passes=1 critical=0 -->" }
+    }
+  ],
+  "Fix": [
+    {
+      "when": { "ticket": "acme/cli#25" },
+      "outputs": { "event": "cannotFix", "blocker": "The fix needs a release of a dependency nobody here can publish." }
+    },
+    {
+      "outputs": { "event": "fixed", "fixedSha": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f{{visit}}", "fixChecksGreen": true }
+    }
+  ],
+  "LeaveOpen": [
+    {
+      "outputs": { "event": "commented", "steps": "Waiting on human: decide how pull request #{{inputs.pull}} of {{inputs.repo}} goes on, then merge it or close it." }
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+validate --strict: ok
+routes: ok (Followup 57 pairs, 20 covering routes; Gate 25 pairs, 12 covering routes; Lane 20 pairs, 9 covering routes; Release 29 pairs, 13 covering routes; 21 ms)
+RULE  CASE FAILS  Followup/Collect: case "lower layers first: a queue out of layer order is sent back": expected reask, got revise (event="collected"; queue=[{"repo":"acme/cli","layer":2,"issues":[{"ref":"acme/cli#7","title":"t","note":""}]},{"repo":"acme/parser","layer":1,"issues":[{"ref":"acme/parser#12","title":"t","note":""}]}]; named=["acme/parser#12","acme/cli#7"])
+RULE  CASE FAILS  Followup/Collect: case "an issue both in a lane and set aside is sent back": expected reask, got revise (event="collected"; queue=[{"repo":"acme/parser","layer":1,"issues":[{"ref":"acme/parser#12","title":"t","note":""}]}]; named=["acme/parser#12"]; setAside=[{"ref":"acme/parser#12","reason":"claimed"}]; branch="claude/follow-up")
+RULE  CASE FAILS  Followup/Prepare: case "a repository left out is sent back": expected reask, got revise (event="prepared"; lanes=[{"id":"acme-cli","repo":"acme/cli","layer":2,"branch":"claude/follow-up","blocked":"","issues":[]}]; prepared=[{"repo":"acme/parser","checkout":"/checkouts/parser","deferredBugs":[],"mechanics":"Version packages"}])
+RULE  GAP         Followup/Gather: 14 of 16 cases match no rule with every form answered and no re-ask, e.g. reports=""; lanes=[]; round.json
+RULE  SET FAILS   Followup/Gather: gathered: its when holds but its set or reason fails in 14 cases, e.g. reports=""; lanes=[]; round.json: Unexpected token 'x', "x
+" is not valid JSON
+RULE  GAP         Followup/AskBranch: 39 of 206 cases match no rule with every form answered and no re-ask, e.g. branch expired; asked.branch=absent; lanes=[]; asked.id=absent; reports=""; asked.repo=absent; asked.blocked=absent; asked.issues=absent
+RULE  DECLINE     Followup/AskBranch: 55 cases decline a form no rule takes (the engine asks it again), e.g. branch declined; asked.branch=absent; lanes=[]; asked.id=absent; reports=""; asked.repo=absent; asked.blocked=absent; asked.issues=absent
+RULE  SET FAILS   Followup/AskBranch: noBranch: its when holds but its set or reason fails in 94 cases, e.g. branch declined; asked.branch=absent; lanes=[]; asked.id=absent; reports=""; asked.repo=absent; asked.blocked=absent; asked.issues=absent: No such key: id
+
+>    1 | vars.reports + [{"id": vars.asked.id, "repo": vars.asked.repo, "remaining": [], "problems": []
+RULE  GAP         Followup/RecordRelease: 20 of 22 cases match no rule with every form answered and no re-ask, e.g. releases=[]; released=""; release.json
+RULE  SET FAILS   Followup/RecordRelease: allReleased: its when holds but its set or reason fails in 20 cases, e.g. releases=[]; released=""; release.json: Unexpected token 'x', "x
+" is not valid JSON
+RULE  SET FAILS   Followup/RecordRelease: nextRelease: its when holds but its set or reason fails in 4 cases, e.g. releases=["x","y"]; released=""; release.json: Unexpected token 'x', "x
+" is not valid JSON
+RULE  CASE FAILS  Followup/FileProblems: case "a problem not filed is sent back": expected reask, got revise (event="problemsFiled"; reports=[{"id":"acme-parser","repo":"acme/parser","handled":[],"remaining":[],"stop":"","problems":[{"repo":"acme/parser","title":"A flaky test","body":"b"}]}]; filed=[]; released=[])
+RULE  NO CASE     Followup/Handoff/HumanNeeded: flagDue: no case makes its rule hold (when trim(files["waiting.md"]) != "")
+RULE  NO CASE     Followup/Handoff/Flag: flagged: no case makes its rule hold (when outputs.event == "flagged" && outputs.flag == (vars.wayfinder == true ? "comment" : "label")); it reads outputs.flag, vars.wayfinder together: give a case in processes/cases.json, or fix the rule
+RULE  NO CASE     Followup/Handoff/Report: waitingOnHuman: no case makes its rule hold (when trim(files["waiting.md"]) != "")
+RULE  CASE FAILS  Gate/Judge: case "no production path: not cleared": expected reask, got revise (event="cleared"; evidenceAsk=absent; passes=1; humanSteps=absent; judged=[]; gateLine="<!-- gate: pass -->"; findings=[]; records=absent; productionPath=false; maxPasses=3)
+RULE  CASE FAILS  Gate/Judge: case "no pass left for evidence": expected reask, got revise (event="needsEvidence"; evidenceAsk="Reproduce it through the package's public entry point."; passes=3; humanSteps=absent; judged=[]; gateLine="<!-- gate: open -->"; findings=[]; records=absent; productionPath=false; maxPasses=3)
+RULE  CASE FAILS  Gate/Judge: case "a fail-open note kept low is sent back": expected reask, got revise (event="cleared"; evidenceAsk=absent; passes=1; humanSteps=absent; judged=[{"id":"F1","severity":"low","reason":"Below the gate.","mustFix":false,"row":""}]; gateLine="<!-- gate: pass -->"; findings=[{"id":"F1","claim":"c","severity":"low",")
+RULE  CASE FAILS  Gate/Fix: case "the head did not move: sent back": expected reask, got revise (event="fixed"; mustReverify=false; fixedSha="1212121212121212121212121212121212121212"; reviewedSha="1212121212121212121212121212121212121212"; fixChecksGreen=true; blocker=absent)
+RULE  SET FAILS   Lane/Next: issueDue: its when holds but its set or reason fails in 30 cases, e.g. remaining=["x"]; handled=[]; batchSize=7: No such key: ref
+
+>    1 | "The work on " + vars.remaining[0].ref + " stopped before its pull request was handed back."
+
+RULE  CASE FAILS  Lane/Work: case "checks not green: sent back": expected reask, got revise (event="handedBack"; worked="acme/parser#12"; current.ref="acme/parser#12"; pull="14"; headSha="1212121212121212121212121212121212121212"; checksGreen=false; tests=["t"]; risk="Published API"; problems=[]; foundProblems=[]; workSteps=absent;)
+RULE  SET FAILS   Lane/Work: handedBack: its when holds but its set or reason fails in 2 cases, e.g. event="handedBack"; worked="x"; current.ref="x"; pull="14"; headSha="1212121212121212121212121212121212121212"; checksGreen=true; tests=["a reversed range is refused"]; risk="Published API: parseRange now throws where it returned a value.";: No such key: problems
+
+>    1 | vars.problems + (has(outputs.foundProblems) ? outputs.foundProblems : [])
+              
+RULE  GAP         Lane/Verdict: 41 of 43 cases match no rule with every form answered and no re-ask, e.g. gateOutcome="cleared"; problems=""; handback.pull=absent; handled=""; current.ref=absent; current.title=absent; remaining=[]; gate.json
+RULE  SET FAILS   Lane/Verdict: mergeable: its when holds but its set or reason fails in 26 cases, e.g. gateOutcome="cleared"; problems=""; handback.pull=absent; handled=""; current.ref=absent; current.title=absent; remaining=[]; gate.json: Unexpected token 'x', "x
+" is not valid JSON
+RULE  SET FAILS   Lane/Verdict: pullLeftOpen: its when holds but its set or reason fails in 41 cases, e.g. gateOutcome="cleared"; problems=""; handback.pull=absent; handled=""; current.ref=absent; current.title=absent; remaining=[]; gate.json: Unexpected token 'x', "x
+" is not valid JSON
+RULE  SET FAILS   Lane/Merge: mergeRefused: its when holds but its set or reason fails in 119 cases, e.g. event="mergeRefused"; mergedPull=absent; handback.pull=absent; mergeCommit=absent; handled=""; current.ref=absent; current.title=absent; remaining=[]; refusal="x"; gate.json absent: No such key: ref
+
+>    1 | vars.handled + [{"ref": vars.current.ref, "title": vars.current.title, "state": "waiting", "p
+RULE  SET FAILS   Lane/Merge: merged: its when holds but its set or reason fails in 1 cases, e.g. event="merged"; mergedPull="x"; handback.pull="x"; mergeCommit="abababababababababababababababababababab"; handled=absent; current.ref=absent; current.title=absent; remaining=absent; refusal=absent; gate.json absent: No such key: handled
+
+>    1 | vars.handled + [{"ref": vars.current.ref, "title": vars.current.title, "state": "merged",
+RULE  GAP         Release/Verdict: 33 of 36 cases match no rule with every form answered and no re-ask, e.g. gateOutcome="cleared"; packages=[]; gate.json
+RULE  SET FAILS   Release/Verdict: mergeable: its when holds but its set or reason fails in 33 cases, e.g. gateOutcome="cleared"; packages=[]; gate.json: Unexpected token 'x', "x
+" is not valid JSON
+RULE  SET FAILS   Release/Verdict: pullLeftOpen: its when holds but its set or reason fails in 11 cases, e.g. gateOutcome="cleared~"; packages=[]; gate.json: Unexpected token 'x', "x
+" is not valid JSON
+RULE  CASE FAILS  Release/AwaitPublish: case "npm still serves the old version: a green job is no proof": expected reask, got revise (event="served"; served=[{"name":"@acme/parser","version":"1.4.0"}]; packages=[{"name":"@acme/parser","version":"1.4.1","isNew":false}]; detail=absent)
+RULE  CASE FAILS  Release/TellHuman: case "a missing trusted publisher without the commands is sent back": expected reask, got revise (event="commented"; steps="Waiting on human: fix npm."; cause="noTrustedPublisher"; packages=[{"name":"@acme/parser","version":"1.4.1","isNew":false}])
+RULE  CASE FAILS  processes/cases.json: Followup/Handoff/HumanNeeded is no table leaf of the library
+RULE  CASE FAILS  processes/cases.json: Followup/Handoff/Flag is no table leaf of the library
+RULE  CASE FAILS  processes/cases.json: Followup/Handoff/Report is no table leaf of the library
+cases: 35 finding(s) (37 table leaves, 13530 cases, 49 from cases.json; 943 ms)
+  unreached Followup/Handoff/HumanNeeded: rule 1 (flagDue) never holds in 10 cases
+  unreached Followup/Handoff/Flag: rule 1 (flagged) never holds in 25 cases
+  unreached Followup/Handoff/Report: rule 1 (waitingOnHuman) never holds in 10 cases
+FLOW  UNSET       Followup/CommitNote: reads file handoff.md, which the route Collect:allSetAside → Compose:ticketed → Checkpoint:checkpointed → WriteNote:noteWritten does not write before it (a parameter, an earlier write, or "required": false with a rule guarding it)
+dataflow: 1 finding(s), advisory (every required read written on every route into its reader)
+proof: Followup 4/6 ends; Gate 3/4 ends; Lane 1/2 ends; Release 2/3 ends reached by events the rules send (logs/check/proof.md)
+smoke: paths/smoke.json generated: Followup to `resolved` through 3 steps, 0 answers
+walk: paths/walk-<end>.json generated for `nothingNamed` (ends no other generated path reaches)

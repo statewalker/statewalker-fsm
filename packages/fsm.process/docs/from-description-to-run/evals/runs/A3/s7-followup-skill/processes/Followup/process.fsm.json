@@ -1,0 +1,799 @@
+{
+  "key": "Followup",
+  "description": "Resolve the follow-up issues the human names, across repositories, from collecting them to handing off what is left.",
+  "outcome": "report.md says how every named issue ended: merged and closed with its release, waiting on human with the exact steps, or set aside with a reason; the root ticket, when there is one, carries the same checkpoint.",
+  "roles": ["human", "session", "lane", "reviewer"],
+  "agent": { "tier": "small", "effort": "low" },
+  "inputs": {
+    "variables": [
+      { "name": "request", "description": "What the human names." },
+      { "name": "docs", "description": "The folder holding docs/projects.md, docs/process/ and docs/agents/." },
+      { "name": "branch", "description": "The session branch." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "report.md", "required": false, "description": "The report to the human, what is blocked on them first." }]
+  },
+  "cells": {
+    "files": [{ "path": "lane-brief.md", "description": "The lane brief every lane gets." }],
+    "variables": [
+      { "name": "rootRef", "description": "The root ticket's reference; empty when the human named a list." },
+      { "name": "wayfinder", "description": "Whether the root ticket is a Wayfinder ticket." },
+      { "name": "setAside", "description": "The issues set aside: { ref, reason }." },
+      { "name": "lanes", "description": "The lanes still to run: { id, repo, layer, checkout, branch, deferredBugs, blocked, issues }." },
+      { "name": "repos", "description": "The prepared repositories, lower layers first: { id, repo, checkout, mechanics }." },
+      { "name": "reports", "description": "What the lanes handed back, one entry per lane and round." },
+      { "name": "asked", "description": "The lane whose branch is asked for." },
+      { "name": "releases", "description": "The repositories still to release, lower layers first." },
+      { "name": "released", "description": "How each release ended." },
+      { "name": "filed", "description": "The issues filed along the way: { repo, title, ref, duplicate }." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Collect"],
+    ["Collect", "collected", "Prepare"],
+    ["Collect", "allSetAside", "Handoff"],
+    ["Collect", "nothingNamed", ""],
+    ["Collect", "revise", "Collect"],
+    ["Collect", "checkFailed", ""],
+    ["Collect", "failed", ""],
+    ["Prepare", "prepared", "Brief"],
+    ["Prepare", "revise", "Prepare"],
+    ["Prepare", "checkFailed", ""],
+    ["Prepare", "failed", ""],
+    ["Brief", "briefed", "Lanes"],
+    ["Brief", "revise", "Brief"],
+    ["Brief", "checkFailed", ""],
+    ["Brief", "failed", ""],
+    ["Lanes", "returned", "Gather"],
+    ["Lanes", "childFailed", ""],
+    ["Gather", "gathered", "Dispatch"],
+    ["Dispatch", "branchNeeded", "AskBranch"],
+    ["Dispatch", "nextBatch", "Lanes"],
+    ["Dispatch", "releasesDue", "ReleaseRepo"],
+    ["Dispatch", "nothingMerged", "Problems"],
+    ["AskBranch", "branchNamed", "Dispatch"],
+    ["AskBranch", "noBranch", "Dispatch"],
+    ["ReleaseRepo", "releaseEnded", "RecordRelease"],
+    ["ReleaseRepo", "childFailed", ""],
+    ["RecordRelease", "nextRelease", "ReleaseRepo"],
+    ["RecordRelease", "allReleased", "Problems"],
+    ["Problems", "problemsFound", "FileProblems"],
+    ["Problems", "noProblems", "Handoff"],
+    ["FileProblems", "problemsFiled", "Handoff"],
+    ["FileProblems", "revise", "FileProblems"],
+    ["FileProblems", "checkFailed", "Handoff"],
+    ["FileProblems", "failed", "Handoff"],
+    ["Handoff", "resolved", ""],
+    ["Handoff", "waitingOnHuman", ""]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the issues the human names, check each one, and order them into one lane per repository.",
+      "outcome": "named lists every issue; each is in exactly one lane of queue (open, without a live claim, no duplicate), or in setAside with its reason; queue orders the repositories by layer, lower first; rootRef and wayfinder describe the root ticket.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "normal", "effort": "medium" },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "collected, allSetAside, or nothingNamed." },
+          { "name": "named", "description": "Every issue reference, owner/repo#n.", "schema": { "type": "array", "items": { "type": "string" } } },
+          {
+            "name": "queue",
+            "description": "One lane per repository, lower layers first, each with its issues in order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": { "type": "string" },
+                  "layer": { "type": "integer" },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": { "ref": { "type": "string" }, "title": { "type": "string" }, "note": { "type": "string" } },
+                      "required": ["ref", "title", "note"]
+                    }
+                  }
+                },
+                "required": ["repo", "layer", "issues"]
+              }
+            }
+          },
+          {
+            "name": "setAside",
+            "description": "The issues set aside: { ref, reason }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "ref": { "type": "string" }, "reason": { "type": "string" } },
+                "required": ["ref", "reason"]
+              }
+            }
+          },
+          { "name": "rootRef", "description": "The root ticket, owner/repo#n; empty when the human named a list.", "schema": { "type": "string" } },
+          { "name": "wayfinder", "description": "Whether the root ticket is a Wayfinder ticket.", "schema": { "type": "boolean" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "collected",
+          "description": "The session's lanes passed the check.",
+          "when": "outputs.event == \"collected\" && size(outputs.queue) > 0 && outputs.queue.all(q, size(q.issues) > 0 && size(outputs.queue.filter(x, x.repo == q.repo)) == 1) && outputs.queue.map(q, q.layer) == outputs.queue.map(q, q.layer).sortBy(\"\") && size(outputs.named) > 0 && outputs.named.all(r, size(outputs.queue.filter(q, q.issues.exists(i, i.ref == r))) + size(outputs.setAside.filter(s, s.ref == r)) == 1) && outputs.setAside.all(s, trim(s.reason) != \"\")",
+          "message": "collected needs: one lane per repository in queue, lower layers first, none empty; every reference of named in exactly one lane or in setAside, never both; a reason for each one set aside.",
+          "set": {
+            "lanes": "outputs.queue.map(q, {\"id\": slug(q.repo), \"repo\": q.repo, \"layer\": q.layer, \"branch\": params.branch, \"blocked\": \"\", \"issues\": q.issues})",
+            "reports": "[]",
+            "released": "[]"
+          }
+        },
+        {
+          "event": "allSetAside",
+          "description": "The session set every named issue aside.",
+          "when": "outputs.event == \"allSetAside\" && size(outputs.queue) == 0 && size(outputs.named) > 0 && outputs.named.all(r, outputs.setAside.exists(s, s.ref == r && trim(s.reason) != \"\"))",
+          "message": "allSetAside needs an empty queue and every reference of named in setAside with its reason.",
+          "set": { "reports": "[]", "released": "[]" }
+        },
+        {
+          "event": "nothingNamed",
+          "description": "The session found no issue behind the request.",
+          "when": "outputs.event == \"nothingNamed\" && size(outputs.named) == 0",
+          "message": "nothingNamed is only for a request that names no issue: named must be empty."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Prepare",
+      "description": "Prepare each lane's repository: clone it, list its deferred bugs, note how it releases.",
+      "outcome": "prepared has an entry per repository of lanes: its checkout, its deferred bugs, and its release mechanics (the version pull request, the publish job, how a first publish works) read from its own PUBLISHING.md or ci.yml.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Read", "Bash"] },
+      "inputs": {
+        "variables": [
+          { "name": "lanes", "description": "The lanes: one repository each." },
+          { "name": "checkouts", "description": "The folder to clone into." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "prepared." },
+          {
+            "name": "prepared",
+            "description": "The prepared repositories.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": { "type": "string" },
+                  "checkout": { "type": "string" },
+                  "deferredBugs": { "type": "array", "items": { "type": "string" } },
+                  "mechanics": { "type": "string" }
+                },
+                "required": ["repo", "checkout", "deferredBugs", "mechanics"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "prepared",
+          "description": "The session's preparation passed the check.",
+          "when": "outputs.event == \"prepared\" && vars.lanes.all(l, outputs.prepared.exists(p, p.repo == l.repo && p.checkout.startsWith(\"/\") && trim(p.mechanics) != \"\"))",
+          "message": "prepared needs one entry per repository of lanes: repo as given, checkout as an absolute path, deferredBugs (empty when there are none) and mechanics.",
+          "set": {
+            "repos": "vars.lanes.map(l, {\"id\": l.id, \"repo\": l.repo, \"checkout\": outputs.prepared.filter(p, p.repo == l.repo)[0].checkout, \"mechanics\": outputs.prepared.filter(p, p.repo == l.repo)[0].mechanics})",
+            "lanes": "vars.lanes.map(l, {\"id\": l.id, \"repo\": l.repo, \"layer\": l.layer, \"branch\": l.branch, \"blocked\": \"\", \"issues\": l.issues, \"checkout\": outputs.prepared.filter(p, p.repo == l.repo)[0].checkout, \"deferredBugs\": outputs.prepared.filter(p, p.repo == l.repo)[0].deferredBugs})"
+          }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Brief",
+      "description": "Write the lane brief from its template.",
+      "outcome": "lane-brief.md tells a lane how to work (## Working an issue), that the session runs the gate and what a handback holds (## Handing back), and how to share the container (## Shared container).",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "inputs": { "variables": [{ "name": "laneBriefTemplate", "description": "The template's path." }] },
+      "outputs": {
+        "files": [{ "path": "lane-brief.md", "description": "The lane brief." }],
+        "variables": [{ "name": "event", "description": "briefed." }]
+      },
+      "events": [
+        {
+          "event": "briefed",
+          "description": "The session's lane brief passed the check.",
+          "when": "outputs.event == \"briefed\" && hasHeading(files[\"lane-brief.md\"], \"Working an issue\") && hasHeading(files[\"lane-brief.md\"], \"Handing back\") && hasHeading(files[\"lane-brief.md\"], \"Shared container\")",
+          "message": "lane-brief.md needs the sections ## Working an issue, ## Handing back and ## Shared container."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+        {
+          "key": "Lanes",
+          "description": "Start one lane per repository, all at once, each on its next batch of issues.",
+          "outcome": "Every lane has handed back lanes/<id>.json in the run's shared data.",
+          "inputs": {
+            "files": [{ "path": "lane-brief.md", "description": "The lane brief." }],
+            "variables": [{ "name": "lanes", "description": "The lanes to run." }]
+          },
+          "spawns": ["Lane"],
+          "spawn": {
+            "forEach": "vars.lanes",
+            "key": "\"lane-\" + item.id + \"-r\" + string(state.visit)",
+            "process": "Lane",
+            "parameters": {
+              "id": "item.id",
+              "repo": "item.repo",
+              "checkout": "item.checkout",
+              "branch": "item.branch",
+              "issues": "item.issues",
+              "deferredBugs": "item.deferredBugs",
+              "laneBrief": "files[\"lane-brief.md\"]",
+              "docs": "params.docs",
+              "reviewerBrief": "params.reviewerBrief",
+              "batchSize": "params.batchSize",
+              "maxPasses": "params.maxPasses"
+            }
+          },
+          "events": [
+            {
+              "event": "returned",
+              "description": "Every lane of the round has ended.",
+              "when": "children.all(c, c.status == \"done\")"
+            }
+          ]
+        },
+        {
+          "key": "Gather",
+          "description": "Gather what the lanes handed back, and what they left over.",
+          "outcome": "reports has this round's lane results added; lanes holds only the lanes with issues left, each marked with what blocks its branch, if anything does.",
+          "inputs": {
+            "variables": [
+              { "name": "lanes", "description": "The lanes of the round." },
+              { "name": "reports", "description": "The results of earlier rounds." }
+            ]
+          },
+          "outputs": {
+            "files": [{ "path": "round.json", "description": "This round's lane results." }],
+            "variables": [
+              { "name": "reports", "description": "The lane results." },
+              { "name": "lanes", "description": "The lanes with issues left." }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"round.json\"",
+              "content": "\"[\" + join(vars.lanes.map(l, shared[\"lanes/\" + l.id + \".json\"]), \",\") + \"]\""
+            }
+          ],
+          "events": [
+            {
+              "event": "gathered",
+              "description": "The round's lane results are gathered.",
+              "when": "files[\"round.json\"] != \"\"",
+              "set": {
+                "reports": "vars.reports + parse(files[\"round.json\"])",
+                "lanes": "vars.lanes.filter(l, parse(files[\"round.json\"]).exists(r, r.id == l.id && size(r.remaining) > 0)).map(l, {\"id\": l.id, \"repo\": l.repo, \"layer\": l.layer, \"branch\": l.branch, \"checkout\": l.checkout, \"deferredBugs\": l.deferredBugs, \"blocked\": parse(files[\"round.json\"]).filter(r, r.id == l.id)[0].stop, \"issues\": parse(files[\"round.json\"]).filter(r, r.id == l.id)[0].remaining})"
+              }
+            }
+          ]
+        },
+        {
+          "key": "Dispatch",
+          "description": "Decide what comes next: another branch name, another round, or the releases.",
+          "outcome": "The next step follows from lanes: a blocked lane with issues left needs another branch name, any other lane with issues left needs another round; with none left, releases lists the repositories with a merged issue, lower layers first.",
+          "inputs": {
+            "variables": [
+              { "name": "lanes", "description": "The lanes with issues left." },
+              { "name": "reports", "description": "The lane results." },
+              { "name": "repos", "description": "The repositories, lower layers first." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "asked", "required": false, "description": "The lane whose branch is asked for." },
+              { "name": "releases", "required": false, "description": "The repositories to release." }
+            ]
+          },
+          "events": [
+            {
+              "event": "branchNeeded",
+              "description": "A lane with issues left has a blocked branch.",
+              "when": "vars.lanes.exists(l, l.blocked != \"\")",
+              "set": { "asked": "vars.lanes.filter(l, l.blocked != \"\")[0]" }
+            },
+            {
+              "event": "nextBatch",
+              "description": "Every lane with issues left has a free branch.",
+              "when": "size(vars.lanes) > 0"
+            },
+            {
+              "event": "releasesDue",
+              "description": "The lanes are done with something merged.",
+              "when": "vars.reports.exists(r, r.handled.exists(h, h.state == \"merged\"))",
+              "set": {
+                "releases": "vars.repos.filter(p, vars.reports.exists(r, r.repo == p.repo && r.handled.exists(h, h.state == \"merged\")))"
+              }
+            },
+            {
+              "event": "nothingMerged",
+              "description": "The lanes are done with nothing merged.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "AskBranch",
+          "description": "Ask the human for another branch name for a lane whose branch an open pull request blocks.",
+          "outcome": "The lane asked about has another branch name, or its remaining issues wait on the human.",
+          "roles": ["human"],
+          "inputs": {
+            "variables": [
+              { "name": "asked", "description": "The lane asked about." },
+              { "name": "lanes", "description": "The lanes with issues left." },
+              { "name": "reports", "description": "The lane results." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "lanes", "description": "The lanes with issues left." },
+              { "name": "reports", "required": false, "description": "The lane results." }
+            ]
+          },
+          "asks": {
+            "branch": {
+              "kind": "questions",
+              "message": "The lane of ${vars.asked.repo} is blocked. ${vars.asked.blocked}\n\nIssues left in it: ${join(vars.asked.issues.map(i, i.ref + \" (\" + i.title + \")\"), \", \")}.\n\nWhich other branch may the lane use for them? Its branch ${vars.asked.branch} is never restarted over an open pull request. Decline to leave these issues waiting on you.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "title": "Branch name",
+                    "description": "Another branch name for ${vars.asked.repo}, not ${vars.asked.branch}.",
+                    "minLength": 1
+                  }
+                },
+                "required": ["name"]
+              },
+              "addressee": { "kinds": ["person"] }
+            }
+          },
+          "events": [
+            {
+              "event": "branchNamed",
+              "description": "The human named another branch.",
+              "when": "forms.branch.status == \"answered\" && forms.branch.value.name.matches(\"^[A-Za-z0-9][A-Za-z0-9._/-]*$\") && forms.branch.value.name != vars.asked.branch",
+              "message": "Give a branch name (letters, digits, dots, dashes, slashes) other than the blocked one.",
+              "set": {
+                "lanes": "vars.lanes.map(l, l.id == vars.asked.id ? {\"id\": l.id, \"repo\": l.repo, \"layer\": l.layer, \"branch\": forms.branch.value.name, \"checkout\": l.checkout, \"deferredBugs\": l.deferredBugs, \"blocked\": \"\", \"issues\": l.issues} : l)"
+              }
+            },
+            {
+              "event": "noBranch",
+              "description": "The human gave no other branch.",
+              "when": "forms.branch.status in [\"declined\", \"expired\"]",
+              "set": {
+                "reports": "vars.reports + [{\"id\": vars.asked.id, \"repo\": vars.asked.repo, \"remaining\": [], \"problems\": [], \"stop\": vars.asked.blocked, \"handled\": vars.asked.issues.map(i, {\"ref\": i.ref, \"title\": i.title, \"state\": \"waiting\", \"pull\": \"\", \"fixes\": [], \"steps\": \"Waiting on human: name another branch for \" + vars.asked.repo + \". \" + vars.asked.blocked})}]",
+                "lanes": "vars.lanes.filter(l, l.id != vars.asked.id)"
+              }
+            }
+          ]
+        },
+        {
+          "key": "ReleaseRepo",
+          "description": "Release the first repository of releases.",
+          "outcome": "Its result is in the run's shared data, releases/<id>.json.",
+          "inputs": {
+            "variables": [
+              { "name": "releases", "description": "The repositories still to release." },
+              { "name": "released", "description": "The releases that ended." }
+            ]
+          },
+          "spawns": ["Release"],
+          "spawn": {
+            "forEach": "vars.releases.filter(r, r.id == vars.releases[0].id)",
+            "key": "\"release-\" + item.id",
+            "process": "Release",
+            "parameters": {
+              "id": "item.id",
+              "repo": "item.repo",
+              "checkout": "item.checkout",
+              "mechanics": "item.mechanics",
+              "heldPublishes": "vars.released.filter(x, x.result == \"waitingOnHuman\").map(x, x.repo + \": \" + x.steps)",
+              "docs": "params.docs",
+              "reviewerBrief": "params.reviewerBrief",
+              "maxPasses": "params.maxPasses"
+            }
+          },
+          "events": [
+            {
+              "event": "releaseEnded",
+              "description": "The repository's release has ended.",
+              "when": "children.all(c, c.status == \"done\")"
+            }
+          ]
+        },
+        {
+          "key": "RecordRelease",
+          "description": "Record how the release ended and take the next repository.",
+          "outcome": "released has the release's result added and releases no longer holds its repository.",
+          "inputs": {
+            "variables": [
+              { "name": "releases", "description": "The repositories still to release." },
+              { "name": "released", "description": "The releases that ended." }
+            ]
+          },
+          "outputs": {
+            "files": [{ "path": "release.json", "description": "The release's result." }],
+            "variables": [
+              { "name": "releases", "description": "The repositories still to release." },
+              { "name": "released", "description": "The releases that ended." }
+            ]
+          },
+          "write": [
+            { "path": "\"release.json\"", "content": "shared[\"releases/\" + vars.releases[0].id + \".json\"]" }
+          ],
+          "events": [
+            {
+              "event": "nextRelease",
+              "description": "Another repository is due for release.",
+              "when": "size(vars.releases) > 1",
+              "set": {
+                "released": "vars.released + [parse(files[\"release.json\"])]",
+                "releases": "vars.releases.filter(r, r.id != vars.releases[0].id)"
+              }
+            },
+            {
+              "event": "allReleased",
+              "description": "No repository is left to release.",
+              "when": "true",
+              "set": {
+                "released": "vars.released + [parse(files[\"release.json\"])]",
+                "releases": "[]"
+              }
+            }
+          ]
+        },
+    {
+      "key": "Problems",
+      "description": "Look for problems outside the issues' scope among what the lanes and releases handed back.",
+      "outcome": "Problems to file exist when any entry of reports or released lists one.",
+      "inputs": {
+        "variables": [
+          { "name": "reports", "description": "The lane results." },
+          { "name": "released", "description": "The release results." }
+        ]
+      },
+      "events": [
+        {
+          "event": "problemsFound",
+          "description": "A result lists a problem outside the scope.",
+          "when": "vars.reports.exists(r, size(r.problems) > 0) || vars.released.exists(r, size(r.problems) > 0)"
+        },
+        {
+          "event": "noProblems",
+          "description": "No result lists a problem.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "FileProblems",
+      "description": "File each problem found outside an issue's scope in its project's own tracker, after a duplicate check.",
+      "outcome": "filed has an entry for each problem listed in reports and released: the new issue, or the open issue it duplicates.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash"] },
+      "inputs": {
+        "variables": [
+          { "name": "reports", "description": "The lane results, each with its problems." },
+          { "name": "released", "description": "The release results, each with its problems." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "problemsFiled." },
+          {
+            "name": "filed",
+            "description": "One entry per problem: { repo, title, ref, duplicate }, the title as the problem gives it.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repo": { "type": "string" },
+                  "title": { "type": "string" },
+                  "ref": { "type": "string" },
+                  "duplicate": { "type": "boolean" }
+                },
+                "required": ["repo", "title", "ref", "duplicate"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "problemsFiled",
+          "description": "The session's list of filed issues passed the check.",
+          "when": "outputs.event == \"problemsFiled\" && vars.reports.all(r, r.problems.all(p, outputs.filed.exists(f, f.title == p.title && f.ref.contains(\"#\")))) && vars.released.all(r, r.problems.all(p, outputs.filed.exists(f, f.title == p.title && f.ref.contains(\"#\"))))",
+          "message": "filed needs one entry per problem, title copied from the problem and ref as owner/repo#n (the new issue, or the open one it duplicates). Do not file again: list what the trackers hold."
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Handoff",
+      "description": "Hand off: checkpoint the root ticket, write a note when the issues cannot hold what is left, report to the human.",
+      "outcome": "report.md tells the human how every issue ended, what is blocked on them first; when there is a root ticket it carries the Progress comment and, when something waits on a human, the label or comment that says so.",
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The report to the human." }]
+      },
+      "cells": {
+        "files": [
+          { "path": "progress.md", "description": "The Progress comment: the table and the Waiting on human lines." },
+          { "path": "waiting.md", "description": "The numbered Waiting on human list; empty when nothing waits." },
+          { "path": "handoff.md", "description": "The handoff note." }
+        ],
+        "variables": [
+          { "name": "checkpointUrl", "description": "The checkpoint comment's address." },
+          { "name": "noteLink", "description": "The committed note's address." }
+        ]
+      },
+      "transitions": [
+        ["", "*", "Compose"],
+        ["Compose", "ticketed", "Checkpoint"],
+        ["Compose", "noTicket", "Report"],
+        ["Checkpoint", "checkpointed", "WriteNote"],
+        ["Checkpoint", "revise", "Checkpoint"],
+        ["Checkpoint", "checkFailed", "Report"],
+        ["Checkpoint", "failed", "Report"],
+        ["WriteNote", "noteWritten", "CommitNote"],
+        ["WriteNote", "noNoteNeeded", "HumanNeeded"],
+        ["WriteNote", "revise", "WriteNote"],
+        ["WriteNote", "checkFailed", "HumanNeeded"],
+        ["WriteNote", "failed", "HumanNeeded"],
+        ["CommitNote", "noteLinked", "HumanNeeded"],
+        ["CommitNote", "revise", "CommitNote"],
+        ["CommitNote", "checkFailed", "HumanNeeded"],
+        ["CommitNote", "failed", "HumanNeeded"],
+        ["HumanNeeded", "flagDue", "Flag"],
+        ["HumanNeeded", "nothingWaits", "Report"],
+        ["Flag", "flagged", "Report"],
+        ["Flag", "revise", "Flag"],
+        ["Flag", "checkFailed", "Report"],
+        ["Flag", "failed", "Report"],
+        ["Report", "waitingOnHuman", ""],
+        ["Report", "resolved", ""]
+      ],
+      "states": [
+        {
+          "key": "Compose",
+          "description": "Compose the checkpoint from the results.",
+          "outcome": "waiting.md numbers what waits on a human, with the exact steps (empty when nothing does); progress.md is the Progress comment: a table of issue, pull request and release, then the Waiting on human lines and the issues set aside.",
+          "inputs": {
+            "variables": [
+              { "name": "rootRef", "description": "The root ticket." },
+              { "name": "reports", "description": "The lane results." },
+              { "name": "released", "description": "The release results." },
+              { "name": "setAside", "description": "The issues set aside." }
+            ]
+          },
+          "outputs": {
+            "files": [
+              { "path": "progress.md", "description": "The Progress comment." },
+              { "path": "waiting.md", "description": "The numbered Waiting on human list." }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"waiting.md\"",
+              "content": "join(vars.reports.map(r, join(r.handled.filter(h, h.state == \"waiting\").map(h, \"1. \" + h.ref + (h.pull == \"\" ? \"\" : \" (pull request #\" + h.pull + \")\") + \": \" + join(lines(h.steps), \" \") + \"\\n\"), \"\")), \"\") + join(vars.released.filter(x, x.result == \"waitingOnHuman\").map(x, \"1. Release of \" + x.repo + (x.pull == \"\" ? \"\" : \" (pull request #\" + x.pull + \")\") + \": \" + join(lines(x.steps), \" \") + \"\\n\"), \"\")"
+            },
+            {
+              "path": "\"progress.md\"",
+              "content": "\"Progress: follow-up issues.\\n\\n| issue | pull request | release |\\n| --- | --- | --- |\\n\" + join(vars.reports.map(r, join(r.handled.map(h, \"| \" + h.ref + \" | \" + (h.pull == \"\" ? \"none\" : r.repo + \"#\" + h.pull + \" (\" + h.state + \")\") + \" | \" + (h.state != \"merged\" ? \"-\" : join(vars.released.filter(x, x.repo == r.repo).map(x, (x.result == \"waitingOnHuman\" ? \"waiting on human\" : x.result == \"nothingToRelease\" ? \"nothing to release\" : \"released\") + (size(x.packages) > 0 ? \": \" + join(x.packages.map(p, p.name + \"@\" + p.version), \", \") : \"\")), \"; \")) + \" |\\n\"), \"\")), \"\") + \"\\n\" + join(vars.reports.map(r, join(r.handled.filter(h, h.state == \"waiting\").map(h, \"- \" + (h.steps.contains(\"Waiting on human\") ? \"\" : \"Waiting on human: \") + h.ref + \": \" + join(lines(h.steps), \" \") + \"\\n\"), \"\")), \"\") + join(vars.released.filter(x, x.result == \"waitingOnHuman\").map(x, \"- \" + (x.steps.contains(\"Waiting on human\") ? \"\" : \"Waiting on human: \") + \"release of \" + x.repo + \": \" + join(lines(x.steps), \" \") + \"\\n\"), \"\") + (size(vars.setAside) == 0 ? \"\" : \"\\nSet aside:\\n\\n\" + join(vars.setAside.map(s, \"- \" + s.ref + \": \" + s.reason + \"\\n\"), \"\"))"
+            }
+          ],
+          "events": [
+            {
+              "event": "ticketed",
+              "description": "The checkpoint has a root ticket to go to.",
+              "when": "vars.rootRef != \"\""
+            },
+            {
+              "event": "noTicket",
+              "description": "The human's list has no root ticket.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "Checkpoint",
+          "description": "Post the checkpoint on the root ticket.",
+          "outcome": "checkpointUrl is the address of the comment holding progress.md word for word.",
+          "roles": ["session"],
+          "agent": { "tools": ["read_data", "Read", "Bash"] },
+          "inputs": {
+            "files": [{ "path": "progress.md", "description": "The comment to post." }],
+            "variables": [{ "name": "rootRef", "description": "The root ticket." }]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "event", "description": "checkpointed." },
+              { "name": "checkpointUrl", "description": "The comment's address.", "schema": { "type": "string" } }
+            ]
+          },
+          "events": [
+            {
+              "event": "checkpointed",
+              "description": "The session's checkpoint passed the check.",
+              "when": "outputs.event == \"checkpointed\" && outputs.checkpointUrl.contains(\"://\")",
+              "message": "checkpointUrl must be the posted comment's full address. Do not post again: read it from the ticket."
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "WriteNote",
+          "description": "Decide whether the issues can hold what is left, and draft a handoff note when they cannot.",
+          "outcome": "handoff.md holds what the next session needs and links the rest: the table of issue, pull request and release, ## Gate findings fixed, ## Issues filed and the numbered ## Waiting on human list; or noteReason says why no note is needed.",
+          "roles": ["session"],
+          "agent": { "tools": ["read_data", "Read", "Write"], "tier": "normal", "effort": "medium" },
+          "inputs": {
+            "files": [
+              { "path": "progress.md", "description": "The checkpoint posted." },
+              { "path": "waiting.md", "description": "The numbered Waiting on human list." }
+            ],
+            "variables": [
+              { "name": "rootRef", "description": "The root ticket, which already carries the checkpoint." },
+              { "name": "reports", "description": "The lane results: fixes holds the gate findings fixed." },
+              { "name": "released", "description": "The release results." },
+              { "name": "filed", "required": false, "description": "The issues filed along the way." }
+            ]
+          },
+          "outputs": {
+            "files": [{ "path": "handoff.md", "required": false, "description": "The handoff note." }],
+            "variables": [
+              { "name": "event", "description": "noteWritten, or noNoteNeeded." },
+              { "name": "noteReason", "description": "Why a note is needed, or why not.", "schema": { "type": "string" } }
+            ]
+          },
+          "events": [
+            {
+              "event": "noteWritten",
+              "description": "The session's handoff note passed the check.",
+              "when": "outputs.event == \"noteWritten\" && \"handoff.md\" in files && files[\"handoff.md\"].contains(\"|\") && hasHeading(files[\"handoff.md\"], \"Gate findings fixed\") && hasHeading(files[\"handoff.md\"], \"Issues filed\") && hasHeading(files[\"handoff.md\"], \"Waiting on human\")",
+              "message": "handoff.md needs the table of issue, pull request and release, and the sections ## Gate findings fixed, ## Issues filed and ## Waiting on human (write \"None.\" in an empty one)."
+            },
+            {
+              "event": "noNoteNeeded",
+              "description": "The session judged that the issues hold what is left.",
+              "when": "outputs.event == \"noNoteNeeded\" && trim(outputs.noteReason) != \"\"",
+              "message": "noNoteNeeded needs noteReason: why the issues can hold what is left."
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "CommitNote",
+          "description": "Commit the handoff note in the session's root pull request and link it on the root ticket.",
+          "outcome": "noteLink is the note's address in its subject's handoffs/ folder, linked from the root ticket in a one-line comment.",
+          "roles": ["session"],
+          "agent": { "tools": ["read_data", "Read", "Bash"] },
+          "inputs": {
+            "files": [{ "path": "handoff.md", "description": "The note to commit." }],
+            "variables": [
+              { "name": "rootRef", "description": "The root ticket." },
+              { "name": "rootCheckout", "description": "The checkout carrying the session's root pull request." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "event", "description": "noteLinked." },
+              { "name": "noteLink", "description": "The note's address or path.", "schema": { "type": "string" } }
+            ]
+          },
+          "events": [
+            {
+              "event": "noteLinked",
+              "description": "The session's link to the note passed the check.",
+              "when": "outputs.event == \"noteLinked\" && outputs.noteLink.contains(\"handoffs/\")",
+              "message": "noteLink must name the committed note, in a handoffs/ folder. Do not commit or comment twice: read what is there."
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "HumanNeeded",
+          "description": "Decide from the Waiting on human list whether the root ticket must be flagged.",
+          "outcome": "The ticket is flagged when waiting.md is not empty.",
+          "inputs": { "files": [{ "path": "waiting.md", "description": "The numbered Waiting on human list." }] },
+          "events": [
+            {
+              "event": "flagDue",
+              "description": "The Waiting on human list has an entry.",
+              "when": "trim(files[\"waiting.md\"]) != \"\""
+            },
+            {
+              "event": "nothingWaits",
+              "description": "The Waiting on human list is empty.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "Flag",
+          "description": "Flag the root ticket for the human: a label, or a comment on a Wayfinder ticket.",
+          "outcome": "flag says what the ticket got: the label ready-for-human, or, on a Wayfinder ticket, which takes no triage label, a comment \"Waiting on human: …\".",
+          "roles": ["session"],
+          "agent": { "tools": ["read_data", "Read", "Bash"] },
+          "inputs": {
+            "files": [{ "path": "waiting.md", "description": "The numbered Waiting on human list." }],
+            "variables": [
+              { "name": "rootRef", "description": "The root ticket." },
+              { "name": "wayfinder", "description": "Whether it is a Wayfinder ticket." }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "event", "description": "flagged." },
+              { "name": "flag", "description": "label, or comment.", "schema": { "type": "string", "enum": ["label", "comment"] } }
+            ]
+          },
+          "events": [
+            {
+              "event": "flagged",
+              "description": "The session's flag on the ticket passed the check.",
+              "when": "outputs.event == \"flagged\" && outputs.flag == (vars.wayfinder == true ? \"comment\" : \"label\")",
+              "message": "flag must be comment on a Wayfinder ticket (wayfinder true) and label on any other."
+            }
+          ],
+          "rounds": { "max": 2, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "Report",
+          "description": "Report to the human, leading with what is blocked on them.",
+          "outcome": "report.md lists first what waits on the human, then how every issue ended, the issues filed along the way, the note, and any part of the handoff that could not be done.",
+          "inputs": {
+            "files": [
+              { "path": "waiting.md", "description": "The numbered Waiting on human list." },
+              { "path": "progress.md", "description": "The checkpoint." }
+            ],
+            "variables": [
+              { "name": "rootRef", "description": "The root ticket." },
+              { "name": "filed", "required": false, "description": "The issues filed." },
+              { "name": "checkpointUrl", "required": false, "description": "The checkpoint comment." },
+              { "name": "noteLink", "required": false, "description": "The handoff note." }
+            ]
+          },
+          "outputs": { "files": [{ "path": "report.md", "description": "The report." }] },
+          "write": [
+            {
+              "path": "\"report.md\"",
+              "content": "\"# Follow-up report\\n\\n## Waiting on you\\n\\n\" + (trim(files[\"waiting.md\"]) == \"\" ? \"Nothing.\\n\" : files[\"waiting.md\"]) + \"\\n## Issues\\n\\n\" + files[\"progress.md\"] + \"\\n## Issues filed along the way\\n\\n\" + (has(vars.filed) && size(vars.filed) > 0 ? join(vars.filed.map(f, \"- \" + f.ref + \": \" + f.title + (f.duplicate ? \" (already filed)\" : \"\") + \"\\n\"), \"\") : \"None recorded.\\n\") + \"\\n## Handoff\\n\\n\" + (vars.rootRef == \"\" ? \"No root ticket was named: this report is the only checkpoint.\\n\" : (has(vars.checkpointUrl) ? \"Checkpoint: \" + vars.checkpointUrl + \"\\n\" : \"The checkpoint could not be posted on \" + vars.rootRef + \": post the Issues section there.\\n\")) + (has(vars.noteLink) ? \"Handoff note: \" + vars.noteLink + \"\\n\" : \"\")"
+            }
+          ],
+          "events": [
+            {
+              "event": "waitingOnHuman",
+              "description": "The report lists something that waits on the human.",
+              "when": "trim(files[\"waiting.md\"]) != \"\""
+            },
+            {
+              "event": "resolved",
+              "description": "The report lists nothing that waits on the human.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
