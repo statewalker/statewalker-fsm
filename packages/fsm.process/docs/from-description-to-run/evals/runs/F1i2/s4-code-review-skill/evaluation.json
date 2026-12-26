@@ -1,0 +1,40 @@
+{
+  "scenario": "s4-code-review-skill",
+  "iteration": "F1i2",
+  "scores": { "C1": 3, "C2": 0, "C3": 3, "C4": 2, "C5": 3, "C6": 2, "C7": 3, "C8": 2 },
+  "total": 18,
+  "C9": "fail",
+  "C9_note": "The session's own generated path (gen-diffEmpty, through the CheckFixedPoint agent) ends `failed` with a real agent: the path sets no `repository`, and the agent refused to guess one. An evaluator probe that gave the same library a fixture repository (`real-reported`, through all five agent states and two parallel AxisReview children) ended `reported` with a correct two-section report.md.",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The path generator (skill scripts/smoke.mjs, --paths) picks one start-parameter set for the whole library and, when every variant fails, reports the base variant's first error. Here it gave 17 'not generated' lines, all 'CodeReview/TakeFixedPoint: the simulated data takes missing, not given'. The main end `reported`, the no-spec skip and both AskSpec loops were never run, though the chart reaches them: with one fixture path setting params {repository, fixedPoint:\"main\"}, the same generator produced 6 paths (4 of them `reported`, including the AskSpec re-ask, the unreadable-location loop and the no-spec branch) and all passed.",
+      "fix": "In .claude/skills/fsm-process-from-description/scripts/smoke.mjs (around lines 715-735: `paramVariants`, `first ??= e`, `paramsGiven`), choose start parameters per target route rather than once per library. Combine the values of every params-reading decision on the route (here both fixedPoint and trackerDoc). Report the deepest failure rather than the base variant's, so the message names the real blocker."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The generated paths do not carry the library's outside resource. `repository` is optional in process.json, no path sets it, and the CheckFixedPoint stand-in rows match on $CHECK_PATH instead of the inputs. Every scripted path passes, but the same path with a real agent ends `failed`. The agent wrote: \"The check can't run because the `repository` input is null ... I'm submitting nothing.\" The expectation (\"it must be a start input (path) used by the agent prompts and stand-ins\") is met only by the prompts.",
+      "fix": "In SKILL.md (the paths/check step), require a fixture `params` (for example a tiny git repository the check creates, or a declared fixture path) whenever a root parameter names an outside resource. Also make check.sh / paths-needed.mjs warn when an agent state's prompt or inputs read a root parameter that no path sets ('PARAM UNSET: CodeReview.repository is read by CheckFixedPoint, SearchSpec, ... and set by no path')."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "Once the stand-in rows cover the main route, cases.mjs reports `RULE SET FAILS` and the default check stops ('LAYERS FAILED ... the paths did not run'). It fails on CheckFixedPoint:pinned's set (`vars.ref.matches(...)`, ref=absent: No such key: ref) and on ReadUserSpec:specSettled's set (failedFetches absent). Both inputs are declared required, and dataflow proves them written on every route in: TakeFixedPoint:given and AskFixedPoint:named both set ref. The case space tries absent values for required, always-written inputs, so a library that is correct today fails as soon as its paths are generated.",
+      "fix": "In scripts/cases.mjs, take the absent case of a `vars.X` read only when the input is declared `required: false` or dataflow.mjs finds a route into the state that does not write X. Otherwise the skill should tell authors to `has()`-guard every set (it currently says so only in F1's fault message)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The path checks are thin. The paths pin only `expect`, `route` and `visits`: `paths-needed: 13 crossings, 0 covered, 13 no path checks; keep 1 of 4 paths: gen-fixedPointDeclined-2`. gen-fixedPointDeclined-1 and -2 share an end and differ only by a blank re-ask. No path checks `diffCommand`, `commits`, `spec`, `standards` or the `axis` parameter.",
+      "fix": "In smoke.mjs, give each generated path `vars`/`files` checks for the crossings on its route (the values the generator itself set, for example `diffCommand` = \"git diff main...HEAD\", and report.md holding '## Spec\\n\\nno spec available' on the no-spec path). In SKILL.md, state that a generated path with no data check proves only its route."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The expectations do not say what a declined fixed-point question should do, or whether a declined spec question may be asked again without bound. The library ends on `fixedPointDeclined` and re-asks AskSpec forever, both defensible.",
+      "fix": "In scenarios/s4-code-review-skill/expectations.md, add: a declined fixed-point question ends the run (or name the end); a declined spec question is either re-asked or treated as 'no spec'."
+    }
+  ]
+}
