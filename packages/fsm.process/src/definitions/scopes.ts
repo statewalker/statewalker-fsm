@@ -1087,10 +1087,22 @@ function reachOrder(state: ProcessState): { order: ProcessState[]; back: string[
 }
 
 const ident = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_");
+const roleList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((r): r is string => typeof r === "string" && r.trim() !== "") : [];
+/** The roles a form is addressed to: its addressee's (or `to`'s), else the state's, else the chart's one role. */
+function askRoles(ask: unknown, state: ProcessState, chart: ProcessState): string[] {
+  const a = (ask ?? {}) as { addressee?: { roles?: unknown }; to?: { roles?: unknown } };
+  const own = roleList(a.addressee?.roles ?? a.to?.roles);
+  if (own.length) return own;
+  const st = roleList(state.roles);
+  if (st.length) return st;
+  const top = roleList(chart.roles);
+  return top.length === 1 ? top : [];
+}
 
 /**
  * A Mermaid `sequenceDiagram` of a process and the processes it spawns, from their definitions
- * alone: participants are the processes, their agents, people, code and the run's shared data;
+ * alone: participants are the processes, their agents, people (one participant per role), code and the run's shared data;
  * messages are spawns (with the parameters bound), forms asked, agent calls, shared writes and
  * reads, and the ends the parent joins on; order follows the transitions.
  */
@@ -1126,10 +1138,17 @@ export function sequenceDiagram(
           continue;
         }
         if (!access) continue;
-        for (const id of Object.keys(child.asks ?? {})) {
-          participant("Person", "actor Person");
-          emit(depth, `${me}->>Person: ${child.key}: asks ${id}`);
-          emit(depth, `Person-->>${me}: answers ${id}`);
+        for (const [id, ask] of Object.entries(child.asks ?? {})) {
+          // One participant per role: the ask's addressee, else the state's roles, else the chart's one role.
+          const roles = askRoles(ask, child, chart);
+          const who = roles.length ? `role_${ident(roles[0])}` : "Person";
+          if (roles.length)
+            for (const r of roles)
+              participant(`role_${ident(r)}`, `actor role_${ident(r)} as ${r}`);
+          else participant("Person", "actor Person");
+          const others = roles.length > 1 ? ` (or ${roles.slice(1).join(", ")})` : "";
+          emit(depth, `${me}->>${who}: ${child.key}: asks ${id}${others}`);
+          emit(depth, `${who}-->>${me}: answers ${id}`);
         }
         if (access.roles.includes("agent")) {
           const agent = `${me}_agent`;

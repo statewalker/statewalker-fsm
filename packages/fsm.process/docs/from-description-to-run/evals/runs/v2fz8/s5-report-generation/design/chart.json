@@ -1,0 +1,197 @@
+{
+  "name": "TechnicalReport",
+  "purpose": "Write a technical report asked for by a requester. It ends approved, or abandoned when the requester cancels at the outline or at the final approval.",
+  "note": "This chart joins design/top-level.json with design/phases/<id>.json. The phase files keep the detail of each state (purpose, reads, writes, outcome), the rules with their sources, and the reasons for the loop limits. In transitions, 'end:<name>' is an event that leaves the phase; the parent's transitions handle it.",
+  "start": "Brief",
+  "data": [
+    { "name": "brief", "initial": "empty", "writtenBy": ["Brief"], "readBy": ["Outline", "Sections", "Assemble"] },
+    { "name": "approvedOutline", "initial": "empty", "writtenBy": ["Outline"], "readBy": ["Sections", "Assemble", "FinalApproval"] },
+    { "name": "requestedChanges", "initial": "empty", "writtenBy": ["FinalApproval"], "readBy": ["Sections"], "note": "Empty the first time Sections runs, so every section runs; afterwards only the named sections run." },
+    { "name": "acceptedSections", "initial": "empty", "writtenBy": ["Sections"], "readBy": ["Sections", "Assemble"], "note": "Kept between runs of Sections; the sections not run again keep their text." },
+    { "name": "remainingNotes", "initial": "empty", "writtenBy": ["Sections"], "readBy": ["Sections", "Assemble"], "note": "Kept between runs of Sections; the sections not run again keep their notes. Sections reads it in CollectSections, although it is not in the 'needs' of the phase, so it must be passed in." },
+    { "name": "assembledReport", "initial": "empty", "writtenBy": ["Assemble"], "readBy": ["FinalApproval"], "note": "The approved report when the process ends approved." }
+  ],
+  "transitions": [
+    { "from": "start", "event": "", "to": "Brief" },
+    { "from": "Brief", "event": "briefAccepted", "to": "Outline" },
+    { "from": "Outline", "event": "outlineApproved", "to": "Sections" },
+    { "from": "Outline", "event": "cancelled", "to": "end:abandoned" },
+    { "from": "Sections", "event": "sectionsAccepted", "to": "Assemble" },
+    { "from": "Assemble", "event": "reportAssembled", "to": "FinalApproval" },
+    { "from": "FinalApproval", "event": "reportApproved", "to": "end:approved" },
+    { "from": "FinalApproval", "event": "changesRequested", "to": "Sections" },
+    { "from": "FinalApproval", "event": "cancelled", "to": "end:abandoned" }
+  ],
+  "ends": [
+    { "name": "approved", "from": ["FinalApproval.reportApproved"], "handsOn": ["assembledReport"] },
+    { "name": "abandoned", "from": ["Outline.cancelled", "FinalApproval.cancelled"], "handsOn": [] }
+  ],
+  "loops": [
+    {
+      "name": "Changes at final approval",
+      "states": ["FinalApproval", "Sections", "Assemble"],
+      "limit": null,
+      "reason": "The owner answered that there is no limit: changes are made until the requester approves or cancels (q2-final-changes-limit)."
+    }
+  ],
+  "phases": [
+    {
+      "id": "Brief",
+      "design": "design/phases/Brief.json",
+      "needs": [],
+      "handsOn": ["brief"],
+      "start": "AwaitBrief",
+      "states": [
+        { "name": "AwaitBrief", "actor": "requester" },
+        { "name": "CheckBrief", "actor": "automatic" }
+      ],
+      "transitions": [
+        { "from": "AwaitBrief", "event": "briefGiven", "to": "CheckBrief" },
+        { "from": "CheckBrief", "event": "briefAccepted", "to": "end:briefAccepted" },
+        { "from": "CheckBrief", "event": "briefRefused", "to": "AwaitBrief" }
+      ],
+      "ends": ["briefAccepted"]
+    },
+    {
+      "id": "Outline",
+      "design": "design/phases/Outline.json",
+      "needs": ["brief"],
+      "handsOn": ["approvedOutline"],
+      "start": "ProposeOutline",
+      "states": [
+        { "name": "ProposeOutline", "actor": "assistant" },
+        { "name": "AwaitOutlineDecision", "actor": "requester" },
+        { "name": "ReviseOutline", "actor": "assistant" },
+        { "name": "AwaitPerson", "actor": "person who steps in" }
+      ],
+      "transitions": [
+        { "from": "ProposeOutline", "event": "outlineProposed", "to": "AwaitOutlineDecision" },
+        { "from": "ProposeOutline", "event": "proposalRetried", "to": "ProposeOutline" },
+        { "from": "ProposeOutline", "event": "proposalFailed", "to": "AwaitPerson" },
+        { "from": "AwaitOutlineDecision", "event": "outlineApproved", "to": "end:outlineApproved" },
+        { "from": "AwaitOutlineDecision", "event": "outlineSentBack", "to": "ReviseOutline" },
+        { "from": "AwaitOutlineDecision", "event": "cancelled", "to": "end:cancelled" },
+        { "from": "ReviseOutline", "event": "outlineRevised", "to": "AwaitOutlineDecision" },
+        { "from": "ReviseOutline", "event": "revisionRetried", "to": "ReviseOutline" },
+        { "from": "ReviseOutline", "event": "revisionFailed", "to": "AwaitPerson" },
+        { "from": "AwaitPerson", "event": "proposalResumed", "to": "ProposeOutline" },
+        { "from": "AwaitPerson", "event": "revisionResumed", "to": "ReviseOutline" }
+      ],
+      "ends": ["outlineApproved", "cancelled"]
+    },
+    {
+      "id": "Sections",
+      "design": "design/phases/Sections.json",
+      "needs": ["brief", "approvedOutline", "requestedChanges", "acceptedSections", "remainingNotes"],
+      "handsOn": ["acceptedSections", "remainingNotes"],
+      "start": "SelectSections",
+      "states": [
+        { "name": "SelectSections", "actor": "automatic" },
+        { "name": "WriteSections", "actor": "automatic", "starts": { "subProcess": "WriteOneSection", "oncePer": "item of sectionsToRun", "atTheSameTime": true, "waitsFor": "all" } },
+        { "name": "CollectSections", "actor": "automatic" }
+      ],
+      "transitions": [
+        { "from": "SelectSections", "event": "sectionsSelected", "to": "WriteSections" },
+        { "from": "WriteSections", "event": "allSectionsAccepted", "to": "CollectSections" },
+        { "from": "CollectSections", "event": "sectionsAccepted", "to": "end:sectionsAccepted" }
+      ],
+      "ends": ["sectionsAccepted"]
+    },
+    {
+      "id": "Assemble",
+      "design": "design/phases/Assemble.json",
+      "needs": ["brief", "approvedOutline", "acceptedSections", "remainingNotes"],
+      "handsOn": ["assembledReport"],
+      "start": "WriteIntroduction",
+      "states": [
+        { "name": "WriteIntroduction", "actor": "assistant" },
+        { "name": "WriteConclusion", "actor": "assistant" },
+        { "name": "JoinReport", "actor": "automatic" },
+        { "name": "AwaitPerson", "actor": "person who steps in" }
+      ],
+      "transitions": [
+        { "from": "WriteIntroduction", "event": "introductionWritten", "to": "WriteConclusion" },
+        { "from": "WriteIntroduction", "event": "introductionRetried", "to": "WriteIntroduction" },
+        { "from": "WriteIntroduction", "event": "introductionFailed", "to": "AwaitPerson" },
+        { "from": "WriteConclusion", "event": "conclusionWritten", "to": "JoinReport" },
+        { "from": "WriteConclusion", "event": "conclusionRetried", "to": "WriteConclusion" },
+        { "from": "WriteConclusion", "event": "conclusionFailed", "to": "AwaitPerson" },
+        { "from": "JoinReport", "event": "reportAssembled", "to": "end:reportAssembled" },
+        { "from": "AwaitPerson", "event": "introductionResumed", "to": "WriteIntroduction" },
+        { "from": "AwaitPerson", "event": "conclusionResumed", "to": "WriteConclusion" }
+      ],
+      "ends": ["reportAssembled"]
+    },
+    {
+      "id": "FinalApproval",
+      "design": "design/phases/FinalApproval.json",
+      "needs": ["approvedOutline", "assembledReport"],
+      "handsOn": ["requestedChanges"],
+      "start": "AwaitFinalDecision",
+      "states": [
+        { "name": "AwaitFinalDecision", "actor": "requester" }
+      ],
+      "transitions": [
+        { "from": "AwaitFinalDecision", "event": "reportApproved", "to": "end:reportApproved" },
+        { "from": "AwaitFinalDecision", "event": "changesRequested", "to": "end:changesRequested" },
+        { "from": "AwaitFinalDecision", "event": "cancelled", "to": "end:cancelled" }
+      ],
+      "ends": ["reportApproved", "changesRequested", "cancelled"]
+    }
+  ],
+  "subProcesses": [
+    {
+      "name": "WriteOneSection",
+      "design": "design/phases/Sections.json, subProcess",
+      "startedBy": "Sections.WriteSections",
+      "oncePer": "item of sectionsToRun",
+      "needs": ["brief", "section"],
+      "handsOn": ["text", "notes"],
+      "start": "ChooseStart",
+      "states": [
+        { "name": "ChooseStart", "actor": "automatic" },
+        { "name": "DraftSection", "actor": "writer" },
+        { "name": "ChangeSection", "actor": "writer" },
+        { "name": "ReviewSection", "actor": "reviewer" },
+        { "name": "ReviseSection", "actor": "writer" },
+        { "name": "AwaitPerson", "actor": "person who steps in" }
+      ],
+      "transitions": [
+        { "from": "ChooseStart", "event": "draftNeeded", "to": "DraftSection" },
+        { "from": "ChooseStart", "event": "changeNeeded", "to": "ChangeSection" },
+        { "from": "DraftSection", "event": "sectionDrafted", "to": "ReviewSection" },
+        { "from": "DraftSection", "event": "draftRetried", "to": "DraftSection" },
+        { "from": "DraftSection", "event": "draftFailed", "to": "AwaitPerson" },
+        { "from": "ChangeSection", "event": "sectionChanged", "to": "ReviewSection" },
+        { "from": "ChangeSection", "event": "changeRetried", "to": "ChangeSection" },
+        { "from": "ChangeSection", "event": "changeFailed", "to": "AwaitPerson" },
+        { "from": "ReviewSection", "event": "reviewerAccepted", "to": "end:sectionAccepted" },
+        { "from": "ReviewSection", "event": "fixesListed", "to": "ReviseSection" },
+        { "from": "ReviewSection", "event": "fixRoundsUsedUp", "to": "end:sectionAccepted" },
+        { "from": "ReviewSection", "event": "reviewRetried", "to": "ReviewSection" },
+        { "from": "ReviewSection", "event": "reviewFailed", "to": "AwaitPerson" },
+        { "from": "ReviseSection", "event": "sectionRevised", "to": "ReviewSection" },
+        { "from": "ReviseSection", "event": "revisionRetried", "to": "ReviseSection" },
+        { "from": "ReviseSection", "event": "revisionFailed", "to": "AwaitPerson" },
+        { "from": "AwaitPerson", "event": "draftResumed", "to": "DraftSection" },
+        { "from": "AwaitPerson", "event": "changeResumed", "to": "ChangeSection" },
+        { "from": "AwaitPerson", "event": "reviewResumed", "to": "ReviewSection" },
+        { "from": "AwaitPerson", "event": "revisionResumed", "to": "ReviseSection" }
+      ],
+      "ends": ["sectionAccepted"]
+    }
+  ],
+  "leavingEvents": [
+    { "event": "Brief.briefAccepted", "raisedBy": ["CheckBrief.briefAccepted"], "handledBy": "TechnicalReport", "to": "Outline" },
+    { "event": "Outline.outlineApproved", "raisedBy": ["AwaitOutlineDecision.outlineApproved"], "handledBy": "TechnicalReport", "to": "Sections" },
+    { "event": "Outline.cancelled", "raisedBy": ["AwaitOutlineDecision.cancelled"], "handledBy": "TechnicalReport", "to": "end:abandoned" },
+    { "event": "Sections.sectionsAccepted", "raisedBy": ["CollectSections.sectionsAccepted"], "handledBy": "TechnicalReport", "to": "Assemble" },
+    { "event": "WriteOneSection.sectionAccepted", "raisedBy": ["ReviewSection.reviewerAccepted", "ReviewSection.fixRoundsUsedUp"], "handledBy": "Sections.WriteSections", "to": "CollectSections, by allSectionsAccepted once every sub-process has ended" },
+    { "event": "Assemble.reportAssembled", "raisedBy": ["JoinReport.reportAssembled"], "handledBy": "TechnicalReport", "to": "FinalApproval" },
+    { "event": "FinalApproval.reportApproved", "raisedBy": ["AwaitFinalDecision.reportApproved"], "handledBy": "TechnicalReport", "to": "end:approved" },
+    { "event": "FinalApproval.changesRequested", "raisedBy": ["AwaitFinalDecision.changesRequested"], "handledBy": "TechnicalReport", "to": "Sections" },
+    { "event": "FinalApproval.cancelled", "raisedBy": ["AwaitFinalDecision.cancelled"], "handledBy": "TechnicalReport", "to": "end:abandoned" }
+  ],
+  "unhandledEvents": [],
+  "assumptions": []
+}

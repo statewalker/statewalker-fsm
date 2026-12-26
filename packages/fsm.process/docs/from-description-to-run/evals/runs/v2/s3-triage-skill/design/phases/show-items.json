@@ -1,0 +1,77 @@
+{
+ "id": "show-items",
+ "purpose": "Query the issue tracker and show, oldest first with counts and a one-line summary each, either the three attention buckets (unlabeled, needs-triage, needs-info with reporter activity since the last triage notes; only external PRs, when PRs are in scope) for the maintainer to pick from, or the ready-for-agent items.",
+ "perItem": false,
+ "subProcess": "",
+ "needs": ["request kind", "label mapping", "issue-tracker config", "items in the issue tracker"],
+ "handsOn": ["item reference"],
+ "start": "QueryItems",
+ "states": [
+  {
+   "name": "QueryItems",
+   "actor": "agent",
+   "does": "Query the open items of the issue tracker, translating role names to label strings with the label mapping. Take PRs only when the issue-tracker config makes them a request surface, and then only external PRs as the config defines them. For request kind attention-list, build three buckets: (1) unlabeled, never triaged; (2) needs-triage, evaluation in progress; (3) needs-info with reporter activity since the last triage notes. For request kind ready-for-agent-list, take the items in ready-for-agent. Order each bucket or list oldest first, count it, and write a one-line summary per item; when PRs are in scope, tag each line [PR] or [issue]. Read only: no role is changed, also not for a needs-info item whose reporter replied. If the attention list is empty, tell the maintainer that nothing needs attention. If a query fails, tell the maintainer what failed and that nothing was changed.",
+   "needs": ["request kind", "label mapping", "issue-tracker config", "items in the issue tracker"],
+   "produces": ["query result", "attention buckets", "attention item count", "ready-for-agent list"],
+   "events": [
+    { "name": "attentionFound", "when": "the queries succeeded, the request kind is attention-list and at least one bucket holds an item", "to": "PickItem" },
+    { "name": "attentionEmpty", "when": "the queries succeeded, the request kind is attention-list and all three buckets are empty", "to": "end:attention-empty" },
+    { "name": "readyListed", "when": "the queries succeeded and the request kind is ready-for-agent-list, whether or not the list holds items", "to": "ShowReadyItems" },
+    { "name": "actionFailed", "when": "a query to the issue tracker failed", "to": "end:action-failed" }
+   ],
+   "source": [11, 43, 54, 58, 60, 61, 62, 64, 66],
+   "answers": ["q12", "q23", "q24", "q25"]
+  },
+  {
+   "name": "PickItem",
+   "actor": "maintainer",
+   "does": "See the three attention buckets, each with its count and its items oldest first, one summary line per item, and pick one item to triage, or none.",
+   "needs": ["attention buckets"],
+   "produces": ["item reference"],
+   "events": [
+    { "name": "itemPicked", "when": "the maintainer picks one item of the list", "to": "end:assess-item" },
+    { "name": "nothingPicked", "when": "the maintainer picks no item of the list", "to": "end:nothing-picked" }
+   ],
+   "source": [58, 66],
+   "answers": ["q24"]
+  },
+  {
+   "name": "ShowReadyItems",
+   "actor": "agent",
+   "does": "Show the maintainer the ready-for-agent items, oldest first, with a count and a one-line summary each; when there are none, show a count of 0. Nothing is offered to pick.",
+   "needs": ["ready-for-agent list"],
+   "produces": [],
+   "events": [
+    { "name": "readyShown", "when": "the ready-for-agent list has been shown", "to": "end:ready-list-shown" }
+   ],
+   "source": [54],
+   "answers": ["q23"]
+  }
+ ],
+ "rules": [
+  { "state": "QueryItems", "order": 1, "if": "a query to the issue tracker failed", "then": "actionFailed" },
+  { "state": "QueryItems", "order": 2, "if": "request kind is ready-for-agent-list", "then": "readyListed" },
+  { "state": "QueryItems", "order": 3, "if": "request kind is attention-list and the attention item count is 0", "then": "attentionEmpty" },
+  { "state": "QueryItems", "order": 4, "if": "otherwise (request kind is attention-list and the attention item count is 1 or more)", "then": "attentionFound" },
+  { "state": "PickItem", "order": 1, "if": "the maintainer's answer names exactly one item of the attention list", "then": "itemPicked" },
+  { "state": "PickItem", "order": 2, "if": "otherwise", "then": "nothingPicked" },
+  { "state": "ShowReadyItems", "order": 1, "if": "always", "then": "readyShown" }
+ ],
+ "ends": [
+  { "id": "assess-item", "topLevel": "the maintainer picks an item from the attention list: go to assess-item", "handsOn": ["item reference", "label mapping", "issue-tracker config"] },
+  { "id": "attention-empty", "topLevel": "ended: the attention list is empty", "handsOn": [] },
+  { "id": "nothing-picked", "topLevel": "ended: the maintainer picks nothing", "handsOn": [] },
+  { "id": "ready-list-shown", "topLevel": "ended: the ready-for-agent list is shown", "handsOn": [] },
+  { "id": "action-failed", "topLevel": "stopped: an outside action failed, the maintainer is told what failed and what was already done", "handsOn": [] }
+ ],
+ "loops": [],
+ "assumptions": [
+  "Both lists hold only open items of the issue tracker, and oldest first means by the date the item was opened.",
+  "An item counts as unlabeled when it carries none of the five state roles, even if it has a category or another label.",
+  "An open item that fits more than one attention bucket because its state roles conflict is listed once, in the first bucket it fits; the conflict itself is settled in assess-item.",
+  "A needs-info item without any triage notes is listed in the third bucket when its reporter has been active on it since it was opened.",
+  "The limit to external PRs, and to repos that make PRs a request surface, applies to the ready-for-agent list as it does to the attention list.",
+  "An empty ready-for-agent list is shown with a count of 0 and ends the request the same way as a list with items.",
+  "The wait for the maintainer's pick has no time limit, as for the maintainer's direction; an answer that does not name exactly one item of the list counts as picking nothing."
+ ]
+}

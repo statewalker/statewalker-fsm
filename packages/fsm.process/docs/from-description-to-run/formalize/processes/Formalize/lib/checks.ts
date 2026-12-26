@@ -47,11 +47,12 @@ export function eventProblems(model: any, events: any, chartStates: string[] = [
     if (!/^[a-z][A-Za-z0-9]*$/.test(String(e?.event ?? ""))) problems.push(`${where}: an event name is camelCase`);
     if (!norm(fact)) { problems.push(`${where}: no fact`); continue; }
     const m = unquoted(fact).match(TWO_FACTS);
-    if (m) problems.push(`${where} "${fact}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
+    // v1.1: wording heuristics are advisory (a stage may contest them; at its bound they go on to Verify).
+    if (m) problems.push(`advisory: ${where} "${fact}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
     const sender = String(e?.sender ?? "");
     const isEngine = ENGINE_SENDERS.includes(sender);
     if (!isEngine && !names.has(squash(sender))) problems.push(`${where}: sender "${sender}" is neither a Cast role nor one of ${ENGINE_SENDERS.join(" ")}`);
-    if (isEngine && roleSubject(fact, names)) problems.push(`${where} "${fact}": sent by ${sender}, so its subject is not a role ("The check found …")`);
+    if (isEngine && roleSubject(fact, names)) problems.push(`advisory: ${where} "${fact}": sent by ${sender}, so its subject is not a role ("The check found …")`);
     if (ENGINE_EVENTS.includes(String(e?.event)) && roleSubject(fact, names)) problems.push(`${where}: an engine failure carries no domain wording`);
     const to = String(e?.to ?? "");
     if (!ids.has(to) && !beyond.has(to) && !ends.includes(to) && !ENGINE_EVENTS.includes(to) && to !== CHECK_FAILED) problems.push(`${where}: to "${to}" is neither a state nor an end of the model`);

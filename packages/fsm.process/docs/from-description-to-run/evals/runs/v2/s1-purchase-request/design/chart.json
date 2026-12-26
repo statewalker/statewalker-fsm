@@ -1,0 +1,291 @@
+{
+  "id": "PurchaseRequest",
+  "purpose": "A purchase request is filled in, reviewed by the manager, approved by the finance team when its amount is above 1000 euros, and ordered; it ends when it is ordered or when anyone rejects it.",
+  "initial": "FillInRequest",
+  "transitions": [
+    {
+      "from": "FillInRequest",
+      "event": "submitted",
+      "end": "submitted",
+      "to": {"phase": "ManagerReview"}
+    },
+    {
+      "from": "ManagerReview",
+      "event": "approvedUpTo1000",
+      "end": "approved, amount 1000 euros or less",
+      "to": {"phase": "Order"}
+    },
+    {
+      "from": "ManagerReview",
+      "event": "approvedAbove1000",
+      "end": "approved, amount above 1000 euros",
+      "to": {"phase": "FinanceApproval"}
+    },
+    {
+      "from": "ManagerReview",
+      "event": "rejected",
+      "end": "rejected",
+      "to": {"end": "rejected"}
+    },
+    {
+      "from": "FinanceApproval",
+      "event": "approved",
+      "end": "approved",
+      "to": {"phase": "Order"}
+    },
+    {
+      "from": "FinanceApproval",
+      "event": "rejected",
+      "end": "rejected",
+      "to": {"end": "rejected"}
+    },
+    {
+      "from": "Order",
+      "event": "ordered",
+      "end": "ordered",
+      "to": {"end": "ordered"}
+    }
+  ],
+  "ends": [
+    {
+      "name": "ordered",
+      "description": "The request was approved and ordered, and its order number is recorded.",
+      "source": {"from": 11, "to": 11}
+    },
+    {
+      "name": "rejected",
+      "description": "The manager or the finance team rejected the request.",
+      "source": {"from": 11, "to": 11}
+    }
+  ],
+  "phases": [
+    {
+      "id": "FillInRequest",
+      "purpose": "The requester fills in what they want to buy, why, and how much it costs in euros.",
+      "needs": [],
+      "handsOn": ["what to buy", "reason for buying", "amount"],
+      "dependsOn": [],
+      "wave": 1,
+      "initial": "FillIn",
+      "states": [
+        {
+          "name": "FillIn",
+          "role": "requester",
+          "description": "The requester fills in what they want to buy, why, and how much it costs in euros. The state waits as long as needed.",
+          "needs": [],
+          "produces": ["what to buy", "reason for buying", "amount"],
+          "source": {"from": 5, "to": 5},
+          "events": [
+            {
+              "name": "submitted",
+              "description": "The requester has filled in the request.",
+              "to": {"end": "submitted"}
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "state": "FillIn",
+          "event": "submitted",
+          "when": "The requester has filled in what to buy, the reason for buying and the amount in euros. It is the only event of the state."
+        }
+      ],
+      "ends": [
+        {"name": "submitted", "handsOn": ["what to buy", "reason for buying", "amount"]}
+      ],
+      "loops": [],
+      "perItem": false,
+      "subProcess": ""
+    },
+    {
+      "id": "ManagerReview",
+      "purpose": "The requester's manager approves the request, rejects it, or sends it back with a question; the requester answers by editing the request, which returns to the manager, with no limit on the number of rounds.",
+      "needs": ["what to buy", "reason for buying", "amount"],
+      "handsOn": ["what to buy", "reason for buying", "amount", "manager decision"],
+      "dependsOn": ["FillInRequest"],
+      "wave": 2,
+      "initial": "Review",
+      "states": [
+        {
+          "name": "Review",
+          "role": "manager",
+          "description": "The requester's manager reviews the request and approves it, rejects it, or sends it back to the requester with a question. The same three choices are open at every review. The state waits for the manager as long as needed.",
+          "needs": ["what to buy", "reason for buying", "amount"],
+          "produces": ["manager decision", "manager question (only when the request is sent back)"],
+          "source": {"from": 6, "to": 8},
+          "events": [
+            {
+              "name": "approvedUpTo1000",
+              "description": "The manager approved the request and its amount is 1000 euros or less.",
+              "to": {"end": "approved, amount 1000 euros or less"}
+            },
+            {
+              "name": "approvedAbove1000",
+              "description": "The manager approved the request and its amount is above 1000 euros.",
+              "to": {"end": "approved, amount above 1000 euros"}
+            },
+            {
+              "name": "rejected",
+              "description": "The manager rejected the request.",
+              "to": {"end": "rejected"}
+            },
+            {
+              "name": "sentBack",
+              "description": "The manager sent the request back to the requester with a question.",
+              "to": {"state": "AnswerQuestion"}
+            }
+          ]
+        },
+        {
+          "name": "AnswerQuestion",
+          "role": "requester",
+          "description": "The requester answers the manager's question by editing the request. The requester cannot withdraw the request. The state waits as long as needed.",
+          "needs": ["what to buy", "reason for buying", "amount", "manager question"],
+          "produces": ["what to buy", "reason for buying", "amount"],
+          "source": {"from": 7, "to": 7},
+          "events": [
+            {
+              "name": "answered",
+              "description": "The requester has answered the question by editing the request.",
+              "to": {"state": "Review"}
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "state": "Review",
+          "event": "approvedUpTo1000",
+          "when": "The manager decision is approve and the current amount is 1000 euros or less."
+        },
+        {
+          "state": "Review",
+          "event": "approvedAbove1000",
+          "when": "The manager decision is approve and the current amount is above 1000 euros."
+        },
+        {
+          "state": "Review",
+          "event": "rejected",
+          "when": "The manager decision is reject, whatever the amount."
+        },
+        {
+          "state": "Review",
+          "event": "sentBack",
+          "when": "The manager decision is send back, and the manager has given a question, whatever the amount and the number of earlier rounds."
+        },
+        {
+          "state": "AnswerQuestion",
+          "event": "answered",
+          "when": "The requester has answered the manager's question by editing the request. It is the only event of the state."
+        }
+      ],
+      "ends": [
+        {"name": "approved, amount 1000 euros or less", "handsOn": ["what to buy", "reason for buying", "amount", "manager decision"]},
+        {"name": "approved, amount above 1000 euros", "handsOn": ["what to buy", "reason for buying", "amount", "manager decision"]},
+        {"name": "rejected", "handsOn": ["what to buy", "reason for buying", "amount", "manager decision"]}
+      ],
+      "loops": [
+        {
+          "name": "manager question and requester answer",
+          "states": ["Review", "AnswerQuestion"],
+          "limit": null,
+          "reason": "The owner answered q1: no limit; the manager has the same three choices at every review, and a manager who has asked enough can reject."
+        }
+      ],
+      "perItem": false,
+      "subProcess": ""
+    },
+    {
+      "id": "FinanceApproval",
+      "purpose": "Only when the manager approved an amount above 1000 euros, the finance team approves or rejects the request; it does not send requests back.",
+      "needs": ["what to buy", "reason for buying", "amount", "manager decision"],
+      "handsOn": ["finance decision"],
+      "dependsOn": ["ManagerReview"],
+      "wave": 3,
+      "initial": "FinanceReview",
+      "states": [
+        {
+          "name": "FinanceReview",
+          "role": "finance team",
+          "description": "The finance team reviews a request above 1000 euros that the manager has approved, and approves or rejects it. It cannot send the request back. The state waits for the finance team as long as needed.",
+          "needs": ["what to buy", "reason for buying", "amount", "manager decision"],
+          "produces": ["finance decision"],
+          "source": {"from": 8, "to": 8},
+          "events": [
+            {
+              "name": "approved",
+              "description": "The finance team approved the request.",
+              "to": {"end": "approved"}
+            },
+            {
+              "name": "rejected",
+              "description": "The finance team rejected the request.",
+              "to": {"end": "rejected"}
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "state": "FinanceReview",
+          "event": "approved",
+          "when": "The finance decision is approve."
+        },
+        {
+          "state": "FinanceReview",
+          "event": "rejected",
+          "when": "The finance decision is reject."
+        }
+      ],
+      "ends": [
+        {"name": "approved", "handsOn": ["finance decision"]},
+        {"name": "rejected", "handsOn": ["finance decision"]}
+      ],
+      "loops": [],
+      "perItem": false,
+      "subProcess": ""
+    },
+    {
+      "id": "Order",
+      "purpose": "The orderer, whoever takes on the order, orders the approved request and records the order number; the request stays approved and waiting until it can be ordered.",
+      "needs": ["what to buy", "reason for buying", "amount", "manager decision", "finance decision (only when the amount is above 1000 euros)"],
+      "handsOn": ["order number"],
+      "dependsOn": ["ManagerReview", "FinanceApproval"],
+      "wave": 4,
+      "initial": "PlaceOrder",
+      "states": [
+        {
+          "name": "PlaceOrder",
+          "role": "orderer",
+          "description": "The orderer, whoever takes on the order, orders the approved request and records the order number. When the order cannot be placed, for example because the item is unavailable or its price has changed, the request stays here, approved and waiting, until it can be ordered. The orderer cannot reject the request or send it back. The state waits as long as needed.",
+          "needs": ["what to buy", "reason for buying", "amount", "manager decision", "finance decision (only when the amount is above 1000 euros)"],
+          "produces": ["order number"],
+          "source": {"from": 9, "to": 9},
+          "events": [
+            {
+              "name": "ordered",
+              "description": "The orderer has ordered the request and recorded the order number.",
+              "to": {"end": "ordered"}
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "state": "PlaceOrder",
+          "event": "ordered",
+          "when": "The order is placed and its order number is recorded. It is the only event of the state; until then the request stays approved and waiting."
+        }
+      ],
+      "ends": [
+        {"name": "ordered", "handsOn": ["order number"]}
+      ],
+      "loops": [],
+      "perItem": false,
+      "subProcess": ""
+    }
+  ],
+  "unhandledEvents": [],
+  "assumptions": []
+}

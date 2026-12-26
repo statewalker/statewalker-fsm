@@ -1,0 +1,82 @@
+{
+  "seams": [],
+  "stateToPhase": {
+    "Read": "Read",
+    "ReadSource": "Read",
+    "CopySource": "Read",
+    "ListItems": "Read",
+    "ModelProcess": "Read",
+    "Ask": "Ask",
+    "WriteQuestions": "Ask",
+    "AnswerQuestions": "Ask",
+    "CheckAnswers": "Ask",
+    "AskAgain": "Ask",
+    "SettleByDefault": "Ask",
+    "Design": "Design",
+    "DesignEntry": "Design",
+    "DesignTopDown": "Design",
+    "DrawTopLevel": "Design",
+    "DetailPhases": "Design",
+    "JoinPhases": "Design",
+    "DesignPhaseInside/DesignPhaseInside": "Design",
+    "DesignPhaseInside/DrawPhaseInside": "Design",
+    "Write": "Write",
+    "WriteFiles": "Write",
+    "WriteLibrary": "Write",
+    "WritePaths": "Write",
+    "RouteWriting": "Write",
+    "Prove": "Prove",
+    "ValidateLibrary": "Prove",
+    "ProveRoutes": "Prove",
+    "ProveRules": "Prove",
+    "ProveDataPaths": "Prove",
+    "CheckCoverage": "Prove",
+    "SendBackFault": "Prove",
+    "Deliver": "Deliver",
+    "Report": "Deliver",
+    "MeasureLibrary": "Deliver",
+    "WriteReport": "Deliver",
+    "CopyToTarget": "Deliver",
+    "ChooseEnd": "Deliver",
+    "Abort": "Abort",
+    "ReportFailure": "Abort"
+  },
+  "notes": {
+    "Ask": "- SettleByDefault does not leave for Design directly: its lifecycle event is `defaultsRecorded`, while the plan's only exit is `settled`; it returns to AskAgain, which then reads no question open and leaves on `settled`.\n",
+    "Design": "- The plan hands `Write` no variable holding the design: it is in the work folder, `design/top-level.json` (the phases), `design/phases/<id>.json` (each phase's inside) and `design/chart.json` (the joined chart).\n- The plan's outputs of this phase lack `designPhases`, which must survive leaving `Design` for a later rule fault: the composite declares it as an output and, on re-entry, as an input (both `\"required\": false`).\n- The limit of four joins has no parameter in the plan, and `maxSendBacks` is not an input of this phase: it is the constant `designJoinLimit`.\n- Besides the plan's exit `designed`, the composite leaves by the failures `failed`, `checkFailed`, `timedOut` (its agent states) and `childFailed` (a `DesignPhaseInside` child ending without its phase drawn): the parent needs a transition for each.\n- A route fault and a rule fault enter `Design` on the same event, so `DesignEntry`, a decision state the plan does not list, routes between `DrawTopLevel` and `DetailPhases`.\n- The plan lists `defaultLoopLimit` among the phase's inputs, but it is a parameter and no phase hands it on as a variable: the composite and `DrawTopLevel` declare it as an input under the parameter's name.\n",
+    "Write": "- Inputs: Write is not handed `engineCli`, so its agents have no declared way to the engine's chart format and examples; they follow the design in `workFolder`.\n- Inputs: no contract fixes the file names of the design in `workFolder`; the prompts name it by content, with `library/` and `paths/` taken from the model.\n- States: `RouteWriting` (a decision on `unhandledEvents`) is added after `WritePaths`, to pick the exit `written` against `writtenUnproven`.\n- Exits: the source has no end for a writing that fails its own check three times, so `checkFailed` (with `failed`, `timedOut`) leaves the phase for the parent to route.\n- Data: the plan says `proofResults` is all empty after every writing; the library's writing empties it, then the paths' writing keeps each item no path can show, with its reason, in `proofResults.unshown` (as `item: reason`), so an unproven delivery still reports it.\n",
+    "Prove": "- `sendBacks.phases` is kept as `{ \"sent\": [\"<phase>\", …] }`, one entry per send-back of a phase (its count is the entries naming it), because a rule cannot update a map key chosen at run time: Read may start it as `{}`, and Deliver's report counts the entries.\n- The plan's exits lack the engine's failures: the Prove agent states also leave by `failed`, `checkFailed` and `timedOut`, which the parent must route.\n- The exit `redesign` covers route and rule faults: Design must pick its entry from `fault.kind` (`route` at DrawTopLevel, `rule` at DetailPhases, mending `fault.phase`).\n",
+    "Deliver": "- `libraryStage`: the model has CopyToTarget set the stage to `delivered`, but the plan's enum lacks that value and gives Deliver no output; the `copied` event alone carries the lifecycle's transition to delivered.\n- Exits: besides `verified` and `unverified`, Deliver can leave by the engine's `failed`, `checkFailed` and `timedOut` (its agent states); the plan's top-level transitions list none of them.\n- Outputs: the plan gives `Deliver` no outputs, but the check asks a composite to declare what its leaves write; `Deliver` declares `mapping.md`, `report.md` and `deliveryVerdict`, all `\"required\": false` since `failed`, `checkFailed` and `timedOut` can leave them unwritten.\n- `proofResults.failures`: the plan types an entry only as an object; the report's check reads its `reason`, the field Prove's fragment writes (with `check`, and `path` for a data path), and passes over an entry without one.\n",
+    "Abort": "The plan gives Abort no outputs, but the composite must declare what its leaf writes: it declares `failure-report.md` (`\"required\": false`, unwritten on `checkFailed`, `failed`, `timedOut`); the merged root may need to declare it the same way.\n"
+  },
+  "phases": [
+    {
+      "id": "Read",
+      "round": 4
+    },
+    {
+      "id": "Ask",
+      "round": 1
+    },
+    {
+      "id": "Design",
+      "round": 4
+    },
+    {
+      "id": "Write",
+      "round": 4
+    },
+    {
+      "id": "Prove",
+      "round": 4
+    },
+    {
+      "id": "Deliver",
+      "round": 4
+    },
+    {
+      "id": "Abort",
+      "round": 3
+    }
+  ]
+}

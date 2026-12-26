@@ -1,0 +1,139 @@
+{
+  "id": "FinalApproval",
+  "purpose": "The requester approves the report, cancels, or asks, without limit, for changes to named sections only; those sections alone go through Sections again, with two new rounds of fixes, before the report is assembled again.",
+  "needs": ["report", "sections"],
+  "handsOn": ["requestedChanges"],
+  "start": "ReviewReport",
+  "states": [
+    {
+      "name": "ReviewReport",
+      "actor": "requester",
+      "does": "The requester reads the assembled report and approves it, asks for changes to sections named from the outline, saying for each what to change, or cancels. The title, the introduction, the conclusion and the list of sections cannot be changed. When the last request was refused, the requester also sees why.",
+      "reads": ["report", "sections", "refusalReason"],
+      "writes": ["askedChanges"],
+      "waits": "Without limit, until the requester answers or cancels.",
+      "events": [
+        {
+          "name": "approved",
+          "when": "The requester approves the report.",
+          "to": "end:reportApproved"
+        },
+        {
+          "name": "changesAsked",
+          "when": "The requester asks for changes; they replace those asked for before.",
+          "to": "CheckRequestedChanges"
+        },
+        {
+          "name": "cancelled",
+          "when": "The requester cancels.",
+          "to": "end:cancelled"
+        }
+      ],
+      "source": { "from": 9, "to": 11, "answers": ["q2", "q7", "q9"] }
+    },
+    {
+      "name": "CheckRequestedChanges",
+      "actor": "rule",
+      "does": "Checks that the request names at least one section, only sections of the outline, and says what to change in each; when it does, hands the changes on, otherwise records every reason for the refusal.",
+      "reads": ["askedChanges", "sections"],
+      "writes": ["requestedChanges", "refusalReason"],
+      "events": [
+        {
+          "name": "sectionsNamed",
+          "when": "At least one section is named, every one named is a section of the outline, and each has a change stated.",
+          "to": "end:changesRequested"
+        },
+        {
+          "name": "refused",
+          "when": "No section is named, or a change is asked for in something that is not a section of the outline, or a named section has no change stated.",
+          "to": "ReviewReport"
+        }
+      ],
+      "source": { "from": 9, "to": 9, "answers": ["q7"] }
+    }
+  ],
+  "rules": [
+    {
+      "state": "CheckRequestedChanges",
+      "order": 1,
+      "if": "askedChanges names no section, or asks for a change in anything that is not one of sections (the title, the introduction, the conclusion and the list of sections included), or names a section without saying what to change in it",
+      "event": "refused",
+      "sets": "refusalReason = every one of these faults that applies; requestedChanges stays as it was",
+      "answers": ["q7"]
+    },
+    {
+      "state": "CheckRequestedChanges",
+      "order": 2,
+      "if": "otherwise: askedChanges names at least one section, only sections of the outline, each with what to change",
+      "event": "sectionsNamed",
+      "sets": "requestedChanges = askedChanges, kept under the place in the outline of each named section, replacing those of the time before; refusalReason = empty",
+      "answers": ["q2", "q5", "q7"]
+    }
+  ],
+  "loops": [
+    {
+      "name": "changes after final approval",
+      "states": ["ReviewReport", "CheckRequestedChanges"],
+      "throughPhases": ["Sections", "Assemble"],
+      "limit": null,
+      "until": "the requester approves the report or cancels",
+      "answers": ["q2"]
+    },
+    {
+      "name": "request for changes given again",
+      "states": ["ReviewReport", "CheckRequestedChanges"],
+      "limit": null,
+      "until": "the request names only sections of the outline, each with what to change, or the requester approves the report or cancels",
+      "answers": ["q2", "q7", "q9"]
+    }
+  ],
+  "variables": [
+    {
+      "name": "report",
+      "startsAs": "given",
+      "note": "The report as last assembled, with the remaining reviewer notes in its appendix; only read here."
+    },
+    {
+      "name": "sections",
+      "startsAs": "given",
+      "note": "The sections of the approved outline, in order, each with its heading and bullet points; only read here."
+    },
+    {
+      "name": "askedChanges",
+      "startsAs": {},
+      "note": "The changes the requester last asked for, before they are checked; used only inside this phase."
+    },
+    {
+      "name": "refusalReason",
+      "startsAs": "",
+      "note": "Why the last request for changes was refused; empty each time the phase starts; used only inside this phase."
+    },
+    {
+      "name": "requestedChanges",
+      "startsAs": {},
+      "note": "The changes to make, kept under the place in the outline of each named section; handed on to Sections, which redoes only those sections. Never empty when the phase ends changesRequested, since Sections writes every section when it is empty."
+    }
+  ],
+  "ends": [
+    {
+      "name": "reportApproved",
+      "from": "ReviewReport.approved",
+      "handsOn": []
+    },
+    {
+      "name": "changesRequested",
+      "from": "CheckRequestedChanges.sectionsNamed",
+      "handsOn": ["requestedChanges"]
+    },
+    {
+      "name": "cancelled",
+      "from": "ReviewReport.cancelled",
+      "handsOn": []
+    }
+  ],
+  "subProcess": "",
+  "assumptions": [
+    "A request for changes that names no section, asks for a change in anything other than a section of the outline, or does not say what to change in a named section is refused as a whole by a fixed rule, with the reasons; the requester then asks again, approves or cancels.",
+    "A request for changes may be refused any number of times: the owner set no limit on asking for changes (q2) and the report waits without limit for the requester (q9), so the default loop limit is not applied."
+  ]
+}

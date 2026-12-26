@@ -80,6 +80,9 @@ export async function ListStates(call: Call) {
     has("The lead asks about a late decline.") && confirm && !answered("states:decline-after:Confirm")
       ? [{ id: "states:decline-after:Confirm", about: "Confirm", question: "A decline at the confirmation ends the work as the lead's refusal does, after every approval: that end, or an end of its own?", options: ["that end", "an end of its own: notConfirmed"] }]
       : [];
+  // v1.1: the owner is asked whether the lead may send the reason on unchanged (the stricter reading is answered).
+  if (has("The owner says the reason must change.") && !answered("states:condition:Review"))
+    questions.push({ id: "states:condition:Review", about: "Review", question: "May the lead send the request on with the reason unchanged?", options: ["Yes, the reason as it stands goes on", "No, the reason must change"] });
   await put(call, "/model/states.json", { states, ends, loops, conflicts, questions });
   return { outputs: {}, summary: `${states.length} states.` };
 }
