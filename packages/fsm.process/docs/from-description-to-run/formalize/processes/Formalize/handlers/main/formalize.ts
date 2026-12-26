@@ -455,6 +455,8 @@ export async function ChartTexts(ctx: Ctx) {
   const parameters: { proc: string; name: string; default: unknown }[] = [];
   const leaves: any[] = [];
   const composites: { proc: string; state: string; top: boolean; description: boolean; outcome: boolean }[] = [];
+  // fz7 (tiers): every state whose agent block pins a vendor's model (agent.model); the lint refuses them all.
+  const models: { proc: string; state: string; model: string }[] = [];
   const unreadable: string[] = [];
   // For the set-unread lint: every rule's set target, and per process what reads variables (each piece an
   // expression or text, a set's own value marked with its target so a counter's self-read does not count).
@@ -467,9 +469,17 @@ export async function ChartTexts(ctx: Ctx) {
     const read = (t: unknown, of?: string) => {
       if (t !== undefined && t !== null && String(t).trim()) reads.push({ proc, text: typeof t === "string" ? t : JSON.stringify(t), ...(of ? { of } : {}) });
     };
-    const walk = (st: any, top: boolean, inherited: string[] = []) => {
+    const walk = (st: any, top: boolean, inherited: string[] = [], above: { tier?: string; effort?: string } = {}) => {
       states.push({ proc, state: String(st?.key) });
       const declared = [...inherited, ...list(st?.inputs?.variables).map((v: any) => String(v?.name))];
+      // fz7 (tiers): the tier and effort that apply, the nearest agent block setting each winning (the engine's rule).
+      const own = st?.agent && typeof st.agent === "object" ? st.agent : {};
+      if (own.model !== undefined) models.push({ proc, state: String(st?.key), model: String(own.model) });
+      const applies = {
+        ...above,
+        ...(own.tier !== undefined ? { tier: String(own.tier) } : {}),
+        ...(own.effort !== undefined ? { effort: String(own.effort) } : {}),
+      };
       // fz6 (hierarchy): a composite (the root too) says what its states do together and what they leave true.
       if (top || list(st?.states).length)
         composites.push({ proc, state: String(st?.key), top, description: !!norm(st?.description), outcome: !!norm(st?.outcome) });
@@ -522,6 +532,7 @@ export async function ChartTexts(ctx: Ctx) {
               }))
             : null,
           agent: !!st?.agent,
+          ...(st?.agent ? { tier: applies.tier ?? null, effort: applies.effort ?? null } : {}),
           outputs: list(st?.outputs?.variables).map((v: any) => ({ name: String(v?.name), schema: v?.schema !== undefined, required: v?.required !== false })),
           fileOutputs: list(st?.outputs?.files).map((f: any) => ({ path: String(f?.path), required: f?.required !== false })),
           rounds: st?.rounds ?? null,
@@ -532,7 +543,7 @@ export async function ChartTexts(ctx: Ctx) {
           inputs: declared, // its own input variables and those its ancestors declare (the prompt shows them all)
           ownOutputs: list(st?.outputs?.variables).map((v: any) => String(v?.name)),
         });
-      children.forEach((c) => walk(c, false, declared));
+      children.forEach((c) => walk(c, false, declared, applies));
     };
     const known = new Set<string>(); // the instance's variables: the parameters, and every variable the chart declares or sets
     const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
@@ -551,7 +562,7 @@ export async function ChartTexts(ctx: Ctx) {
   }
   const residueText = await ctx.files.read("out/logs/residue.json");
   const residue = residueText === undefined ? null : (parse(residueText) ?? { unreadable: true });
-  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, sets, reads, residue, unreadable }));
+  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, models, sets, reads, residue, unreadable }));
 }
 
 // The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
@@ -724,14 +735,17 @@ export async function Measure(ctx: Ctx) {
   const files = [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)].map(String);
   for (const n of list(ctx.variables.processes).map(String)) {
     // Code lines (no blank or comment line) by folder; scripted/index.ts and lib/ (the player) are Formalize's own copy.
-    const s = { triggers: 0, handlers: 0, scripted: 0, player: 0, tableLeaves: 0, triggerLeaves: 0, rules: 0, standinRows: 0, interpolations: 0, spawns: 0, writes: 0 };
+    const s = { triggers: 0, handlers: 0, scripted: 0, player: 0, tableLeaves: 0, triggerLeaves: 0, rules: 0, standinRows: 0, interpolations: 0, spawns: 0, writes: 0, byTier: {} as Record<string, number>, byEffort: {} as Record<string, number> };
     for (const p of files.filter((f) => f.startsWith(`out/processes/${n}/`) && f.endsWith(".ts"))) {
       const folder = p.endsWith("/scripted/index.ts") || p.split("/")[3] === "lib" ? "player" : p.split("/")[3];
       if (folder in s) (s as any)[folder] += tsLines((await ctx.files.read(p)) ?? "");
     }
     const chart = parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`));
-    const walk = (st: any, top: boolean) => {
+    // fz7 (tiers): the agent states by the tier and the effort that apply (nearest agent block; "none" when unset).
+    const walk = (st: any, top: boolean, above: { tier?: string; effort?: string } = {}) => {
       const children = list(st?.states);
+      const own = st?.agent && typeof st.agent === "object" ? st.agent : {};
+      const applies = { ...above, ...(own.tier !== undefined ? { tier: String(own.tier) } : {}), ...(own.effort !== undefined ? { effort: String(own.effort) } : {}) };
       if (!top && !children.length) {
         if (Array.isArray(st?.events)) { s.tableLeaves++; s.rules += st.events.length; } else s.triggerLeaves++;
         // ${} in an ask's message and its fields' descriptions ($${ is a literal); a spawn; each write entry.
@@ -741,11 +755,16 @@ export async function Measure(ctx: Ctx) {
         }
         if (st?.spawn) s.spawns++;
         s.writes += list(st?.write).length;
-        if (st?.agent) agents.push(`${n}/${st.key}`);
+        if (st?.agent) {
+          agents.push(`${n}/${st.key}`);
+          const tier = own.model !== undefined ? "model" : (applies.tier ?? "none");
+          s.byTier[tier] = (s.byTier[tier] ?? 0) + 1;
+          s.byEffort[applies.effort ?? "none"] = (s.byEffort[applies.effort ?? "none"] ?? 0) + 1;
+        }
         const evs = Array.isArray(st?.events) ? st.events.map((r: any) => r?.event) : Object.keys(st?.events ?? {});
         for (const e of evs) declared.add(`${n}/${st.key}:${e}`);
       }
-      children.forEach((c) => walk(c, false));
+      children.forEach((c) => walk(c, false, applies));
     };
     if (chart) walk(chart, true);
     const rows = parse(await ctx.files.read(`out/processes/${n}/scripted/standins.json`)) ?? {};

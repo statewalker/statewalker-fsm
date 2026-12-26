@@ -487,12 +487,29 @@ function hierarchyProblems(texts: any): string[] {
   }
   return problems;
 }
+// fz7 (tiers): every agent state asks for a kind of model and an effort, its own or inherited from a composite or
+// the root, never a vendor's model (agent.model), so a host maps the tiers to the models it has.
+const TIERS = ["edge", "small", "normal", "big"];
+const EFFORTS = ["low", "medium", "high"];
+function tierProblems(texts: any): string[] {
+  const problems: string[] = [];
+  for (const m of list(texts?.models))
+    problems.push(`processes/${m.proc}/process.fsm.json: ${m.state} sets agent.model "${m.model}": name a tier (agent.tier: ${TIERS.join(", ")}) and an effort (agent.effort: ${EFFORTS.join(", ")}) instead, never a vendor's model`);
+  for (const leaf of list(texts?.leaves)) {
+    if (!leaf?.agent) continue;
+    const missing = [TIERS.includes(String(leaf.tier)) ? "" : "agent.tier", EFFORTS.includes(String(leaf.effort)) ? "" : "agent.effort"].filter(Boolean);
+    if (missing.length)
+      problems.push(`processes/${leaf.proc}/process.fsm.json: agent state ${leaf.state} has no ${missing.join(" and no ")}, its own or inherited: set the commonest tier and effort on the root (or a composite) and override where a leaf's work differs (small, low: extraction, copying, checks with clear rules; normal, medium: writing, judging against rules; big, high: design, modelling, code across files)`);
+  }
+  return problems;
+}
 function chartTextProblems(texts: any, model: any, events: any, style?: unknown): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
   problems.push(...tableProblems(texts, style));
   problems.push(...unreadSets(texts));
   problems.push(...hierarchyProblems(texts));
+  problems.push(...tierProblems(texts));
   const names = roleNames(list(model?.cast?.roles));
   const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
   const params = [

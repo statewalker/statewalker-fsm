@@ -1,0 +1,108 @@
+{
+  "states": [
+    {
+      "id": "FillIn",
+      "process": "purchase request handling",
+      "from": ["I2", "I4"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Fill in what to buy, why, and how much it costs in euros.",
+      "holds": { "label": "new", "facts": ["the request has no what, why or amount yet"] },
+      "outcome": "When submitted, the request has a non-empty what, a non-empty why and an amount in euros that is a number above 0.",
+      "next": [
+        { "when": "submitted", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "ManagerReview",
+      "process": "purchase request handling",
+      "from": ["I7", "I8"],
+      "kind": "person",
+      "role": "manager",
+      "description": "Review the request: approve it, reject it, or send it back with a question.",
+      "holds": { "label": "submitted", "facts": ["the request has a what, a why and an amount in euros"] },
+      "outcome": "The manager's verdict is approve, reject or sendBack; when it is sendBack, the manager's question is not empty.",
+      "next": [
+        { "when": "approved", "to": "CheckAmount" },
+        { "when": "sent back", "to": "AnswerQuestion" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "AnswerQuestion",
+      "process": "purchase request handling",
+      "from": ["I10"],
+      "kind": "person",
+      "role": "requester",
+      "description": "Answer the manager's question by editing the request.",
+      "holds": { "label": "sentBack", "facts": ["the manager's verdict is sendBack", "the request carries the manager's question"] },
+      "outcome": "When resubmitted, the request differs from the version sent back and still has a non-empty what, a non-empty why and an amount in euros that is a number above 0.",
+      "next": [
+        { "when": "resubmitted", "to": "ManagerReview" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "CheckAmount",
+      "process": "purchase request handling",
+      "from": ["I12"],
+      "kind": "decision",
+      "description": "Route the request on its amount: above 1000 euros, finance must approve it too.",
+      "holds": { "label": "managerApproved", "facts": ["the manager's verdict is approve"] },
+      "outcome": "The request's amount is compared with 1000 euros: above 1000 goes to finance, 1000 or less goes to ordering.",
+      "reads": ["amount", "1000"],
+      "next": [
+        { "when": "amount is above 1000 euros", "to": "FinanceReview" },
+        { "when": "amount is 1000 euros or less", "to": "Order" }
+      ]
+    },
+    {
+      "id": "FinanceReview",
+      "process": "purchase request handling",
+      "from": ["I15"],
+      "kind": "person",
+      "role": "finance team",
+      "description": "Approve or reject the request; it cannot be sent back.",
+      "holds": { "label": "awaitingFinance", "facts": ["the manager's verdict is approve", "the request's amount is above 1000 euros"] },
+      "outcome": "Finance's verdict is approve or reject.",
+      "next": [
+        { "when": "approved", "to": "Order" },
+        { "when": "rejected", "to": "rejected" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    },
+    {
+      "id": "Order",
+      "process": "purchase request handling",
+      "from": ["I17", "I19"],
+      "kind": "person",
+      "role": "purchaser",
+      "description": "Order the approved request and record the order number.",
+      "holds": { "label": "approved", "facts": ["the manager's verdict is approve", "when the amount is above 1000 euros, finance's verdict is approve", "the request has no order number"] },
+      "outcome": "When ordered, the request carries a non-empty order number.",
+      "next": [
+        { "when": "ordered", "to": "ordered" },
+        { "when": "declined", "to": "rejected" }
+      ]
+    }
+  ],
+  "ends": [
+    {
+      "name": "ordered",
+      "from": ["I21"],
+      "requires": "the request carries a non-empty order number, the manager's verdict is approve and, when the amount is above 1000 euros, finance's verdict is approve"
+    },
+    {
+      "name": "rejected",
+      "from": ["I22"],
+      "requires": "the request has no order number and its status names who rejected or declined it"
+    }
+  ],
+  "loops": [
+    { "from": "ManagerReview", "back": "AnswerQuestion", "bound": null, "item": "I11" }
+  ],
+  "conflicts": [],
+  "questions": []
+}

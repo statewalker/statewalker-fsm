@@ -149,6 +149,9 @@ const PHASE = "The request's handling is one phase, sized by the team.";
 const FAULT = "The paths' stage finds the chart wrong once.";
 // fz6: two agent states write one list, required in both on the first visit (the lint: "declared outputs did not change").
 const SHARED_OUTPUT = "Both assistants keep the same task list.";
+// fz7 (tiers): the first chart pins the assistant to a vendor's model and sets no tier or effort (ChartTexts' lint);
+// the fix puts a tier and an effort on the root, which the agent state inherits.
+const MODEL = "The assistant runs on a named model.";
 export async function Chart(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -169,6 +172,7 @@ export async function Chart(call: Call) {
   const declines = has(DECLINES) && !codeStyle;
   const computed = has(COMPUTED) && !/by a computed path/.test(reason ?? "");
   const sharedRequired = has(SHARED_OUTPUT) && !/declared outputs did not change/.test(reason ?? "");
+  const pinned = has(MODEL) && !/sets agent\.model|has no agent\.tier/.test(reason ?? "");
   const leaf = (s: any, i: number) => {
     const residue = (overlap && s.id === "Review") || codeStyle;
     const events = codeStyle
@@ -215,7 +219,7 @@ export async function Chart(call: Call) {
       description: s.description,
       outcome: s.outcome,
       ...(s.kind === "agent"
-        ? { agent: { tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }] }, ...(codeStyle ? {} : { rounds: { max: 3, onExhausted: "checkFailed" } }) }
+        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : {}), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }] }, ...(codeStyle ? {} : { rounds: { max: 3, onExhausted: "checkFailed" } }) }
         : {}),
       ...asks,
       events,
@@ -296,6 +300,7 @@ export async function Chart(call: Call) {
     key: "Leave",
     description: `Take a request through its states.${reworded ? " (reworded)" : reason ? " (revised)" : ""}`,
     outcome: "The request ends as one of the model's ends.",
+    ...(pinned ? {} : { agent: { tier: "normal", effort: "medium" } }),
     constants: { calendar: "team" },
     transitions: [
       ["", "*", states[0]?.id ?? "Start"],
