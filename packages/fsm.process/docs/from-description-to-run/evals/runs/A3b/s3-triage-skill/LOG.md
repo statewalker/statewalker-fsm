@@ -35,4 +35,13 @@ the commands and of the files in `logs/`, not one by one as each action ended.
 - 19:35:52 `check.sh` (09): 27 paths of 27 passed; proof 6/12.
 - 19:36:00 `check.sh <work> scripted real-triage` (10, the dry run): PASS.
 - 19:36:03 `check.sh <work> claude real-triage` (11) started in the background.
-- 19:36 `check.sh --mapping`: `MAPPING.md: ok`. Read `logs/check/smoke.txt`: the forms show the assessment, the report, the grilling notes.
+- 19:36 `check.sh --mapping`: `MAPPING.md: ok` (output not saved to a file). Read `logs/check/smoke.txt`: the forms show the assessment, the report, the grilling notes.
+- 19:38 `check.sh <work> claude real-triage` (11): `PASS real-triage (readyForAgent)`, about 2 min. Read its forms, the fake tracker's log (one comment, one label change) and the checkout's diff (GLOSSARY.md, one ADR).
+- 19:38:58 `check.sh <work> claude real-attention` (12): `PASS real-attention (withdrawn)`, for `Search`, which the first real path does not run. It had no scripted dry run first, unlike `real-triage`.
+- 19:39 wrote `RESULT.md`. No background command is left running.
+
+## Totals
+
+- validate attempts: 3 (01 to 03)
+- check.sh attempts: 10 (3 `--static`, 3 full, 1 dry run, 2 with the real agent, 1 `--mapping`)
+- wall time: 19:17:35 to 19:40, about 22 min
