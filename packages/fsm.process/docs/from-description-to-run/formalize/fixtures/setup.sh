@@ -10,3 +10,11 @@ if(fs.existsSync(skill)&&require(`${w}/processes/Formalize/lib/player.json`).tex
 # fz8: the Detail child's checks are a copy of Formalize's lib/checks.ts (a process imports only its own files): when
 # they differ, checks-stale.txt says so (the path formalized fails).
 cmp -s "$WORK/processes/Formalize/lib/checks.ts" "$WORK/processes/Detail/lib/checks.ts" || echo "Detail/lib/checks.ts differs from Formalize/lib/checks.ts" > checks-stale.txt
+# v1 final: check.sh's stop for a run that waits on nothing, on a tiny library (waits/: one table leaf whose rule never
+# holds, no form, no job, no timer), run for the path waits-nothing only (its home's name), outside this world so the
+# trace keeps only the summary: fixtures/waits-summary.txt holds check.sh's NOT ENDED line and inspect's lines.
+if [ "$(basename "$(dirname "$PWD")")" = waits-nothing ]; then
+  cp -r waits ../waits-lib && rm -rf ../waits-lib/.home ../waits-lib/logs
+  FSM_CLI="$WORK/../../../scripts/cli.mjs" CHECK_LIMIT=60 bash "$WORK/../../../../../.claude/skills/fsm-process-from-description/scripts/check.sh" ../waits-lib > /dev/null 2>&1
+  cp ../waits-lib/logs/check/summary.txt waits-summary.txt
+fi

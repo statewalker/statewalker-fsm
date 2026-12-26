@@ -101,8 +101,10 @@ async function generateRounds(ctx: Ctx, written: string[]): Promise<string[]> {
     const rowsFile = `out/processes/${name}/scripted/standins.json`;
     const rows = parse(await ctx.files.read(rowsFile));
     if (!rows || typeof rows !== "object") continue;
-    const residue = parse(await ctx.files.read("out/logs/residue.json"));
-    const coded = new Set((residue?.states ?? []).filter((r: any) => r?.kind === "standin").map((r: any) => `${r?.process}/${r?.state}`));
+    // Each form's state, by its ask id: a bound path keeps only the answers it plays (fz7/s5: no spare answers).
+    const askState: Record<string, string> = {};
+    const asks = (st: any) => { for (const id of Object.keys(st?.asks ?? {})) askState[id] = String(st.key); (st?.states ?? []).forEach(asks); };
+    asks(chart);
     // Where an event leaving `key` ends the run: up the parents while the transition leaves them ("" target).
     const endOf = (chain: any[], key: string, event: string): string | undefined => {
       let cur = key;
@@ -117,7 +119,7 @@ async function generateRounds(ctx: Ctx, written: string[]): Promise<string[]> {
     const leaves: { st: any; chain: any[] }[] = [];
     const walk = (st: any, chain: any[]) => {
       const kids = st?.states ?? [];
-      if (!kids.length && st?.agent && st?.rounds && !coded.has(`${name}/${st.key}`)) leaves.push({ st, chain });
+      if (!kids.length && st?.agent && st?.rounds) leaves.push({ st, chain });
       for (const k of kids) walk(k, [...chain, st]);
     };
     walk(chart, []);
@@ -178,7 +180,13 @@ async function generateRounds(ctx: Ctx, written: string[]): Promise<string[]> {
         bounded = true;
         const file = `out/paths/bound-${slug}.json`;
         const route = [...src.body.route.slice(0, cut), ...Array(Math.max(0, max - 1)).fill(`${key}:revise`), `${key}:${exhausted}`];
-        await ctx.files.write(file, `${JSON.stringify({ ...base, expect: end, route, visits: { [key]: max } }, null, 2)}\n`);
+        // The run ends at this state: an answer to a form only the source path's tail reaches is never played.
+        const named = (part: unknown[]) => new Set(part.filter((r): r is string => typeof r === "string" && !r.startsWith("!")).map((r) => r.split(":")[0].split("/").pop() as string));
+        const before = named(src.body.route.slice(0, cut));
+        const after = named(tail);
+        const spare = (a: any) => { const s = askState[String(a?.request)]; return !!s && after.has(s) && !before.has(s) && s !== key; };
+        const played = implicitFirst(src.body) ? base.answers : (base.answers ?? []).filter((a: any) => !spare(a));
+        await ctx.files.write(file, `${JSON.stringify({ ...base, ...(played ? { answers: played } : {}), expect: end, route, visits: { [key]: max } }, null, 2)}\n`);
         made.push(file);
         index.paths = index.paths.filter((p: any) => p?.file !== file).concat([{ file, expect: end, covers: [], generated: true }]);
         if (!byAgent(`bound-${slug}`)) added.push({ when: { path: `bound-${slug}` }, files, outputs, summary: `${key}: malformed every time (generated).` });
@@ -507,9 +515,8 @@ export async function CheckPaths(ctx: Ctx) {
     }
   }
   const reasked = (key: string) => bodies.some((b) => list(b?.route).some((r) => typeof r === "string" && (r === `${key}:reask` || r.endsWith(`/${key}:reask`))));
-  // The stand-ins' rows: every agent state of the charts (but a coded stand-in of the residue) has rows, each with
-  // outputs; a library with agent states has a real-* path.
-  const coded = new Set(list(parse(await ctx.files.read("out/logs/residue.json"))?.states).filter((r) => r?.kind === "standin").map((r) => `${r?.process}/${r?.state}`));
+  // The stand-ins' rows: every agent state of the charts has rows (v1 final: no coded stand-in), each with outputs; a
+  // library with agent states has a real-* path.
   let agents = 0;
   for (const name of [...new Set(written.map((w) => /^out\/processes\/([^/]+)\//.exec(w)?.[1]).filter(Boolean)), ...list(ctx.variables.given).map((g) => /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(String(g))?.[1]).filter(Boolean)].map(String)) {
     const chart = parse(await ctx.files.read(`out/processes/${name}/process.fsm.json`));
@@ -517,7 +524,7 @@ export async function CheckPaths(ctx: Ctx) {
     const leaves: string[] = [];
     const walk = (st: any, top: boolean) => {
       const kids = list(st?.states);
-      if (!top && !kids.length && st?.agent && !coded.has(`${name}/${st.key}`)) leaves.push(String(st.key));
+      if (!top && !kids.length && st?.agent) leaves.push(String(st.key));
       kids.forEach((k) => walk(k, false));
     };
     walk(chart, true);

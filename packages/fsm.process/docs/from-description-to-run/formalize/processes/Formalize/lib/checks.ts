@@ -1,13 +1,11 @@
 // fz8: the checks the Detail child runs on its phase and Formalize's Merge and Validate run on the library: the
 // events' lint (one fact per event, senders, ways out, ends; ported from the skill's scripts/mapping.mjs) and the
-// validator's output against the residue. Moved here from triggers/formalize.ts so both processes' triggers share them.
+// validator's output. Moved here from triggers/formalize.ts so both processes' triggers share them.
 export const REVISE = "revise";
 export const CHECK_FAILED = "checkFailed";
 export const ENGINE_SENDERS = ["(check)", "(decision)", "(handler)", "(join)", "(clock)"];
 export const ENGINE_EVENTS = ["failed", "childFailed", "timedOut"];
 const OBSERVED_ON = ["entity", "clock", "measure", "actor", "system"];
-// Validator codes the Code stage fixes: the chart's check accepts them once code exists.
-const CODE_OWNED = ["P1", "P2", "P3", "P4", "P9", "P10", "P11", "A2", "A3", "B4"];
 const norm = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
@@ -89,11 +87,10 @@ export function eventProblems(model: any, events: any, chartStates: string[] = [
 }
 
 
-// Before any code exists the validator may report only the triggers the residue still lacks (P1 on a state that
-// out/logs/residue.json lists): a table leaf is complete, and an E1 (an expression that does not type-check) is the
-// chart's own error, sent back with the rest.
-export const residueStates = (residue: any) => new Set(list(residue?.states).map((r) => `${r?.process}/${r?.state}`));
-export function chartProblems(validate: string, processes: unknown, codeExists: boolean, residue: any): string[] {
+// v1 final (tables only): the library has no code, so the validator reports nothing at all: every leaf has its events
+// table (P1 is a leaf without one), and an E1 (an expression that does not type-check) is the chart's own error. What
+// the source says that the tables do not express is a departure in out/logs/residue.json, never a leaf left untabled.
+export function chartProblems(validate: string, processes: unknown, residue: any): string[] {
   const problems: string[] = [];
   if (!validate.trim()) return ["out/logs/validate.txt is empty: keep the validator's whole output there"];
   const names = list(processes).map(String);
@@ -102,16 +99,12 @@ export function chartProblems(validate: string, processes: unknown, codeExists: 
     if (!/^[A-Z][A-Za-z0-9]*$/.test(n)) problems.push(`process name ${n} is not PascalCase`);
     else if (!new RegExp(`(^| |, )${n}([ ,/:]|$)`, "m").test(validate)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
   }
-  if (!residue) problems.push("out/logs/residue.json is missing or not JSON: write { \"states\": [] } when every leaf has a table");
-  const owed = residueStates(residue);
+  if (!residue) problems.push("out/logs/residue.json is missing or not JSON: write { \"states\": [] } when the tables express the whole source");
   for (const line of validate.split("\n")) {
     if (/^error:/.test(line)) problems.push(`the validator stopped: ${line.slice(0, 160)}`);
-    const m = /^(error|warning) (\S+) (\S+) (\S+?):/.exec(line) ?? /^(error|warning) (\S+)/.exec(line);
+    const m = /^(error|warning) (\S+)/.exec(line);
     if (!m) continue;
-    if (codeExists && CODE_OWNED.includes(m[2])) continue;
-    const leaf = m[4] ? `${m[3]}/${m[4].split("/").at(-1)}` : "";
-    if (m[2] === "P1" && owed.has(leaf)) continue;
-    problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table, or list it in out/logs/residue.json with the reason a table cannot express it` : line.slice(0, 200));
+    problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table (no leaf is left to code); what a table cannot express is a departure in out/logs/residue.json, the leaf keeping its table` : line.slice(0, 200));
   }
   return problems;
 }

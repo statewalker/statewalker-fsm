@@ -101,9 +101,11 @@ async function eventsOf(call: Call, model: any, source: string, reason: string |
 // Under "A request of more than 1000 hours …" the first visit words an event with the parameter's default (the
 // text check refuses it) and a revise names the parameter. A "texts only" reason rewords the description alone.
 const HOURS = "A request of more than 1000 hours needs a second look.";
-// A cross-collection rule (requests of one employee checked against each other): the one leaf a table cannot express.
+// v1 final (tables only): a cross-collection rule (requests of one employee checked against each other), which no table
+// of the run can state. The first visit lists it as residue kind rule (code, as before v1 final), which the check
+// refuses; the revise keeps Review's table and records a departure that changes the routes (asked in Gaps).
 const OVERLAP = "No two requests of one employee may overlap.";
-// An outside world an agent drives (a coded stand-in, residue of kind standin): the player leaves that state out.
+// An outside world an agent drives: v1 final plays it from rows like any agent state (no coded stand-in).
 const WORLD = "The calendar is a service the assistant books through.";
 // A form showing the run's data: the first visit lists it as residue code (a handler would open it), which the check
 // refuses (${} and defaults do it); a revise words the form with ${} and lists no residue.
@@ -142,26 +144,16 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
   const fanout = has(FANOUT);
   const mood = has(MOOD) && !/sets mood, which no rule/.test(reason ?? "");
   const hoursEvent = /hoursLimit/.test(reason ?? "") ? "The check found the request within hoursLimit." : "The check found the request within 1000 hours.";
-  // Every leaf a table (an agent's on its claimed event and output file, a person's on the form's answer), but the
-  // overlap rule's leaf, which keeps a trigger (the residue).
-  // Style code (fz6's experiment): the same leaves with events as { name: fact } and every leaf in the residue.
-  const codeStyle = call.inputs.style === "code";
-  const declines = has(DECLINES) && !codeStyle;
+  // Every leaf a table (an agent's on its claimed event and output file, a person's on the form's answer).
+  const declines = has(DECLINES);
   const computed = has(COMPUTED) && !/by a computed path/.test(reason ?? "");
   const sharedRequired = has(SHARED_OUTPUT) && !/declared outputs did not change/.test(reason ?? "");
   const pinned = has(MODEL) && !/sets agent\.model|has no agent\.tier/.test(reason ?? "");
-  const prefill = (has(INVENTED) || has(RESUBMIT)) && !codeStyle;
+  const prefill = has(INVENTED) || has(RESUBMIT);
   const invented = has(INVENTED) && !/which the form's defaults pre-fill/.test(reason ?? "");
   const approvedEvent = has(PROOF) ? "approved" : "done";
   const leaf = (s: any, i: number) => {
-    const residue = (overlap && s.id === "Review") || codeStyle;
-    const events = codeStyle
-      ? s.kind === "agent"
-        ? { done: "The check found the note naming a taker for each task.", revise: "The check found a task without a taker.", checkFailed: "The check failed three times." }
-        : { done: "The check found the form answered." }
-      : residue
-      ? { approved: "The check found no overlapping request." }
-      : [
+    const events = [
           ...(hours && i === 0 ? [{ event: "withinLimit", when: "vars.hours <= params.hoursLimit", description: hoursEvent }] : []),
           ...(s.kind === "agent"
             ? [{
@@ -203,7 +195,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
       description: s.description,
       outcome: s.outcome,
       ...(s.kind === "agent"
-        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : {}), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }] }, ...(codeStyle ? {} : { rounds: { max: 3, onExhausted: "checkFailed" } }) }
+        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : {}), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }, ...(i === 0 && /tracked in status/.test(reason ?? "") ? [{ name: "status", required: false, schema: { type: "string" } }] : [])] }, rounds: { max: 3, onExhausted: "checkFailed" } }
         : {}),
       ...asks,
       events,
@@ -353,18 +345,18 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     const props = { task: { type: "string", description: "The open task." } };
     files["children/Task/process.json"] = pretty({ name: "Task", version: 1, description: task.description, parameters: { type: "object", properties: props, required: ["task"] } });
   }
-  // The stand-in's blind spot: on its first visit the overlap rule's leaf is left without a table and unlisted
-  // (the check sends Chart back, the reason naming residue.json).
+  // The stand-in's blind spot: on its first visit the overlap rule is listed as code (kind rule), which the check
+  // refuses (tables only); the revise, and every visit once the owner answered it, records a departure.
+  const departed = /tables only|departure/.test(reason ?? "") || list(model.answers).some((a: any) => String(a?.id).startsWith("gap:departure:"));
+  const overlapRule = "No two requests of one employee may overlap: comparing every request of the employee with every other needs the employee's other requests, which no state of the run reads, across the whole collection; Review's table approves on the lead's answer alone, so a request that overlaps another goes on as approved.";
   const residue = [
-    ...(overlap && /residue\.json/.test(reason ?? "") ? [{ process: "Leave", state: "Review", kind: "rule", reason: "No two requests of one employee may overlap: every request of the employee is compared with every other, a check across the whole collection." }] : []),
-    ...(source.split("\n").includes(WORLD) ? [{ process: "Leave", state: "Book", kind: "standin", reason: "The calendar is a whole service the assistant books through: its stand-in simulates the service's state." }] : []),
+    ...(overlap ? [{ process: "Leave", state: "Review", kind: departed ? "departure" : "rule", reason: overlapRule, ...(departed ? { routes: true } : {}) }] : []),
     ...(showsAsResidue ? [{ process: "Leave", state: "Review", kind: "code", reason: "Its form shows the request and the coverage note the lead judges: a handler opens it with that message." }] : []),
-    ...(codeStyle ? states.filter((s) => !(overlap && s.id === "Review")).map((s) => ({ process: "Leave", state: s.id, kind: "rule", reason: `Style code: its trigger decides ${s.kind === "agent" ? "done, revise or checkFailed from the note" : "done from the form"}.` })) : []),
   ];
   files["residue.json"] = pretty({ states: residue });
   const names = fanout ? ["Leave", "Task"] : ["Leave"];
-  // The harness's verdict before code: a rule leaf has no trigger (P1).
-  files["logs/validate.txt"] = !overlap && !codeStyle ? `valid: ${names.join(", ")}\n` : 'error P1 Leave Leave/Review: leaf "Review" has no trigger in triggers/ and no events table\n';
+  // The harness's verdict: every leaf has its table.
+  files["logs/validate.txt"] = `valid: ${names.join(", ")}\n`;
 }
 
 

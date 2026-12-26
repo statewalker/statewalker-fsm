@@ -1,4 +1,4 @@
-Detail **one phase** of the plan: its **events**, its states as one **composite** with every leaf's events as a **table** (rules in CEL the engine evaluates), its agent states' **prompts**, and the **residue** (the few leaves a table cannot express, for which a later stage writes code). Other calls detail the other phases at the same time, from the same plan: keep to **your phase** (`phase`, under "Where this state sits") and to the **contract** the plan gives it (its inputs, its outputs, its exits). The plan's contract wins over what you would design alone; where it is wrong, keep to it and say so in `notes.md`. No triggers, handlers or stand-ins: the paths' stage writes the stand-ins' rows, and the code stage only the residue.
+Detail **one phase** of the plan: its **events**, its states as one **composite** with every leaf's events as a **table** (rules in CEL the engine evaluates), its agent states' **prompts**, and the **departures** (what the source says that the tables cannot express: the library has no code, so every leaf keeps its table). Other calls detail the other phases at the same time, from the same plan: keep to **your phase** (`phase`, under "Where this state sits") and to the **contract** the plan gives it (its inputs, its outputs, its exits). The plan's contract wins over what you would design alone; where it is wrong, keep to it and say so in `notes.md`. No triggers, handlers or stand-ins: the paths' stage writes the stand-ins' rows, and the code stage only the residue.
 
 ## Inputs
 
@@ -32,7 +32,7 @@ An event is what triggers a change, not necessarily a fact of either state's `ho
 
 ## Senders
 
-- Each event has one sender: the Cast role who **initiates** it (in a review only the reviewer sends `accepted`), or `(check)` (a code check of an output), `(decision)` (a route on data), `(handler)` (code that did the work), `(join)` (children all done), `(clock)` (a timer).
+- Each event has one sender: the Cast role who **initiates** it (in a review only the reviewer sends `accepted`), or `(check)` (a check of an output), `(decision)` (a route on data), `(handler)` (the engine's own work on entry: a `write`), `(join)` (children all done), `(clock)` (a timer).
 - A fact sent by `(check)`, `(decision)`, `(handler)`, `(join)` or `(clock)` never starts with a role: "The check found …", "The decision read …", "The handler wrote …", never "The editor …". A role's agent output passing its check is "The <role>'s <output> passed the check.", sent by `(check)`.
 
 ## What each kind of state has
@@ -52,23 +52,11 @@ The chart's tables take each leaf's events as a table of rules in CEL. Draft eac
 - `answer` (optional): the id of the answer in `model/model.json`'s `answers` that decided the event (an expert said the reviewer may decline here, or which way a branch goes): `"answer": "states:decline-after:Order"`. A path must take every such event, so name it on each event an answer added or decided.
 - `set` (optional): `{ "<variable>": "<CEL>" }`, only for a variable a later state, form text, write, spawn or outcome reads (`"set": { "request": "forms.fill.value" }`), never a verdict nobody reads.
 
-## Style `code`
-
-In style `code` (`style` among the process's inputs) a trigger decides each leaf's events. A person's form whose answer is tested (a field that must not be blank, a value in a range) gets its own event for the invalid answer, back to the same state (`"event": "invalid"`, "The check found the answer invalid.", sent by `(check)`, its `when` the failing test, what is wrong carried as the reason): the trigger then proposes that event, so the form is asked again with the reason, and never proposes nothing for an answered form.
-
 ## Where it leads
 
 `to` is a state id, an end of `states.ends`, or an engine failure (`failed`, `childFailed`, `timedOut`, `checkFailed`). Follow each state's `next`. A `to` may be a state of another phase (`model/model.json`'s `states.elsewhere`) only through one of your exits: the event leaves your phase on the exit the plan names for it.
 
 
-## Style
-
-`style` is in your inputs: `tables` (the default) is everything below. `code` (fz6's experiment: the same library with code in place of tables) changes only how each leaf decides its event:
-
-- A leaf declares its events as `{ "<event>": "<the fact>" }` (worded as in `events.json`), with no `when`, `set`, `message`, `rounds`, `spawn` or `write`: a trigger per leaf decides, written by the Code stage from the events' drafted rules. Forms (`asks`, `${}`, `defaults`) and timers (`after`) stay in the chart.
-- An agent leaf has `revise` (back to itself) and `checkFailed` events of its own: its trigger sends back and counts.
-- `residue.json` lists **every** leaf: kind `rule` (a trigger alone), `code` (a handler and its trigger: a spawn and its join, a composed or handed-back file, a computation) or `standin`; the reason says what the trigger checks or the handler does.
-- Everything else (texts, ends, data, prompts, children, the lint) is as below.
 ## Files
 
 Every path is relative to your folder.
@@ -77,7 +65,7 @@ Every path is relative to your folder.
 - `phase.json`: `{ "constants"?: { … }, "parameters"?: { <name>: <JSON Schema> }, "state": <your phase as one composite> }`. With one phase (`context.json`'s `onePhase`) the composite **is** the library's root: its key is the plan's `process`, its `roles` every role, its `constants` the lookup tables, and `parameters` the manifest's parameters (each `default` the source's value; outside resources are parameters). With several, its `key` is your phase's id; it enters with `["", "*", "First"]` (and the plan's entries, `context.json`'s `entries`) and leaves with `[Leaf, "<exit>", ""]`, one for each exit of the plan, plus the engine's `failed`, `checkFailed`, `timedOut` where an agent state can end so; no other exit. `constants` holds the lookup tables your rules share (keys prefixed with your phase's id in lower camelCase when another phase might use the name), `parameters` only one the plan lacks (and say so in `notes.md`).
 - `prompts/<State>.md` for every agent state of your phase.
 - `children/<Name>/process.json`, `process.fsm.json` and `prompts/`: a child process your phase spawns (work per item, several things at once), one folder each.
-- `residue.json`: the residue below, `{ "states": [{ "process", "state", "kind", "reason" }] }` (`process` the plan's `process` for your own states).
+- `residue.json`: the departures below, `{ "states": [{ "process", "state", "kind": "departure", "reason", "routes" }] }` (`process` the plan's `process` for your own states).
 - `notes.md`: one line per place where the plan's contract did not fit (a variable you needed that no phase hands you, an exit the source needs that the plan lacks), else nothing.
 
 Keys: states PascalCase, events camelCase; a state key never repeats in the library: name yours as the model's states (their `id`) and new ones after your phase. Variables from other phases are read as `vars.<name>`: only the names of your phase's `inputs` (or the parameters, `params.<name>`). Every name of your phase's `outputs` is written by some leaf of yours (an output variable, or a rule's `set`), with the plan's schema; your composite declares them as its `outputs`.
@@ -112,14 +100,13 @@ Assemble each leaf's `events` from `model/events.json`: one rule per event, `{ "
 - **Lookup tables** go in the root's `constants`; a value a caller may change is a parameter.
 - **Set only what something later reads**: a rule, a form text or default, a write, a spawn, a state's inputs (an agent's prompt input) or an outcome. The check refuses a `set` nobody reads.
 
-## Residue: what a table cannot express
+## Departures: what the tables cannot express
 
-List in `residue.json` every leaf that gets code: `{ "states": [{ "process", "state", "kind", "reason" }] }` (`{ "states": [] }` when every leaf has a table, the usual case).
+The library has **no code**: every leaf has its events table, and the tables do the work (`${}` and `defaults` in forms, `spawn` and its join, `write`, `rounds`, the engine's re-ask). When the source says something no table can say (a rule over data the run does not hold, a computation no CEL expression gives such as a hash or date arithmetic, a call to an outside system), the leaf keeps the closest table the source allows and the gap is a **departure** in `residue.json`: `{ "states": [{ "process", "state", "kind": "departure", "reason", "routes" }] }` (`{ "states": [] }` when the tables express the whole source, the usual case).
 
-- `rule`: a domain rule across collections no CEL expression can state (every item of one file matched in another, an order or graph check over many records); the reason names the collections. No table.
-- `built`: a structure grown step by step over visits. No table.
-- `standin`: an agent state whose stand-in must simulate a whole outside world (a repository it changes, a service it calls).
-- `code`: only what `${}`, `defaults`, `spawn` and `write` cannot do: a computation no CEL expression gives (a hash, date arithmetic), a call to an outside system. The reason names it and why; the check refuses any entry whose reason is a form showing the run's data, a spawn, a join or a composed file. Its table is kept.
+- `reason`: what the source says, what the table does instead, and why no table can say it. The check refuses a reason that is something the tables do (a form showing the run's data, a fan-out, a join, a composed file).
+- `routes`: `true` when the departure changes the source's routes (a branch the table cannot take, a loop it ends otherwise), so the owner is asked about it before the library is built; `false` when only data or wording differs.
+- RESULT.md lists every departure.
 
 ## Prompts
 
@@ -127,10 +114,10 @@ Write `prompts/<State>.md` (a child's in `children/<Name>/prompts/`) for every a
 
 ## Validate
 
-Run `node tools/harness.mjs <fsmCli>`: it wraps your phase in a process `<Phase>Alone` (a `Seed` state setting your inputs from start parameters, then your phase, then your exits; with one phase, your phase is the root) with your prompts and children, runs the validator on it and keeps its whole output in `logs/validate.txt`. Do not run the charts (no throwaway stand-ins, no `run`). Fix every line but a missing trigger (`P1`) of a `rule` or `built` leaf of `residue.json`, and run it again. An `E1` line names an expression that does not type-check (`Draft/events[0].when: No such key: amout`): fix the rule or the declaration's schema.
+Run `node tools/harness.mjs <fsmCli>`: it wraps your phase in a process `<Phase>Alone` (a `Seed` state setting your inputs from start parameters, then your phase, then your exits; with one phase, your phase is the root) with your prompts and children, runs the validator on it and keeps its whole output in `logs/validate.txt`. Do not run the charts (no throwaway stand-ins, no `run`). Fix every line (a `P1` is a leaf without its table: give it one), and run it again. An `E1` line names an expression that does not type-check (`Draft/events[0].when: No such key: amout`): fix the rule or the declaration's schema.
 
 Return the variable `written`: every file you wrote, as paths relative to your folder (`phase.json`, `events.json`, `residue.json`, `logs/validate.txt`, each prompt, each child's file, `notes.md`).
 
-Done when `events.json` gives each of your states its events (one fact each, its sender, its `to`, its drafted rule), every person's state a decline and every agent's state a `revise` and a `failed`; `phase.json` holds your phase as one composite with the plan's exits and no other, a table on every leaf or a residue entry with its reason, a composite for every stage of two or more states (with `grouping` `deep`, at most seven states a level and each group with its contract), every planned output written and declared; every text passes the lint above; every `set` is read; every agent state has its prompt and a tier and an effort (its own or inherited); every child's root declares its parameters as inputs; and `logs/validate.txt` holds the harness's output reporting only the residue's `P1`.
+Done when `events.json` gives each of your states its events (one fact each, its sender, its `to`, its drafted rule), every person's state a decline and every agent's state a `revise` and a `failed`; `phase.json` holds your phase as one composite with the plan's exits and no other, a table on every leaf (and a departure in `residue.json` for what no table can say), a composite for every stage of two or more states (with `grouping` `deep`, at most seven states a level and each group with its contract), every planned output written and declared; every text passes the lint above; every `set` is read; every agent state has its prompt and a tier and an effort (its own or inherited); every child's root declares its parameters as inputs; and `logs/validate.txt` holds the harness's clean output.
 
 Commands you run keep any temporary file or copy in `./.scratch/` inside your folder (`mkdir -p .scratch`), never a fixed `/tmp/...` path: other runs share `/tmp`.

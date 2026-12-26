@@ -15,7 +15,9 @@
 # Runs set GIT_CEILING_DIRECTORIES to the work folder's parent, so no agent finds a git repository around the work folder.
 # CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); a path waiting on a form
 # its scripted answers no longer reach (every one played) stops after 6 quiet seconds, and so does a scripted run waiting
-# on an answered form no rule left (NOT ENDED: answered form <id> matched no rule). FSM_CLI: the CLI, when the script is
+# on an answered form no rule left (NOT ENDED: answered form <id> matched no rule), and so does a run that waits on nothing
+# (no form open, no job running, no timer armed on its active states: trace.mjs waits; NOT ENDED: waits on nothing: <state>,
+# inspect's lines indented below it in the summary). FSM_CLI: the CLI, when the script is
 # copied (a CLI run from source is bundled once, into <work>/.home/_cli). CHECK_JOBS: paths run at once (the CPUs less one).
 set -u
 [ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --mapping <work>"; exit 2; }
@@ -90,13 +92,17 @@ check_one() {
   params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$path")
   # The run is quit at its end, at its limit, or once it waits on a form it cannot leave (nothing new logged
   # for 6 s): one whose scripted answers were all played and that opened again after the last, or one answered
-  # that no rule left.
+  # that no rule left; or once it waits on nothing at all (no form open, no job running, no timer armed: a leaf
+  # that opens no form, a trigger that never fires), checked every 6 quiet seconds.
+  rm -f "$logs/$name.waits"
   ( quiet=0; size=0
     for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5
       now=$(wc -c < "$out"); if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else quiet=0; size=$now; fi
       [ "$quiet" -ge 12 ] || continue
       [ -n "$(answered_out "$path" "$out" 1)" ] && break
-      [ "$agent" = scripted ] && [ "$quiet" = 12 ] && [ -n "$(stalled_now "$path" "$out" "$home")" ] && break; done; echo quit ) \
+      [ "$agent" = scripted ] && [ "$quiet" = 12 ] && [ -n "$(stalled_now "$path" "$out" "$home")" ] && break
+      if [ $((quiet % 12)) = 0 ]; then w=$(node "$here/trace.mjs" waits "$home" 2>/dev/null | paste -sd ';')
+        [ -n "$w" ] && { echo "$w" > "$logs/$name.waits"; break; }; fi; done; echo quit ) \
     | CHECK_PATH="$name" PATH="$home/world/bin:$PATH" GIT_CEILING_DIRECTORIES="$(dirname "$work")" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   kill_left "$home"
   got=$(grep -oE "^run [0-9a-f-]+: ended \([a-zA-Z]*\)" "$out" | tail -1 | sed 's/.*ended (\(.*\))/\1/')   # the CLI's own line, never an agent's text
@@ -107,9 +113,13 @@ check_one() {
     [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"
     stalled=$(stalled_now "$path" "$out" "$home" | paste -sd ';')
     unanswered=$(answered_out "$path" "$out" 0 | paste -sd ';')
-    if [ -n "$stalled" ]; then say "NOT ENDED  $name (expected $expect; $stalled)"
+    if [ -s "$logs/$name.waits" ]; then say "NOT ENDED  $name (expected $expect; waits on nothing: $(cat "$logs/$name.waits"))"; rm -f "$logs/$name.waits"
+    elif [ -n "$stalled" ]; then say "NOT ENDED  $name (expected $expect; $stalled)"
     elif [ -n "$unanswered" ]; then say "NOT ENDED  $name (expected $expect; it waits on a form: $unanswered)"
-    else say "NOT ENDED  $name (expected $expect; no end within ${limit}s: a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect)"; fi; return; fi
+    else say "NOT ENDED  $name (expected $expect; no end within ${limit}s: a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect)"; fi
+    # inspect's lines in the summary too, indented (lint and verdicts skip indented lines): where the run stopped
+    [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/    /" >> "$res"
+    return; fi
   node "$here/trace.mjs" record "$home" "$logs/$name.trace.json" "$home/world" >> "$out" 2>&1
   if [ "$got" != "$expect" ]; then say "FAIL       $name (expected $expect, got $got)"
   elif ! node "$here/trace.mjs" check "$path" "$logs/$name.trace.json" >> "$out" 2>&1; then

@@ -74,6 +74,12 @@ export async function ListStates(call: Call) {
   }
   // Two sentences at odds (the lead signs first; the head may approve before): a conflict until the owner picks one.
   const conflicts = has("The head may approve before the lead.") && !answered("gap:conflict:I11+I15") ? [{ items: ["I11", "I15"], note: "the department head approving before the team lead, or the lead signing first" }] : [];
-  await put(call, "/model/states.json", { states, ends, loops, conflicts, questions: [] });
+  // v1 final (fz8/s1): States asks the late decline itself (ListStates.md), so Gaps' own question about it is not asked again.
+  const confirm = states.find((s) => s.id === "Confirm");
+  const questions =
+    has("The lead asks about a late decline.") && confirm && !answered("states:decline-after:Confirm")
+      ? [{ id: "states:decline-after:Confirm", about: "Confirm", question: "A decline at the confirmation ends the work as the lead's refusal does, after every approval: that end, or an end of its own?", options: ["that end", "an end of its own: notConfirmed"] }]
+      : [];
+  await put(call, "/model/states.json", { states, ends, loops, conflicts, questions });
   return { outputs: {}, summary: `${states.length} states.` };
 }

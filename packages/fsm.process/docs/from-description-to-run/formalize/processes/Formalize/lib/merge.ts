@@ -63,6 +63,8 @@ export function planProblems(plan: any, model: any): string[] {
     if (!data && !norm(l?.driver))
       problems.push(`lifecycle ${k} has no driver: name the workflow or phase whose steps make its transitions, or mark it data ("becomes": "data": the run only reads and writes it)`);
     else if (!data && !drivers.has(String(l.driver))) problems.push(`lifecycle ${k}'s driver ${l.driver} is neither a workflow nor a phase of the plan`);
+    if (l?.becomes === "tracked" && !norm(l?.variable))
+      problems.push(`lifecycle ${k} becomes tracked but names no variable: give it "variable", the variable its driving steps write (or, when its transitions are the workflow's own route, drop it: that workflow is the lifecycle)`);
     if (!data)
       for (const t of list(l?.transitions))
         if (!norm(t?.drivenBy?.phase) && !norm(t?.outside))
@@ -305,6 +307,16 @@ export function mergeLibrary(plan: any, fragments: Record<string, Fragment | und
       for (const t of list(plan?.transitions).filter((t) => t?.[2] === p.id && t?.[0] !== ""))
         if (!entries.includes("*") && !entries.includes(String(t[1]))) seam("entry", p.id, `the plan enters it on ${t[1]} from ${t[0]}, which no entry takes`);
     }
+  }
+  // v1 final (fz8/s1): a tracked lifecycle is a variable its driving steps write (its `variable`); one no driving
+  // phase writes is tracked by nothing.
+  for (const l of list(plan?.lifecycles).filter((x) => x?.becomes === "tracked")) {
+    const v = String(l?.variable ?? "");
+    const driving = [...new Set([...list(l?.transitions).map((x) => String(x?.drivenBy?.phase ?? "")), String(l?.driver ?? "")])].filter((id) => writes[id]);
+    const at = driving[0] ?? phases[0]?.id ?? "";
+    if (!v) continue; // planProblems refuses a tracked lifecycle without its variable
+    if (!driving.some((id) => writes[id].has(v)))
+      seam("lifecycleUnwritten", at, `lifecycle ${l?.key ?? l?.entity} is tracked in ${v}, which no state of its driving phases (${driving.join(", ") || "none"}) writes: set ${v} on the rule of each step that moves it`);
   }
   // Contracts: what each phase reads from outside it, against its plan inputs and against every route reaching it.
   if (!one) {

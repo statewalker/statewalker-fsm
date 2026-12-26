@@ -82,6 +82,7 @@ export async function Owner(call: Call) {
 // the first plan lists the request's status as a lifecycle with no driver (the check refuses it), the fix marks it
 // data. Under TWO, two phases: Review (Draft, Review) hands the note on to Booking (the rest).
 const UNDRIVEN = "The request's status is kept in a ledger.";
+const TRACKED = "The request's status is tracked in a variable.";
 const TWO = "The review and the booking are two phases.";
 const GAP = "The gap review finds the head's decline missing.";
 // fz8 (fz6/s5): the source names the review as a stage of two states (Draft, Review): a composite of its own.
@@ -95,7 +96,11 @@ export async function Plan(call: Call) {
   const ends = list(model.states?.ends);
   const roles = list(model.cast?.roles).map((r) => String(r.name));
   const lines = source.split("\n").length;
-  const lifecycles = has(UNDRIVEN)
+  // v1 final: "The request's status is tracked in a variable." A tracked lifecycle, first with no variable (the plan's
+  // check refuses it), then tracked in status, which the merge checks a driving step writes.
+  const lifecycles = has(TRACKED)
+    ? [{ key: "RequestStatus", entity: "leave request", states: ["pending", "approved"], driver: "Leave", becomes: "tracked", ...(/names no variable/.test(reason) ? { variable: "status" } : {}), transitions: [{ from: "pending", to: "approved", drivenBy: { phase: "Leave", step: "the assistant drafts the note", event: "done" } }] }]
+    : has(UNDRIVEN)
     ? [{ key: "RequestStatus", entity: "leave request", states: ["pending", "approved", "booked"], ...(/has no driver/.test(reason) ? { becomes: "data" } : { becomes: "tracked" }), transitions: [{ from: "pending", to: "approved" }] }]
     : [];
   const workflows = [{ key: "HandleRequest", purpose: "Take a leave request to its end.", entity: "leave request", driver: roles[0] ?? "employee", ends: ends.map((e) => String(e.name)), becomes: "root" }];
@@ -131,8 +136,8 @@ export async function Plan(call: Call) {
   return { outputs: {}, summary: `${plan.phases.length} phase(s).` };
 }
 
-// The validator's output on the merged library, as it reads before code: a rule or built leaf of the residue has no
-// trigger (P1) until the Code child wrote one.
+// The validator's output on the merged library: a leaf a first Detail left to code (residue kind rule or built, which
+// v1 final refuses) reads as P1, no trigger and no table; no code is ever written, so only a departure clears it.
 export async function Validate(call: Call) {
   const residue = list((await readJson(call, "/out/logs/residue.json"))?.states);
   const names = list(call.inputs.processes).map(String);
@@ -160,7 +165,14 @@ export async function GapReview(call: Call) {
 }
 
 // The check's run: its exit status and a summary the Verify stand-in replaces with the round's (it plays the outcome).
+// v1 final: "The check runs past its deadline." The check never ends (the caller's checkDeadline passes, and Check's
+// at timer ends the visit): the stand-in writes a partial summary and waits until it is cancelled.
+const PAST_DEADLINE = "The check runs past its deadline.";
 export async function Check(call: Call) {
+  if (((await read(call, "/source.md")) ?? "").split("\n").includes(PAST_DEADLINE)) {
+    await put(call, "/out/logs/check/summary.txt", "validate: ok; build: ok\n");
+    await new Promise((resolve) => setTimeout(resolve, 120000));
+  }
   await put(call, "/out/logs/check/summary.txt", "validate: ok; build: ok\n");
   await put(call, "/out/logs/check/exit.txt", "0\n");
   return { outputs: {}, summary: "Checked." };
@@ -168,13 +180,31 @@ export async function Check(call: Call) {
 
 // The check's summary, as check.sh prints it. Keyed by a line of the source: "Check the coverage note twice" fails the
 // first round on the code; "The calendar may be offline" fails every round (chart, then paths, then code).
+// v1 final: "The lead's form never opens." Round 1: every path stops in Review, waiting on nothing (check.sh's line);
+// the stand-in first calls it no defect in the chart (fault paths), which the check refuses (a structural fault), then
+// names the chart. "The check finds the same fault twice.": the paths are sent back, change nothing, and the same
+// verdict comes again (unverified).
+const NEVER_OPENS = "The lead's form never opens.";
+const SAME_TWICE = "The check finds the same fault twice.";
 export async function Verify(call: Call) {
   const source = (await read(call, "/source.md")) ?? "";
   const model = (await readJson(call, "/model/model.json")) ?? {};
-  const round = Number((await readJson(call, "/model/verify.json"))?.round ?? 0) + 1;
+  // A send-back of this verdict by its own check (not a later round's reason): the same round, written again.
+  const revising = /model\/verify\.json|every path is NOT ENDED in the same state/.test(reasonOf(call) ?? "");
+  const last = await readJson(call, "/model/verify.json");
+  const round = Number(last?.round ?? 0) + (revising && last ? 0 : 1);
   const ends = list(model.states?.ends).map((e) => String(e.name));
+  if (source.split("\n").includes(NEVER_OPENS) && round === 1) {
+    const lines = ends.flatMap((e) => [`NOT ENDED  ${e} (expected ${e}; waits on nothing: Leave/Review)`, "    status: running", "    root: Leave/Review (running, Leave)"]);
+    await put(call, "/out/logs/check/summary.txt", `MAPPING.md: missing or empty\n${lines.join("\n")}\n`);
+    const verdict = revising
+      ? { round, fault: "chart", failing: ends.map((e) => ({ path: e, line: `NOT ENDED  ${e}`, cause: "Review opens no form" })), reason: "Review declares its form but no rule reads it, so the form never opens: give Review its events table on the form's answer." }
+      : { round, fault: "paths", failing: [], reason: "No defect found in the chart; run the paths again." };
+    await put(call, "/model/verify.json", pretty(verdict));
+    return { outputs: {}, summary: `Round ${round}: ${verdict.fault}.` };
+  }
   const failing =
-    /The calendar may be offline/.test(source) ? (["chart", "paths", "code"][round - 1] ?? "code") : /Check the coverage note twice/.test(source) && round === 1 ? "code" : "none";
+    /The calendar may be offline/.test(source) ? (["chart", "paths", "paths"][round - 1] ?? "paths") : (/Check the coverage note twice/.test(source) && round === 1) || source.split("\n").includes(SAME_TWICE) ? "paths" : "none";
   // "Every note names its author.": every path passes on round 1, a lint line names a chart text (texts only).
   const texts = /Every note names its author\./.test(source) && round === 1;
   const lines = ["validate: ok; build: ok", ...ends.map((e) => `PASS       ${e} (${e})`)];
@@ -210,6 +240,7 @@ export async function Report(call: Call) {
   await put(call, "/out/logs/check/summary.txt", `${summary}\n`);
   const ends = list(model.states?.ends);
   const loops = list(model.states?.loops);
+  const departures = list((await readJson(call, "/out/logs/residue.json"))?.states).filter((r) => r?.kind === "departure");
   const mapping = [
     "# MAPPING",
     "",
@@ -251,10 +282,15 @@ export async function Report(call: Call) {
         return `| ${a.id}${also.length ? ` (also ${also.join(", ")})` : ""} | ${a.answer} | ${a.kind} | ${a.by === "expert" ? "expert" : "owner agent"} |`;
       }),
     "",
-    "## Code",
+    "## Library",
     "",
-    `Style: ${(await readJson(call, "/out/logs/code-size.json"))?.style ?? "tables"}`,
+    `Tables only: ${(await readJson(call, "/out/logs/size.json"))?.tableLeaves ?? 0} table leaves, ${(await readJson(call, "/out/logs/size.json"))?.rules ?? 0} rules, no code.`,
     "",
+    "## Departures",
+    "",
+    ...(departures.length ? departures.map((r) => `- \`${r.process}/${r.state}\`${r.routes ? " (changes routes; asked)" : ""}: ${r.reason}`) : ["None: the tables express the whole source."]),
+    "",
+    ...(call.inputs.checkTimedOut ? ["## Unverified", "", `The check ran out of time: ${call.inputs.checkTimedOut}. The work so far is exported; no path was proved.`, ""] : []),
   ].join("\n");
   await put(call, "/out/MAPPING.md", mapping);
   await put(call, "/out/RESULT.md", result);

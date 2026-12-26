@@ -1,6 +1,9 @@
 // Reads what a run did and checks it against a path file.
 //   node trace.mjs record <run home> <trace.json>    write the run's trace
 //   node trace.mjs check <path.json> <trace.json>     check one path; exit 1 on a mismatch
+//   node trace.mjs waits <run home>                  print the states of a run that waits on nothing (no open form,
+//                                                     no running job, no timer armed on the active states): nothing
+//                                                     can move it, so check.sh stops it after its quiet seconds
 //   node trace.mjs ambiguous <logs/check>             list paths whose checks also pass on a path that ended the same
 //                                                     way by another route (same route, other data: not listed)
 // A trace: { end, steps: [{ entered: [State…], event, from: [State…] }], visits: {State: n}, children: {Process: n}, files: {path: text} }.
@@ -234,7 +237,64 @@ const describe = (trace) =>
     ...Object.entries(trace.instances ?? {}).map(([id, steps]) => `${id}: ${route(steps)}`),
   ].join("\n");
 
+// A run that waits on nothing: every running instance has no open request, no pending or blocked agent job, no spawn
+// whose child can still move, and no timer (after, at, timeout) on its active states; the root's (and each child's)
+// active state is printed. A trigger's own wake-up (a self-scheduled time) is not visible here, so a quiet run is
+// stopped only after check.sh's quiet seconds.
+function waits(home) {
+  const runs = join(home, "runs");
+  if (!existsSync(runs)) return [];
+  const run = readdirSync(runs).find((n) => !n.startsWith("."));
+  if (!run) return [];
+  const dir = join(runs, run, "instances");
+  if (!existsSync(dir)) return [];
+  const snap = (id) => {
+    const f = join(dir, id, "snapshot.json");
+    return existsSync(f) ? read(f) : undefined;
+  };
+  const chartOf = (hash) => {
+    const f = join(home, "bundles", String(hash), "process.fsm.json");
+    return existsSync(f) ? read(f) : undefined;
+  };
+  const stuck = new Map();
+  const idle = (id, depth = 0) => {
+    if (depth > 8) return false;
+    const s = snap(id);
+    if (!s) return false;
+    if (s.status !== "running") return false;
+    for (const v of Object.values(s.stateData ?? {}))
+      for (const r of Object.values(v ?? {})) if (r?.type === "request" && r?.request?.status === "open") return false;
+    if (JSON.stringify(s.stateData ?? {}).includes('"status":"open"')) return false;
+    // Timers on the active chain: a leaf timeout, an after window, an at time.
+    const path = s.machine?.path ?? [];
+    let node = chartOf(s.hash);
+    for (let i = 0; node && i < path.length; i++) {
+      if (i > 0) node = (node.states ?? []).find((x) => x.key === path[i]);
+      if (!node) break;
+      const leaf = i === path.length - 1;
+      const at = Object.keys(node.at ?? {}).some((p) => p.split(".").reduce((v, k) => (v && typeof v === "object" ? v[k] : undefined), s.variables ?? {}) != null);
+      if ((leaf && node.timeout) || Object.keys(node.after ?? {}).length || at) return false;
+    }
+    const jobs = join(dir, id, "jobs");
+    if (existsSync(jobs))
+      for (const f of readdirSync(jobs).filter((n) => n.endsWith(".json"))) {
+        const j = read(join(jobs, f));
+        if (!["pending", "blocked", "running"].includes(String(j.status))) continue;
+        if (j.kind !== "spawn" || j.child === undefined) return false;
+        if (!idle(`${id}.${j.child}`, depth + 1)) return false;
+      }
+    stuck.set(id, `${s.process}/${path.slice(1).join("/") || path[0]}`);
+    return true;
+  };
+  if (!idle("root")) return [];
+  return [...stuck].map(([id, state]) => (id === "root" ? state : `${id} ${state}`));
+}
+
 const [command, a, b, c] = process.argv.slice(2);
+if (command === "waits") {
+  for (const l of waits(a)) console.log(l);
+  process.exit(0);
+}
 if (command === "record") {
   const trace = record(a, b, c);
   console.log(`route: ${route(trace.steps)}`);

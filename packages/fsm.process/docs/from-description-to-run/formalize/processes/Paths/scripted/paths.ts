@@ -46,10 +46,6 @@ const PERSON_EVENTS = "Every answer of the lead and the head is taken by a path.
 export async function WritePaths(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
-  // fz7: in code style the paths run on Code's triggers, which the stage must find among its files (Code ran first);
-  // the real agent would otherwise stub them to run its checks (fz6c/s1).
-  if (call.inputs.style === "code" && !(await read(call, "/out/processes/Leave/triggers/leave.ts")))
-    throw new Error("style code: no out/processes/Leave/triggers/leave.ts to run the paths on: the Code stage has not run before the paths");
   // The stand-in's blind spot, keyed by a line of the source: with it, the clock's end gets no path on any visit.
   const skip = new Set(source.includes("Expired requests are never reopened.") ? ["expired"] : []);
   const ends = list(model.states?.ends).map((e) => String(e.name)).filter((e) => !skip.has(e));

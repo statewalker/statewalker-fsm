@@ -52,6 +52,7 @@ type Previous = { result: unknown; reason: string };
 const GAP_KINDS: Record<string, string> = {
   "no-role": "states", "idle-role": "cast", "one-way": "states", "no-condition": "states", unbounded: "states",
   "unreached-end": "states", "dead-end": "states", unproduced: "data", "unowned-write": "outside", "no-decline": "states", "decline-after-approval": "states", conflict: "states",
+  departure: "states",
 };
 const ITEM_KINDS: Record<string, string> = { actor: "cast", system: "outside", artifact: "data" };
 async function kindOfItem(ctx: Ctx, item: string): Promise<string | undefined> {
@@ -125,8 +126,9 @@ const RECOMMENDED: Record<string, string> = {
   unproduced: "a start parameter",
   "unowned-write": "the step whose sentence names the change takes it",
   "no-decline": "a decline ends the work at the source's non-success end",
-  "decline-after-approval": "an end of its own for work stopped after its approvals",
+  "decline-after-approval": "keep the source's nearest end, the one the decline names (as States does for states:decline-after)",
   conflict: "the more specific rule wins",
+  departure: "keep the library's reading, recorded as a departure in RESULT.md",
 };
 
 // A loop needs no bound when a person can leave it (a person's state in it with a way out of it) or an answer says
@@ -242,7 +244,9 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any; invent
     );
     // A refusal (a way to the end that is not the decline) names the end better than a decline does.
     const earlier = before.find((p) => list(p.next).some((n) => String(n?.to) === end && !/declin/i.test(String(n?.when ?? "")))) ?? before[0];
-    if (earlier)
+    // v1 final (fz8/s1): States asked it already (states:decline-after:<State>, ListStates.md), asked or answered: one question.
+    const asked = [...list(m.states?.questions), ...list((m as any).answers)].some((q) => String(q?.id) === `states:decline-after:${s.id}`);
+    if (earlier && !asked)
       qs.push({
         id: `gap:decline-after-approval:${s.id}`,
         about: String(s.id),
@@ -355,7 +359,19 @@ export async function Gaps(ctx: Ctx) {
     for (const q of list(model[kind]?.questions))
       if (q?.id && q?.question)
         asked.push({ ...q, id: String(q.id), about: String(q.about ?? kind), ...(q.default !== undefined && q.recommended === undefined ? { recommended: String(q.default) } : {}), stage: kind });
-  const all = [...asked, ...detectGaps(model as any).map((q) => ({ ...q, stage: "gaps" }))];
+  // v1 final (tables only): a departure the library records (what the source says that the tables cannot express) and
+  // that changes the source's routes is the owner's question, asked once Validate found it (Model entered at Gaps).
+  const departures = list(parse(await ctx.files.read("out/logs/residue.json"))?.states)
+    .filter((r) => r?.kind === "departure" && r?.routes === true)
+    .map((r) => ({
+      id: `gap:departure:${r.process}/${r.state}`,
+      about: String(r.state),
+      question: `The library cannot express this as the source says it, at ${r.state}: ${norm(r.reason)} Is the library's reading right, or how should the route go?`,
+      options: ["keep the library's reading", "change the route as the answer says"],
+      recommended: RECOMMENDED.departure,
+      stage: "gaps",
+    }));
+  const all = [...asked, ...detectGaps(model as any).map((q) => ({ ...q, stage: "gaps" })), ...departures];
   // Only unanswered questions are merged: a merged id an answer did not close (it named none of its options) is
   // asked on its own, or merged with another open one, next round.
   const open: Q[] = [];
@@ -503,7 +519,6 @@ export async function Slice(ctx: Ctx) {
   const named = redo.length ? redo : later ? phasesNamed(later, ctx.variables.stateToPhase ?? {}).filter((id) => ids.includes(id)) : [];
   const fresh = !(await ctx.shared.read(`phases/${ids[0]}.json`));
   const chosen = new Set(fresh || !named.length ? ids : named);
-  const style = styleOf(ctx);
   const items: any[] = [];
   for (const p of phases) {
     const slice = modelSlice(model, plan, p.id);
@@ -518,7 +533,7 @@ export async function Slice(ctx: Ctx) {
     const last = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
     // Under previous/: the child writes its fragment afresh (a first visit must change each required output).
     if (chosen.has(p.id) && last?.files) for (const [path, text] of Object.entries(last.files)) files[`previous/${path}`] = String(text);
-    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(reasons[p.id] ?? later ?? "") : "", style, grouping: groupingOf(ctx), files });
+    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(reasons[p.id] ?? later ?? "") : "", grouping: groupingOf(ctx), files });
   }
   ctx.variables.phaseItems = items;
   ctx.variables.detailRedo = [];
@@ -712,7 +727,6 @@ function agentLeaves(chart: any): string[] {
   if (chart) walk(chart, true);
   return out;
 }
-// The library's style (fz6, for the experiment): tables (the default) or code, a trigger per leaf as fz3 wrote them.
 // fz8 (grouping): a composite's contract as the deep grouping lints it: its children, the distinct events leaving it
 // (its exit interface), and the variables its states read
 // (`vars.<name>`) that no state inside writes and it does not declare as inputs.
@@ -738,24 +752,7 @@ function groupContract(st: any): { children: number; exits: string[]; uncontract
   return { children: list(st?.states).length, exits: [...exits].sort(), uncontracted: [...reads].filter((n) => !written.has(n) && !declared.has(n)).sort() };
 }
 const groupingOf = (ctx: Ctx) => (ctx.variables.grouping === "deep" ? "deep" : "phases");
-const styleOf = (ctx: Ctx) => (ctx.variables.style === "code" ? "code" : "tables");
-const residueOf = async (ctx: Ctx) => list(parse(await ctx.files.read("out/logs/residue.json"))?.states);
 
-// The Paths child (when this round redoes the paths), and beside it the Code child when the residue is not empty and
-// has no stand-in: such code needs only the charts and the residue, not the paths' fixtures (fz4/s1 finding 3). A
-// residue with a stand-in waits for the fixtures: BuildCode spawns its Code child after Paths. Code skipped: no residue.
-async function spawnCode(ctx: Ctx, key: string, extra: string[]) {
-  const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
-  const done = list(ctx.variables.codeFiles).map(String);
-  const previous = done.length ? { result: done, reason } : undefined;
-  ctx.spawn(key, {
-    process: "Code",
-    parameters: {
-      files: await buildFiles(ctx, [...extra, ...done]), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit, style: styleOf(ctx),
-      ...(previous ? { previous } : {}),
-    },
-  });
-}
 // What the paths depend on in the charts: the transitions and, per state, its asks, rules, spawn, write and rounds
 // (not its texts, prompts or output flags). A chart change keeping it keeps the paths (fz5/s3 finding 1); one changing
 // it names the states it changed, so the paths' child reruns only the paths through them.
@@ -773,72 +770,48 @@ async function chartSignature(ctx: Ctx): Promise<Record<string, string>> {
   }
   return out;
 }
+// v1 final (tables only): the Paths child alone. A chart change that keeps every route, ask and rule keeps the last
+// round's paths (no child runs); Verify sending the paths back reruns them whatever the chart.
 export async function Build(ctx: Ctx) {
-  let redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
   let reason = ctx.previousReason ?? ctx.enteredReason ?? "";
+  const pathsOnly = list(ctx.variables.redo).map(String).join() === "paths";
   const signature = await chartSignature(ctx);
   const before: Record<string, string> = ctx.variables.chartSignature ?? {};
   const changed = [...new Set([...Object.keys(signature), ...Object.keys(before)])].filter((k) => signature[k] !== before[k]);
-  // A new chart (redo of both: ChartTexts); Verify sending the paths back alone redoes them whatever the chart.
-  if (ctx.visit > 1 && redo.includes("paths") && redo.includes("code") && Object.keys(before).length && Object.keys(parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {}).length) {
-    if (!changed.length) redo = redo.filter((r) => r !== "paths"); // the paths of the last round stand
+  let run = true;
+  if (ctx.visit > 1 && !pathsOnly && Object.keys(before).length && Object.keys(parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {}).length) {
+    if (!changed.length) run = false; // the paths of the last round stand
     else reason = `${reason ? `${reason} ` : ""}The chart changed only ${changed.map((k) => k.split("/").pop()).join(", ")}: rerun only the paths through those states, and keep the others.`;
   }
   ctx.variables.chartSignature = signature;
-  const residue = await residueOf(ctx);
-  const early = residue.length > 0 && redo.includes("code") && !residue.some((r) => r?.kind === "standin");
-  // fz7: in code style the paths run on the code (fz6c/s1: Paths beside Code had no triggers or handlers and wrote stub
-  // code to run its checks, 893 s): Code first, then BuildPaths starts Paths with Code's files among its inputs.
-  const codeFirst = styleOf(ctx) === "code" && early && redo.includes("paths");
   const keys: string[] = [];
-  if (redo.includes("paths") && !codeFirst) {
+  if (run) {
     keys.push(`paths-r${ctx.visit}`);
-    await spawnPaths(ctx, keys[0], reason, ctx.visit, {});
+    await spawnPaths(ctx, keys[0], reason, ctx.visit);
   }
-  if (early) {
-    keys.push(`code-p${ctx.visit}`);
-    await spawnCode(ctx, keys[keys.length - 1], []);
-  }
-  ctx.variables.codeEarly = early;
-  ctx.variables.pathsAfterCode = codeFirst;
-  ctx.variables.pathsReason = reason;
-  ctx.variables.buildRound = ctx.visit;
   ctx.variables.buildPending = keys;
 }
 
 // The Paths child of a round: the source, the model, the charts, what the last round wrote and, so that its own
-// check runs the paths it writes, the stand-in player and, in code style, the code (Code's new files, given as
-// `code`, else the code out/ holds). On a later round, what the last round wrote and why the paths run again.
-async function spawnPaths(ctx: Ctx, key: string, reason: string, round: number, code: Record<string, string>) {
+// check runs the paths it writes, the stand-in player. On a later round, what the last round wrote and why the paths
+// run again.
+async function spawnPaths(ctx: Ctx, key: string, reason: string, round: number) {
   const written = list(ctx.variables.pathFiles).map(String);
   const previous = round > 1 ? { result: written, reason } : undefined;
-  const kept = styleOf(ctx) === "code" ? list(ctx.variables.codeFiles).map(String) : [];
-  const files = { ...(await buildFiles(ctx, [...written, ...kept])), ...(await playerFiles(ctx)) };
-  for (const [p, t] of Object.entries(code)) if (/^out\/processes\//.test(p) && !p.includes("..")) files[p] = String(t);
+  const files = { ...(await buildFiles(ctx, written)), ...(await playerFiles(ctx)) };
   ctx.spawn(key, {
     process: "Paths",
-    parameters: {
-      files, reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round, style: styleOf(ctx),
-      ...(previous ? { previous } : {}),
-    },
+    parameters: { files, reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round, ...(previous ? { previous } : {}) },
   });
-}
-// Code style, after Build's Code child published: the Paths child, its inputs holding Code's files.
-export async function BuildPaths(ctx: Ctx) {
-  const code = parse((await ctx.shared.read("build/code.json"))?.content)?.files ?? {};
-  const key = `paths-c${ctx.visit}`;
-  await spawnPaths(ctx, key, String(ctx.variables.pathsReason ?? ""), Number(ctx.variables.buildRound ?? ctx.visit), code);
-  ctx.variables.pathsPending = [key];
 }
 
 // The stand-in player for every process with agent states: lib/standins.ts (the skill's player, verbatim) and
-// scripted/index.ts (one export per agent state the residue gives no coded stand-in), as a map of files.
+// scripted/index.ts (one export per agent state), as a map of files. The player is fixed code; what the stand-ins do
+// is data (scripted/standins.json, written by the Paths child).
 async function playerFiles(ctx: Ctx): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  const residue = await residueOf(ctx);
   for (const n of list(ctx.variables.processes).map(String)) {
-    const coded = new Set(residue.filter((r) => String(r?.process) === n && r?.kind === "standin").map((r) => String(r?.state)));
-    const played = agentLeaves(parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`))).filter((s) => !coded.has(s));
+    const played = agentLeaves(parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`)));
     if (!played.length) continue;
     out[`out/processes/${n}/lib/standins.ts`] = String((player as any).text);
     out[`out/processes/${n}/scripted/index.ts`] = [
@@ -851,10 +824,22 @@ async function playerFiles(ctx: Ctx): Promise<Record<string, string>> {
   return out;
 }
 
-// The paths' files into out/, then the stand-in player for every process with agent states: lib/standins.ts (the
-// skill's player, verbatim) and scripted/index.ts (one export per agent state the residue gives no coded stand-in).
-// Then the Code child, for a residue on a round that redoes the code, unless it ran beside Paths (codeEarly).
-export async function BuildCode(ctx: Ctx) {
+async function removeStale(ctx: Ctx, before: string[], now: string[]) {
+  const kept = new Set(now);
+  for (const p of before) if (!kept.has(p) && /^out\/(?!logs\/)/.test(p) && !p.includes("..")) await ctx.files.remove(p);
+}
+// What Verify compares two send-backs by: the library and its paths as out/ holds them (charts, manifests, prompts,
+// paths, fixtures, stand-in rows). The same send-back over the same library twice means the stage sent back changed
+// nothing: Verify ends the run unverified rather than spend another round on it.
+async function libraryDigest(ctx: Ctx, files: string[]): Promise<string> {
+  const names = [...new Set([...files, ...list(ctx.variables.processes).flatMap((n) => [`out/processes/${n}/process.fsm.json`, `out/processes/${n}/process.json`])])].sort();
+  let h = 0x811c9dc5;
+  for (const p of names) for (const c of `${p}\n${(await ctx.files.read(p)) ?? ""}\n`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
+// The paths' files into out/, then the stand-in player; what the previous round wrote and this one no longer names
+// goes (a first world's fixtures, fz3/s3 finding 1).
+export async function Assemble(ctx: Ctx) {
   const before = list(ctx.variables.pathFiles).map(String);
   const written: string[] = [];
   const files = parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {};
@@ -863,58 +848,40 @@ export async function BuildCode(ctx: Ctx) {
     await ctx.files.write(p, String(t));
     written.push(p);
   }
-  const residue = await residueOf(ctx);
   for (const [p, t] of Object.entries(await playerFiles(ctx))) {
     await ctx.files.write(p, t);
     written.push(p);
   }
-  // What the previous round wrote and this one no longer names goes (a first world's fixtures, fz3/s3 finding 1).
-  await removeStale(ctx, before, written);
-  ctx.variables.pathFiles = written;
-  const redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
-  const keys: string[] = [];
-  if (residue.length && redo.includes("code") && ctx.variables.codeEarly !== true) {
-    keys.push(`code-r${ctx.visit}`);
-    await spawnCode(ctx, keys[0], written);
-  }
-  ctx.variables.codePending = keys;
+  // Kept from the last round when no Paths child ran: the files out/ already holds.
+  const kept = Object.keys(files).length ? written : [...new Set([...before, ...written])];
+  if (Object.keys(files).length) await removeStale(ctx, before, written);
+  ctx.variables.pathFiles = kept;
+  ctx.variables.libraryDigest = await libraryDigest(ctx, kept);
 }
 
-// The Code child's files into out/ (the last round's when this one kept the code): only paths under out/ are taken.
-async function removeStale(ctx: Ctx, before: string[], now: string[]) {
-  const kept = new Set(now);
-  for (const p of before) if (!kept.has(p) && /^out\/(?!logs\/)/.test(p) && !p.includes("..")) await ctx.files.remove(p);
-}
-export async function Assemble(ctx: Ctx) {
-  const before = list(ctx.variables.codeFiles).map(String);
-  const names: string[] = [];
-  const files = parse((await ctx.shared.read("build/code.json"))?.content)?.files ?? {};
-  for (const [p, t] of Object.entries(files)) {
-    if (!/^out\/(?!\.home\/|logs\/check\/)/.test(p) || p.includes("..")) continue;
-    await ctx.files.write(p, String(t));
-    names.push(p);
-  }
-  await removeStale(ctx, before, names);
-  ctx.variables.codeFiles = names;
+// Check ran out of time (its 30-minute timeout, or the caller's checkDeadline): the summary so far is kept, its first
+// line naming the timeout, so Report exports the work and RESULT.md says why it is unverified.
+export async function CheckTimedOut(ctx: Ctx) {
+  const reason = String(ctx.enteredReason ?? ctx.previousReason ?? "the check ran out of time");
+  const line = `CHECK TIMED OUT (${reason})`;
+  const summary = (await ctx.files.read("out/logs/check/summary.txt")) ?? "";
+  await ctx.files.write("out/logs/check/summary.txt", `${line}\n${summary}`);
+  ctx.variables.checkTimedOut = reason;
+  ctx.variables.verified = false;
 }
 
-// What the library holds and what its paths take, for Report: code lines, table rules and the uses of the table
+// What the library holds and what its paths take, for Report: table leaves and rules and the uses of the table
 // features (${} in form texts, spawn, write) per process, and the state:event pairs of every passing path's trace
 // (written by the check beside each path's log, kept as Verify's outputs). A passing path with no trace is named in
 // untraced: the coverage would be wrong, so the trigger fails the run (fz4/s1 finding 1: an empty coverage.json).
 export async function Measure(ctx: Ctx) {
-  const tsLines = (t: string) => t.split("\n").filter((l) => l.trim() && !/^\s*\/\//.test(l)).length;
   const size: Record<string, any> = {};
   const declared = new Set<string>();
   const agents: string[] = [];
-  const files = [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)].map(String);
+  const files = list(ctx.variables.pathFiles).map(String);
   for (const n of list(ctx.variables.processes).map(String)) {
-    // Code lines (no blank or comment line) by folder; scripted/index.ts and lib/ (the player) are Formalize's own copy.
-    const s = { triggers: 0, handlers: 0, scripted: 0, player: 0, tableLeaves: 0, triggerLeaves: 0, rules: 0, standinRows: 0, interpolations: 0, spawns: 0, writes: 0, byTier: {} as Record<string, number>, byEffort: {} as Record<string, number> };
-    for (const p of files.filter((f) => f.startsWith(`out/processes/${n}/`) && f.endsWith(".ts"))) {
-      const folder = p.endsWith("/scripted/index.ts") || p.split("/")[3] === "lib" ? "player" : p.split("/")[3];
-      if (folder in s) (s as any)[folder] += tsLines((await ctx.files.read(p)) ?? "");
-    }
+    // v1 final (tables only): no code lines to count; a leaf without a table is counted (the validator refuses it).
+    const s = { tableLeaves: 0, untabledLeaves: 0, rules: 0, standinRows: 0, interpolations: 0, spawns: 0, writes: 0, byTier: {} as Record<string, number>, byEffort: {} as Record<string, number> };
     const chart = parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`));
     // fz7 (tiers): the agent states by the tier and the effort that apply (nearest agent block; "none" when unset).
     const walk = (st: any, top: boolean, above: { tier?: string; effort?: string } = {}) => {
@@ -922,7 +889,7 @@ export async function Measure(ctx: Ctx) {
       const own = st?.agent && typeof st.agent === "object" ? st.agent : {};
       const applies = { ...above, ...(own.tier !== undefined ? { tier: String(own.tier) } : {}), ...(own.effort !== undefined ? { effort: String(own.effort) } : {}) };
       if (!top && !children.length) {
-        if (Array.isArray(st?.events)) { s.tableLeaves++; s.rules += st.events.length; } else s.triggerLeaves++;
+        if (Array.isArray(st?.events)) { s.tableLeaves++; s.rules += st.events.length; } else s.untabledLeaves++;
         // ${} in an ask's message and its fields' descriptions ($${ is a literal); a spawn; each write entry.
         for (const ask of Object.values(st?.asks ?? {}) as any[]) {
           const texts = [ask?.message, ...Object.values(ask?.schema?.properties ?? {}).map((f: any) => f?.description)];
@@ -947,10 +914,9 @@ export async function Measure(ctx: Ctx) {
     size[n] = s;
   }
   const sum = (k: string) => Object.values(size).reduce((n: number, s: any) => n + s[k], 0);
-  const total = Object.values(size).reduce((k: number, s: any) => k + s.triggers + s.handlers + s.scripted, 0);
   await ctx.files.write(
-    "out/logs/code-size.json",
-    pretty({ style: styleOf(ctx), grouping: groupingOf(ctx), processes: size, codeLines: total, interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
+    "out/logs/size.json",
+    pretty({ grouping: groupingOf(ctx), processes: size, tableLeaves: sum("tableLeaves"), rules: sum("rules"), interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
   );
   const paths: Record<string, string[]> = {};
   const real = files

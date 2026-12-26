@@ -67,7 +67,7 @@ export const WritePhase = observe(
     const problems = [
       ...phaseProblems(frag, context),
       ...eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/events.json")), keysOf(json(d.get("file:/phase.json")))).map((p) => p.replace(/^model\/events\.json/, "events.json")),
-      ...chartProblems(text(d.get("file:/logs/validate.txt")), [harness, ...children], false, local).map((p) => p.replace(/out\/logs\/validate\.txt/g, "logs/validate.txt").replace(/out\/logs\/residue\.json/g, "residue.json").replace(/validate out\/processes after writing it/, "run node tools/harness.mjs <fsmCli> after writing it")),
+      ...chartProblems(text(d.get("file:/logs/validate.txt")), [harness, ...children], local).map((p) => p.replace(/out\/logs\/validate\.txt/g, "logs/validate.txt").replace(/out\/logs\/residue\.json/g, "residue.json").replace(/validate out\/processes after writing it/, "run node tools/harness.mjs <fsmCli> after writing it")),
       ...(list(d.get("var:written")).length ? [] : ["written lists no file"]),
     ];
     return bounded(problems, d.get("var:tries"), "listed");

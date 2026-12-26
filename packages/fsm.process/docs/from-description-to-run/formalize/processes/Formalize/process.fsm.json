@@ -5,8 +5,8 @@
     "formalizer",
     "owner"
   ],
-  "description": "Turn a written process into a checked FSM process library and export it: read the source, model it and ask what it leaves open, design it top-down (a plan of phases and contracts, each phase detailed in parallel, merged and checked by code, reviewed once for gaps), make the paths and code, prove every path, then report and export.",
-  "outcome": "target holds the work folder (MAPPING.md, RESULT.md, processes/, paths/, fixtures/) and every path passed; or Verify's rounds ran out and RESULT.md names the failing paths; or a stage's check failed three times, the reason naming the stage; or the work failed.",
+  "description": "Turn a written process into a checked FSM process library and export it: read the source, model it and ask what it leaves open, design it top-down (a plan of phases and contracts, each phase detailed in parallel, merged and checked, reviewed once for gaps), make the paths, prove every path, then report and export.",
+  "outcome": "target holds the work folder (MAPPING.md, RESULT.md, processes/, paths/, fixtures/) and every path passed; or Verify's rounds ran out, or the check ran out of time, and RESULT.md names the failing paths or the timeout; or a stage's check failed three times, the reason naming the stage; or the work failed.",
   "agent": {
     "tier": "normal",
     "effort": "medium"
@@ -24,11 +24,6 @@
       {
         "name": "checkScript",
         "description": "The skill's scripts/check.sh."
-      },
-      {
-        "name": "style",
-        "required": false,
-        "description": "tables (the default) or code: how the library decides its events."
       },
       {
         "name": "grouping",
@@ -115,6 +110,11 @@
     ],
     [
       "Draw",
+      "single",
+      "Make"
+    ],
+    [
+      "Draw",
       "checked",
       "Make"
     ],
@@ -127,6 +127,11 @@
       "Draw",
       "kept",
       "Prove"
+    ],
+    [
+      "Draw",
+      "departures",
+      "Model"
     ],
     [
       "Draw",
@@ -185,13 +190,13 @@
     ],
     [
       "Prove",
-      "toCode",
+      "toPaths",
       "Make"
     ],
     [
       "Prove",
-      "toPaths",
-      "Make"
+      "outOfTime",
+      "Finish"
     ],
     [
       "Prove",
@@ -458,6 +463,11 @@
           "Analyse"
         ],
         [
+          "",
+          "departures",
+          "Gaps"
+        ],
+        [
           "Analyse",
           "analysed",
           "Gaps"
@@ -620,6 +630,11 @@
               {
                 "path": "model/answers.json",
                 "required": false
+              },
+              {
+                "path": "out/logs/residue.json",
+                "required": false,
+                "description": "The departures the library records: one that changes the source's routes is asked."
               }
             ],
             "variables": [
@@ -875,7 +890,7 @@
     {
       "key": "Draw",
       "description": "Design the library top-down: plan its workflows, lifecycles and phases with their contracts and seams, detail every phase in parallel (one Detail child each: its states, events and prompts), merge the fragments by code with the seam and contract checks, validate and lint the library, then review it once for missing interactions; a fault goes back to the phases at fault alone.",
-      "outcome": "model/plan.json holds the workflows, lifecycles, phases, contracts and seams; out/processes/<Name>/ holds the merged charts, manifests and prompts, validating with only the residue's missing triggers and passing the lint; model/events.json the phases' events; out/logs/residue.json the leaves needing code; out/logs/merge.json no seam fault; processes names the processes; or a stage failed its check three times; or a phase's child failed; or the work failed.",
+      "outcome": "model/plan.json holds the workflows, lifecycles, phases, contracts and seams; out/processes/<Name>/ holds the merged charts (an events table on every leaf), manifests and prompts, validating clean and passing the lint; model/events.json the phases' events; out/logs/residue.json the departures (what the source says that the tables do not express, each with its reason); out/logs/merge.json no seam fault; processes names the processes; or a departure that changes the source's routes goes to the owner's questions first; or a stage failed its check three times; or a phase's child failed; or the work failed.",
       "inputs": {
         "files": [
           {
@@ -1002,6 +1017,16 @@
           "Validate",
           "valid",
           "GapReview"
+        ],
+        [
+          "Validate",
+          "departures",
+          ""
+        ],
+        [
+          "Validate",
+          "single",
+          ""
         ],
         [
           "Validate",
@@ -1167,9 +1192,6 @@
                       "reason": {
                         "type": "string"
                       },
-                      "style": {
-                        "type": "string"
-                      },
                       "files": {
                         "type": "object"
                       },
@@ -1217,9 +1239,6 @@
                       "reason": {
                         "type": "string"
                       },
-                      "style": {
-                        "type": "string"
-                      },
                       "files": {
                         "type": "object"
                       },
@@ -1263,7 +1282,6 @@
               "files": "item.files",
               "reason": "item.reason",
               "round": "state.visit",
-              "style": "item.style",
               "fsmCli": "params.fsmCli",
               "skillDir": "params.skillDir",
               "grouping": "item.grouping"
@@ -1287,8 +1305,8 @@
         },
         {
           "key": "Merge",
-          "description": "Assemble the phases' fragments into the library's charts, manifests, prompts, residue and events, check the seams and contracts against the plan (keys, roles, types, exits and entries, every input produced on every route that reaches it, the event seams, every end reached), and collect the charts' texts for the lint.",
-          "outcome": "out/processes/<Name>/ holds the merged library and processes names it, root first; model/events.json and out/logs/residue.json the phases' rows; out/logs/merge.json the seam faults by phase and each state's phase; out/logs/chart-texts.json the charts' texts; a fault sends the phases at fault back with their reasons.",
+          "description": "Assemble the phases' fragments into the library's charts, manifests, prompts, departures and events, check the seams and contracts against the plan (keys, roles, types, exits and entries, every input produced on every route that reaches it, the event seams, every end reached), and collect the charts' texts for the lint.",
+          "outcome": "out/processes/<Name>/ holds the merged library and processes names it, root first; model/events.json and out/logs/residue.json the phases' rows and departures; out/logs/merge.json the seam faults by phase and each state's phase; out/logs/chart-texts.json the charts' texts; a fault sends the phases at fault back with their reasons.",
           "inputs": {
             "files": [
               {
@@ -1371,7 +1389,7 @@
           ],
           "timeout": "10m",
           "description": "Run the validator on the merged library once, keeping its whole output.",
-          "outcome": "out/logs/validate.txt is the validator's output on out/processes, reporting nothing but the residue's missing triggers (P1), and the charts' texts pass the lint; a fault sends the phases it names back; on a texts-only round only texts changed.",
+          "outcome": "out/logs/validate.txt is the validator's output on out/processes, clean (every leaf has its table), and the charts' texts pass the lint; a fault sends the phases it names back; a departure that changes routes and is not answered yet goes to Gaps once; on a texts-only round only texts changed.",
           "agent": {
             "tier": "small",
             "effort": "low",
@@ -1417,7 +1435,9 @@
             "kept": "The check found the reworded texts passing, the build kept as it was.",
             "sendBack": "The check found a phase's chart failing the validator.",
             "revise": "The check found the validator's output missing.",
-            "checkFailed": "The check found the library failing a third time."
+            "checkFailed": "The check found the library failing a third time.",
+            "departures": "The check found a departure that changes the source's routes, not asked yet.",
+            "single": "The check found one workflow in one phase with no seams."
           }
         },
         {
@@ -1477,8 +1497,8 @@
     },
     {
       "key": "Make",
-      "description": "Make the library runnable from the charts: the paths, fixtures and stand-in rows (the Paths child), the residue's code (the Code child: beside Paths or after it in tables style, before Paths in code style, whose paths run on that code), all copied into out/; on a send-back from Prove, only the part at fault.",
-      "outcome": "out/ holds this round's paths, fixtures, stand-in rows and player (pathFiles) and the residue's code (codeFiles, none without a residue), each child passing its check; or the paths' child reported a chart fault, its reason given to Draw; or a child failed its check three times or failed.",
+      "description": "Make the library runnable from the charts: the paths, fixtures and stand-in rows (the Paths child), copied into out/ with the stand-in player; on a send-back from Prove, the paths again.",
+      "outcome": "out/ holds this round's paths, fixtures, stand-in rows and player (pathFiles), the Paths child passing its check; or the paths' child reported a chart fault, its reason given to Draw; or the child failed its check three times or failed.",
       "inputs": {
         "files": [
           {
@@ -1503,11 +1523,6 @@
             "name": "pathFiles",
             "required": false,
             "description": "Absent when the paths' child reported a chart fault on the first round."
-          },
-          {
-            "name": "codeFiles",
-            "required": false,
-            "description": "Absent when the paths' child reported a chart fault on the first round."
           }
         ]
       },
@@ -1518,19 +1533,9 @@
           "Build"
         ],
         [
-          "",
-          "toCode",
-          "BuildCode"
-        ],
-        [
           "Build",
           "built",
-          "BuildCode"
-        ],
-        [
-          "Build",
-          "codeBuilt",
-          "BuildPaths"
+          "Assemble"
         ],
         [
           "Build",
@@ -1544,46 +1549,6 @@
         ],
         [
           "Build",
-          "childFailed",
-          ""
-        ],
-        [
-          "BuildPaths",
-          "built",
-          "BuildCode"
-        ],
-        [
-          "BuildPaths",
-          "chartFault",
-          ""
-        ],
-        [
-          "BuildPaths",
-          "checkFailed",
-          ""
-        ],
-        [
-          "BuildPaths",
-          "childFailed",
-          ""
-        ],
-        [
-          "BuildCode",
-          "built",
-          "Assemble"
-        ],
-        [
-          "BuildCode",
-          "skipped",
-          "Assemble"
-        ],
-        [
-          "BuildCode",
-          "checkFailed",
-          ""
-        ],
-        [
-          "BuildCode",
           "childFailed",
           ""
         ],
@@ -1599,112 +1564,8 @@
           "roles": [
             "formalizer"
           ],
-          "description": "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; in code style the Code child alone first, the Paths child then starting from its code (BuildPaths); wait for them.",
-          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; in code style with both due, shared build/code.json holds the code and the paths are left to BuildPaths; or a child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to the phases' Detail children (through Slice); or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
-          "spawns": [
-            "Paths",
-            "Code"
-          ],
-          "inputs": {
-            "files": [
-              {
-                "path": "source.md"
-              },
-              {
-                "path": "model/model.json"
-              },
-              {
-                "path": "model/events.json"
-              },
-              {
-                "path": "out/logs/check/summary.txt",
-                "required": false
-              },
-              {
-                "path": "out/logs/residue.json"
-              }
-            ],
-            "variables": [
-              {
-                "name": "processes"
-              },
-              {
-                "name": "redo",
-                "required": false
-              },
-              {
-                "name": "codeFiles",
-                "required": false
-              },
-              {
-                "name": "pathFiles",
-                "required": false
-              },
-              {
-                "name": "fsmCli"
-              },
-              {
-                "name": "skillDir"
-              },
-              {
-                "name": "chartFaults",
-                "required": false
-              },
-              {
-                "name": "chartSignature",
-                "required": false
-              },
-              {
-                "name": "style",
-                "required": false
-              }
-            ]
-          },
-          "outputs": {
-            "variables": [
-              {
-                "name": "buildPending"
-              },
-              {
-                "name": "codeEarly",
-                "description": "Whether the Code child runs beside Paths this round (a residue with no stand-in)."
-              },
-              {
-                "name": "chartSignature",
-                "required": false,
-                "description": "The charts' routes, asks and rules when the paths were last written: a chart change that keeps them keeps the paths."
-              },
-              {
-                "name": "pathsAfterCode",
-                "required": false,
-                "description": "Code style: whether the Paths child starts after the Code child, from its files (BuildPaths)."
-              },
-              {
-                "name": "pathsReason",
-                "required": false,
-                "description": "Why the paths run again this round, for BuildPaths."
-              },
-              {
-                "name": "buildRound",
-                "required": false,
-                "description": "This round's number (Build's visit), the round BuildPaths gives the Paths child."
-              }
-            ]
-          },
-          "events": {
-            "built": "The join found every child of this round published.",
-            "checkFailed": "The join found a child ended on its check's bound.",
-            "chartFault": "The join found the paths' child reporting a chart fault.",
-            "codeBuilt": "The join found the Code child published, the paths due after it (code style)."
-          }
-        },
-        {
-          "key": "BuildPaths",
-          "roles": [
-            "formalizer"
-          ],
-          "description": "Code style: start the Paths child with the Code child's files among its inputs, so its paths run on the real triggers and handlers, and wait for it.",
-          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, written against the code in shared build/code.json and passing its check; or the Paths child ended on its check's bound, reason naming it; or it reported a chart fault (at most twice), its reason and fix given to the phases' Detail children (through Slice).",
+          "description": "Start the Paths child (when this round redoes the paths) and wait for it.",
+          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, passing the child's check; or the child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to the phases' Detail children (through Slice); or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
           "spawns": [
             "Paths"
           ],
@@ -1732,6 +1593,10 @@
                 "name": "processes"
               },
               {
+                "name": "redo",
+                "required": false
+              },
+              {
                 "name": "pathFiles",
                 "required": false
               },
@@ -1746,15 +1611,7 @@
                 "required": false
               },
               {
-                "name": "style",
-                "required": false
-              },
-              {
-                "name": "pathsReason",
-                "required": false
-              },
-              {
-                "name": "buildRound",
+                "name": "chartSignature",
                 "required": false
               }
             ]
@@ -1762,26 +1619,35 @@
           "outputs": {
             "variables": [
               {
-                "name": "pathsPending"
+                "name": "buildPending"
+              },
+              {
+                "name": "chartSignature",
+                "required": false,
+                "description": "The charts' routes, asks and rules when the paths were last written: a chart change that keeps them keeps the paths."
               }
             ]
           },
           "events": {
-            "built": "The join found the Paths child published.",
+            "built": "The join found the Paths child of this round published.",
             "checkFailed": "The join found the Paths child ended on its check's bound.",
             "chartFault": "The join found the paths' child reporting a chart fault."
           }
         },
         {
-          "key": "BuildCode",
-          "roles": [
-            "formalizer"
-          ],
-          "description": "Copy the paths' files into out/ with the stand-in player, then start the Code child when the residue has a stand-in (built from the paths' fixtures) or Verify sent only the code back, and wait for it.",
-          "outcome": "out/ holds the paths' files, lib/standins.ts and scripted/index.ts for every process with agent states, pathFiles listing them; shared build/code.json holds this round's code files of the residue, passing its check; or no Code child runs here (no residue, the code kept, or Code ran beside Paths); or the Code child ended on its check's bound, reason naming it.",
-          "spawns": [
-            "Code"
-          ],
+          "key": "Assemble",
+          "description": "Copy the paths' files into out/ with the stand-in player.",
+          "outcome": "out/ holds the paths' files, and lib/standins.ts and scripted/index.ts for every process with agent states; pathFiles lists them.",
+          "outputs": {
+            "variables": [
+              {
+                "name": "pathFiles"
+              }
+            ]
+          },
+          "events": {
+            "assembled": "The handler copied the paths' files into out/."
+          },
           "inputs": {
             "files": [
               {
@@ -1810,69 +1676,23 @@
                 "required": false
               },
               {
-                "name": "codeFiles",
-                "required": false
-              },
-              {
                 "name": "fsmCli"
               },
               {
                 "name": "skillDir"
-              },
-              {
-                "name": "codeEarly",
-                "required": false
-              },
-              {
-                "name": "style",
-                "required": false
               }
             ]
           },
-          "outputs": {
-            "variables": [
-              {
-                "name": "codePending"
-              },
-              {
-                "name": "pathFiles"
-              }
-            ]
-          },
-          "events": {
-            "built": "The join found the Code child published.",
-            "skipped": "The handler found no code due this round.",
-            "checkFailed": "The join found the Code child ended on its check's bound."
-          }
-        },
-        {
-          "key": "Assemble",
-          "description": "Copy the Code child's files into out/.",
-          "outcome": "out/ holds every file of shared build/code.json (none when no Code child ever ran); codeFiles lists them.",
-          "outputs": {
-            "variables": [
-              {
-                "name": "codeFiles"
-              }
-            ]
-          },
-          "events": {
-            "assembled": "The handler copied the code files into out/."
-          },
-          "inputs": {
-            "variables": [
-              {
-                "name": "pathFiles"
-              }
-            ]
-          }
+          "roles": [
+            "formalizer"
+          ]
         }
       ]
     },
     {
       "key": "Prove",
       "description": "Run every path of the library once, then name the stage at fault for each failing path, at most three rounds.",
-      "outcome": "out/logs/check/summary.txt holds this round's summary and model/verify.json the verdict naming the stage at fault (none, chart, code or paths); verified is true when every path passed with no AMBIGUOUS and no lint line, false when the rounds ran out; or the check failed three times; or the work failed.",
+      "outcome": "out/logs/check/summary.txt holds this round's summary and model/verify.json the verdict naming the stage at fault (none, chart or paths); verified is true when every path passed with no AMBIGUOUS and no lint line, false when the rounds ran out, a send-back repeated with nothing changed, or the check ran out of time (checkTimedOut naming it); or the check failed three times; or the work failed.",
       "inputs": {
         "files": [
           {
@@ -1930,6 +1750,16 @@
         [
           "Check",
           "timedOut",
+          "CheckTimedOut"
+        ],
+        [
+          "Check",
+          "deadlinePassed",
+          "CheckTimedOut"
+        ],
+        [
+          "CheckTimedOut",
+          "outOfTime",
           ""
         ],
         [
@@ -1940,11 +1770,6 @@
         [
           "Verify",
           "toChart",
-          ""
-        ],
-        [
-          "Verify",
-          "toCode",
           ""
         ],
         [
@@ -1985,8 +1810,8 @@
             "formalizer"
           ],
           "timeout": "30m",
-          "description": "Run the check over the work folder once, as one foreground command, and keep its summary and traces.",
-          "outcome": "out/logs/check/summary.txt is this round's summary of every path (or of the paths a chart-only fix named, when one still fails) and out/logs/check/exit.txt its exit status.",
+          "description": "Run the check over the work folder once, in the background, polling its exit status, and keep its summary, logs and traces.",
+          "outcome": "out/logs/check/summary.txt is this round's summary of every path (or of the paths a chart-only fix named, when one still fails), out/logs/check/exit.txt its exit status, and out/logs/check/<path>.txt each path's log.",
           "agent": {
             "tier": "small",
             "effort": "low",
@@ -2003,6 +1828,12 @@
                 "path": "model/verify.json",
                 "required": false
               }
+            ],
+            "variables": [
+              {
+                "name": "checkDeadline",
+                "required": false
+              }
             ]
           },
           "outputs": {
@@ -2016,13 +1847,53 @@
               {
                 "path": "out/logs/check/*.trace.json",
                 "required": false
+              },
+              {
+                "path": "out/logs/check/*.txt",
+                "required": false,
+                "description": "Each path's log (the route taken, the run's end or why it did not end, inspect's lines): Verify reads the failing ones."
               }
             ]
           },
           "events": {
             "checked": "The check found the summary and the exit status written.",
             "revise": "The check found an output of the run missing.",
-            "checkFailed": "The check found an output missing a third time."
+            "checkFailed": "The check found an output missing a third time.",
+            "deadlinePassed": "The clock found the caller's check deadline passed."
+          },
+          "at": {
+            "checkDeadline": "deadlinePassed"
+          }
+        },
+        {
+          "key": "CheckTimedOut",
+          "description": "Record that the check ran out of time, with what it had written, so Report exports the work so far and names the timeout.",
+          "outcome": "out/logs/check/summary.txt holds the summary so far, its first line naming the timeout; checkTimedOut holds the reason; verified is false.",
+          "inputs": {
+            "files": [
+              {
+                "path": "out/logs/check/summary.txt",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "out/logs/check/summary.txt"
+              }
+            ],
+            "variables": [
+              {
+                "name": "checkTimedOut"
+              },
+              {
+                "name": "verified"
+              }
+            ]
+          },
+          "events": {
+            "outOfTime": "The handler recorded the check's timeout."
           }
         },
         {
@@ -2031,8 +1902,8 @@
             "formalizer"
           ],
           "timeout": "45m",
-          "description": "Read the check's summary and the failing paths' traces, and name the stage at fault for each failing path.",
-          "outcome": "model/verify.json names fault (none, chart, code or paths) and the failing paths, from this round's summary and the failing paths' traces; verified is true when every path passed with no AMBIGUOUS and no lint line.",
+          "description": "Read the check's summary and the failing paths' logs and traces, and name the stage at fault for each failing path.",
+          "outcome": "model/verify.json names fault (none, chart or paths) and the failing paths, from this round's summary and the failing paths' logs and traces (every path stopping in one state is a structural fault of the chart, never none); verified is true when every path passed with no AMBIGUOUS and no lint line.",
           "agent": {
             "tools": [
               "read_data",
@@ -2081,9 +1952,8 @@
           "events": {
             "verified": "The check found every path passing.",
             "toChart": "The check found the chart at fault.",
-            "toCode": "The check found a path failing on the code.",
             "toPaths": "The check found a path failing on its own checks.",
-            "roundsOut": "The check found paths still failing after the third round.",
+            "roundsOut": "The check found the failing paths out of rounds.",
             "revise": "The check found the verdict failing its check.",
             "checkFailed": "The check found the verdict failing a third time."
           }
@@ -2093,7 +1963,7 @@
     {
       "key": "Finish",
       "description": "Measure the library and its paths' coverage, write MAPPING.md and RESULT.md, export the work folder to target, and end by whether every path passed.",
-      "outcome": "out/logs/code-size.json and out/logs/coverage.json hold the counts; out/MAPPING.md and out/RESULT.md are written, the mapping linted ok; target holds the work folder (exportedTo); or a passing path had no trace; or the report failed its check three times.",
+      "outcome": "out/logs/size.json and out/logs/coverage.json hold the counts; out/MAPPING.md and out/RESULT.md are written, the mapping linted ok; target holds the work folder (exportedTo); or a passing path had no trace; or the report failed its check three times.",
       "inputs": {
         "files": [
           {
@@ -2116,7 +1986,7 @@
       "outputs": {
         "files": [
           {
-            "path": "out/logs/code-size.json"
+            "path": "out/logs/size.json"
           },
           {
             "path": "out/logs/coverage.json"
@@ -2195,23 +2065,15 @@
       "states": [
         {
           "key": "Measure",
-          "description": "Count what the library holds and what its paths take: the code lines, table rules and uses of ${}, spawn and write per process, and the state:event pairs of each passing path's trace.",
-          "outcome": "out/logs/code-size.json holds per process the TypeScript lines in triggers/, handlers/, scripted/ and lib/, the rules and table leaves of its charts and the count of ${} interpolations, spawn and write entries; out/logs/coverage.json holds the state:event pairs each passing path took (from logs/check/<path>.trace.json), the pairs no path took, the agent states and the real-* paths; or a passing path has no trace, untraced naming it.",
+          "description": "Count what the library holds and what its paths take: the table leaves, rules and uses of ${}, spawn and write per process, the agent states by tier and effort, and the state:event pairs of each passing path's trace.",
+          "outcome": "out/logs/size.json holds per process the table leaves and rules of its charts, the stand-in rows, the count of ${} interpolations, spawn and write entries, and the agent states by tier and effort; out/logs/coverage.json holds the state:event pairs each passing path took (from logs/check/<path>.trace.json), the pairs no path took, the agent states and the real-* paths; or a passing path has no trace, untraced naming it.",
           "inputs": {
             "variables": [
               {
                 "name": "processes"
               },
               {
-                "name": "codeFiles",
-                "required": false
-              },
-              {
                 "name": "pathFiles",
-                "required": false
-              },
-              {
-                "name": "style",
                 "required": false
               }
             ],
@@ -2224,7 +2086,7 @@
           "outputs": {
             "files": [
               {
-                "path": "out/logs/code-size.json"
+                "path": "out/logs/size.json"
               },
               {
                 "path": "out/logs/coverage.json"
@@ -2241,7 +2103,7 @@
             ]
           },
           "events": {
-            "measured": "The handler wrote the code size and the coverage.",
+            "measured": "The handler wrote the library's size and the coverage.",
             "failed": "The work failed."
           }
         },
@@ -2252,7 +2114,7 @@
           ],
           "timeout": "20m",
           "description": "Write MAPPING.md and RESULT.md, lint the mapping, and export out/ to target.",
-          "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md names the paths run and their ends, the assumptions, the questions and their answers, and what is untested; out/logs/mapping.txt holds MAPPING.md: ok, and out/logs/check/summary.txt holds it in place of the check's MAPPING.md lines; exportedTo is target.",
+          "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md names the paths run and their ends (or the check's timeout), the assumptions, the questions and their answers, the departures, and what is untested; out/logs/mapping.txt holds MAPPING.md: ok, and out/logs/check/summary.txt holds it in place of the check's MAPPING.md lines; exportedTo is target.",
           "agent": {
             "tools": [
               "read_data",
@@ -2287,7 +2149,11 @@
                 "path": "out/logs/coverage.json"
               },
               {
-                "path": "out/logs/code-size.json"
+                "path": "out/logs/size.json"
+              },
+              {
+                "path": "out/logs/residue.json",
+                "required": false
               }
             ],
             "variables": [
@@ -2299,7 +2165,7 @@
                 "required": false
               },
               {
-                "name": "style",
+                "name": "checkTimedOut",
                 "required": false
               }
             ]
