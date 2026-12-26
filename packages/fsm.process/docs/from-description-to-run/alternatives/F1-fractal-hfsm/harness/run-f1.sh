@@ -8,7 +8,7 @@
 set -u; tag=$1; sc=$2
 F1=$(cd "$(dirname "$0")/.." && pwd); REPO=$(cd "$F1/../../../../../.." && pwd)
 S=${S:-/tmp/claude-0/s/064936123472/scratchpad}; CLI=${FSM_CLI:-$REPO/packages/fsm.process/scripts/cli.mjs}
-E=$REPO/packages/fsm.process/docs/from-description-to-run/evals; SK=$REPO/.claude/skills/fsm-process-from-description
+E=$REPO/packages/fsm.process/docs/from-description-to-run/evals; SK=${SKILL_DIR:-$REPO/.claude/skills/fsm-process-from-description}
 W=$S/f1/$tag/$sc; H=$W/home; SRC=$E/scenarios/$sc/source.md
 export PATH="$F1/harness/bin:$PATH" F1_WAIT_LOG=$W/slot-waits.log
 log() { echo "$(date +%H:%M:%S) $*" >> $W/driver.log; }

@@ -1,0 +1,106 @@
+{
+  "process": "CodeReview",
+  "description": "Review the changes between HEAD and a fixed point along two separate axes, Standards and Spec, and report them side by side.",
+  "outcome": "report.md holds the findings under ## Standards and ## Spec and ends with a one-line summary per axis, or the run ended at the fixed point because the user named none, it did not resolve or it gave an empty diff.",
+  "roles": ["user", "review coordinator", "standards reviewer", "spec reviewer"],
+  "parts": [
+    {
+      "id": "PinFixedPoint",
+      "purpose": "Pin the fixed point the review compares HEAD against: take the one given, ask the user when none was (ending the review when they name none), confirm that it resolves and that its three-dot diff is not empty, and capture the diff command and the commit list once.",
+      "outcome": "diffCommand is the three-dot git diff from a fixed point that resolves, its diff is not empty, and commits lists the commits since that point.",
+      "sourceLines": [[6, 6], [17, 23]],
+      "roles": ["user", "review coordinator"],
+      "inputs": ["repository", "fixedPoint"],
+      "outputs": ["diffCommand", "commits"],
+      "exits": [
+        { "event": "pinned", "meaning": "The check found that the fixed point resolves and its diff is not empty.", "to": "FindSpec" },
+        { "event": "refUnresolved", "meaning": "The check found that git rev-parse does not resolve the fixed point.", "to": "" },
+        { "event": "diffEmpty", "meaning": "The check found the diff between the fixed point and HEAD empty.", "to": "" },
+        { "event": "fixedPointDeclined", "meaning": "No fixed point was given and the user, asked for one, declined to name it or let the question expire; nothing was checked.", "to": "" }
+      ]
+    },
+    {
+      "id": "FindSpec",
+      "purpose": "Find the originating spec, trying in order the issues the commit messages reference, the path the user passed, and a file under docs/, specs/ or .scratch/ matching the branch name or feature, then asking the user. When no issue tracker was provided, tell the user once to run /setup-matt-pocock-skills and go on with the other sources; when a referenced issue cannot be fetched, note it and try the next source.",
+      "outcome": "spec.status is \"found\", with the spec's path or contents, or \"none\", because the user said there is no spec; spec.failedFetches lists every referenced issue that could not be fetched.",
+      "sourceLines": [[13, 13], [25, 32]],
+      "roles": ["user", "review coordinator"],
+      "inputs": ["repository", "trackerDoc", "specPath", "commits"],
+      "outputs": ["spec"],
+      "exits": [
+        { "event": "specSettled", "meaning": "The check found the spec settled: spec.status reads found or none.", "to": "ReviewAxes" }
+      ]
+    },
+    {
+      "id": "ReviewAxes",
+      "purpose": "List the repo's standards files, review the diff on the Standards axis (those files plus the smell baseline) and on the Spec axis in two parallel sub-agents with fresh contexts, and write both reports side by side to report.md without merging or reranking findings. Skip the Spec sub-agent and report \"no spec available\" when spec.status is none; retry a sub-agent that fails or returns no report once, then report the other axis and mark this one as not completed; note each failed issue fetch in one line.",
+      "outcome": "report.md has a ## Standards and a ## Spec section, each with its sub-agent's report, or marked as not completed, or (Spec only) \"no spec available\", and ends with a one-line summary giving each axis's total findings and its worst issue.",
+      "sourceLines": [[6, 11], [34, 89]],
+      "roles": ["review coordinator", "standards reviewer", "spec reviewer"],
+      "inputs": ["repository", "diffCommand", "commits", "spec"],
+      "outputs": [],
+      "exits": [
+        { "event": "reported", "meaning": "The check found report.md complete: both axis sections and the closing one-line summary.", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      { "name": "repository", "schema": { "type": "string" }, "description": "Absolute path of the git repository to review, with the branch under review checked out as HEAD.", "examples": ["/home/dev/shop"] },
+      { "name": "fixedPoint", "schema": { "type": "string" }, "description": "Optional: what the user named as the fixed point (a commit SHA, branch, tag or relative ref). When absent, the user is asked for it.", "examples": ["main", "HEAD~5"] },
+      { "name": "trackerDoc", "schema": { "type": "string" }, "description": "Optional: path of the issue tracker doc, whose workflow says how to fetch an issue. When absent, no issue tracker was provided.", "examples": ["docs/agents/issue-tracker.md"] },
+      { "name": "specPath", "schema": { "type": "string" }, "description": "Optional: path of the spec the user passed as an argument.", "examples": ["specs/checkout.md"] }
+    ],
+    "variables": [
+      {
+        "name": "diffCommand",
+        "schema": { "type": "string" },
+        "description": "The diff command captured once, git diff <fixed-point>...HEAD, with the confirmed fixed point in it; run in the repository.",
+        "producedBy": "PinFixedPoint",
+        "usedBy": ["ReviewAxes"]
+      },
+      {
+        "name": "commits",
+        "schema": { "type": "array", "items": { "type": "object", "properties": { "sha": { "type": "string" }, "subject": { "type": "string" } }, "required": ["sha", "subject"] } },
+        "description": "The commits of git log <fixed-point>..HEAD --oneline, newest first; may be empty. A reader needing the full message (issue references in the body) reads it from the repository by sha.",
+        "producedBy": "PinFixedPoint",
+        "usedBy": ["FindSpec", "ReviewAxes"]
+      },
+      {
+        "name": "spec",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "status": { "type": "string", "enum": ["found", "none"] },
+            "source": { "type": "string", "enum": ["issue", "argument", "file", "user"] },
+            "reference": { "type": "string" },
+            "path": { "type": "string" },
+            "contents": { "type": "string" },
+            "failedFetches": { "type": "array", "items": { "type": "object", "properties": { "issue": { "type": "string" }, "reason": { "type": "string" } }, "required": ["issue", "reason"] } }
+          },
+          "required": ["status", "failedFetches"]
+        },
+        "description": "The settled spec. When status is found: source says which place gave it, reference names it (the issue or the path), and path (a file) or contents (a fetched issue) holds it. failedFetches lists the referenced issues that could not be fetched, empty when none.",
+        "producedBy": "FindSpec",
+        "usedBy": ["ReviewAxes"]
+      }
+    ]
+  },
+  "outputs": { "variables": [], "files": [{ "path": "report.md", "required": false }] },
+  "transitions": [
+    ["", "*", "PinFixedPoint"],
+    ["PinFixedPoint", "pinned", "FindSpec"],
+    ["PinFixedPoint", "refUnresolved", ""],
+    ["PinFixedPoint", "diffEmpty", ""],
+    ["PinFixedPoint", "fixedPointDeclined", ""],
+    ["FindSpec", "specSettled", "ReviewAxes"],
+    ["ReviewAxes", "reported", ""]
+  ],
+  "ends": [
+    { "name": "reported", "requires": "report.md has the ## Standards and ## Spec sections and the closing one-line summary." },
+    { "name": "refUnresolved", "requires": "git rev-parse did not resolve the fixed point; no sub-agent was started." },
+    { "name": "diffEmpty", "requires": "The fixed point resolved and its diff to HEAD is empty; no sub-agent was started." },
+    { "name": "fixedPointDeclined", "requires": "No fixed point was given and the user named none when asked; nothing was checked and no sub-agent was started." }
+  ],
+  "agent": { "tier": "normal", "effort": "medium" }
+}

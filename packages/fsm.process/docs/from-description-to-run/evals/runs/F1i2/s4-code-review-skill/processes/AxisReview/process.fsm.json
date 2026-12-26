@@ -1,0 +1,159 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff on one axis, then publish the report.",
+  "outcome": "The axis report is in the run's shared data, or the run ended without one.",
+  "roles": ["review coordinator", "standards reviewer", "spec reviewer"],
+  "cells": {
+    "files": [{ "path": "review.md", "description": "The reviewer's report." }],
+    "variables": [
+      { "name": "findings", "description": "The number of findings in the report." },
+      { "name": "worst", "description": "The worst finding of the report in one sentence; empty when there is none." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Route"],
+    ["Route", "standards", "ReviewStandards"],
+    ["Route", "spec", "ReviewSpec"],
+    ["ReviewStandards", "reviewed", "Publish"],
+    ["ReviewStandards", "revise", "ReviewStandards"],
+    ["ReviewStandards", "noReport", "NoReport"],
+    ["ReviewStandards", "failed", "NoReport"],
+    ["ReviewSpec", "reviewed", "Publish"],
+    ["ReviewSpec", "revise", "ReviewSpec"],
+    ["ReviewSpec", "noReport", "NoReport"],
+    ["ReviewSpec", "failed", "NoReport"],
+    ["Publish", "published", ""],
+    ["NoReport", "unreported", ""]
+  ],
+  "states": [
+    {
+      "key": "Route",
+      "description": "Choose the reviewer of the axis given.",
+      "outcome": "The reviewer of that axis is chosen.",
+      "roles": ["review coordinator"],
+      "inputs": { "variables": [{ "name": "axis" }] },
+      "events": [
+        {
+          "event": "standards",
+          "description": "The axis given is standards.",
+          "when": "params.axis == \"standards\""
+        },
+        {
+          "event": "spec",
+          "description": "The axis given is spec.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff against the repository's documented standards and the smell baseline.",
+      "outcome": "review.md holds the Standards report; findings counts its findings; worst names the worst one.",
+      "roles": ["standards reviewer"],
+      "agent": { "tier": "normal", "effort": "medium", "tools": ["read_data", "Read", "Bash", "Write"] },
+      "inputs": {
+        "variables": [
+          { "name": "repository" },
+          { "name": "diffCommand" },
+          { "name": "commits" },
+          { "name": "standards" }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "review.md", "required": false, "description": "The Standards report." }],
+        "variables": [
+          { "name": "event", "description": "reviewed once the report is written." },
+          { "name": "findings", "required": false, "description": "The number of findings in the report.", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "worst", "required": false, "description": "The worst finding in one sentence; empty when there is none.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer returned a report.",
+          "when": "outputs.event == \"reviewed\" && trim(files[\"review.md\"]) != \"\" && has(outputs.findings) && (outputs.findings == 0 || (has(outputs.worst) && trim(outputs.worst) != \"\"))",
+          "message": "review.md must hold the report, findings its number of findings, worst the worst finding when findings is above 0."
+        }
+      ],
+      "rounds": { "max": 1, "onExhausted": "noReport" }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review the diff against the originating spec.",
+      "outcome": "review.md holds the Spec report; findings counts its findings; worst names the worst one.",
+      "roles": ["spec reviewer"],
+      "agent": { "tier": "normal", "effort": "medium", "tools": ["read_data", "Read", "Bash", "Write"] },
+      "inputs": {
+        "variables": [
+          { "name": "repository" },
+          { "name": "diffCommand" },
+          { "name": "commits" },
+          { "name": "spec" }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "review.md", "required": false, "description": "The Spec report." }],
+        "variables": [
+          { "name": "event", "description": "reviewed once the report is written." },
+          { "name": "findings", "required": false, "description": "The number of findings in the report.", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "worst", "required": false, "description": "The worst finding in one sentence; empty when there is none.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer returned a report.",
+          "when": "outputs.event == \"reviewed\" && trim(files[\"review.md\"]) != \"\" && has(outputs.findings) && (outputs.findings == 0 || (has(outputs.worst) && trim(outputs.worst) != \"\"))",
+          "message": "review.md must hold the report, findings its number of findings, worst the worst finding when findings is above 0."
+        }
+      ],
+      "rounds": { "max": 1, "onExhausted": "noReport" }
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the report with its summary clause to the run's shared data, under the axis's name.",
+      "outcome": "reviews/<axis>.md holds the report; reviews/<axis>.summary.txt holds the finding count with the worst issue.",
+      "roles": ["review coordinator"],
+      "inputs": {
+        "files": [{ "path": "review.md" }],
+        "variables": [
+          { "name": "axis" },
+          { "name": "findings" },
+          { "name": "worst", "required": false }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"reviews/\" + params.axis + \".summary.txt\"",
+          "content": "string(vars.findings) + \" finding(s)\" + (vars.findings > 0 ? \", worst: \" + join(trim(vars.worst).split(\"\\n\"), \" \") : \"\")",
+          "shared": true
+        },
+        {
+          "path": "\"reviews/\" + params.axis + \".md\"",
+          "content": "files[\"review.md\"]",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The report is in the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "NoReport",
+      "description": "End this attempt without a report.",
+      "outcome": "Nothing is published for the axis.",
+      "roles": ["review coordinator"],
+      "events": [
+        {
+          "event": "unreported",
+          "description": "The reviewer gave no report.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

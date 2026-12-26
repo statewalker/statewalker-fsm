@@ -1,0 +1,70 @@
+process AxisReview
+cell             scope                           readers                             writers
+file review.md   AxisReview                      Publish,ReviewSpec,ReviewStandards  ReviewSpec,ReviewStandards
+var axis         AxisReview (import)             Publish,Route                       -
+var commits      AxisReview (import)             ReviewSpec,ReviewStandards          -
+var diffCommand  AxisReview (import)             ReviewSpec,ReviewStandards          -
+var findings     AxisReview                      Publish                             ReviewSpec,ReviewStandards
+var repository   AxisReview (import)             ReviewSpec,ReviewStandards          -
+var spec         local ReviewSpec (import)       ReviewSpec                          -
+var standards    local ReviewStandards (import)  ReviewStandards                     -
+var worst        AxisReview                      Publish                             ReviewSpec,ReviewStandards
+imports: parameters axis, repository, diffCommand, commits, standards, spec
+exports: shared reviews/*.summary.txt (by axis), reviews/*.md (by axis); ends published, unreported
+AxisReview: shares review.md, axis, commits, diffCommand, findings, repository, worst; reads from outside -; writes up -
+flow ReviewSpec -> Publish: file review.md
+flow ReviewSpec -> ReviewStandards: file review.md
+flow ReviewStandards -> Publish: file review.md
+flow ReviewStandards -> ReviewSpec: file review.md
+flow ReviewSpec -> Publish: variable findings
+flow ReviewStandards -> Publish: variable findings
+flow ReviewSpec -> Publish: variable worst
+flow ReviewStandards -> Publish: variable worst
+
+process CodeReview
+cell                    scope                           readers                                                                               writers
+file report.md          local WriteReport               WriteReport                                                                           WriteReport
+var candidate           local SearchSpec                -                                                                                     SearchSpec
+var commits             CodeReview                      ReviewInParallel,SearchSpec                                                           CheckFixedPoint
+var diffCommand         CodeReview                      ReviewInParallel                                                                      CheckFixedPoint
+var diffStatus          local CheckFixedPoint           -                                                                                     CheckFixedPoint
+var failedFetches       CodeReview › FindSpec           AskSpec,ReadUserSpec                                                                  SearchSpec
+var fixedPoint          local TakeFixedPoint (import)   TakeFixedPoint                                                                        -
+var namedFiles          local ListStandards             -                                                                                     ListStandards
+var problem             local ReadUserSpec              -                                                                                     ReadUserSpec
+var ref                 CodeReview › PinFixedPoint      CheckFixedPoint                                                                       AskFixedPoint,TakeFixedPoint
+var references          local SearchSpec                -                                                                                     SearchSpec
+var repository          CodeReview (import)             AskFixedPoint,CheckFixedPoint,ListStandards,ReadUserSpec,ReviewInParallel,SearchSpec  -
+var resolvedSha         local CheckFixedPoint           -                                                                                     CheckFixedPoint
+var retried             CodeReview › ReviewAxes         ReviewInParallel                                                                      ListStandards,ReviewInParallel
+var spec                CodeReview                      ReviewInParallel,WriteReport                                                          AskSpec,ReadUserSpec,SearchSpec
+var specPath            local SearchSpec (import)       SearchSpec                                                                            -
+var specPathUnreadable  local SearchSpec                -                                                                                     SearchSpec
+var standards           CodeReview › ReviewAxes         ReviewInParallel                                                                      ListStandards
+var trackerDoc          CodeReview › FindSpec (import)  CheckTracker,ReadUserSpec,SearchSpec                                                  -
+var userCandidate       local ReadUserSpec              -                                                                                     ReadUserSpec
+var userLocation        CodeReview › FindSpec           ReadUserSpec                                                                          AskSpec
+var userSpecProblem     CodeReview › FindSpec           AskSpec                                                                               ReadUserSpec
+imports: parameters repository, fixedPoint, trackerDoc, specPath; shared reviews/*.md, reviews/spec.md, reviews/spec.summary.txt, reviews/standards.md, reviews/standards.summary.txt
+exports: ends refUnresolved, diffEmpty, fixedPointDeclined, reported, checkFailed, failed
+CodeReview: shares commits, diffCommand, repository, spec; reads from outside -; writes up -
+CodeReview › PinFixedPoint: shares ref; reads from outside repository; writes up commits, diffCommand
+CodeReview › FindSpec: shares failedFetches, trackerDoc, userLocation, userSpecProblem; reads from outside commits, repository; writes up spec
+CodeReview › ReviewAxes: shares retried, standards; reads from outside commits, diffCommand, repository, spec; writes up -
+flow CheckFixedPoint -> ReviewInParallel: variable commits
+flow CheckFixedPoint -> SearchSpec: variable commits
+flow CheckFixedPoint -> ReviewInParallel: variable diffCommand
+flow SearchSpec -> AskSpec: variable failedFetches
+flow SearchSpec -> ReadUserSpec: variable failedFetches
+flow AskFixedPoint -> CheckFixedPoint: variable ref
+flow TakeFixedPoint -> CheckFixedPoint: variable ref
+flow ListStandards -> ReviewInParallel: variable retried
+flow AskSpec -> ReviewInParallel: variable spec
+flow AskSpec -> WriteReport: variable spec
+flow ReadUserSpec -> ReviewInParallel: variable spec
+flow ReadUserSpec -> WriteReport: variable spec
+flow SearchSpec -> ReviewInParallel: variable spec
+flow SearchSpec -> WriteReport: variable spec
+flow ListStandards -> ReviewInParallel: variable standards
+flow AskSpec -> ReadUserSpec: variable userLocation
+flow ReadUserSpec -> AskSpec: variable userSpecProblem

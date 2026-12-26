@@ -3,7 +3,7 @@
 // the fragments into the library, and route the final check's faults back to the parts that own them.
 import tools from "../../lib/tools.json";
 import { mergeLibrary, contextOf, faultsByPhase } from "../../lib/merge.ts";
-import { asPlan, partsOf, changedParts, parse, list, norm, flattenD5, replacePlaceholders, stubPrompts, placeholdersOf, staticFindings } from "../../lib/f1.ts";
+import { asPlan, partsOf, changedParts, parse, list, norm, flattenD5, tidyProcess, replacePlaceholders, stubPrompts, placeholdersOf, staticFindings } from "../../lib/f1.ts";
 
 type Shared = { content: string; version: string };
 type Ctx = {
@@ -117,10 +117,17 @@ export async function Merge(ctx: Ctx) {
   const root = parse(merged.files[rootPath]);
   const params = new Set(Object.keys(parse(merged.files[`out/processes/${name}/process.json`])?.parameters?.properties ?? {}));
   const flattened = root ? flattenD5(root, params) : [];
-  if (root) merged.files[rootPath] = pretty(root);
+  const tidied: string[] = [];
+  for (const pn of merged.processes) {
+    const path = `out/processes/${pn}/process.fsm.json`;
+    const chart = pn === name ? root : parse(merged.files[path]);
+    if (!chart) continue;
+    tidied.push(...tidyProcess(pn, chart, merged.files).map((t) => `${pn}: ${t}`));
+    merged.files[path] = pretty(chart);
+  }
   for (const [p, t] of Object.entries(merged.files)) await ctx.files.write(p, t);
   const missing = partsOf(rough).filter((p) => !fragments[p.id]).map((p) => p.id);
-  await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, declaredCells: merged.declaredCells, flattened, unrefined, missing, stateToPart: merged.stateToPhase }));
+  await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, declaredCells: merged.declaredCells, flattened, tidied, unrefined, missing, stateToPart: merged.stateToPhase }));
   await ctx.files.write("out/logs/restarts.json", pretty({ restarts }));
   await ctx.files.write("out/logs/f1.json", pretty({ rounds: v.round, parts: partsOf(rough).map((p) => p.id), levels, flattened, unrefined, missing, verifyRounds: v.verifyRounds ?? 0 }));
   v.processes = merged.processes;
@@ -144,7 +151,8 @@ export async function Verify(ctx: Ctx) {
     v.verifyRounds = rounds + 1;
     v.verdict = "fault";
   } else {
-    v.verdict = errors.length ? "unresolved" : "clean";
-    v.residualErrors = errors;
+    // Uncovered ends stay unresolved (F1i2/s6, F1i2b/s3: "clean" with the main end never run): the run ends unverified.
+    v.verdict = errors.length || gaps.length ? "unresolved" : "clean";
+    v.residualErrors = [...errors, ...gaps];
   }
 }
