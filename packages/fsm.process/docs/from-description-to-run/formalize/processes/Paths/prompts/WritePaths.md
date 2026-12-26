@@ -1,3 +1,7 @@
+## Where you are
+
+`context` (read it with `read_data`) places this work: `parent` is the state that spawned you, serving `goal`. Your work is one part of that state's outcome: `part` is what you own, `siblings` what the other children own. Ask questions and write files only for your own part; leave the siblings' parts, and what `part` leaves to another stage, to them. On a later round, read `previous` and change only what the answers or its `reason` require.
+
 Write the **path files** that run the library in `out/processes/` to every end, and the **fixtures** (fakes of outside systems) they use.
 
 Read the charts in `out/processes/<Name>/process.fsm.json` (states, events, form ids under `asks`, ends), `model/model.json` (ends, loops, person's states, outside systems with their fakes) and `source.md`. With `read_data`, read `skillDir`, `fsmCli` and `reason`. Your models, read with Bash (`cat`, `ls`): `<skillDir>/example/paths/*.json`, `<skillDir>/example/fixtures/`. Code written by a parallel stage may be missing; when `out/processes/*/scripted/` exists (a later round), make the answers and checks fit what its stand-ins do. A `reason` names what failed last time: fix that path.
@@ -33,6 +37,8 @@ Read the charts in `out/processes/<Name>/process.fsm.json` (states, events, form
 3. Every person's decline, answered with `decline` (never a reject): one path per place declines lead.
 4. A `failed` route through an input the real agent reads (a parameter naming a missing resource, `"$FIXTURES/missing"`); a child's `childFailed` the same way.
 5. Each branch of a "done when" with alternatives; each outside system's partial effect when a check after it fails.
+
+A spawned child is given the spawning state's context as parameters (the goal, the state's description, its part, on a redo the reason and previous result): one path pins a child's part through its files (`root.1/<path>`) or the parent's `vars`.
 
 **Tell paths apart**: two paths ending on one event need a check the other fails (name the inner state making the difference, or a `vars`/`files` value only one reaches).
 

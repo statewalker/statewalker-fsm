@@ -1,3 +1,7 @@
+## Where you are
+
+`context` (read it with `read_data`) places this work: `parent` is the state that spawned you, serving `goal`. Your work is one part of that state's outcome: `part` is what you own, `siblings` what the other children own. Ask questions and write files only for your own part; leave the siblings' parts, and what `part` leaves to another stage, to them. On a later round, read `previous` and change only what the answers or its `reason` require.
+
 Write the **code** of the process library whose charts are in `out/processes/<Name>/`: one trigger per leaf, the handlers, the agent prompts and the scripted stand-ins. Then validate.
 
 Read the charts, `model/model.json`, `model/events.json` and `source.md`. With `read_data`, read `fsmCli`, `skillDir` and `reason`. Your models, read with Bash (`cat`, `ls`): `<skillDir>/example/processes/*/triggers/`, `handlers/main/`, `prompts/`, `scripted/` and `$(dirname <fsmCli>)/../examples/processes/`. A `reason` (a later round) names what failed: fix that, keeping the files that work (they are in `out/processes/` already).
@@ -16,6 +20,7 @@ Do not change `process.fsm.json` or `process.json`.
 ## Handlers: `out/processes/<Name>/handlers/main/<name>.ts`
 
 - A person's step opens its form (`ctx.form(id, { message, default, display })`), showing the earlier work it judges; a re-ask shows the trigger's note or `ctx.previousReason`.
+- A spawning handler gives each child its `context`: the parent's goal and the spawning state's description (a constant copied from the chart), the parent's inputs it needs as text, its part and its siblings' parts, and on a redo the reason and its previous result. The child's agent prompts open by saying to ask and write only within its part, and on a redo to change only what the reason requires.
 - Handlers run on every visit and after a reload: set values, never increment; spawn under a fixed key per item and round (`ctx.visit`); write only through `ctx`. A file at a computed path is written by a handler from a variable.
 
 ## Prompts: `out/processes/<Name>/prompts/<State>.md`, one per agent state

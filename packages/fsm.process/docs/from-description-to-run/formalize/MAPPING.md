@@ -15,6 +15,7 @@ The source is `DESIGN.md` beside this file: Formalize turns a written process in
 | (engine) a timed-out child must fail its parent | `TimedOut` in each child, `failed` | code |
 | "The join waits for all four. A child that fails ends the run `childFailed`" | `Analyse` `analysed`, `childFailed` | join |
 | "Gaps (code). Merge the four files … detect what is missing" | `Formalize/Gaps` | code: `model/model.json`, `model/questions.json` |
+| (coordinator) a child gets the spawning state's context; a question two stages ask is asked once | `Analyse`, `Build` give each child `context` (`goal`, `parent`, `part`, `siblings`, `round`, `previous`), written by its `Prepare` to `context.json`; `Gaps` merges a question another stage asked (`merged`), `Record` answers both (path `dedup`, its `files`) | code |
 | "Clarify, while questions are open and fewer than two rounds have run" | `Gaps` `ask` / `settled` | a decision (`openQuestions`, `rounds`) |
 | "`answerer` `agent` / `person`" | `Formalize/Answerer` | a decision on `answerer` (`byAgent`, `byPerson`) |
 | "an Owner agent answers each question from the source and `ownerNotes`" | `Formalize/Owner` | agent work, checked, bounded |

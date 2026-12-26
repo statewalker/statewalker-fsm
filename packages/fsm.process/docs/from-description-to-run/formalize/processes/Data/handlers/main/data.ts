@@ -15,6 +15,7 @@ async function share(ctx: Ctx, path: string, text: string) {
 }
 
 export async function Prepare(ctx: Ctx) {
+  await ctx.files.write("context.json", `${JSON.stringify(ctx.variables.context ?? {}, null, 2)}\n`); // where the spawning state stands
   await ctx.files.write("source.md", ctx.variables.sourceText ?? "");
   await ctx.files.write("model/inventory.json", ctx.variables.inventory ?? "{}");
   await ctx.files.write("model/answers.json", ctx.variables.answers ?? "[]");

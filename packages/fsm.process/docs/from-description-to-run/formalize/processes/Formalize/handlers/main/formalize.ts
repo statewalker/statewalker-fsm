@@ -35,25 +35,77 @@ export async function NumberLines(ctx: Ctx) {
   await ctx.files.write("source.lines.md", `${lines.map((l, i) => `${String(i + 1).padStart(width)}| ${l}`).join("\n")}\n`);
 }
 
+// --- The context each child is given: a child sees only its parameters, so the spawning state's
+// chart entry goes with it. A handler cannot read the chart: these constants are copied from
+// process.fsm.json (the root's outcome, Analyse's and Build's description and outcome); the path
+// `formalized` pins them through analyseParent and buildParent, and fixtures/setup.sh compares
+// them with the chart before every path.
+const GOAL =
+  "target holds the work folder (MAPPING.md, RESULT.md, processes/, paths/, fixtures/) and every path passed; or Verify's rounds ran out and RESULT.md names the failing paths; or a stage's check failed three times, the reason naming the stage; or the work failed.";
+const PARENT = {
+  Analyse: {
+    process: "Formalize",
+    state: "Analyse",
+    description: "Start the four analyses (Cast, Data, Outside, States) at once and wait for all of them.",
+    outcome:
+      "shared model/cast.json, model/data.json, model/outside.json and model/states.json hold this round's analyses, each passing its check; or one ended on its check's bound, reason naming it.",
+  },
+  Build: {
+    process: "Formalize",
+    state: "Build",
+    description: "Start the Code and Paths children at once (only those Verify sent back to, on a later round) and wait for them.",
+    outcome:
+      "shared build/code.json and build/paths.json hold this round's files of the children redone, each passing its check; or one ended on its check's bound, reason naming it.",
+  },
+};
+// What each child owns. What Gaps detects after the join is named, so no child asks it too.
+const PARTS: Record<string, string> = {
+  Cast: "model/cast.json: the roles (who starts, acts, decides, receives) and questions about who an actor is. Which role each state has is the States part; a step with no role is asked by Gaps after the join.",
+  Data: "model/data.json: the start parameters, variables and files, each with the steps producing and using it. Something used and never produced is asked by Gaps after the join.",
+  Outside: "model/outside.json: the outside systems the run reads or changes, their actions, capabilities and fakes. An outside write no state takes is asked by Gaps after the join.",
+  States: "model/states.json: the states, ends, loops and conflicting rules, each state's role a name of the Cast part. A state with no role, a decision with one way out, an unbounded loop or an unreached end is asked by Gaps after the join.",
+  Code: "out/processes/<Name>/triggers/, handlers/, prompts/ and scripted/, and out/logs/validate.txt; never the charts, the paths or the fixtures.",
+  Paths: "out/paths/*.json, out/fixtures/ and model/paths.json: a path for every end, loop round and person's decline; never the charts or the code.",
+};
+type Previous = { result: unknown; reason: string };
+function contextOf(state: keyof typeof PARENT, process: string, all: string[], round: number, previous?: Previous) {
+  return {
+    goal: GOAL,
+    parent: PARENT[state],
+    part: PARTS[process],
+    siblings: all.filter((p) => p !== process).map((p) => ({ process: p, part: PARTS[p] })),
+    round,
+    ...(previous ? { previous } : {}),
+  };
+}
+
 // The four analyses at once: one child per kind, under a key per kind and round (the state's visit).
+// On a later round each child is given its own last result and the answers that came since.
 export async function Analyse(ctx: Ctx) {
+  const answersText = (await ctx.files.read("model/answers.json")) ?? "[]";
   const parameters = {
     sourceText: (await ctx.files.read("source.md")) ?? "",
     inventory: (await ctx.files.read("model/inventory.json")) ?? "{}",
-    answers: (await ctx.files.read("model/answers.json")) ?? "[]",
+    answers: answersText,
     round: ctx.visit,
   };
+  const fresh = list(parse(answersText)).filter((a) => a?.round === ctx.visit - 1).map((a) => String(a?.id));
+  const reason = fresh.length ? `The owner answered ${fresh.join(", ")} since round ${ctx.visit - 1}.` : `Round ${ctx.visit} runs again with no new answer.`;
+  const all = ANALYSES.map(([, p]) => p as string);
   const keys: string[] = [];
   for (const [kind, process] of ANALYSES) {
+    const last = ctx.visit > 1 ? (await ctx.shared.read(`model/${kind}.json`))?.content : undefined;
+    const previous = last !== undefined ? { result: parse(last) ?? last, reason } : undefined;
     keys.push(`${kind}-r${ctx.visit}`);
-    ctx.spawn(keys[keys.length - 1], { process, parameters });
+    ctx.spawn(keys[keys.length - 1], { process, parameters: { ...parameters, context: contextOf("Analyse", process, all, ctx.visit, previous) } });
   }
   ctx.variables.pending = keys;
+  ctx.variables.analyseParent = PARENT.Analyse;
 }
 
 // --- Gaps: merge, then detect what is missing. Every gap is a question with a stable id, so an answer drops it.
 
-type Q = { id: string; about: string; question: string; options?: string[]; recommended?: string };
+type Q = { id: string; about: string; question: string; options?: string[]; recommended?: string; merged?: string[] };
 
 // The formalizer's own choice for a gap nobody answers (an expert's omission, a declined form).
 const RECOMMENDED: Record<string, string> = {
@@ -129,6 +181,54 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any }): Q[]
   return qs.filter((q) => !ids.has(q.id)); // never a state's own id
 }
 
+// --- Duplicates: a question another stage already asked (a child, or Gaps' own detection) is
+// merged into the first one asked. Two questions are one when they come from different stages,
+// concern a common item (an about naming a state, role or system stands for its items) and share a
+// role named in both, or at least two subject words. The kept question lists the others in
+// merged; Record gives their ids the same answer, and an answer to any of them closes all.
+const STOP = new Set(
+  "what which who whom whose when where why how does did done the and for with that this these those has have had are was were from into onto than then there their them they its not nor but any all each every some one two may can could should would will shall happens happen otherwise else step steps state states work run source say says said only also both other".split(" "),
+);
+const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, (m) => (w.length - m.length >= 3 ? "" : m));
+function subjectOf(q: Q, m: Record<string, any>) {
+  const named = [...list(m.states?.states), ...list(m.cast?.roles), ...list(m.outside?.systems)];
+  const about = String(q.about ?? "");
+  const tokens = named.some((x) => String(x?.id ?? x?.name) === about) ? [about] : about.split(/[\s,+]+/).filter(Boolean);
+  const items = new Set<string>();
+  for (const t of tokens) {
+    items.add(t);
+    for (const x of named) if (String(x?.id ?? x?.name) === t) for (const f of list(x?.from)) items.add(String(f));
+  }
+  const text = String(q.question ?? "").toLowerCase();
+  const spaced = ` ${text.replace(/[^a-z0-9]+/g, " ")} `;
+  const roles = new Set(
+    list(m.cast?.roles)
+      .flatMap((r) => String(r?.name ?? "").split(/\s*\/\s*/))
+      .map((r) => r.trim().toLowerCase())
+      .filter((r) => r && spaced.includes(` ${r} `)),
+  );
+  const words = new Set((text.match(/[a-z]+/g) ?? []).filter((w) => w.length >= 3 && !STOP.has(w)).map(stem));
+  return { items, roles, words };
+}
+const shares = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x)).length;
+function dedupe(qs: (Q & { stage: string })[], m: Record<string, any>) {
+  const kept: (Q & { stage: string; merged?: string[] })[] = [];
+  const subjects = new Map<string, ReturnType<typeof subjectOf>>();
+  const sub = (q: Q) => subjects.get(q.id) ?? (subjects.set(q.id, subjectOf(q, m)), subjects.get(q.id)!);
+  for (const q of qs) {
+    if (kept.some((k) => k.id === q.id || list(k.merged).includes(q.id))) continue;
+    const a = sub(q);
+    const same = kept.find((k) => {
+      if (k.stage === q.stage) return false;
+      const b = sub(k);
+      return shares(a.items, b.items) > 0 && (shares(a.roles, b.roles) > 0 || shares(a.words, b.words) >= 2);
+    });
+    if (same) same.merged = [...list(same.merged), q.id];
+    else kept.push({ ...q });
+  }
+  return kept;
+}
+
 export async function Gaps(ctx: Ctx) {
   const shared = async (kind: string) => parse((await ctx.shared.read(`model/${kind}.json`))?.content) ?? {};
   const inventory = parse(await ctx.files.read("model/inventory.json")) ?? {};
@@ -140,12 +240,13 @@ export async function Gaps(ctx: Ctx) {
   }
   model.answers = answers;
   const answered = new Set(answers.map((a) => String(a?.id)));
-  const asked: Q[] = [];
+  const asked: (Q & { stage: string })[] = [];
   for (const [kind] of ANALYSES)
-    for (const q of list(model[kind]?.questions)) if (q?.id && q?.question) asked.push({ ...q, id: String(q.id), about: String(q.about ?? kind) });
-  const all = [...asked, ...detectGaps(model as any)];
+    for (const q of list(model[kind]?.questions))
+      if (q?.id && q?.question) asked.push({ ...q, id: String(q.id), about: String(q.about ?? kind), stage: kind });
+  const all = [...asked, ...detectGaps(model as any).map((q) => ({ ...q, stage: "gaps" }))];
   const open: Q[] = [];
-  for (const q of all) if (!answered.has(q.id) && !open.some((o) => o.id === q.id)) open.push(q);
+  for (const { stage: _stage, ...q } of dedupe(all, model)) if (![q.id, ...list(q.merged)].some((id) => answered.has(id))) open.push(q);
   model.questions = open;
   await ctx.files.write("model/model.json", pretty(model));
   await ctx.files.write("model/questions.json", pretty({ questions: open }));
@@ -171,6 +272,7 @@ export async function OwnerForm(ctx: Ctx) {
       `  about: ${q.about}`,
       `  source: ${quoteOf(String(q.about))}`,
       `  question: ${q.question}`,
+      ...(list(q.merged).length ? [`  also asked as: ${list(q.merged).join(", ")}`] : []),
       ...(list(q.options).length ? [`  options: ${list(q.options).join(" / ")}`] : []),
       `  if unanswered: assume ${q.recommended ?? list(q.options)[0] ?? "the formalizer's own reading of the source"}`,
     ].join("\n"),
@@ -207,6 +309,11 @@ export async function Record(ctx: Ctx) {
       id: String(a.id), answer: String(a.answer), kind: kindOf(a), ...(a.reason ? { reason: String(a.reason) } : {}), round: ctx.visit, by: "owner agent",
     }));
   }
+  // A merged question's answer is also the answer of each question merged into it.
+  for (const a of [...added]) {
+    const q = open.find((o) => String(o.id) === a.id);
+    for (const id of list(q?.merged)) if (!added.some((x) => x.id === String(id))) added.push({ ...a, id: String(id), mergedWith: a.id });
+  }
   const old = list(parse(await ctx.files.read("model/answers.json"))).filter((a) => a?.round !== ctx.visit); // a reload re-runs the visit
   await ctx.files.write("model/answers.json", pretty([...old, ...added]));
   ctx.variables.rounds = ctx.visit;
@@ -227,15 +334,23 @@ export async function Build(ctx: Ctx) {
   }
   for (const p of [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)]) await add(String(p));
   const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
+  const processOf = (kind: string) => (kind === "code" ? "Code" : "Paths");
+  const all = redo.map(processOf);
   const keys: string[] = [];
   for (const kind of redo) {
+    const written = list(ctx.variables[kind === "code" ? "codeFiles" : "pathFiles"]).map(String);
+    const previous = ctx.visit > 1 && written.length ? { result: written, reason } : undefined;
     keys.push(`${kind}-r${ctx.visit}`);
     ctx.spawn(keys[keys.length - 1], {
-      process: kind === "code" ? "Code" : "Paths",
-      parameters: { files, reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit },
+      process: processOf(kind),
+      parameters: {
+        files, reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+        context: contextOf("Build", processOf(kind), all, ctx.visit, previous),
+      },
     });
   }
   ctx.variables.buildPending = keys;
+  ctx.variables.buildParent = PARENT.Build;
 }
 
 // The children's files into out/: only paths under out/ are taken.

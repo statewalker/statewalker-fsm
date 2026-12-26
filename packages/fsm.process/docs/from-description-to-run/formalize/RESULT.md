@@ -10,6 +10,7 @@ Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`
 validate: ok; build: ok
 PASS       cast-bound (checkFailed)
 PASS       child-fails (childFailed)
+PASS       dedup (formalized)
 PASS       formalized (formalized)
 PASS       inventory-bound (checkFailed)
 PASS       missing-source (failed)
@@ -35,6 +36,7 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `inventory-bound` | `quoted.md` | `checkFailed` | Inventory's check fails three times (typographic quotes copied as straight ones) |
 | `cast-bound` | `anyone.md` | `checkFailed` | a child's bound: Cast keeps two starting roles; the join names it and its reason (`failures/cast.md`) |
 | `child-fails` | `unreadable.md` | `childFailed` | the States child's agent fails |
+| `dedup` | `dedup.md` | `formalized` | a question the Cast child and Gaps both ask is asked once and answered for both; each child's `context.json` (Cast's part, its round-2 `previous`, Code's parent `Build`) |
 | `verify-sendback` | `sendback.md` | `formalized` | Verify sends back to Code once (Code twice, Paths once) |
 | `unverified` | `offline.md` | `unverified` | Verify faults chart, paths, code; the rounds run out; Report still runs |
 | `paths-bound` | `expires.md` | `checkFailed` | the Paths child's CheckPaths bound (the clock's end `expired` never gets a path) |
@@ -61,6 +63,8 @@ Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). T
 - **The Paths child's check is a code leaf** (`CheckPaths`, handler plus trigger): it reads path files at computed paths, which a trigger cannot watch.
 - **Rewritten outputs of the build children are optional**: the engine wants every required output changed on a state's first visit (src/core/instance.ts `checkOutputs`), and a later round is given the previous files.
 - **Agent timeouts are leaf `timeout`s** (Chart, Code, Verify 45m; the others 20m), so `timedOut` is an end; a child's `timedOut` goes to its `TimedOut` leaf, which fails it.
+
+- **Each child is given `context`** (the coordinator's request): the root's outcome as `goal`, the spawning state's chart entry as `parent` (constants in the handler, compared with the chart by `fixtures/setup.sh`), its own `part`, its `siblings`, and on a later round `previous`; Gaps merges duplicate questions across stages.
 
 ## Assumptions and untested
 

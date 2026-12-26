@@ -44,6 +44,9 @@ export async function ListRoles(call: Call) {
     roles.push({ name: "HR", kind: "person", from: ["I21"] });
     if (!answered("cast:hr-acts")) questions.push({ id: "cast:hr-acts", about: "I21", question: "Does HR approve after the department head, or only countersign?", options: ["approves after the head", "countersigns"] });
   }
+  // A question Gaps also asks (a decline at the head's step, gap:no-decline:HeadApproval): Gaps merges the two.
+  if (has("The head may also refuse a request.") && !answered("cast:head-declines"))
+    questions.push({ id: "cast:head-declines", about: "I15", question: "What happens when the department head declines the request?", options: ["the request is closed", "it goes back to the lead"] });
   if (has("Anyone may start a request on the employee's behalf.")) roles.push({ name: "anyone", kind: "person", from: ["I21"], starts: true });
   await put(call, "/model/cast.json", { roles, questions });
   return { outputs: {}, summary: `${roles.length} roles.` };
