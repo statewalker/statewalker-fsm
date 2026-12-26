@@ -1,0 +1,190 @@
+{
+ "end": "readyForAgent",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "configured",
+   "from": [
+    "Triage",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "ReadItem"
+   ],
+   "event": "override",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "Start"
+   ],
+   "event": "read",
+   "from": [
+    "Triage",
+    "ReadItem"
+   ]
+  },
+  {
+   "entered": [
+    "OfferBrief"
+   ],
+   "event": "overrideAgent",
+   "from": [
+    "Triage",
+    "Start"
+   ]
+  },
+  {
+   "entered": [
+    "Confirm"
+   ],
+   "event": "unwanted",
+   "from": [
+    "Triage",
+    "OfferBrief"
+   ]
+  },
+  {
+   "entered": [
+    "Apply"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Triage",
+    "Confirm"
+   ]
+  },
+  {
+   "entered": [
+    "Apply"
+   ],
+   "event": "revise",
+   "from": [
+    "Triage",
+    "Apply"
+   ]
+  },
+  {
+   "entered": [
+    "Outcome"
+   ],
+   "event": "applied",
+   "from": [
+    "Triage",
+    "Apply"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "readyForAgent",
+   "from": [
+    "Triage",
+    "Outcome"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "Setup": 1,
+  "Interpret": 1,
+  "ReadItem": 1,
+  "Start": 1,
+  "OfferBrief": 1,
+  "Confirm": 1,
+  "Apply": 2,
+  "Outcome": 1
+ },
+ "children": {},
+ "files": {
+  "item.md": "# #42 Search misses accented words\n\nAuthor: rosa, 2026-03-02. Labels: none.\n\nCreate a note \"Café list\". Search for \"cafe\". Nothing is found.\n",
+  "fixtures/.server/gh.mjs": "// A small stand-in for the tracker's CLI: issue and pr list, view, diff, edit, comment, close.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url));\nconst file = join(here, \"state.json\");\nconst db = JSON.parse(readFileSync(file, \"utf8\"));\nconst [kind, op, ...rest] = process.argv.slice(2);\nconst die = (m) => { console.error(m); process.exit(1); };\nconst o = { \"add-label\": [], \"remove-label\": [] }, pos = [];\nconst short = { R: \"repo\", b: \"body\", F: \"body-file\", l: \"label\", s: \"state\", L: \"limit\", c: \"comments\", q: \"jq\" };\nfor (let i = 0; i < rest.length; i++) {\n  const m = /^--?([\\w-]+)(?:=(.*))?$/s.exec(rest[i]);\n  if (!m) { pos.push(rest[i]); continue; }\n  const k = short[m[1]] ?? m[1];\n  const val = k === \"comments\" ? true : (m[2] ?? rest[++i]);\n  if (Array.isArray(o[k])) o[k].push(...val.split(\",\")); else o[k] = val;\n}\nif (![\"issue\", \"pr\"].includes(kind)) die(`unknown command \"${kind}\" for \"gh\"`);\nif (o.repo !== \"acme/notes\") die(\"could not determine the repository: name it with -R owner/name\");\nif (o.jq) die(\"--jq is not available here\");\nappendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ kind, op, ...o, pos })}\\n`);\nconst url = (x) => `https://tracker.example/acme/notes/${x.kind === \"pr\" ? \"pull\" : \"issues\"}/${x.number}`;\nconst json = (x) => ({ number: x.number, title: x.title, body: x.body, state: x.state, createdAt: x.createdAt, url: url(x), author: { login: x.author }, labels: x.labels.map((name) => ({ name })), comments: x.comments.map((c) => ({ author: { login: c.author }, createdAt: c.createdAt, body: c.body, url: c.url })) });\nconst pick = (x) => Object.fromEntries(o.json.split(\",\").map((k) => [k, json(x)[k]]));\nconst save = () => writeFileSync(file, JSON.stringify(db, null, 1));\nif (op === \"list\") {\n  const st = (o.state ?? \"open\").toUpperCase();\n  const found = db.filter((x) => x.kind === kind && (st === \"ALL\" || x.state === st) && (!o.label || o.label.split(\",\").every((l) => x.labels.includes(l)))).reverse();\n  console.log(o.json ? JSON.stringify(found.map(pick)) : found.map((x) => `${x.number}\\t${x.state}\\t${x.title}\\t${x.labels.join(\", \")}\\t${x.createdAt}`).join(\"\\n\"));\n  process.exit(0);\n}\nconst x = db.find((i) => i.number === Number(String(pos[0]).replace(\"#\", \"\")) && (kind === \"issue\" || i.kind === \"pr\"));\nif (!x) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${pos[0]}.`);\nif (op === \"view\") {\n  if (o.json) console.log(JSON.stringify(pick(x)));\n  else console.log(`title:\\t${x.title}\\nstate:\\t${x.state}\\nauthor:\\t${x.author}\\ncreated:\\t${x.createdAt}\\nlabels:\\t${x.labels.join(\", \")}\\nurl:\\t${url(x)}\\n--\\n${x.body}${o.comments ? x.comments.map((c) => `\\n\\nauthor:\\t${c.author}\\ncreated:\\t${c.createdAt}\\n--\\n${c.body}`).join(\"\") : \"\"}`);\n} else if (op === \"diff\") process.stdout.write(x.diff ?? \"\");\nelse if (op === \"edit\") {\n  x.labels = [...new Set([...x.labels.filter((l) => !o[\"remove-label\"].includes(l)), ...o[\"add-label\"]])];\n  save(); console.log(url(x));\n} else if (op === \"comment\") {\n  const body = o[\"body-file\"] ? readFileSync(o[\"body-file\"] === \"-\" ? 0 : o[\"body-file\"], \"utf8\") : o.body;\n  if (!body) die(\"a comment needs --body or --body-file\");\n  const c = { author: \"mara\", createdAt: new Date().toISOString(), body, url: `${url(x)}#comment-${x.comments.length + 1}` };\n  x.comments.push(c); save(); console.log(c.url);\n} else if (op === \"close\") { x.state = \"CLOSED\"; if (o.comment) x.comments.push({ author: \"mara\", createdAt: new Date().toISOString(), body: o.comment, url: `${url(x)}#comment-${x.comments.length + 1}` }); save(); console.log(`Closed ${x.kind} #${x.number}`); }\nelse die(`unknown command \"${op}\" for \"gh ${kind}\"`);\n",
+  "fixtures/.server/state.json": "[\n { \"number\": 40, \"kind\": \"issue\", \"title\": \"Trim titles\", \"author\": \"rosa\", \"createdAt\": \"2026-01-20T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [\"bug\", \"agent\"], \"body\": \"Titles keep trailing spaces.\", \"comments\": [] },\n { \"number\": 42, \"kind\": \"issue\", \"title\": \"Search misses accented words\", \"author\": \"rosa\", \"createdAt\": \"2026-03-02T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [], \"body\": \"Create a note \\\"Café list\\\". Search for \\\"cafe\\\". Nothing is found; I expected the note.\", \"comments\": [] },\n { \"number\": 43, \"kind\": \"issue\", \"title\": \"Sync notes to the cloud\", \"author\": \"ines\", \"createdAt\": \"2026-02-11T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [\"feature\", \"waiting\"], \"body\": \"Please sync my notes between computers.\", \"comments\": [ { \"author\": \"mara\", \"createdAt\": \"2026-02-12T10:00:00Z\", \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- notes are local files\\n\\n**What we still need from you (@ines):**\\n\\n- which service do you use?\" }, { \"author\": \"ines\", \"createdAt\": \"2026-02-14T10:00:00Z\", \"body\": \"Any cloud drive will do.\" } ] },\n { \"number\": 44, \"kind\": \"issue\", \"title\": \"Export as text\", \"author\": \"tom\", \"createdAt\": \"2026-03-01T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [\"feature\", \"triage\", \"agent\"], \"body\": \"I want to export a note as plain text.\", \"comments\": [] },\n { \"number\": 45, \"kind\": \"pr\", \"title\": \"Add a word count\", \"author\": \"lee\", \"createdAt\": \"2026-03-09T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [\"feature\", \"triage\"], \"body\": \"Adds wordCount(note), the number of words of a note.\", \"diff\": \"diff --git a/src/count.js b/src/count.js\\nnew file mode 100644\\n--- /dev/null\\n+++ b/src/count.js\\n@@ -0,0 +1,2 @@\\n+/** The number of words of a note. */\\n+export const wordCount = (note) => note.text.split(/\\\\s+/).length;\\n\", \"comments\": [] },\n { \"number\": 46, \"kind\": \"pr\", \"title\": \"Sort notes by title\", \"author\": \"joel\", \"createdAt\": \"2026-03-10T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [], \"body\": \"In progress.\", \"diff\": \"\", \"comments\": [] },\n { \"number\": 47, \"kind\": \"issue\", \"title\": \"Print a note\", \"author\": \"tom\", \"createdAt\": \"2026-01-05T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [\"feature\", \"waiting\"], \"body\": \"Printing, please.\", \"comments\": [ { \"author\": \"mara\", \"createdAt\": \"2026-01-06T10:00:00Z\", \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we still need from you (@tom):**\\n\\n- which paper size?\" } ] },\n {\"number\": 48, \"kind\": \"issue\", \"title\": \"Import from a folder\", \"author\": \"ada\", \"createdAt\": \"2026-02-20T10:00:00Z\", \"state\": \"OPEN\", \"labels\": [\"feature\", \"waiting\", \"agent\"], \"body\": \"Import every file of a folder.\", \"comments\": [{\"author\": \"mara\", \"createdAt\": \"2026-02-21T10:00:00Z\", \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- one note per file\\n\\n**What we still need from you (@ada):**\\n\\n- which file format?\"}, {\"author\": \"ada\", \"createdAt\": \"2026-02-23T10:00:00Z\", \"body\": \"Plain text files.\"}]}\n]\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Writing agent briefs\n\nA brief is the contract an agent works from, alone and maybe weeks later. It lasts when it describes behaviour, interfaces and types, not line numbers.\n\nA brief comment has the heading `## Agent Brief`, then: **Category**, **Summary** (one line), **Current behaviour**, **Desired behaviour**, **Key interfaces**, **Acceptance criteria** (a checklist, each testable) and **Out of scope**.\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# The out-of-scope knowledge base\n\n`.out-of-scope/` keeps why an enhancement was rejected, so the next like request is answered from it. One file per concept, not per issue, named after the concept: `.out-of-scope/dark-mode.md`.\n\nA file has the concept as its `# ` heading, the decision in one line, `## Why this is out of scope`, and `## Prior requests` with one bullet per issue (`- #12 Title`). When a file for the concept exists, add the issue to its prior requests. Only rejected enhancements go here: never bugs, never what is already built.\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker\n\nIssues and pull requests of this project live on the tracker as `acme/notes`. Use the `gh` CLI and always name the repository: `gh issue view 42 -R acme/notes --comments`.\n\n- A bare `#42` is an issue or a pull request: numbers are shared. Try `gh issue view`, then `gh pr view`.\n- External pull requests are a request surface: yes. A PR is external when its author is neither `mara` nor `joel` (the collaborators).\n- `gh issue list -R acme/notes --state open --json number,title,labels,createdAt,author,body` (the same for `gh pr list`), `gh pr diff <n>`, `gh issue edit <n> --add-label <l> --remove-label <l>`, `gh issue comment <n> --body-file <file>`, `gh issue close <n>`; `gh pr` has the same `edit`, `comment` and `close`.\n",
+  "fixtures/notes/.out-of-scope/accounts.md": "# User accounts\n\nRejected: notes stay local, so there is nobody to sign in to.\n\n## Why this is out of scope\n\nSee docs/adr/0001-notes-stay-local.md.\n\n## Prior requests\n\n- #17 Log in with an account\n",
+  "fixtures/notes/GLOSSARY.md": "# Glossary\n\n- **Note**: a title and a text, kept in one local file.\n- **Search**: finding notes by words of their title or text.\n",
+  "fixtures/notes/docs/adr/0001-notes-stay-local.md": "# 1. Notes stay local\n\nAccepted. Notes are files on the user's machine. The application talks to no server.\n",
+  "fixtures/notes/package.json": "{ \"name\": \"notes\", \"type\": \"module\", \"private\": true }\n",
+  "fixtures/notes/src/export.js": "/** A note as plain text: its title, an empty line, its text. */\nexport const toText = (note) => `${note.title}\\n\\n${note.text}\\n`;\n",
+  "fixtures/notes/src/search.js": "import { notes } from \"./store.js\";\n\n/** The notes whose title or text holds the query, upper and lower case alike. */\nexport function search(query) {\n  const q = query.toLowerCase();\n  return notes.filter((n) => n.title.toLowerCase().includes(q) || n.text.toLowerCase().includes(q));\n}\n",
+  "fixtures/notes/src/store.js": "// Notes are plain files in one folder, one per note: { title, text }.\nexport const notes = [\n  { title: \"Café list\", text: \"Beans and a new grinder\" },\n  { title: \"Travel\", text: \"Pack the blue bag\" },\n];\n",
+  "fixtures/setup.sh": "# The checkout as a git repository, with fixed dates so its commit id is fixed.\ncd notes\nexport GIT_AUTHOR_DATE=\"2026-03-01T09:00:00Z\" GIT_COMMITTER_DATE=\"2026-03-01T09:00:00Z\"\ngit init -q -b main . && git add -A && git -c user.name=mara -c user.email=mara@acme.example commit -qm \"Notes: store, search, export\"\n",
+  "fixtures/smoke-params.json": "{\n  \"params\": {\n    \"request\": \"Move #42 to ready-for-agent\",\n    \"repo\": \"acme/notes\",\n    \"codebase\": \"$FIXTURES/notes\",\n    \"trackerConfig\": \"$FIXTURES/docs/issue-tracker.md\",\n    \"labels\": { \"bug\": \"bug\", \"enhancement\": \"feature\", \"needs-triage\": \"triage\", \"needs-info\": \"waiting\", \"ready-for-agent\": \"agent\", \"ready-for-human\": \"human\", \"wontfix\": \"wontfix\" },\n    \"agentBriefGuide\": \"$FIXTURES/docs/AGENT-BRIEF.md\",\n    \"outOfScopeGuide\": \"$FIXTURES/docs/OUT-OF-SCOPE.md\"\n  },\n  \"expect\": \"readyForAgent\"\n}\n"
+ },
+ "vars": {
+  "request": "Move #42 to ready-for-agent",
+  "repo": "acme/notes",
+  "codebase": "/tmp/claude-0/s/447329204693/scratchpad/runs/B1/s3-triage-skill/work/.home/smoke/world/notes",
+  "trackerConfig": "/tmp/claude-0/s/447329204693/scratchpad/runs/B1/s3-triage-skill/work/.home/smoke/world/docs/issue-tracker.md",
+  "agentBriefGuide": "/tmp/claude-0/s/447329204693/scratchpad/runs/B1/s3-triage-skill/work/.home/smoke/world/docs/AGENT-BRIEF.md",
+  "outOfScopeGuide": "/tmp/claude-0/s/447329204693/scratchpad/runs/B1/s3-triage-skill/work/.home/smoke/world/docs/OUT-OF-SCOPE.md",
+  "labels": {
+   "bug": "bug",
+   "enhancement": "feature",
+   "needs-triage": "triage",
+   "needs-info": "waiting",
+   "ready-for-agent": "agent",
+   "ready-for-human": "human",
+   "wontfix": "wontfix"
+  },
+  "event": "read",
+  "namedItem": "42",
+  "namedTarget": "ready-for-agent",
+  "mode": "override",
+  "number": "42",
+  "target": "ready-for-agent",
+  "kind": "issue",
+  "title": "Search misses accented words",
+  "reporter": "rosa",
+  "stateRoles": [],
+  "fittingCategory": "bug",
+  "priorNotes": false,
+  "reporterReplied": false,
+  "category": "bug",
+  "current": "none",
+  "hasComment": false,
+  "labelsNow": [
+   "bug",
+   "agent"
+  ],
+  "closed": false,
+  "kbWritten": "",
+  "commentUrl": "",
+  "changes": [
+   "set the labels bug and agent"
+  ],
+  "Apply_rounds": 0,
+  "status": "#42: set the labels bug and agent."
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "#42 \"Search misses accented words\" moves to ready-for-agent without a grilling session. Shall an agent brief be written?"
+  },
+  {
+   "instance": "root",
+   "id": "confirm",
+   "message": "About to change #42 \"Search misses accented words\":\n\n- state role: none -> ready-for-agent\n- category role: bug\n- close it: no\n- comment: none\n\nThis looks unusual: an unlabeled item normally goes to needs-triage first.\n\nGo ahead?"
+  }
+ ],
+ "errors": []
+}

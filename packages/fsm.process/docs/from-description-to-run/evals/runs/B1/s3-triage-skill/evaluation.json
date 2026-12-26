@@ -1,0 +1,77 @@
+{
+ "scenario": "s3-triage-skill",
+ "iteration": "B1",
+ "alternative": "B-hybrid",
+ "scores": {
+  "C1": 3,
+  "C2": 0,
+  "C3": 3,
+  "C4": 3,
+  "C5": 2,
+  "C6": 3,
+  "C7": 3,
+  "C8": 1
+ },
+ "total": 18,
+ "C9": "pass",
+ "C9_note": "passed only after adding \"started\" to trace.mjs live job statuses in the evaluator's frozen copy; unpatched, check.sh stopped the run at Gather (waits on nothing). Patched run ended readyForAgent through Gather, Verify (confirmed), Draft, Apply; 7 agent states on claude.",
+ "findings": [
+  {
+   "target": "skill",
+   "severity": "high",
+   "text": "scripts/trace.mjs waits() treats a job with status \"started\" (what the engine writes for a running agent job without a handle, src/core/jobs.ts:405) as idle, so every real-agent path is stopped as 'waits on nothing' seconds into its first long agent call (C9 run: NOT ENDED ... waits on nothing: Triage/Evaluate/Gather, twice).",
+   "fix": "Add \"started\" to the live statuses at .claude/skills/fsm-process-from-description/scripts/trace.mjs:282 and add a scripts/test case with a started job record."
+  },
+  {
+   "target": "skill",
+   "severity": "medium",
+   "text": "FRICTION: the engine adds the last send-back reason to any form opened again, whoever it was for (an agent's check message reaches the maintainer). tables.md does not say so.",
+   "fix": "Document state.reason on re-opened forms in reference/tables.md, or have the engine give the reason only to the state it was meant for."
+  },
+  {
+   "target": "skill",
+   "severity": "medium",
+   "text": "FRICTION: cases.mjs evaluates a stand-in row without the state's earlier variables, so a set reading one reports SET FAILS.",
+   "fix": "In scripts/cases.mjs seed vars with the state's (and ancestors') declared inputs before evaluating stand-in rows."
+  },
+  {
+   "target": "engine",
+   "severity": "medium",
+   "text": "FRICTION: a file input marked \"required\": false is not counted as a read by scopes.ts, so D2 calls a shared optional file misplaced.",
+   "fix": "Count optional file inputs as reads in packages/fsm.process/src/definitions/scopes.ts (D2)."
+  },
+  {
+   "target": "skill",
+   "severity": "low",
+   "text": "FRICTION: outside.md lets a state whose work is the effect only correct its record when sent back; for labels and closing, which can be repeated, that ends a run on a trifle.",
+   "fix": "In reference/outside.md allow a send-back to finish idempotent effects while forbidding repeats of non-idempotent ones (a comment)."
+  },
+  {
+   "target": "skill",
+   "severity": "low",
+   "text": "FRICTION: layer 2 cannot fill an object parameter (labels); its value is in cases.json _params.",
+   "fix": "Let scripts/cases.mjs take object parameters from fixtures/smoke-params.json or the manifest default."
+  },
+  {
+   "target": "scenario",
+   "severity": "medium",
+   "text": "Under the shared no-agent-paths brief C2 can only score 0-1 whatever the library's quality; here 21 trial paths passed (logs/trial-summary.txt) but were discarded with .scratch/.",
+   "fix": "In evals/criteria.md score C2 for the alternatives from replayed covering routes per expected end, or let the evaluator generate one path per end with smoke.mjs."
+  }
+ ],
+ "hybrid_changes": [
+  {
+   "file": "alternatives/B-hybrid/processes/Hybrid/prompts/Design.md",
+   "change": "Let the design session keep its trial paths in paths/ (or have Report copy .scratch/trial/paths) instead of discarding them; would have given C2 3."
+  },
+  {
+   "file": "alternatives/B-hybrid/bin/smoke.mjs",
+   "change": "Choose the covering route crossing the most agent states (and ask Design for smoke-params of an ordinary full run), not the first route: here a quick override covering 3 of 9 agent states, and rules were reordered to suit it."
+  },
+  {
+   "file": "alternatives/B-hybrid/processes/Hybrid/prompts/Check.md (bin/run.sh)",
+   "change": "Run one real-agent path (check.sh <work> claude, stdin open, trace.mjs fix) in the shell's Check and report its end; also tell Design to rely on check.sh --routes --cases rather than separate validate calls (C8)."
+  }
+ ],
+ "expert_answers": "no question round was opened (questionRounds 0): nothing to honour"
+}

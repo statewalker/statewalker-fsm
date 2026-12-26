@@ -1,0 +1,5 @@
+1. Read `LANE-BRIEF.md` in `skillFolder` and write the lane brief from it to `lane-brief.md`: one brief every lane works from. Keep what the template asks of a lane; fill in what it leaves open from the documents under `projectRoot`. Each lane is given its repository, checkout and ordered issues beside the brief, so do not list them in it.
+2. Give each repository of `repositories` one lane, with its issues in exactly the order collected, and each issue its note: the risk to watch, or `first publish needed` when its package has never been published (`prepared` holds the release mechanics). The note is an empty string when there is nothing to say.
+3. Split a lane of more than `batchSize` issues into sequential batches, so one agent's context does not have to hold them all: number the batches from 1 in `batch`, in order. A shorter lane is all batch 1.
+
+Return the variable `lanes`: `[{ "repo": "owner/repo", "issues": [{ "issue": "owner/repo#n", "note": "<text>", "batch": 1 }] }]`, one lane per repository. When `LANE-BRIEF.md` is missing, return nothing and write nothing.

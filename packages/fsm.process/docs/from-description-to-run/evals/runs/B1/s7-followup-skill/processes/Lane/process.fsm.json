@@ -1,0 +1,4104 @@
+{
+  "key": "Lane",
+  "roles": [
+    "coordinator",
+    "lane",
+    "reviewer",
+    "human"
+  ],
+  "description": "One repository's lane: its issues strictly in sequence, each claimed, fixed, gated and merged or left waiting on the human, then its release. Lanes and reviewers share one container: give what you start its own port (port 0), stop only processes you started, never by name, and return what you found in your outputs.",
+  "outcome": "Each issue of the lane is merged and closed, waits on the human with exact steps, or was found claimed by someone else; the repository is released, or its release waits on the human.",
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "laneBranch",
+        "description": "The branch the lane works on now.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "handled",
+        "description": "The issues the lane is done with.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "merged",
+        "description": "The issues merged and closed: { issue, pr }.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issue": {
+                "type": "string"
+              },
+              "pr": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue",
+              "pr"
+            ]
+          }
+        }
+      },
+      {
+        "name": "waiting",
+        "description": "What waits on the human: { item, pr, step }.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string"
+              },
+              "pr": {
+                "type": "string"
+              },
+              "step": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item",
+              "pr",
+              "step"
+            ]
+          }
+        }
+      },
+      {
+        "name": "setAside",
+        "description": "The issues found claimed by someone else: { issue, reason }.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issue": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue",
+              "reason"
+            ]
+          }
+        }
+      },
+      {
+        "name": "filed",
+        "description": "Every issue filed along the way: { issue, title }.",
+        "schema": {
+          "type": "array"
+        }
+      },
+      {
+        "name": "fixed",
+        "description": "The gate findings fixed before merging: { pr, finding, severity }.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pr": {
+                "type": "string"
+              },
+              "finding": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "pr",
+              "finding",
+              "severity"
+            ]
+          }
+        }
+      },
+      {
+        "name": "release",
+        "description": "The versions npm serves, or empty when nothing was released.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "blocked",
+        "description": "Whether an open pull request holds the lane's branch.",
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "previousPr",
+        "description": "The lane's previous merged pull request: { pr, headSha }; empty values before the first.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "pr": {
+              "type": "string"
+            },
+            "headSha": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "description": "issue for an issue's pull request, version for the version pull request.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "issue",
+            "version"
+          ]
+        }
+      },
+      {
+        "name": "item",
+        "description": "The issue the lane is on, or its version pull request.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "note",
+        "description": "The issue's note: the risk to watch, or a first publish needed.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "batchIssues",
+        "description": "The issues of the current batch, in order.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "pr",
+        "description": "The pull request, as owner/repo#n.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "headSha",
+        "description": "The pull request's head commit.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "ci",
+        "description": "The state of CI on that head.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "green",
+            "red",
+            ""
+          ]
+        }
+      },
+      {
+        "name": "cause",
+        "description": "Why the item waits on the human: stopped, stuck, criticalOpen, needsHuman, mergeRefused, firstPublish, trustMissing, publishFailed, lowerLayer.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "detail",
+        "description": "What was found when the item was stopped.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "obstacle",
+        "description": "What stops the lane, when it is stuck.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "newIssues",
+        "description": "The issues filed during this work: { issue, title }; an empty list when none.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issue": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue",
+              "title"
+            ]
+          }
+        }
+      },
+      {
+        "name": "newPackages",
+        "description": "The packages the version pull request would publish for the first time.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "name": "mergedPr",
+        "description": "The pull request merged.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "mergeSha",
+        "description": "The merge commit.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "recordUrl",
+        "description": "The URL of the posted record.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "refusal",
+        "description": "What the host answered when it refused the merge.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "waitingFor",
+        "description": "The item the comment is about.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "waitingStep",
+        "description": "The exact steps the human must take, on one line.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "looks",
+        "description": "How often this pull request has waited for the lanes of lower layers.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "fixRecords",
+        "description": "The record row and gate line of every fix asked for on this pull request, over all its passes.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "record.md",
+        "description": "The record of the pull request about to land: the row and gate line of every fix, over all its passes."
+      },
+      {
+        "path": "verdict.md",
+        "description": "The verdict: each finding with its judged severity and reason, the record row and gate line of each fix, the decision."
+      },
+      {
+        "path": "waiting.md",
+        "description": "The Waiting on human comment for the item."
+      },
+      {
+        "path": "lower-lanes.md",
+        "description": "The lanes of lower layers that have not settled yet."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Open"
+    ],
+    [
+      "Open",
+      "opened",
+      "Next"
+    ],
+    [
+      "Next",
+      "branchBlocked",
+      "Branch"
+    ],
+    [
+      "Next",
+      "issueTurn",
+      "Claim"
+    ],
+    [
+      "Next",
+      "releaseTurn",
+      "VersionPr"
+    ],
+    [
+      "Next",
+      "nothingMerged",
+      "Settle"
+    ],
+    [
+      "Branch",
+      "branchNamed",
+      "Next"
+    ],
+    [
+      "Branch",
+      "noBranch",
+      "Settle"
+    ],
+    [
+      "Claim",
+      "claimed",
+      "Work"
+    ],
+    [
+      "Claim",
+      "taken",
+      "Next"
+    ],
+    [
+      "Claim",
+      "revise",
+      "Claim"
+    ],
+    [
+      "Claim",
+      "checkFailed",
+      "DraftWaiting"
+    ],
+    [
+      "Claim",
+      "failed",
+      "DraftWaiting"
+    ],
+    [
+      "Work",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "Work",
+      "revise",
+      "Work"
+    ],
+    [
+      "Work",
+      "stuck",
+      "DraftWaiting"
+    ],
+    [
+      "Work",
+      "checkFailed",
+      "DraftWaiting"
+    ],
+    [
+      "Work",
+      "failed",
+      "DraftWaiting"
+    ],
+    [
+      "VersionPr",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "VersionPr",
+      "nothingToRelease",
+      "Settle"
+    ],
+    [
+      "VersionPr",
+      "revise",
+      "VersionPr"
+    ],
+    [
+      "VersionPr",
+      "stuck",
+      "DraftWaiting"
+    ],
+    [
+      "VersionPr",
+      "checkFailed",
+      "DraftWaiting"
+    ],
+    [
+      "VersionPr",
+      "failed",
+      "DraftWaiting"
+    ],
+    [
+      "Gate",
+      "merge",
+      "Landing"
+    ],
+    [
+      "Gate",
+      "fixedToMerge",
+      "Landing"
+    ],
+    [
+      "Gate",
+      "needsHuman",
+      "DraftWaiting"
+    ],
+    [
+      "Gate",
+      "criticalOpen",
+      "DraftWaiting"
+    ],
+    [
+      "Gate",
+      "stuck",
+      "DraftWaiting"
+    ],
+    [
+      "Gate",
+      "checkFailed",
+      "DraftWaiting"
+    ],
+    [
+      "Gate",
+      "failed",
+      "DraftWaiting"
+    ],
+    [
+      "Landing",
+      "notYet",
+      "Hold"
+    ],
+    [
+      "Landing",
+      "issueLands",
+      "Merge"
+    ],
+    [
+      "Landing",
+      "versionLands",
+      "MergeVersion"
+    ],
+    [
+      "Landing",
+      "brandNew",
+      "DraftWaiting"
+    ],
+    [
+      "Landing",
+      "lowerLate",
+      "DraftWaiting"
+    ],
+    [
+      "Hold",
+      "lookAgain",
+      "Landing"
+    ],
+    [
+      "Merge",
+      "merged",
+      "Next"
+    ],
+    [
+      "Merge",
+      "revise",
+      "Merge"
+    ],
+    [
+      "Merge",
+      "mergeRefused",
+      "DraftWaiting"
+    ],
+    [
+      "Merge",
+      "checkFailed",
+      "DraftWaiting"
+    ],
+    [
+      "Merge",
+      "failed",
+      "DraftWaiting"
+    ],
+    [
+      "MergeVersion",
+      "versionMerged",
+      "ConfirmPublish"
+    ],
+    [
+      "MergeVersion",
+      "revise",
+      "MergeVersion"
+    ],
+    [
+      "MergeVersion",
+      "mergeRefused",
+      "DraftWaiting"
+    ],
+    [
+      "MergeVersion",
+      "checkFailed",
+      "DraftWaiting"
+    ],
+    [
+      "MergeVersion",
+      "failed",
+      "DraftWaiting"
+    ],
+    [
+      "ConfirmPublish",
+      "released",
+      "Settle"
+    ],
+    [
+      "ConfirmPublish",
+      "revise",
+      "ConfirmPublish"
+    ],
+    [
+      "ConfirmPublish",
+      "trustMissing",
+      "DraftWaiting"
+    ],
+    [
+      "ConfirmPublish",
+      "publishFailed",
+      "DraftWaiting"
+    ],
+    [
+      "ConfirmPublish",
+      "checkFailed",
+      "DraftWaiting"
+    ],
+    [
+      "ConfirmPublish",
+      "failed",
+      "DraftWaiting"
+    ],
+    [
+      "DraftWaiting",
+      "drafted",
+      "PostWaiting"
+    ],
+    [
+      "DraftWaiting",
+      "revise",
+      "DraftWaiting"
+    ],
+    [
+      "DraftWaiting",
+      "checkFailed",
+      "Unposted"
+    ],
+    [
+      "DraftWaiting",
+      "failed",
+      "Unposted"
+    ],
+    [
+      "PostWaiting",
+      "issueLeft",
+      "Next"
+    ],
+    [
+      "PostWaiting",
+      "versionLeft",
+      "Settle"
+    ],
+    [
+      "PostWaiting",
+      "revise",
+      "PostWaiting"
+    ],
+    [
+      "PostWaiting",
+      "checkFailed",
+      "Unposted"
+    ],
+    [
+      "PostWaiting",
+      "failed",
+      "Unposted"
+    ],
+    [
+      "Unposted",
+      "issueLeft",
+      "Next"
+    ],
+    [
+      "Unposted",
+      "versionLeft",
+      "Settle"
+    ],
+    [
+      "Settle",
+      "landed",
+      ""
+    ],
+    [
+      "Settle",
+      "waiting",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Open",
+      "description": "Open the lane: nothing handled yet, on the session branch.",
+      "outcome": "The lane's lists are empty and laneBranch is the session branch.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "sessionBranch",
+            "description": "The session branch: the branch the lane starts on."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneBranch",
+            "description": "The branch the lane works on now.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "merged",
+            "description": "The issues merged and closed: { issue, pr }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "pr"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human: { item, pr, step }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "pr",
+                  "step"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "setAside",
+            "description": "The issues found claimed by someone else: { issue, reason }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "reason"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "filed",
+            "description": "Every issue filed along the way: { issue, title }.",
+            "schema": {
+              "type": "array"
+            },
+            "creates": true
+          },
+          {
+            "name": "fixed",
+            "description": "The gate findings fixed before merging: { pr, finding, severity }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pr": {
+                    "type": "string"
+                  },
+                  "finding": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pr",
+                  "finding",
+                  "severity"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "release",
+            "description": "The versions npm serves, or empty when nothing was released.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "blocked",
+            "description": "Whether an open pull request holds the lane's branch.",
+            "schema": {
+              "type": "boolean"
+            },
+            "creates": true
+          },
+          {
+            "name": "previousPr",
+            "description": "The lane's previous merged pull request: { pr, headSha }; empty values before the first.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "pr": {
+                  "type": "string"
+                },
+                "headSha": {
+                  "type": "string"
+                }
+              }
+            },
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "opened",
+          "description": "Nothing is handled yet.",
+          "when": "true",
+          "set": {
+            "laneBranch": "params.sessionBranch",
+            "handled": "[]",
+            "merged": "[]",
+            "waiting": "[]",
+            "setAside": "[]",
+            "filed": "[]",
+            "fixed": "[]",
+            "release": "\"\"",
+            "blocked": "false",
+            "previousPr": "{\"pr\": \"\", \"headSha\": \"\"}"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Next",
+      "description": "Take the lane's next issue in order; after the last one, turn to the release.",
+      "outcome": "Routed on the issues not in handled, blocked and merged: the next issue, another branch first, the release, or nothing to release.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The lane's issues in order: { issue, note, batch }."
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "blocked",
+            "description": "Whether an open pull request holds the lane's branch.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "merged",
+            "description": "The issues merged and closed: { issue, pr }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "pr"
+                ]
+              }
+            }
+          },
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for the version pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "version"
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "item",
+            "description": "The issue the lane is on, or its version pull request.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "note",
+            "description": "The issue's note: the risk to watch, or a first publish needed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "batchIssues",
+            "description": "The issues of the current batch, in order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "ci",
+            "description": "The state of CI on that head.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "green",
+                "red",
+                ""
+              ]
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "cause",
+            "description": "Why the item waits on the human: stopped, stuck, criticalOpen, needsHuman, mergeRefused, firstPublish, trustMissing, publishFailed, lowerLayer.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "detail",
+            "description": "What was found when the item was stopped.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "looks",
+            "description": "How often this pull request has waited for the lanes of lower layers.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "branchBlocked",
+          "description": "An open pull request holds the branch the next issue needs.",
+          "when": "vars.blocked && size(params.issues.filter(i, !(i.issue in vars.handled))) > 0"
+        },
+        {
+          "event": "issueTurn",
+          "description": "An issue of the lane is left.",
+          "when": "size(params.issues.filter(i, !(i.issue in vars.handled))) > 0",
+          "set": {
+            "kind": "\"issue\"",
+            "item": "params.issues.filter(i, !(i.issue in vars.handled))[0].issue",
+            "note": "params.issues.filter(i, !(i.issue in vars.handled))[0].note",
+            "batchIssues": "params.issues.filter(b, b.batch == params.issues.filter(i, !(i.issue in vars.handled))[0].batch).map(b, b.issue)",
+            "pr": "\"\"",
+            "headSha": "\"\"",
+            "ci": "\"\"",
+            "cause": "\"stopped\"",
+            "detail": "\"\"",
+            "looks": "0"
+          }
+        },
+        {
+          "event": "releaseTurn",
+          "description": "Every issue is handled with at least one merged.",
+          "when": "size(vars.merged) > 0",
+          "set": {
+            "kind": "\"version\"",
+            "item": "params.repo + \" version packages\"",
+            "note": "\"The release path (class e).\"",
+            "pr": "\"\"",
+            "headSha": "\"\"",
+            "ci": "\"\"",
+            "cause": "\"stopped\"",
+            "detail": "\"\"",
+            "looks": "0"
+          }
+        },
+        {
+          "event": "nothingMerged",
+          "description": "No issue was merged.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Branch",
+      "roles": [
+        "human"
+      ],
+      "description": "Ask the human for another branch name before the rest of the lane starts.",
+      "outcome": "laneBranch is a branch no open pull request holds, or the rest of the lane waits on the human, with the release of what is merged when an earlier issue was.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "issues",
+            "description": "The lane's issues in order: { issue, note, batch }."
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human: { item, pr, step }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "pr",
+                  "step"
+                ]
+              }
+            }
+          },
+          {
+            "name": "laneBranch",
+            "description": "The branch the lane works on now.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merged",
+            "description": "The issues merged and closed: { issue, pr }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "pr"
+                ]
+              }
+            }
+          },
+          {
+            "name": "releaseNotes",
+            "description": "The repository's release mechanics: the version pull request, the publish job, how a first publish works."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneBranch",
+            "description": "The branch the lane works on now.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "blocked",
+            "description": "Whether an open pull request holds the lane's branch.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human: { item, pr, step }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "pr",
+                  "step"
+                ]
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "branch": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "human"
+            ]
+          },
+          "message": "The pull request ${vars.waiting[size(vars.waiting) - 1].pr} of ${params.repo} stays open on branch ${vars.laneBranch}: ${vars.waiting[size(vars.waiting) - 1].step}\n\nName another branch for the rest of the lane: ${join(params.issues.filter(i, !(i.issue in vars.handled)).map(i, i.issue), \", \")}.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "title": "Branch name",
+                "minLength": 1,
+                "description": "Any branch but ${vars.laneBranch}, which the open pull request holds."
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "branchNamed",
+          "description": "The human named another branch.",
+          "when": "forms.branch.status == \"answered\" && trim(forms.branch.value.name) != \"\" && trim(forms.branch.value.name) != vars.laneBranch",
+          "message": "Name a branch other than the one the open pull request holds.",
+          "set": {
+            "laneBranch": "trim(forms.branch.value.name)",
+            "blocked": "false"
+          }
+        },
+        {
+          "event": "noBranch",
+          "description": "The human named no other branch.",
+          "when": "forms.branch.status in [\"declined\", \"expired\"]",
+          "set": {
+            "waiting": "vars.waiting + params.issues.filter(i, !(i.issue in vars.handled)).map(i, {\"item\": i.issue, \"pr\": \"\", \"step\": \"Name another branch for \" + params.repo + \" (or merge the pull request open on \" + vars.laneBranch + \"), then start this issue again.\"}) + (size(vars.merged) > 0 ? [{\"item\": params.repo + \" version packages\", \"pr\": \"\", \"step\": \"Release what is merged (\" + join(vars.merged.map(m, has(m.issue) ? m.issue : \"\"), \", \") + \"): run the gate on the version pull request of \" + params.repo + \", merge it, wait for the publish job, then confirm each new version with npm view. \" + join(lines(params.releaseNotes), \" \")}] : [])"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Claim",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Claim the issue for this session.",
+      "outcome": "The issue holds this session's claim, or claimHolder names whose live claim it holds.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "item",
+            "description": "The issue the lane is on, or its version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionBranch",
+            "description": "The session branch: the branch the lane starts on."
+          },
+          {
+            "name": "projectRoot",
+            "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "setAside",
+            "description": "The issues found claimed by someone else: { issue, reason }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "reason"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "The outcome claimed, one of the events.",
+            "required": false
+          },
+          {
+            "name": "claimedIssue",
+            "description": "The issue the claim is about.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "claimHolder",
+            "description": "Who holds the live claim, when it is not this session.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "claimed",
+          "description": "The coordinator claimed the issue.",
+          "when": "outputs.event == \"claimed\" && outputs.claimedIssue == vars.item",
+          "message": "Read the issue again: return in claimedIssue the issue you claimed; do not claim it twice."
+        },
+        {
+          "event": "taken",
+          "description": "The coordinator found another session's live claim.",
+          "when": "outputs.event == \"taken\" && outputs.claimedIssue == vars.item && trim(outputs.claimHolder) != \"\"",
+          "message": "Name in claimHolder who holds the live claim.",
+          "set": {
+            "handled": "vars.handled + [vars.item]",
+            "setAside": "vars.setAside + [{\"issue\": vars.item, \"reason\": \"claimed by \" + outputs.claimHolder}]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Work",
+      "roles": [
+        "lane"
+      ],
+      "description": "Resolve the issue in the repository's checkout: tests first, one pull request, CI green on its head, then hand back.",
+      "outcome": "pr is the issue's pull request, headSha its head and ci green on it; or obstacle says what stops the lane.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, an absolute path."
+          },
+          {
+            "name": "laneBranch",
+            "description": "The branch the lane works on now.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief."
+          },
+          {
+            "name": "batchIssues",
+            "description": "The issues of the current batch, in order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "item",
+            "description": "The issue the lane is on, or its version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "note",
+            "description": "The issue's note: the risk to watch, or a first publish needed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deferredBugs",
+            "description": "The repository's deferred bugs."
+          },
+          {
+            "name": "previousPr",
+            "description": "The lane's previous merged pull request: { pr, headSha }; empty values before the first.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "pr": {
+                  "type": "string"
+                },
+                "headSha": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "Every issue filed along the way: { issue, title }.",
+            "schema": {
+              "type": "array"
+            }
+          },
+          {
+            "name": "projectRoot",
+            "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "The outcome claimed, one of the events.",
+            "required": false
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ci",
+            "description": "The state of CI on that head.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "green",
+                "red",
+                ""
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "obstacle",
+            "description": "What stops the lane, when it is stuck.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "newIssues",
+            "description": "The issues filed during this work: { issue, title }; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "title"
+                ]
+              }
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "handedBack",
+          "description": "The lane handed back a pull request with green CI.",
+          "when": "outputs.event == \"handedBack\" && outputs.pr != \"\" && outputs.headSha.matches(\"^[0-9a-f]{40}$\") && outputs.ci == \"green\"",
+          "message": "Hand back the pull request (owner/repo#n), its 40-character head commit and ci green on that head; when CI cannot get green, return stuck with the obstacle.",
+          "set": {
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+          }
+        },
+        {
+          "event": "stuck",
+          "description": "The lane could not bring the issue to green CI.",
+          "when": "outputs.event == \"stuck\" && trim(outputs.obstacle) != \"\"",
+          "message": "Say in obstacle what stops the lane.",
+          "set": {
+            "cause": "\"stuck\"",
+            "detail": "outputs.obstacle",
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "VersionPr",
+      "roles": [
+        "lane"
+      ],
+      "description": "Hand back the repository's version pull request (version packages), CI green on its head.",
+      "outcome": "pr is the version pull request, headSha its head, ci green on it and newPackages the packages it would publish for the first time; or there is nothing to release.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, an absolute path."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief."
+          },
+          {
+            "name": "releaseNotes",
+            "description": "The repository's release mechanics: the version pull request, the publish job, how a first publish works."
+          },
+          {
+            "name": "merged",
+            "description": "The issues merged and closed: { issue, pr }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "pr"
+                ]
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "Every issue filed along the way: { issue, title }.",
+            "schema": {
+              "type": "array"
+            }
+          },
+          {
+            "name": "projectRoot",
+            "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "The outcome claimed, one of the events.",
+            "required": false
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ci",
+            "description": "The state of CI on that head.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "green",
+                "red",
+                ""
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "newPackages",
+            "description": "The packages the version pull request would publish for the first time.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "obstacle",
+            "description": "What stops the lane, when it is stuck.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "newIssues",
+            "description": "The issues filed during this work: { issue, title }; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "title"
+                ]
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "handedBack",
+          "description": "The lane handed back the version pull request with green CI.",
+          "when": "outputs.event == \"handedBack\" && outputs.pr != \"\" && outputs.headSha.matches(\"^[0-9a-f]{40}$\") && outputs.ci == \"green\" && outputs.newPackages.all(p, trim(p) != \"\")",
+          "message": "Hand back the version pull request (owner/repo#n), its 40-character head commit, ci green on it, and newPackages (an empty list when every package is on npm already).",
+          "set": {
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+          }
+        },
+        {
+          "event": "nothingToRelease",
+          "description": "The merged issues left nothing to release.",
+          "when": "outputs.event == \"nothingToRelease\"",
+          "set": {
+            "release": "\"nothing to release\"",
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+          }
+        },
+        {
+          "event": "stuck",
+          "description": "The lane could not bring the version pull request to green CI.",
+          "when": "outputs.event == \"stuck\" && trim(outputs.obstacle) != \"\"",
+          "message": "Say in obstacle what stops the version pull request.",
+          "set": {
+            "cause": "\"stuck\"",
+            "detail": "outputs.obstacle",
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Gate",
+      "roles": [
+        "coordinator",
+        "reviewer",
+        "lane"
+      ],
+      "description": "The merge gate on the pull request handed back: one fresh reviewer, the coordinator's judgement of every finding, the lane's fixes, at most maxPasses review passes. The version pull request passes the same gate.",
+      "outcome": "verdict.md holds the coordinator's decision on the head it names, every finding it asked to fix is fixed on headSha, or the pull request waits on the human; fixRecords holds the record row and gate line of every fix asked for, over all passes.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "NameRisk"
+        ],
+        [
+          "NameRisk",
+          "riskNamed",
+          "Review"
+        ],
+        [
+          "NameRisk",
+          "revise",
+          "NameRisk"
+        ],
+        [
+          "NameRisk",
+          "checkFailed",
+          ""
+        ],
+        [
+          "NameRisk",
+          "failed",
+          ""
+        ],
+        [
+          "Review",
+          "reviewed",
+          "Judge"
+        ],
+        [
+          "Review",
+          "revise",
+          "Review"
+        ],
+        [
+          "Review",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Review",
+          "failed",
+          ""
+        ],
+        [
+          "Judge",
+          "merge",
+          ""
+        ],
+        [
+          "Judge",
+          "mergeAfterFix",
+          "Fix"
+        ],
+        [
+          "Judge",
+          "reverify",
+          "Fix"
+        ],
+        [
+          "Judge",
+          "reproduce",
+          "Review"
+        ],
+        [
+          "Judge",
+          "needsHuman",
+          ""
+        ],
+        [
+          "Judge",
+          "criticalOpen",
+          ""
+        ],
+        [
+          "Judge",
+          "revise",
+          "Judge"
+        ],
+        [
+          "Judge",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Judge",
+          "failed",
+          ""
+        ],
+        [
+          "Fix",
+          "fixedToMerge",
+          ""
+        ],
+        [
+          "Fix",
+          "fixedToReverify",
+          "Review"
+        ],
+        [
+          "Fix",
+          "stuck",
+          ""
+        ],
+        [
+          "Fix",
+          "revise",
+          "Fix"
+        ],
+        [
+          "Fix",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Fix",
+          "failed",
+          ""
+        ]
+      ],
+      "cells": {
+        "variables": [
+          {
+            "name": "risk",
+            "description": "The risk the change carries, for the reviewer to try to break.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pass",
+            "description": "The review pass, from 1.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "reviewFrom",
+            "description": "The last reviewed commit, when only the fix diff since then is reviewed; empty for the whole pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records: { sha, judged }.",
+            "schema": {
+              "type": "array"
+            }
+          },
+          {
+            "name": "request",
+            "description": "What the coordinator asks the reviewer to reproduce through the shipped dependencies; empty when nothing.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings: { finding, severity, evidence }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "finding",
+                  "severity",
+                  "evidence"
+                ]
+              }
+            }
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The commit the reviewer reviewed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reproducedFor",
+            "description": "The head a reproduction was already asked for.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "judged",
+            "description": "The findings still open at this head, as the coordinator judged them.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "belowGate"
+                    ]
+                  },
+                  "rubricClass": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "boolean"
+                  },
+                  "record": {
+                    "type": "string"
+                  },
+                  "gate": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "finding",
+                  "severity",
+                  "rubricClass",
+                  "reason",
+                  "fix",
+                  "record",
+                  "gate"
+                ]
+              }
+            }
+          },
+          {
+            "name": "decision",
+            "description": "The coordinator's decision on this pass: mergeAfterFix or reverify.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "states": [
+        {
+          "key": "NameRisk",
+          "roles": [
+            "coordinator"
+          ],
+          "description": "Name the risk the change carries, for the reviewer to try to break.",
+          "outcome": "risk names what in this pull request could do harm.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The lane's repository, as owner/repo."
+              },
+              {
+                "name": "pr",
+                "description": "The pull request, as owner/repo#n.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "headSha",
+                "description": "The pull request's head commit.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "kind",
+                "description": "issue for an issue's pull request, version for the version pull request.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "issue",
+                    "version"
+                  ]
+                }
+              },
+              {
+                "name": "item",
+                "description": "The issue the lane is on, or its version pull request.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "note",
+                "description": "The issue's note: the risk to watch, or a first publish needed.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "projectRoot",
+                "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "risk",
+                "description": "The risk the change carries, for the reviewer to try to break.",
+                "schema": {
+                  "type": "string"
+                },
+                "creates": true
+              },
+              {
+                "name": "riskFor",
+                "description": "The pull request the risk was named for.",
+                "schema": {
+                  "type": "string"
+                },
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "riskNamed",
+              "description": "The coordinator named the risk.",
+              "when": "outputs.riskFor == vars.pr && trim(outputs.risk) != \"\"",
+              "message": "Name in risk what this pull request could break, and give in riskFor the pull request you read.",
+              "set": {
+                "pass": "1",
+                "fixRecords": "[]",
+                "reviewFrom": "\"\"",
+                "records": "[]",
+                "request": "\"\"",
+                "reviewedSha": "\"\"",
+                "reproducedFor": "\"\""
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Review",
+          "roles": [
+            "reviewer"
+          ],
+          "description": "Review the pull request afresh: try to break it on the named risk.",
+          "outcome": "findings holds every finding with its severity and evidence for the head commit; an empty list when there is none.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "big",
+            "effort": "high"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The lane's repository, as owner/repo."
+              },
+              {
+                "name": "pr",
+                "description": "The pull request, as owner/repo#n.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "headSha",
+                "description": "The pull request's head commit.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "risk",
+                "description": "The risk the change carries, for the reviewer to try to break.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "pass",
+                "description": "The review pass, from 1.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "reviewFrom",
+                "description": "The last reviewed commit, when only the fix diff since then is reviewed; empty for the whole pull request.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "records",
+                "description": "The earlier passes' records: { sha, judged }.",
+                "schema": {
+                  "type": "array"
+                }
+              },
+              {
+                "name": "request",
+                "description": "What the coordinator asks the reviewer to reproduce through the shipped dependencies; empty when nothing.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "skillFolder",
+                "description": "The folder holding REVIEWER-BRIEF.md."
+              },
+              {
+                "name": "projectRoot",
+                "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "findings",
+                "description": "The reviewer's findings: { finding, severity, evidence }.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "finding": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "type": "string"
+                      },
+                      "evidence": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "finding",
+                      "severity",
+                      "evidence"
+                    ]
+                  }
+                },
+                "creates": true
+              },
+              {
+                "name": "reviewedSha",
+                "description": "The commit the reviewer reviewed.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The reviewer reviewed the head commit.",
+              "when": "outputs.reviewedSha == vars.headSha && outputs.findings.all(f, trim(f.finding) != \"\" && trim(f.evidence) != \"\")",
+              "message": "reviewedSha must be the pull request's head commit, and each finding needs its evidence."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Judge",
+          "roles": [
+            "coordinator"
+          ],
+          "description": "Judge every finding by the rubric and decide: merge, merge after a fix, re-verify after a critical fix, or wait on the human.",
+          "outcome": "judged gives each open finding its severity and reason; verdict.md holds them, the record row and gate line of each fix and the decision.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ],
+            "tier": "big",
+            "effort": "high"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The lane's repository, as owner/repo."
+              },
+              {
+                "name": "pr",
+                "description": "The pull request, as owner/repo#n.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "headSha",
+                "description": "The pull request's head commit.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "risk",
+                "description": "The risk the change carries, for the reviewer to try to break.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "pass",
+                "description": "The review pass, from 1.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "maxPasses",
+                "description": "The most review passes one pull request gets."
+              },
+              {
+                "name": "findings",
+                "description": "The reviewer's findings: { finding, severity, evidence }.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "finding": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "type": "string"
+                      },
+                      "evidence": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "finding",
+                      "severity",
+                      "evidence"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "records",
+                "description": "The earlier passes' records: { sha, judged }.",
+                "schema": {
+                  "type": "array"
+                }
+              },
+              {
+                "name": "fixRecords",
+                "description": "The record row and gate line of every fix asked for on this pull request, over all its passes.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "reproducedFor",
+                "description": "The head a reproduction was already asked for.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "projectRoot",
+                "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+              },
+              {
+                "name": "filed",
+                "description": "Every issue filed along the way: { issue, title }.",
+                "schema": {
+                  "type": "array"
+                }
+              },
+              {
+                "name": "reviewedSha",
+                "description": "The commit the reviewer reviewed.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "The outcome claimed, one of the events.",
+                "required": false
+              },
+              {
+                "name": "judged",
+                "description": "The findings still open at this head, as the coordinator judged them.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "finding": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "type": "string",
+                        "enum": [
+                          "critical",
+                          "high",
+                          "belowGate"
+                        ]
+                      },
+                      "rubricClass": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "fix": {
+                        "type": "boolean"
+                      },
+                      "record": {
+                        "type": "string"
+                      },
+                      "gate": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "finding",
+                      "severity",
+                      "rubricClass",
+                      "reason",
+                      "fix",
+                      "record",
+                      "gate"
+                    ]
+                  }
+                },
+                "creates": true
+              },
+              {
+                "name": "reproduction",
+                "description": "What the reviewer must reproduce through the shipped dependencies.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "humanStep",
+                "description": "The step only the human can take.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "newIssues",
+                "description": "The issues filed during this work: { issue, title }; an empty list when none.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "issue",
+                      "title"
+                    ]
+                  }
+                },
+                "required": false
+              }
+            ],
+            "files": [
+              {
+                "path": "verdict.md",
+                "description": "The verdict: each finding with its judged severity and reason, the record row and gate line of each fix, the decision.",
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "criticalOpen",
+              "description": "The check found a critical finding open after the last pass.",
+              "when": "outputs.judged.exists(j, j.severity == \"critical\") && vars.pass >= params.maxPasses && files[\"verdict.md\"].contains(vars.pr + \" at \" + vars.headSha) && files[\"verdict.md\"].contains(\"Decision:\") && outputs.judged.all(j, !j.fix || (trim(j.record) != \"\" && j.gate.startsWith(\"<!-- gate:\") && files[\"verdict.md\"].contains(j.record) && files[\"verdict.md\"].contains(j.gate)))",
+              "set": {
+                "cause": "\"criticalOpen\"",
+                "detail": "join(outputs.judged.filter(j, j.severity == \"critical\").map(j, j.finding + \" (\" + j.reason + \")\"), \"; \")",
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+              }
+            },
+            {
+              "event": "merge",
+              "description": "The coordinator judged the pull request ready to merge.",
+              "when": "outputs.event == \"merge\" && outputs.judged.all(j, j.severity == \"belowGate\" && !j.fix) && files[\"verdict.md\"].contains(vars.pr + \" at \" + vars.headSha) && files[\"verdict.md\"].contains(\"Decision:\") && outputs.judged.all(j, !j.fix || (trim(j.record) != \"\" && j.gate.startsWith(\"<!-- gate:\") && files[\"verdict.md\"].contains(j.record) && files[\"verdict.md\"].contains(j.gate)))",
+              "message": "merge needs every open finding below the gate with nothing to fix, and verdict.md headed with this pull request and head, with its Decision: line.",
+              "set": {
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+              }
+            },
+            {
+              "event": "mergeAfterFix",
+              "description": "The coordinator asked for fixes before the merge.",
+              "when": "outputs.event == \"mergeAfterFix\" && !outputs.judged.exists(j, j.severity == \"critical\") && outputs.judged.exists(j, j.fix) && outputs.judged.all(j, j.severity == \"belowGate\" || j.fix) && files[\"verdict.md\"].contains(vars.pr + \" at \" + vars.headSha) && files[\"verdict.md\"].contains(\"Decision:\") && outputs.judged.all(j, !j.fix || (trim(j.record) != \"\" && j.gate.startsWith(\"<!-- gate:\") && files[\"verdict.md\"].contains(j.record) && files[\"verdict.md\"].contains(j.gate)))",
+              "message": "mergeAfterFix needs at least one finding to fix, every high one among them, no critical one (that is reverify), and verdict.md headed with this pull request and head, with its Decision: line and, word for word, the record and gate of every fix in judged.",
+              "set": {
+                "decision": "\"mergeAfterFix\"",
+                "fixRecords": "vars.fixRecords.filter(r, !(r in outputs.judged.filter(j, j.fix).map(j, j.record + \"\\n\" + j.gate))) + outputs.judged.filter(j, j.fix).map(j, j.record + \"\\n\" + j.gate)",
+                "ci": "\"\"",
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+              }
+            },
+            {
+              "event": "reverify",
+              "description": "The coordinator asked for a critical fix with a new review.",
+              "when": "outputs.event == \"reverify\" && outputs.judged.exists(j, j.severity == \"critical\") && outputs.judged.all(j, j.severity == \"belowGate\" || j.fix) && files[\"verdict.md\"].contains(vars.pr + \" at \" + vars.headSha) && files[\"verdict.md\"].contains(\"Decision:\") && outputs.judged.all(j, !j.fix || (trim(j.record) != \"\" && j.gate.startsWith(\"<!-- gate:\") && files[\"verdict.md\"].contains(j.record) && files[\"verdict.md\"].contains(j.gate)))",
+              "message": "reverify needs a critical finding, every critical and high finding marked fix, and verdict.md headed with this pull request and head, with its Decision: line and, word for word, the record and gate of every fix in judged.",
+              "set": {
+                "decision": "\"reverify\"",
+                "fixRecords": "vars.fixRecords.filter(r, !(r in outputs.judged.filter(j, j.fix).map(j, j.record + \"\\n\" + j.gate))) + outputs.judged.filter(j, j.fix).map(j, j.record + \"\\n\" + j.gate)",
+                "records": "vars.records + [{\"sha\": vars.headSha, \"judged\": outputs.judged}]",
+                "ci": "\"\"",
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+              }
+            },
+            {
+              "event": "reproduce",
+              "description": "The coordinator asked the reviewer for a reproduction.",
+              "when": "outputs.event == \"reproduce\" && trim(outputs.reproduction) != \"\" && vars.reproducedFor != vars.headSha",
+              "message": "Say in reproduction what the reviewer must reproduce through the shipped dependencies; it was asked at most once per head: when reproducedFor is this head, decide now.",
+              "set": {
+                "request": "outputs.reproduction",
+                "reproducedFor": "vars.headSha",
+                "records": "vars.records + [{\"sha\": vars.headSha, \"judged\": outputs.judged}]",
+                "reviewedSha": "\"\"",
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+              }
+            },
+            {
+              "event": "needsHuman",
+              "description": "The coordinator found a step only the human can take.",
+              "when": "outputs.event == \"needsHuman\" && trim(outputs.humanStep) != \"\" && files[\"verdict.md\"].contains(vars.pr + \" at \" + vars.headSha) && files[\"verdict.md\"].contains(\"Decision:\") && outputs.judged.all(j, !j.fix || (trim(j.record) != \"\" && j.gate.startsWith(\"<!-- gate:\") && files[\"verdict.md\"].contains(j.record) && files[\"verdict.md\"].contains(j.gate)))",
+              "message": "Say in humanStep the exact step the human must take, and write verdict.md headed with this pull request and head, with its Decision: line.",
+              "set": {
+                "cause": "\"needsHuman\"",
+                "detail": "outputs.humanStep",
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Fix",
+          "roles": [
+            "lane"
+          ],
+          "description": "Fix what the verdict asks on the pull request's branch, until CI is green on the new head.",
+          "outcome": "headSha is a new head holding every fix the verdict asks for, with green CI; or obstacle says what stops the lane.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "big",
+            "effort": "high"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The lane's repository, as owner/repo."
+              },
+              {
+                "name": "checkout",
+                "description": "The repository's checkout, an absolute path."
+              },
+              {
+                "name": "laneBranch",
+                "description": "The branch the lane works on now.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "laneBrief",
+                "description": "The lane brief."
+              },
+              {
+                "name": "pr",
+                "description": "The pull request, as owner/repo#n.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "headSha",
+                "description": "The pull request's head commit.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "reviewedSha",
+                "description": "The commit the reviewer reviewed.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "judged",
+                "description": "The findings still open at this head, as the coordinator judged them.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "finding": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "type": "string",
+                        "enum": [
+                          "critical",
+                          "high",
+                          "belowGate"
+                        ]
+                      },
+                      "rubricClass": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "fix": {
+                        "type": "boolean"
+                      },
+                      "record": {
+                        "type": "string"
+                      },
+                      "gate": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "finding",
+                      "severity",
+                      "rubricClass",
+                      "reason",
+                      "fix",
+                      "record",
+                      "gate"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "decision",
+                "description": "The coordinator's decision on this pass: mergeAfterFix or reverify.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "filed",
+                "description": "Every issue filed along the way: { issue, title }.",
+                "schema": {
+                  "type": "array"
+                }
+              },
+              {
+                "name": "fixed",
+                "description": "The gate findings fixed before merging: { pr, finding, severity }.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pr": {
+                        "type": "string"
+                      },
+                      "finding": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "pr",
+                      "finding",
+                      "severity"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "pass",
+                "description": "The review pass, from 1.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "projectRoot",
+                "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+              }
+            ],
+            "files": [
+              {
+                "path": "verdict.md",
+                "description": "The verdict: each finding with its judged severity and reason, the record row and gate line of each fix, the decision."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "fixResult",
+                "description": "pushed when every fix is on the pull request, stuck when one cannot be made.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "pushed",
+                    "stuck"
+                  ]
+                },
+                "creates": true
+              },
+              {
+                "name": "headSha",
+                "description": "The pull request's head commit.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "ci",
+                "description": "The state of CI on that head.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "green",
+                    "red",
+                    ""
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "obstacle",
+                "description": "What stops the lane, when it is stuck.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "newIssues",
+                "description": "The issues filed during this work: { issue, title }; an empty list when none.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "issue",
+                      "title"
+                    ]
+                  }
+                },
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "stuck",
+              "description": "The lane could not make a fix.",
+              "when": "outputs.fixResult == \"stuck\" && trim(outputs.obstacle) != \"\"",
+              "message": "Say in obstacle what stops the fix.",
+              "set": {
+                "cause": "\"stuck\"",
+                "detail": "outputs.obstacle"
+              }
+            },
+            {
+              "event": "fixedToMerge",
+              "description": "The lane pushed the fixes asked before the merge.",
+              "when": "outputs.fixResult == \"pushed\" && vars.decision == \"mergeAfterFix\" && outputs.headSha.matches(\"^[0-9a-f]{40}$\") && outputs.ci == \"green\" && outputs.headSha != vars.reviewedSha",
+              "message": "The fixes must be on a new head commit of the pull request: headSha its 40-character hash, ci green on it.",
+              "set": {
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed",
+                "fixed": "vars.fixed + vars.judged.filter(j, j.fix).map(j, {\"pr\": vars.pr, \"finding\": j.finding, \"severity\": j.severity})"
+              }
+            },
+            {
+              "event": "fixedToReverify",
+              "description": "The lane pushed the critical fix.",
+              "when": "outputs.fixResult == \"pushed\" && vars.decision == \"reverify\" && outputs.headSha.matches(\"^[0-9a-f]{40}$\") && outputs.ci == \"green\" && outputs.headSha != vars.reviewedSha",
+              "message": "The fixes must be on a new head commit of the pull request: headSha its 40-character hash, ci green on it.",
+              "set": {
+                "pass": "int(vars.pass) + 1",
+                "reviewFrom": "vars.reviewedSha",
+                "reviewedSha": "\"\"",
+                "request": "\"\"",
+                "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed",
+                "fixed": "vars.fixed + vars.judged.filter(j, j.fix).map(j, {\"pr\": vars.pr, \"finding\": j.finding, \"severity\": j.severity})"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Landing",
+      "description": "Let the pull request land when its turn has come, its record ready: a version with a brand-new package never does, and the lanes of lower layers merge and release first, waited for at most maxLooks times.",
+      "outcome": "record.md holds the record row and gate line of every fix of the pull request. Routed on newPackages, lower-lanes.md (every lane of a lower layer that has not settled), looks against maxLooks, and kind.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for the version pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "version"
+              ]
+            }
+          },
+          {
+            "name": "newPackages",
+            "description": "The packages the version pull request would publish for the first time.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "lowerLanes",
+            "description": "The ids of the lanes of lower layers, which merge and release first."
+          },
+          {
+            "name": "looks",
+            "description": "How often this pull request has waited for the lanes of lower layers.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "maxLooks",
+            "description": "The most looks at whether the lanes of lower layers have settled, one every twenty seconds, before a pull request is left to the human."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixRecords",
+            "description": "The record row and gate line of every fix asked for on this pull request, over all its passes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "files": [
+          {
+            "path": "lower-lanes.md",
+            "description": "The lanes of lower layers that have not settled yet."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "lower-lanes.md",
+            "description": "The lanes of lower layers that have not settled yet.",
+            "creates": true
+          },
+          {
+            "path": "record.md",
+            "description": "The record of the pull request about to land: the row and gate line of every fix, over all its passes.",
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "looks",
+            "description": "How often this pull request has waited for the lanes of lower layers.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "name": "cause",
+            "description": "Why the item waits on the human: stopped, stuck, criticalOpen, needsHuman, mergeRefused, firstPublish, trustMissing, publishFailed, lowerLayer.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "detail",
+            "description": "What was found when the item was stopped.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lower-lanes.md\"",
+          "content": "\"Lanes of lower layers still at work: \" + (params.lowerLanes.all(l, (\"settled/\" + l + \".json\") in shared) ? \"none\" : join(params.lowerLanes.filter(l, !((\"settled/\" + l + \".json\") in shared)), \", \")) + \".\\n\""
+        },
+        {
+          "path": "\"record.md\"",
+          "content": "\"# Gate record: \" + vars.pr + \" at \" + vars.headSha + \"\\n\\n\" + (size(vars.fixRecords) == 0 ? \"No finding needed a fix.\" : join(vars.fixRecords, \"\\n\")) + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "brandNew",
+          "description": "The version pull request holds a brand-new package.",
+          "when": "vars.kind == \"version\" && size(vars.newPackages) > 0",
+          "set": {
+            "cause": "\"firstPublish\"",
+            "detail": "\"First publish of \" + join(vars.newPackages, \", \")"
+          }
+        },
+        {
+          "event": "lowerLate",
+          "description": "A lane of a lower layer has not settled within the looks allowed.",
+          "when": "!files[\"lower-lanes.md\"].contains(\"still at work: none\") && vars.looks >= params.maxLooks",
+          "set": {
+            "cause": "\"lowerLayer\"",
+            "detail": "trim(files[\"lower-lanes.md\"])"
+          }
+        },
+        {
+          "event": "notYet",
+          "description": "A lane of a lower layer has not settled.",
+          "when": "!files[\"lower-lanes.md\"].contains(\"still at work: none\")",
+          "set": {
+            "looks": "int(vars.looks) + 1"
+          }
+        },
+        {
+          "event": "issueLands",
+          "description": "The issue's pull request may land.",
+          "when": "vars.kind == \"issue\""
+        },
+        {
+          "event": "versionLands",
+          "description": "The version pull request may land.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Hold",
+      "description": "Wait for the lanes of lower layers, looking again every twenty seconds.",
+      "outcome": "lower-lanes.md names no lane at work, or twenty seconds have passed since the last look.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "lowerLanes",
+            "description": "The ids of the lanes of lower layers, which merge and release first."
+          }
+        ],
+        "files": [
+          {
+            "path": "lower-lanes.md",
+            "description": "The lanes of lower layers that have not settled yet."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "lower-lanes.md",
+            "description": "The lanes of lower layers that have not settled yet."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lower-lanes.md\"",
+          "content": "\"Lanes of lower layers still at work: \" + (params.lowerLanes.all(l, (\"settled/\" + l + \".json\") in shared) ? \"none\" : join(params.lowerLanes.filter(l, !((\"settled/\" + l + \".json\") in shared)), \", \")) + \".\\n\""
+        }
+      ],
+      "after": {
+        "20s": "lookAgain"
+      },
+      "events": [
+        {
+          "event": "lookAgain",
+          "description": "The wait is over.",
+          "when": "files[\"lower-lanes.md\"] == \"Lanes of lower layers still at work: none.\\n\""
+        }
+      ]
+    },
+    {
+      "key": "Merge",
+      "roles": [
+        "lane"
+      ],
+      "description": "Land the issue: post the record, merge the pull request at the expected head, close the issue.",
+      "outcome": "The record is posted, the pull request merged at headSha and the issue closed; or refusal says why the merge was refused.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "low"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The repository's checkout, an absolute path."
+          },
+          {
+            "name": "laneBrief",
+            "description": "The lane brief."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "description": "The issue the lane is on, or its version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merged",
+            "description": "The issues merged and closed: { issue, pr }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "pr"
+                ]
+              }
+            }
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "projectRoot",
+            "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+          }
+        ],
+        "files": [
+          {
+            "path": "record.md",
+            "description": "The record of the pull request about to land: the row and gate line of every fix, over all its passes."
+          },
+          {
+            "path": "verdict.md",
+            "description": "The verdict: each finding with its judged severity and reason, the record row and gate line of each fix, the decision."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "The outcome claimed, one of the events.",
+            "required": false
+          },
+          {
+            "name": "mergedPr",
+            "description": "The pull request merged.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "recordUrl",
+            "description": "The URL of the posted record.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "issueState",
+            "description": "The issue's state after the merge.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "closed",
+                "open"
+              ]
+            },
+            "creates": true
+          },
+          {
+            "name": "refusal",
+            "description": "What the host answered when it refused the merge.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "merged",
+          "description": "The lane merged the pull request.",
+          "when": "outputs.event == \"merged\" && outputs.mergedPr == vars.pr && outputs.mergeSha.matches(\"^[0-9a-f]{40}$\") && outputs.recordUrl.startsWith(\"https://\") && outputs.issueState == \"closed\"",
+          "message": "Read the pull request and the issue again: return mergedPr, the merge commit, the record's URL and issueState. Never merge or post a second time; close the issue if it is still open.",
+          "set": {
+            "merged": "vars.merged + [{\"issue\": vars.item, \"pr\": vars.pr}]",
+            "handled": "vars.handled + [vars.item]",
+            "previousPr": "{\"pr\": vars.pr, \"headSha\": vars.headSha}"
+          }
+        },
+        {
+          "event": "mergeRefused",
+          "description": "The lane's merge was refused.",
+          "when": "outputs.event == \"mergeRefused\" && trim(outputs.refusal) != \"\"",
+          "message": "Say in refusal what the host answered.",
+          "set": {
+            "cause": "\"mergeRefused\"",
+            "detail": "outputs.refusal"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "MergeVersion",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Merge the version pull request at the expected head.",
+      "outcome": "mergeSha is the merge commit of the version pull request; or refusal says why the merge was refused.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "low"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectRoot",
+            "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+          }
+        ],
+        "files": [
+          {
+            "path": "record.md",
+            "description": "The record of the pull request about to land: the row and gate line of every fix, over all its passes."
+          },
+          {
+            "path": "verdict.md",
+            "description": "The verdict: each finding with its judged severity and reason, the record row and gate line of each fix, the decision."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "The outcome claimed, one of the events.",
+            "required": false
+          },
+          {
+            "name": "mergedPr",
+            "description": "The pull request merged.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "recordUrl",
+            "description": "The URL of the posted record.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "refusal",
+            "description": "What the host answered when it refused the merge.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "versionMerged",
+          "description": "The coordinator merged the version pull request.",
+          "when": "outputs.event == \"versionMerged\" && outputs.mergedPr == vars.pr && outputs.mergeSha.matches(\"^[0-9a-f]{40}$\") && outputs.recordUrl.startsWith(\"https://\")",
+          "message": "Read the pull request again: return mergedPr, its merge commit and the record's URL. Never merge or post a second time."
+        },
+        {
+          "event": "mergeRefused",
+          "description": "The coordinator's merge was refused.",
+          "when": "outputs.event == \"mergeRefused\" && trim(outputs.refusal) != \"\"",
+          "message": "Say in refusal what the host answered.",
+          "set": {
+            "cause": "\"mergeRefused\"",
+            "detail": "outputs.refusal"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ConfirmPublish",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Wait for the publish job on the merge commit, then ask npm which versions it serves.",
+      "outcome": "packages gives each package of the release its version and what npm answers for it.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "releaseNotes",
+            "description": "The repository's release mechanics: the version pull request, the publish job, how a first publish works."
+          },
+          {
+            "name": "filed",
+            "description": "Every issue filed along the way: { issue, title }.",
+            "schema": {
+              "type": "array"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "packages",
+            "description": "Per package of the release: its version, whether it was on npm before, and what npm answers now.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "existed": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "served",
+                      "refused404",
+                      "notServed"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "existed",
+                  "status"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "newIssues",
+            "description": "The issues filed during this work: { issue, title }; an empty list when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "title"
+                ]
+              }
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "released",
+          "description": "The check found every new version served by npm.",
+          "when": "size(outputs.packages) > 0 && outputs.packages.all(p, p.status == \"served\")",
+          "message": "packages needs one entry per package of the release, with what npm view answers for it.",
+          "set": {
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed",
+            "release": "join(outputs.packages.map(p, p.name + \"@\" + p.version), \", \")"
+          }
+        },
+        {
+          "event": "trustMissing",
+          "description": "The check found an existing package refused with a 404.",
+          "when": "outputs.packages.exists(p, p.status == \"refused404\" && p.existed)",
+          "set": {
+            "cause": "\"trustMissing\"",
+            "detail": "join(outputs.packages.filter(p, p.status != \"served\").map(p, p.name + \"@\" + p.version + \": \" + p.status), \", \")",
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed",
+            "release": "join(outputs.packages.filter(p, p.status == \"served\").map(p, p.name + \"@\" + p.version), \", \")"
+          }
+        },
+        {
+          "event": "publishFailed",
+          "description": "The check found a version npm does not serve.",
+          "when": "outputs.packages.exists(p, p.status != \"served\")",
+          "set": {
+            "cause": "\"publishFailed\"",
+            "detail": "join(outputs.packages.filter(p, p.status != \"served\").map(p, p.name + \"@\" + p.version + \": \" + p.status), \", \")",
+            "filed": "has(outputs.newIssues) && size(outputs.newIssues) > 0 ? vars.filed.filter(f, !(f in outputs.newIssues)) + outputs.newIssues : vars.filed",
+            "release": "join(outputs.packages.filter(p, p.status == \"served\").map(p, p.name + \"@\" + p.version), \", \")"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftWaiting",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Write the Waiting on human comment for the item, with the exact steps the human must take.",
+      "outcome": "waiting.md starts with Waiting on human: and gives the exact steps for this cause; waitingStep holds them on one line.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "item",
+            "description": "The issue the lane is on, or its version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for the version pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "version"
+              ]
+            }
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The pull request's head commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cause",
+            "description": "Why the item waits on the human: stopped, stuck, criticalOpen, needsHuman, mergeRefused, firstPublish, trustMissing, publishFailed, lowerLayer.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "detail",
+            "description": "What was found when the item was stopped.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "releaseNotes",
+            "description": "The repository's release mechanics: the version pull request, the publish job, how a first publish works."
+          },
+          {
+            "name": "newPackages",
+            "description": "The packages the version pull request would publish for the first time.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "projectRoot",
+            "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "waiting.md",
+            "description": "The Waiting on human comment for the item.",
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "waitingFor",
+            "description": "The item the comment is about.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "waitingStep",
+            "description": "The exact steps the human must take, on one line.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The coordinator's comment passed the check.",
+          "when": "outputs.waitingFor == vars.item && files[\"waiting.md\"].contains(\"Item: \" + vars.item + \"\\n\") && files[\"waiting.md\"].startsWith(\"Waiting on human:\") && trim(outputs.waitingStep) != \"\" && (vars.cause != \"firstPublish\" || files[\"waiting.md\"].startsWith(\"Waiting on human: first publish of \")) && (vars.cause != \"trustMissing\" || (files[\"waiting.md\"].contains(\"npm trust github\") && files[\"waiting.md\"].contains(\"re-run the failed publish job\")))",
+          "message": "waiting.md has the line Item: with the item, on its own, and starts with Waiting on human: (for a first publish, Waiting on human: first publish of <package>; for a missing trusted publisher it holds the npm trust github commands and re-run the failed publish job); waitingStep gives the steps on one line and waitingFor the item."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PostWaiting",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Post the Waiting on human comment on the item, leaving its pull request open.",
+      "outcome": "The item holds waiting.md as a comment; commentUrl is its URL.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "item",
+            "description": "The issue the lane is on, or its version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for the version pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "version"
+              ]
+            }
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waitingStep",
+            "description": "The exact steps the human must take, on one line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human: { item, pr, step }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "pr",
+                  "step"
+                ]
+              }
+            }
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "projectRoot",
+            "description": "The checkout holding docs/process/, docs/agents/ and docs/projects.md."
+          }
+        ],
+        "files": [
+          {
+            "path": "waiting.md",
+            "description": "The Waiting on human comment for the item."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "postedFor",
+            "description": "The item the comment was posted for.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "commentUrl",
+            "description": "The URL of the posted comment.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "issueLeft",
+          "description": "The coordinator left the human its steps on the issue.",
+          "when": "outputs.postedFor == vars.item && outputs.commentUrl.startsWith(\"https://\") && vars.kind == \"issue\"",
+          "set": {
+            "waiting": "vars.waiting + [{\"item\": vars.item, \"pr\": vars.pr, \"step\": vars.waitingStep}]",
+            "handled": "vars.handled + [vars.item]",
+            "blocked": "vars.pr != \"\""
+          },
+          "message": "Read the item again and return in commentUrl the comment already posted, in postedFor the item; do not post a second one."
+        },
+        {
+          "event": "versionLeft",
+          "description": "The coordinator left the human its steps on the version pull request.",
+          "when": "outputs.postedFor == vars.item && outputs.commentUrl.startsWith(\"https://\")",
+          "set": {
+            "waiting": "vars.waiting + [{\"item\": vars.item, \"pr\": vars.pr, \"step\": vars.waitingStep}]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Unposted",
+      "description": "Record that the item waits on the human although no comment could be confirmed on it.",
+      "outcome": "waiting holds the item with its steps when they were written, else with what was found, and the request to post the comment by hand.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind",
+            "description": "issue for an issue's pull request, version for the version pull request.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "version"
+              ]
+            }
+          },
+          {
+            "name": "item",
+            "description": "The issue the lane is on, or its version pull request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, as owner/repo#n.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cause",
+            "description": "Why the item waits on the human: stopped, stuck, criticalOpen, needsHuman, mergeRefused, firstPublish, trustMissing, publishFailed, lowerLayer.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "detail",
+            "description": "What was found when the item was stopped.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human: { item, pr, step }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "pr",
+                  "step"
+                ]
+              }
+            }
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "waitingFor",
+            "description": "The item the comment is about.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "waitingStep",
+            "description": "The exact steps the human must take, on one line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "waiting",
+            "description": "What waits on the human: { item, pr, step }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "pr",
+                  "step"
+                ]
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "handled",
+            "description": "The issues the lane is done with.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": false
+          },
+          {
+            "name": "blocked",
+            "description": "Whether an open pull request holds the lane's branch.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "issueLeft",
+          "description": "No comment is confirmed on the issue.",
+          "when": "vars.kind == \"issue\"",
+          "set": {
+            "waiting": "vars.waiting + [{\"item\": vars.item, \"pr\": vars.pr, \"step\": (has(vars.waitingFor) && vars.waitingFor == vars.item ? vars.waitingStep + \" \" : \"Read its state (\" + vars.cause + (vars.detail == \"\" ? \"\" : \": \" + vars.detail) + \") to decide how it goes on. \") + \"No Waiting on human comment is confirmed on it: post it by hand.\"}]",
+            "handled": "vars.handled + [vars.item]",
+            "blocked": "vars.pr != \"\""
+          }
+        },
+        {
+          "event": "versionLeft",
+          "description": "No comment is confirmed on the version pull request.",
+          "when": "true",
+          "set": {
+            "waiting": "vars.waiting + [{\"item\": vars.item, \"pr\": vars.pr, \"step\": (has(vars.waitingFor) && vars.waitingFor == vars.item ? vars.waitingStep + \" \" : \"Read its state (\" + vars.cause + (vars.detail == \"\" ? \"\" : \": \" + vars.detail) + \") to decide how it goes on. \") + \"No Waiting on human comment is confirmed on it: post it by hand.\"}]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Settle",
+      "description": "Hand the lane's result back to the parent.",
+      "outcome": "settled/<id>.json in the shared data holds what merged, what was released, what waits on the human, what was set aside, filed and fixed.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "id",
+            "description": "The lane's id: its result is settled/<id>.json."
+          },
+          {
+            "name": "repo",
+            "description": "The lane's repository, as owner/repo."
+          },
+          {
+            "name": "merged",
+            "description": "The issues merged and closed: { issue, pr }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "pr"
+                ]
+              }
+            }
+          },
+          {
+            "name": "release",
+            "description": "The versions npm serves, or empty when nothing was released.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waiting",
+            "description": "What waits on the human: { item, pr, step }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "pr",
+                  "step"
+                ]
+              }
+            }
+          },
+          {
+            "name": "setAside",
+            "description": "The issues found claimed by someone else: { issue, reason }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "reason"
+                ]
+              }
+            }
+          },
+          {
+            "name": "filed",
+            "description": "Every issue filed along the way: { issue, title }.",
+            "schema": {
+              "type": "array"
+            }
+          },
+          {
+            "name": "fixed",
+            "description": "The gate findings fixed before merging: { pr, finding, severity }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pr": {
+                    "type": "string"
+                  },
+                  "finding": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pr",
+                  "finding",
+                  "severity"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"settled/\" + params.id + \".json\"",
+          "content": "join([{\"repo\": params.repo, \"merged\": vars.merged, \"release\": vars.release, \"waiting\": vars.waiting, \"setAside\": vars.setAside, \"filed\": vars.filed, \"fixed\": vars.fixed}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "waiting",
+          "description": "Something in the lane waits on the human.",
+          "when": "size(vars.waiting) > 0"
+        },
+        {
+          "event": "landed",
+          "description": "Nothing in the lane waits on the human.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
