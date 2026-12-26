@@ -24,7 +24,7 @@ Start: 00:26:27
 | 00:34:49 | check.sh #3 finished (real agent, claude) | logs/06-check-claude-real-changes.txt | PASS real-changes (approved); 9 agent jobs ran on claude; every real reviewer accepted on first look |
 | 00:35:10 | read real job files for verdicts | `node -e ... agent.Review.*.json` | root.1–3: verdict accept |
 | 00:35:25 | step 6: wrote RESULT.md (summaries, counts, ambiguities, untested) | `cat > RESULT.md` | written |
-| 00:35:42 | commit and push the work folder | `git add <work>; git commit; git push` | see below |
+| 00:35:42 | commit and push the work folder | `git add <work>; git commit; git push` | pushed to claude/fsm-eval-i16-s5-report-generation |
 
 ## FRICTION
 
@@ -42,4 +42,4 @@ Start: 00:26:27
 - validate attempts: 3 by hand (logs/01–03), plus 1 inside each check.sh run (3) = 6 in all
 - check.sh attempts: 3 (scripted all paths: 11/11 PASS on the first run; scripted dry run of real-changes: PASS; claude real-changes: PASS)
 - paths: 11/11 scripted PASS, 1/1 real PASS
-- wall time: 00:26:27 → 00:35:42
+- wall time: 00:26:27 → 00:35:42 (9 min 15 s)
