@@ -1,0 +1,24 @@
+warning A2 ReportSection ReportSection/Write: agent state "Write" declares the output "verdict", which its trigger assigns: the agent can write it, so a guard on it may never pass; keep the trigger's variable undeclared
+warning A2 ReportSection ReportSection/Write: agent state "Write" declares the output "fixRounds", which its trigger assigns: the agent can write it, so a guard on it may never pass; keep the trigger's variable undeclared
+warning A2 ReportSection ReportSection/Review: agent state "Review" declares the output "fixRounds", which its trigger assigns: the agent can write it, so a guard on it may never pass; keep the trigger's variable undeclared
+routes: ok (ReportSection 11 pairs, 6 covering routes; TechnicalReport 24 pairs, 11 covering routes; 7 ms)
+RULE  NO CASE     ReportSection/Write: drafted: no case makes its rule hold (when trim(files["section.md"]) != "" && !hasHeading(files["section.md"], params.heading)); it reads files["section.md"], params.heading together: give a case in processes/cases.json, or fix the rule
+RULE  CASE FAILS  ReportSection/Review: case "second list of fixes": expected fixesAsked, got revise (verdict=absent; notes=absent; fixRounds=1; maxFixRounds=absent)
+RULE  CASE FAILS  ReportSection/Review: case "third list of fixes": expected acceptedAsIs, got revise (verdict=absent; notes=absent; fixRounds=2; maxFixRounds=absent)
+RULE  NO CASE     ReportSection/Review: acceptedAsIs: no case makes its rule hold (when outputs.verdict == "fix" && size(outputs.notes) > 0 && outputs.notes.all(n, trim(n) != "") && int(vars.fixRounds) >= par); it reads outputs.verdict, outputs.notes, vars.fixRounds, params.maxFixRounds together: give a case in processes/cases.json, or fix the rule
+RULE  SET FAILS   ReportSection/Review: fixesAsked: its when holds but its set or reason fails in 2 cases, e.g. verdict="fix"; notes=["The second bullet point is missing: write it."]; fixRounds=absent; maxFixRounds=absent: No such key: fixRounds
+
+>    1 | int(vars.fixRounds) + 1
+                  ^
+RULE  NO CASE     TechnicalReport/Sections: incomplete: no case makes its rule hold (when children.exists(c, c.status == "done" && c.end != "published")); it reads children together: give a case in processes/cases.json, or fix the rule
+RULE  GAP         TechnicalReport/Sections: 160 of 190 cases match no rule with every form answered and no re-ask, e.g. children done:checkFailed
+RULE  SET FAILS   TechnicalReport/Sections: incomplete: its when holds but its set or reason fails in 164 cases, e.g. children done:checkFailed: No such key: heading
+
+>    1 | children.filter(c, c.status == "done" && c.end != "published").map(c, string(c.parameters
+cases: 8 finding(s) (11 table leaves, 1400 cases, 7 from cases.json; 134 ms)
+  unreached ReportSection/Write: rule 1 (drafted) never holds in 66 cases
+  unreached ReportSection/Review: rule 2 (acceptedAsIs) never holds in 144 cases
+  unreached TechnicalReport/Sections: rule 2 (incomplete) holds only where an earlier rule holds first in 190 cases
+dataflow: ok (every required read written on every route into its reader)
+proof: ReportSection 2/3 ends; TechnicalReport 5/6 ends reached by events the rules send (logs/check/proof.md)
+smoke: paths/smoke.json generated: TechnicalReport to `approved` through 8 steps, 3 answers
