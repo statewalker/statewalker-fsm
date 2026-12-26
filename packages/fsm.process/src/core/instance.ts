@@ -769,7 +769,10 @@ export class Instance {
     }
     if (source === "trigger" && visit && event !== FAILED) {
       const problem =
-        this.checkEvent(visit, event) ?? (await this.checkOutputs(visit, pending.assign));
+        this.checkEvent(visit, event) ??
+        (this.reaskEvents(visit).includes(event)
+          ? undefined
+          : await this.checkOutputs(visit, pending.assign));
       if (problem) {
         facts = { ...problem, proposed: event };
         event = FAILED;
@@ -1995,11 +1998,28 @@ export class Instance {
         );
       }
     }
+    // A re-asked visit (its counter counts the askings that satisfied no rule): each form it asks
+    // again names why, unless its message shows `state.reason` itself.
+    const reask = table?.reask;
+    const reasked =
+      reask && Number(this.options.variables[reask.counter] ?? 0) > 0
+        ? this.reasons[visit.info.key]
+        : undefined;
     for (const [id, spec] of Object.entries(config.asks ?? {})) {
       if (!visit.active) return;
       const form = plan?.forms.find((f) => f.id === id);
-      if (!form) {
+      const why =
+        reasked && reask?.forms.includes(id) && !/\bstate\s*\.\s*reason\b/.test(spec.message ?? "")
+          ? reasked
+          : undefined;
+      if (!form && why === undefined) {
         ctx.form(id);
+        continue;
+      }
+      if (!form) {
+        this.openForm(visit, id, spec, {
+          message: spec.message ? `${spec.message}\n\n${why}` : (why as string),
+        });
         continue;
       }
       const opened: AskSpec = structuredClone(spec);
@@ -2008,8 +2028,13 @@ export class Instance {
         if (props?.[field]) (props[field] as { description?: string }).description = text;
       }
       const defaults = form.defaults ? { ...(spec.default ?? {}), ...form.defaults } : undefined;
+      const message = form.message ?? spec.message;
       this.openForm(visit, id, opened, {
-        ...(form.message !== undefined ? { message: form.message } : {}),
+        ...(why !== undefined
+          ? { message: message ? `${message}\n\n${why}` : why }
+          : form.message !== undefined
+            ? { message: form.message }
+            : {}),
         ...(defaults ? { default: defaults } : {}),
       });
     }
@@ -2062,7 +2087,7 @@ export class Instance {
   private async entryPlan(visit: Visit, table: CompiledTable) {
     const input = await triggerInput(entryWatch(table), this.triggerData(visit), {
       now: this.options.now(),
-      state: { enteredAt: visit.record.enteredAt, visit: visit.number, key: visit.info.key },
+      state: this.triggerState(visit),
       init: true,
     });
     const data = tableData(table, input, this.jobOrigin, { children: true });
@@ -2094,6 +2119,31 @@ export class Instance {
     }
   }
 
+  /**
+   * What a trigger reads as `state:`: the visit's entry time, number and key, and for a table
+   * leaf its reason (`state.reason`): why it was entered, or how its previous visit ended.
+   */
+  private triggerState(visit: Visit): Record<string, unknown> {
+    const reason = this.reasons[visit.info.key];
+    const table = visit.chain[visit.chain.length - 1]?.table;
+    return {
+      enteredAt: visit.record.enteredAt,
+      visit: visit.number,
+      key: visit.info.key,
+      ...(table && reason !== undefined ? { reason } : {}),
+    };
+  }
+
+  /**
+   * A form leaf's re-ask (event-tables.ts, `reask`): the event that enters it again, and the
+   * rounds' exhaustion. Neither ends the visit's work, so its outputs are not checked.
+   */
+  private reaskEvents(visit: Visit): string[] {
+    const compiled = bundleTable(this.options.process.bundle, visit.chain[visit.chain.length - 1]);
+    if (typeof compiled !== "object" || !compiled.reask) return [];
+    return [compiled.reask.event, ...(compiled.rounds ? [compiled.rounds.onExhausted] : [])];
+  }
+
   /** One evaluation's input for the visit's trigger. */
   private inputOf(visit: Visit, trigger: LoadedTrigger, init: boolean) {
     visit.snapshot ??= new TriggerSnapshot();
@@ -2102,7 +2152,7 @@ export class Instance {
       this.triggerData(visit),
       {
         now: this.options.now(),
-        state: { enteredAt: visit.record.enteredAt, visit: visit.number, key: visit.info.key },
+        state: this.triggerState(visit),
         ...(init ? { init: true } : { seen: visit.record.seen }),
       },
       visit.snapshot,

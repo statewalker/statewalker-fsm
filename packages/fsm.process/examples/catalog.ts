@@ -89,6 +89,7 @@ export const EXAMPLES: ExampleSpec[] = [
     parameters: { title: "The December issue" },
     ends: { status: "completed", event: "published" },
     variables: {
+      Plan_rounds: 0,
       decision: "publish",
       redo: ["events"],
       written: ["section-events-v2"],

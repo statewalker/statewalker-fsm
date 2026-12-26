@@ -17,7 +17,8 @@ import {
   celTypeOf,
   chartVariableSchemas,
   compileTable,
-  roundsEventOf,
+  reaskFormsOf,
+  sendBackEventOf,
   tableFires,
 } from "./event-tables.ts";
 import { instancePathProblem } from "./instance-paths.ts";
@@ -187,17 +188,20 @@ function tableProblems(
     }
   });
   if (c.rounds) {
-    if (!agent) {
+    const form = !agent && reaskFormsOf(c).length > 0;
+    if (!agent && !form) {
       out.push({
         where: "rounds",
-        message: `"${c.key}" is not an agent state (no prompt): rounds send an agent back`,
+        message: `"${c.key}" is not an agent state (no prompt) nor a form leaf whose rules test an answer (forms.<id>.value): rounds send an agent back or ask a form again`,
       });
     }
-    const back = roundsEventOf(c.rounds);
+    const back = sendBackEventOf(c);
     if (!leaving.some(([, e, to]) => e === back && to === c.key)) {
       out.push({
         where: "rounds",
-        message: `rounds send the agent back with "${back}": add the transition ["${c.key}", "${back}", "${c.key}"]`,
+        message: form
+          ? `rounds ask the form again with "${back}", whose transition leaves ${c.key}: remove it or route it to ["${c.key}", "${back}", "${c.key}"]`
+          : `rounds send the agent back with "${back}": add the transition ["${c.key}", "${back}", "${c.key}"]`,
       });
     }
     if (!leaves(c.rounds.onExhausted)) {

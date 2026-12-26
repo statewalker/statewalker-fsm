@@ -140,6 +140,7 @@ export function tableData(
       visit,
       enteredAt: Number(input.state.enteredAt ?? 0),
       key: String(input.state.key ?? table.state),
+      ...(typeof input.state.reason === "string" ? { reason: input.state.reason } : {}),
     },
   };
 }
