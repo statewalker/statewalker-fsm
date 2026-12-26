@@ -1,0 +1,198 @@
+{
+ "end": "incomplete",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckStart"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "PinFixedPoint"
+   ],
+   "event": "ready",
+   "from": [
+    "CodeReview",
+    "CheckStart"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "notFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "noSpec",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "ReviewAxes"
+   ],
+   "event": "standardsListed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "incomplete",
+   "from": [
+    "CodeReview",
+    "ReviewAxes"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckStart": 1,
+  "PinFixedPoint": 1,
+  "FindSpec": 1,
+  "AskSpec": 1,
+  "FindStandards": 1,
+  "ReviewAxes": 1
+ },
+ "children": {
+  "AxisReview": 1
+ },
+ "files": {
+  "root.1/report.md": "# Draft\n\nText.\n",
+  "fixtures/.server/gh.mjs": "// Stands in for GitHub's CLI, reading only: `gh issue view <n> -R acme/shop [--json <fields>] [--comments]`,\n// `gh issue list -R acme/shop`. Every call is logged to log.jsonl beside this file.\nimport { appendFileSync, readFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst args = process.argv.slice(2);\nappendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ args })}\\n`);\nconst fail = (text) => {\n  console.error(text);\n  process.exit(1);\n};\n\nconst valued = new Set([\"-R\", \"--repo\", \"--json\", \"-q\", \"--jq\", \"-s\", \"--state\", \"-L\", \"--limit\"]);\nconst flags = {};\nconst words = [];\nfor (let i = 0; i < args.length; i++) {\n  const [name, inline] = args[i].split(/=(.*)/s);\n  if (valued.has(name)) flags[name] = inline ?? args[++i];\n  else if (args[i].startsWith(\"-\")) flags[args[i]] = true;\n  else words.push(args[i]);\n}\nconst repo = flags[\"-R\"] ?? flags[\"--repo\"];\nconst [group, action, target] = words;\nif (group !== \"issue\" || ![\"view\", \"list\"].includes(action)) fail(`unknown command \"${words.join(\" \")}\" for \"gh\"`);\nif (!repo) fail(\"no repository named: use -R OWNER/REPO\");\nconst issues = JSON.parse(readFileSync(join(here, \"issues.json\"), \"utf8\"))[repo];\nif (!issues) fail(`GraphQL: Could not resolve to a Repository with the name '${repo}'. (repository)`);\nconst pick = (issue) => Object.fromEntries(flags[\"--json\"].split(\",\").map((f) => [f, issue[f]]));\n\nif (action === \"list\") {\n  const open = issues.filter((i) => i.state === \"OPEN\");\n  if (flags[\"--json\"]) console.log(JSON.stringify(open.map(pick)));\n  else for (const i of open) console.log([i.number, i.state, i.title, \"\", i.updatedAt].join(\"\\t\"));\n} else {\n  const number = Number(String(target ?? \"\").replace(/^#/, \"\"));\n  const issue = issues.find((i) => i.number === number);\n  if (!issue) fail(`GraphQL: Could not resolve to an issue or pull request with the number of ${target}. (repository.issue)`);\n  if (flags[\"--json\"]) console.log(JSON.stringify(pick(issue)));\n  else if (!flags[\"--comments\"])\n    console.log(`title:\\t${issue.title}\\nstate:\\t${issue.state}\\nauthor:\\t${issue.author.login}\\nlabels:\\t\\ncomments:\\t0\\nassignees:\\t\\nprojects:\\t\\nmilestone:\\t\\nnumber:\\t${issue.number}\\n--\\n${issue.body}`);\n}\n",
+  "fixtures/.server/issues.json": "{\n  \"acme/shop\": [\n    {\n      \"number\": 12,\n      \"title\": \"Gift wrap for an order\",\n      \"state\": \"OPEN\",\n      \"author\": { \"login\": \"dana\" },\n      \"labels\": [],\n      \"comments\": [],\n      \"updatedAt\": \"2026-01-05T09:00:00Z\",\n      \"url\": \"https://github.com/acme/shop/issues/12\",\n      \"body\": \"A customer can have an order gift wrapped.\\n\\n- Gift wrap costs 4 euros per order, however many items it holds.\\n- The customer can add a message of at most 140 characters.\\n- An order holding only digital items cannot be gift wrapped.\"\n    },\n    {\n      \"number\": 9,\n      \"title\": \"Show the delivery date in the cart\",\n      \"state\": \"OPEN\",\n      \"author\": { \"login\": \"sam\" },\n      \"labels\": [],\n      \"comments\": [],\n      \"updatedAt\": \"2026-01-03T09:00:00Z\",\n      \"url\": \"https://github.com/acme/shop/issues/9\",\n      \"body\": \"The cart shows when the order is expected to arrive.\"\n    }\n  ],\n  \"acme/notes\": []\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repos/notes/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub, in `acme/notes`. Read one with the `gh` command, always naming the repository:\n\n    gh issue view <number> -R acme/notes --json number,title,body\n",
+  "fixtures/repos/notes/src/search.js": "export function search(notes, text) {\n  return notes.filter((note) => note.text.includes(text));\n}\n\nexport function searchByTag(notes, tag) {\n  return notes.filter((note) => note.tags.includes(tag));\n}\n",
+  "fixtures/repos/shop/CODING_STANDARDS.md": "# Coding standards\n\n- Money is kept in cents, as an integer, and its variable name ends in `Cents`.\n- Every exported function has a one-line comment saying what it returns.\n",
+  "fixtures/repos/shop/CONTRIBUTING.md": "# Contributing\n\n- One commit serves one issue; name it in the message.\n- New behaviour comes with a test under `test/`.\n",
+  "fixtures/repos/shop/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub, in `acme/shop`. Read one with the `gh` command, always naming the repository:\n\n    gh issue view <number> -R acme/shop --json number,title,body\n\n`#12` in a commit message is issue 12.\n",
+  "fixtures/repos/shop/docs/errors.md": "# Errors\n\n- Throw an `Error`, never a string.\n- The message names the value that was refused.\n",
+  "fixtures/repos/shop/package.json": "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"type\": \"module\" }\n",
+  "fixtures/repos/shop/src/cart.js": "import { discount } from \"./discount.js\";\n\n// Returns the total of the order, in cents.\nexport function total(order) {\n  let sum = order.items.reduce((sumCents, item) => sumCents + item.priceCents, 0);\n  if (order.giftWrap) {\n    const x2 = order.items.length * 400;\n    sum += x2;\n  }\n  return sum - discount(order.code, sum);\n}\n\nexport function setGiftMessage(order, message) {\n  if (message.length > 140) throw \"message too long\";\n  order.giftMessage = message;\n}\n",
+  "fixtures/repos/shop/src/discount.js": "export function discount(code, sum) {\n  if (code === \"WELCOME\") return Math.round(sum / 10);\n  return 0;\n}\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Builds the two repositories in this folder: repos/shop (its commit closes an issue) and repos/notes (no issue, no spec, no standards).\nset -e\nexport GIT_AUTHOR_NAME=dana GIT_AUTHOR_EMAIL=dana@example.com GIT_COMMITTER_NAME=dana GIT_COMMITTER_EMAIL=dana@example.com\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1\ncommit() {\n  git add -A\n  GIT_AUTHOR_DATE=\"$1\" GIT_COMMITTER_DATE=\"$1\" git commit -q -m \"$2\"\n}\n\nmkdir -p repos/shop/src repos/shop/docs/agents repos/notes/src repos/notes/docs/agents\n\ncd repos/shop\ngit init -q -b main\ncat > package.json <<'EOF'\n{ \"name\": \"shop\", \"version\": \"1.0.0\", \"type\": \"module\" }\nEOF\ncat > CODING_STANDARDS.md <<'EOF'\n# Coding standards\n\n- Money is kept in cents, as an integer, and its variable name ends in `Cents`.\n- Every exported function has a one-line comment saying what it returns.\nEOF\ncat > CONTRIBUTING.md <<'EOF'\n# Contributing\n\n- One commit serves one issue; name it in the message.\n- New behaviour comes with a test under `test/`.\nEOF\ncat > docs/errors.md <<'EOF'\n# Errors\n\n- Throw an `Error`, never a string.\n- The message names the value that was refused.\nEOF\ncat > docs/agents/issue-tracker.md <<'EOF'\n# Issue tracker\n\nIssues live in GitHub, in `acme/shop`. Read one with the `gh` command, always naming the repository:\n\n    gh issue view <number> -R acme/shop --json number,title,body\n\n`#12` in a commit message is issue 12.\nEOF\ncat > src/cart.js <<'EOF'\n// Returns the total of the order, in cents.\nexport function total(order) {\n  return order.items.reduce((sumCents, item) => sumCents + item.priceCents, 0);\n}\nEOF\ncommit \"2026-01-05T10:00:00Z\" \"Total of a cart\"\ngit checkout -q -b gift-wrap\ncat > src/cart.js <<'EOF'\nimport { discount } from \"./discount.js\";\n\n// Returns the total of the order, in cents.\nexport function total(order) {\n  let sum = order.items.reduce((sumCents, item) => sumCents + item.priceCents, 0);\n  if (order.giftWrap) {\n    const x2 = order.items.length * 400;\n    sum += x2;\n  }\n  return sum - discount(order.code, sum);\n}\n\nexport function setGiftMessage(order, message) {\n  if (message.length > 140) throw \"message too long\";\n  order.giftMessage = message;\n}\nEOF\ncat > src/discount.js <<'EOF'\nexport function discount(code, sum) {\n  if (code === \"WELCOME\") return Math.round(sum / 10);\n  return 0;\n}\nEOF\ncommit \"2026-01-06T10:00:00Z\" \"Add gift wrap to the cart (closes #12)\"\ncd ../..\n\ncd repos/notes\ngit init -q -b main\ncat > docs/agents/issue-tracker.md <<'EOF'\n# Issue tracker\n\nIssues live in GitHub, in `acme/notes`. Read one with the `gh` command, always naming the repository:\n\n    gh issue view <number> -R acme/notes --json number,title,body\nEOF\ncat > src/search.js <<'EOF'\nexport function search(notes, text) {\n  return notes.filter((note) => note.text.includes(text));\n}\nEOF\ncommit \"2026-01-05T10:00:00Z\" \"Search notes by text\"\ngit checkout -q -b tags\ncat > src/search.js <<'EOF'\nexport function search(notes, text) {\n  return notes.filter((note) => note.text.includes(text));\n}\n\nexport function searchByTag(notes, tag) {\n  return notes.filter((note) => note.tags.includes(tag));\n}\nEOF\ncommit \"2026-01-06T10:00:00Z\" \"Search notes by tag\"\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3/s4-code-review-skill/.home/gen-incomplete-4/world/repos/shop",
+  "trackerDoc": "docs/agents/issue-tracker.md",
+  "fixedPoint": "main",
+  "specPath": "",
+  "event": "standardsListed",
+  "resolved": "5b1f0c3a9d7e2468ace013579bdf2468ace01357",
+  "changedFiles": [
+   "src/search.js"
+  ],
+  "commits": [
+   "8c2e4a1 Search notes by tag"
+  ],
+  "diffCommand": "git diff main...HEAD",
+  "tried": [
+   {
+    "source": "issue",
+    "found": false,
+    "looked": "the commit messages name no issue"
+   },
+   {
+    "source": "path",
+    "found": false,
+    "looked": "no path was passed"
+   },
+   {
+    "source": "file",
+    "found": false,
+    "looked": "docs/ holds only the tracker document"
+   }
+  ],
+  "specRef": "",
+  "specText": "",
+  "standards": [
+   "x"
+  ],
+  "wellKnown": [
+   "x"
+  ],
+  "missing": "standards"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standardsAxis",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "revise",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "revise",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "checkFailed",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No spec was found in the commits' issues, the path you gave, docs/, specs/ or .scratch/. Where is the spec for the changes since main?"
+  }
+ ],
+ "errors": []
+}

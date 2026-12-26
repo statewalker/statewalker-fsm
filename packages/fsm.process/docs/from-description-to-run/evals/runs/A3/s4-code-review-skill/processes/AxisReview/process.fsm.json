@@ -1,0 +1,176 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff along one axis and publish the report.",
+  "outcome": "reports/<axis>.md holds the axis's report and summaries/<axis>.md its total and worst issue, in the run's shared data.",
+  "roles": ["standards reviewer", "spec reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "axis", "description": "The axis to review." },
+      { "name": "repo", "description": "The absolute path of the git repository under review." },
+      { "name": "diffCommand", "description": "The diff command, to run in the repository." },
+      { "name": "commits", "description": "The commits under review, one line each." },
+      { "name": "sources", "description": "What the diff is compared with: paths inside the repository, or an issue reference." },
+      { "name": "sourceText", "description": "The source's text, when it had to be fetched; else empty." }
+    ]
+  },
+  "cells": {
+    "files": [{ "path": "report.md", "description": "The axis's report." }],
+    "variables": [
+      { "name": "findings", "description": "The report's findings, one entry each." },
+      { "name": "worst", "description": "The worst issue of this axis, in one line; empty when there is none." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "PickAxis"],
+    ["PickAxis", "standardsAxis", "ReviewStandards"],
+    ["PickAxis", "specAxis", "ReviewSpec"],
+    ["ReviewStandards", "reviewWritten", "Publish"],
+    ["ReviewStandards", "revise", "ReviewStandards"],
+    ["ReviewStandards", "checkFailed", ""],
+    ["ReviewStandards", "failed", ""],
+    ["ReviewSpec", "reviewWritten", "Publish"],
+    ["ReviewSpec", "revise", "ReviewSpec"],
+    ["ReviewSpec", "checkFailed", ""],
+    ["ReviewSpec", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Route to the reviewer of the axis.",
+      "outcome": "axis read as standards or as spec.",
+      "inputs": { "variables": [{ "name": "axis", "description": "The axis to review." }] },
+      "events": [
+        {
+          "event": "standardsAxis",
+          "description": "The decision read the axis standards.",
+          "when": "params.axis == \"standards\""
+        },
+        {
+          "event": "specAxis",
+          "description": "The decision read the axis spec.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review whether the diff follows the repository's documented coding standards, and spot the baseline smells.",
+      "outcome": "report.md holds the review, per file or hunk; findings holds one entry per finding: a violation cites the standard's file and rule, a smell is named, quotes its hunk and is a judgement call; worst is the worst of them, empty when there is none.",
+      "roles": ["standards reviewer"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The axis's report." }],
+        "variables": [
+          { "name": "event", "description": "reviewWritten." },
+          {
+            "name": "findings",
+            "description": "The report's findings, in its order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "enum": ["violation", "smell"] },
+                  "call": { "type": "string", "enum": ["hard", "judgement"] },
+                  "cites": { "type": "string" },
+                  "quote": { "type": "string" }
+                },
+                "required": ["kind", "call", "cites", "quote"]
+              }
+            }
+          },
+          {
+            "name": "worst",
+            "description": "The worst issue of this axis, in one line; empty when there is none.",
+            "schema": { "type": "string" }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewWritten",
+          "description": "The check found the standards report complete.",
+          "when": "outputs.event == \"reviewWritten\" && trim(files[\"report.md\"]) != \"\" && !lines(files[\"report.md\"]).exists(l, l.startsWith(\"# \") || l.startsWith(\"## \")) && outputs.findings.all(f, trim(f.cites) != \"\" && trim(f.quote) != \"\" && (f.kind != \"smell\" || f.call == \"judgement\")) && (size(outputs.findings) == 0) == (trim(outputs.worst) == \"\") && !outputs.worst.contains(\"\\n\")",
+          "message": "Check: report.md is written, with no # or ## heading (### at most); every finding has cites (the standard's file and rule, or the smell's name) and quote (from the diff); every smell has call judgement, never hard; worst is one line, empty exactly when findings is empty."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review whether the diff implements what the originating spec asked for.",
+      "outcome": "report.md holds the review; findings holds one entry per requirement missing or partial, per behaviour nobody asked for and per requirement implemented wrongly, each quoting its spec line; worst is the worst of them, empty when there is none.",
+      "roles": ["spec reviewer"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The axis's report." }],
+        "variables": [
+          { "name": "event", "description": "reviewWritten." },
+          {
+            "name": "findings",
+            "description": "The report's findings, in its order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "enum": ["missing", "creep", "wrong"] },
+                  "specLine": { "type": "string" },
+                  "issue": { "type": "string" }
+                },
+                "required": ["kind", "specLine", "issue"]
+              }
+            }
+          },
+          {
+            "name": "worst",
+            "description": "The worst issue of this axis, in one line; empty when there is none.",
+            "schema": { "type": "string" }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewWritten",
+          "description": "The check found the spec report complete.",
+          "when": "outputs.event == \"reviewWritten\" && trim(files[\"report.md\"]) != \"\" && !lines(files[\"report.md\"]).exists(l, l.startsWith(\"# \") || l.startsWith(\"## \")) && outputs.findings.all(f, trim(f.specLine) != \"\" && trim(f.issue) != \"\") && (size(outputs.findings) == 0) == (trim(outputs.worst) == \"\") && !outputs.worst.contains(\"\\n\")",
+          "message": "Check: report.md is written, with no # or ## heading (### at most); every finding has specLine (the spec's line, quoted) and issue; worst is one line, empty exactly when findings is empty."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the report and its one-line summary to the run's shared data.",
+      "outcome": "reports/<axis>.md holds the report as written, summaries/<axis>.md the number of findings and the worst issue.",
+      "inputs": {
+        "files": [{ "path": "report.md", "description": "The axis's report." }],
+        "variables": [
+          { "name": "findings", "description": "The report's findings." },
+          { "name": "worst", "description": "The worst issue of this axis; empty when there is none." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"reports/\" + params.axis + \".md\"",
+          "content": "files[\"report.md\"]",
+          "shared": true
+        },
+        {
+          "path": "\"summaries/\" + params.axis + \".md\"",
+          "content": "string(size(vars.findings)) + \" in total\" + (trim(vars.worst) == \"\" ? \"\" : \", worst: \" + trim(vars.worst)) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The handler wrote the report to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
