@@ -1,0 +1,4476 @@
+{
+  "key": "FollowUp",
+  "roles": [
+    "human",
+    "session",
+    "lane",
+    "reviewer",
+    "CI",
+    "npm registry"
+  ],
+  "description": "Resolve a set of follow-up issues across repositories: claim them, work one lane per repository, run every pull request through the merge gate, release the repositories lowest layer first, hand off.",
+  "outcome": "Every issue ended merged and closed, or waiting on a human with the exact steps, or set aside with its reason; the released versions are served by npm; report.md tells the human, leading with what is blocked on them.",
+  "inputs": {
+    "variables": [
+      {
+        "name": "request",
+        "description": "What the human named: a root ticket, else a list of issues."
+      },
+      {
+        "name": "rootRepo",
+        "description": "The checkout of the root repository: docs/process/, docs/agents/, docs/projects.md, handoffs/."
+      },
+      {
+        "name": "gitHost",
+        "description": "Where the repositories are cloned from."
+      }
+    ]
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "lane-brief.md",
+        "description": "The lane brief: what every lane must know."
+      },
+      {
+        "path": "report.md",
+        "description": "The report to the human."
+      }
+    ],
+    "variables": [
+      {
+        "name": "rootTicket",
+        "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+      },
+      {
+        "name": "plan",
+        "description": "The lanes planned: per repository, lowest layer first, its ordered issues."
+      },
+      {
+        "name": "repositories",
+        "description": "Per repository: ready, checkout, deferredBugs, release mechanics, problem."
+      },
+      {
+        "name": "setAside",
+        "description": "The issues set aside: ref, reason."
+      },
+      {
+        "name": "waitingAccess",
+        "description": "The issues of repositories that could not be prepared: ref, reason, steps, comment.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "steps": {
+                "type": "string"
+              },
+              "comment": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ref",
+              "reason",
+              "steps",
+              "comment"
+            ]
+          }
+        }
+      },
+      {
+        "name": "lanes",
+        "description": "The lanes, lowest layer first: repository, layer, checkout, ordered issues with their notes."
+      },
+      {
+        "name": "lanesToRun",
+        "description": "The lanes to start: repository, branch.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "repository",
+              "branch"
+            ]
+          }
+        }
+      },
+      {
+        "name": "laneResults",
+        "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "repository": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "position": {
+                "type": "integer"
+              },
+              "usedBranches": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "pullRequest": {
+                      "type": "integer"
+                    },
+                    "mergeCommit": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "steps": {
+                      "type": "string"
+                    },
+                    "comment": {
+                      "type": "string"
+                    },
+                    "findingsFixed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "filed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "status",
+                    "pullRequest",
+                    "mergeCommit",
+                    "reason",
+                    "steps",
+                    "comment",
+                    "findingsFixed",
+                    "filed"
+                  ]
+                }
+              },
+              "remaining": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "repository",
+              "status",
+              "position",
+              "usedBranches",
+              "issues",
+              "remaining"
+            ]
+          }
+        }
+      },
+      {
+        "name": "waitingRest",
+        "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "steps": {
+                "type": "string"
+              },
+              "comment": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ref",
+              "reason",
+              "steps",
+              "comment"
+            ]
+          }
+        }
+      },
+      {
+        "name": "releaseResults",
+        "description": "Each release's result: status, versions, reason, steps, comment.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "repository": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "pullRequest": {
+                "type": "integer"
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reason": {
+                "type": "string"
+              },
+              "steps": {
+                "type": "string"
+              },
+              "comment": {
+                "type": "string"
+              },
+              "findingsFixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "filed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "repository",
+              "status",
+              "pullRequest",
+              "versions",
+              "reason",
+              "steps",
+              "comment",
+              "findingsFixed",
+              "filed"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "CollectIssues"
+    ],
+    [
+      "CollectIssues",
+      "collected",
+      "PrepareRepositories"
+    ],
+    [
+      "CollectIssues",
+      "nothingToFix",
+      "ReportNothingToDo"
+    ],
+    [
+      "CollectIssues",
+      "revise",
+      "CollectIssues"
+    ],
+    [
+      "CollectIssues",
+      "checkFailed",
+      ""
+    ],
+    [
+      "CollectIssues",
+      "failed",
+      ""
+    ],
+    [
+      "ReportNothingToDo",
+      "nothingToDo",
+      ""
+    ],
+    [
+      "ReportNothingToDo",
+      "revise",
+      "ReportNothingToDo"
+    ],
+    [
+      "ReportNothingToDo",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReportNothingToDo",
+      "failed",
+      ""
+    ],
+    [
+      "PrepareRepositories",
+      "prepared",
+      "BriefLanes"
+    ],
+    [
+      "PrepareRepositories",
+      "noRepositoryReady",
+      "HandOff"
+    ],
+    [
+      "PrepareRepositories",
+      "revise",
+      "PrepareRepositories"
+    ],
+    [
+      "PrepareRepositories",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PrepareRepositories",
+      "failed",
+      ""
+    ],
+    [
+      "BriefLanes",
+      "briefed",
+      "Lanes"
+    ],
+    [
+      "BriefLanes",
+      "revise",
+      "BriefLanes"
+    ],
+    [
+      "BriefLanes",
+      "checkFailed",
+      ""
+    ],
+    [
+      "BriefLanes",
+      "failed",
+      ""
+    ],
+    [
+      "Lanes",
+      "lanesFinished",
+      "ReleaseRepository"
+    ],
+    [
+      "Lanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "ReleaseRepository",
+      "releaseEnded",
+      "NextRelease"
+    ],
+    [
+      "ReleaseRepository",
+      "childFailed",
+      ""
+    ],
+    [
+      "NextRelease",
+      "releaseLeft",
+      "ReleaseRepository"
+    ],
+    [
+      "NextRelease",
+      "releasesFinished",
+      "HandOff"
+    ],
+    [
+      "HandOff",
+      "done",
+      ""
+    ],
+    [
+      "HandOff",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "HandOff",
+      "checkFailed",
+      ""
+    ],
+    [
+      "HandOff",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "CollectIssues",
+      "roles": [
+        "session"
+      ],
+      "description": "Find the follow-up issues the human named, set aside those that are closed, claimed or duplicates, group and order the others into one lane per repository, and claim each of them.",
+      "outcome": "found lists every issue; each sits in exactly one lane of plan (repositories by layer, issues in working order), or in setAside with its reason; claimed lists the issues claimed, every one in a lane.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What the human named: a root ticket, else a list of issues."
+          },
+          {
+            "name": "rootRepo",
+            "description": "The checkout of the root repository: docs/process/, docs/agents/, docs/projects.md, handoffs/."
+          },
+          {
+            "name": "gitHost",
+            "description": "Where the repositories are cloned from."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "collected, or nothingToFix when no issue is left for a lane."
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket, owner/repo#n; empty when the request is a list of issues.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "found",
+            "description": "Every issue the request leads to, owner/repo#n.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "plan",
+            "description": "The lanes planned: per repository, lowest layer first, its ordered issues.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repository": {
+                    "type": "string"
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature"
+                          ]
+                        },
+                        "buildsOn": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "risk": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "kind",
+                        "buildsOn",
+                        "risk",
+                        "note"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repository",
+                  "layer",
+                  "issues"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "setAside",
+            "description": "The issues set aside: ref, reason.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "claimed",
+            "description": "The issues claimed for this session, owner/repo#n.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "collected",
+          "description": "The session's lanes hold every issue left.",
+          "when": "outputs.event == \"collected\" && size(outputs.plan) > 0 && outputs.found.all(r, size(outputs.plan.filter(l, l.issues.exists(i, i.ref == r))) + size(outputs.setAside.filter(s, s.ref == r)) == 1) && outputs.setAside.all(s, trim(s.reason) != \"\") && outputs.plan.all(l, size(l.issues) > 0 && l.issues.all(i, i.ref in outputs.claimed && i.ref in outputs.found && size(l.issues.filter(x, x.ref == i.ref)) == 1)) && outputs.plan.all(l, size(outputs.plan.filter(x, x.repository == l.repository)) == 1) && outputs.plan.map(l, l.layer) == outputs.plan.sortBy(\"layer\").map(l, l.layer)",
+          "set": {
+            "waitingAccess": "[]",
+            "laneResults": "[]",
+            "releaseResults": "[]",
+            "waitingRest": "[]"
+          },
+          "message": "Every issue in found must sit in exactly one lane of plan, else in setAside with a reason; one lane per repository, lowest layer first; every issue in a lane is in claimed. Read the tracker again and correct the lists; claim nothing twice."
+        },
+        {
+          "event": "nothingToFix",
+          "description": "The session found no issue left for a lane.",
+          "when": "outputs.event == \"nothingToFix\" && size(outputs.plan) == 0 && outputs.found.all(r, size(outputs.plan.filter(l, l.issues.exists(i, i.ref == r))) + size(outputs.setAside.filter(s, s.ref == r)) == 1) && outputs.setAside.all(s, trim(s.reason) != \"\")",
+          "set": {
+            "waitingAccess": "[]",
+            "laneResults": "[]",
+            "releaseResults": "[]",
+            "waitingRest": "[]"
+          },
+          "message": "nothingToFix needs an empty plan, and every issue found in setAside with a reason."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PrepareRepositories",
+      "roles": [
+        "session"
+      ],
+      "description": "Attach, clone and register each repository of the plan, list its deferred bugs and note its release mechanics from its own PUBLISHING.md or ci.yml.",
+      "outcome": "repositories has one entry per repository of the plan: ready with its checkout, deferred bugs and release mechanics (the version pull request, the publish job, how a first publish works), else its problem; every issue of a repository not ready carries a Waiting on human comment, listed in unreachable.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "plan",
+            "description": "The lanes planned: per repository, lowest layer first, its ordered issues."
+          },
+          {
+            "name": "checkoutsDir",
+            "description": "The folder the checkouts go in."
+          },
+          {
+            "name": "inCloud",
+            "description": "Whether the session runs in the cloud."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "prepared, or noRepositoryReady when none could be prepared."
+          },
+          {
+            "name": "repositories",
+            "description": "Per repository: ready, checkout, deferredBugs, release mechanics, problem.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repository": {
+                    "type": "string"
+                  },
+                  "ready": {
+                    "type": "boolean"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "deferredBugs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "mechanics": {
+                    "type": "string"
+                  },
+                  "problem": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "repository",
+                  "ready",
+                  "checkout",
+                  "deferredBugs",
+                  "mechanics",
+                  "problem"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "unreachable",
+            "description": "Per issue of a repository not ready: ref, reason, steps, comment (the link).",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "steps": {
+                    "type": "string"
+                  },
+                  "comment": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason",
+                  "steps",
+                  "comment"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "prepared",
+          "description": "The session has a repository ready for its lane.",
+          "when": "has(outputs.unreachable) && outputs.event == \"prepared\" && vars.plan.all(l, size(outputs.repositories.filter(r, r.repository == l.repository)) == 1) && outputs.repositories.all(r, r.ready ? trim(r.checkout) != \"\" && trim(r.mechanics) != \"\" : trim(r.problem) != \"\") && vars.plan.filter(l, outputs.repositories.exists(r, r.repository == l.repository && !r.ready)).all(l, l.issues.all(i, outputs.unreachable.exists(u, u.ref == i.ref && trim(u.steps) != \"\"))) && outputs.repositories.exists(r, r.ready)",
+          "set": {
+            "waitingAccess": "outputs.unreachable"
+          },
+          "message": "Every repository of the plan needs one entry: ready with checkout and mechanics, else its problem, with each of its issues in unreachable (reason, steps, comment)."
+        },
+        {
+          "event": "noRepositoryReady",
+          "description": "The session could prepare no repository.",
+          "when": "has(outputs.unreachable) && outputs.event == \"noRepositoryReady\" && vars.plan.all(l, size(outputs.repositories.filter(r, r.repository == l.repository)) == 1) && outputs.repositories.all(r, r.ready ? trim(r.checkout) != \"\" && trim(r.mechanics) != \"\" : trim(r.problem) != \"\") && vars.plan.filter(l, outputs.repositories.exists(r, r.repository == l.repository && !r.ready)).all(l, l.issues.all(i, outputs.unreachable.exists(u, u.ref == i.ref && trim(u.steps) != \"\"))) && !outputs.repositories.exists(r, r.ready)",
+          "set": {
+            "waitingAccess": "outputs.unreachable"
+          },
+          "message": "Every repository of the plan needs one entry: ready with checkout and mechanics, else its problem, with each of its issues in unreachable (reason, steps, comment)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "BriefLanes",
+      "roles": [
+        "session"
+      ],
+      "description": "Write the lane brief and each lane's assignment: its repository, its checkout, its ordered issues with their notes.",
+      "outcome": "lane-brief.md holds the brief every lane works from; lanes names, per ready repository, lowest layer first, its checkout and its issues in the plan's order, each with its risk and its note (\"first publish needed\"); no issue is in two lanes.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "plan",
+            "description": "The lanes planned: per repository, lowest layer first, its ordered issues."
+          },
+          {
+            "name": "repositories",
+            "description": "Per repository: ready, checkout, deferredBugs, release mechanics, problem."
+          },
+          {
+            "name": "briefsDir",
+            "description": "The folder holding LANE-BRIEF.md."
+          },
+          {
+            "name": "batchSize",
+            "description": "The most issues one batch holds."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "lane-brief.md",
+            "description": "The lane brief.",
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "The lanes, lowest layer first: repository, layer, checkout, ordered issues with their notes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "repository": {
+                    "type": "string"
+                  },
+                  "layer": {
+                    "type": "integer"
+                  },
+                  "checkout": {
+                    "type": "string"
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "bug",
+                            "feature"
+                          ]
+                        },
+                        "buildsOn": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "risk": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "title",
+                        "kind",
+                        "buildsOn",
+                        "risk",
+                        "note"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "repository",
+                  "layer",
+                  "checkout",
+                  "issues"
+                ]
+              }
+            },
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "briefed",
+          "description": "The session's lanes match the plan.",
+          "when": "has(outputs.lanes) && trim(files[\"lane-brief.md\"]) != \"\" && outputs.lanes.map(l, l.repository) == vars.plan.filter(p, vars.repositories.filter(r, r.ready).exists(r, r.repository == p.repository)).map(p, p.repository) && outputs.lanes.all(l, trim(l.checkout) != \"\" && l.issues.map(i, i.ref) == vars.plan.filter(p, p.repository == l.repository)[0].issues.map(i, i.ref))",
+          "set": {
+            "lanesToRun": "outputs.lanes.map(l, {\"repository\": l.repository, \"branch\": string(params.sessionBranch)})"
+          },
+          "message": "lane-brief.md must be written, and lanes must hold every ready repository in the plan's order, each with its checkout and exactly the plan's issues in the plan's order."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReportNothingToDo",
+      "roles": [
+        "session"
+      ],
+      "description": "Tell the human that no issue is left to work: every one was set aside, each with its reason; the root ticket, when there is one, says so too.",
+      "outcome": "report.md names every issue set aside with its reason; with a root ticket, it carries a Progress: comment saying the same, and postedLink is its link.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+          },
+          {
+            "name": "setAside",
+            "description": "The issues set aside: ref, reason."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report to the human.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "postedLink",
+            "description": "The Progress: comment's link; empty without a root ticket.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "nothingToDo",
+          "description": "The session's report names every issue set aside.",
+          "when": "trim(files[\"report.md\"]) != \"\" && vars.setAside.all(s, files[\"report.md\"].contains(s.ref)) && (vars.rootTicket == \"\" || trim(outputs.postedLink) != \"\")",
+          "message": "report.md must name every issue of setAside, and postedLink is the link of the Progress: comment on the root ticket: read its comments again, never post a second one."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Run one lane per repository, all at once; ask the human for another branch name for a lane stopped behind an open pull request; set aside the rest of a lane given none.",
+      "outcome": "Every lane ended: each of its issues is merged and closed, else waits on a human with its steps, or was not started because no branch name was given.",
+      "cells": {
+        "variables": [
+          {
+            "name": "blockedLanes",
+            "description": "The lanes that need another branch name."
+          },
+          {
+            "name": "stoppedNow",
+            "description": "The repositories given no branch name in this round."
+          },
+          {
+            "name": "askDeadline",
+            "description": "When the wait for branch names ends."
+          },
+          {
+            "name": "lanesSetAside",
+            "description": "The lanes whose rest is to be set aside."
+          },
+          {
+            "name": "stopped",
+            "description": "The repositories whose lane stopped for good, their rest set aside."
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "The lanes, lowest layer first: repository, layer, checkout, ordered issues with their notes."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "Each lane's result: status, issues ended and how, branches used, issues left."
+          },
+          {
+            "name": "waitingRest",
+            "description": "The issues of stopped lanes not started: ref, reason, steps, comment."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "RunLanes"
+        ],
+        [
+          "RunLanes",
+          "lanesEnded",
+          "GatherLanes"
+        ],
+        [
+          "RunLanes",
+          "childFailed",
+          ""
+        ],
+        [
+          "GatherLanes",
+          "branchNeeded",
+          "AskBranchName"
+        ],
+        [
+          "GatherLanes",
+          "lanesFinished",
+          ""
+        ],
+        [
+          "AskBranchName",
+          "named",
+          "CheckNames"
+        ],
+        [
+          "AskBranchName",
+          "declined",
+          "CheckNames"
+        ],
+        [
+          "AskBranchName",
+          "unanswered",
+          "GiveUpOnNames"
+        ],
+        [
+          "GiveUpOnNames",
+          "gaveUp",
+          "SetRestAside"
+        ],
+        [
+          "CheckNames",
+          "nameNeeded",
+          "AskBranchName"
+        ],
+        [
+          "CheckNames",
+          "restLeft",
+          "SetRestAside"
+        ],
+        [
+          "CheckNames",
+          "lanesNamed",
+          "RunLanes"
+        ],
+        [
+          "SetRestAside",
+          "restSetAside",
+          "CheckResume"
+        ],
+        [
+          "SetRestAside",
+          "revise",
+          "SetRestAside"
+        ],
+        [
+          "SetRestAside",
+          "checkFailed",
+          "CheckResume"
+        ],
+        [
+          "SetRestAside",
+          "failed",
+          "CheckResume"
+        ],
+        [
+          "CheckResume",
+          "resumeLeft",
+          "RunLanes"
+        ],
+        [
+          "CheckResume",
+          "lanesFinished",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "RunLanes",
+          "roles": [
+            "lane"
+          ],
+          "description": "One lane per repository, all at once, each working its issues in sequence through the gate.",
+          "outcome": "Every lane started ended with its result in the run's shared data, lanes/<id>.json.",
+          "inputs": {
+            "files": [
+              {
+                "path": "lane-brief.md",
+                "description": "The lane brief."
+              }
+            ],
+            "variables": [
+              {
+                "name": "lanesToRun",
+                "description": "The lanes to start: repository, branch.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string"
+                      },
+                      "branch": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "repository",
+                      "branch"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "lanes",
+                "description": "The lanes, lowest layer first: repository, layer, checkout, ordered issues with their notes."
+              },
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "startedLanes",
+                "description": "The keys of the lanes started this round.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "spawns": [
+            "Lane"
+          ],
+          "spawn": {
+            "forEach": "vars.lanesToRun",
+            "key": "\"lane-\" + slug(item.repository) + \"-\" + string(state.visit)",
+            "process": "Lane",
+            "into": "startedLanes",
+            "parameters": {
+              "id": "slug(item.repository)",
+              "repository": "item.repository",
+              "checkout": "vars.lanes.filter(l, l.repository == item.repository)[0].checkout",
+              "issues": "vars.lanes.filter(l, l.repository == item.repository)[0].issues",
+              "from": "size(vars.laneResults.filter(r, r.repository == item.repository)) > 0 ? vars.laneResults.filter(r, r.repository == item.repository)[0].position : 0",
+              "earlier": "size(vars.laneResults.filter(r, r.repository == item.repository)) > 0 ? vars.laneResults.filter(r, r.repository == item.repository)[0].issues : []",
+              "usedBranches": "size(vars.laneResults.filter(r, r.repository == item.repository)) > 0 ? vars.laneResults.filter(r, r.repository == item.repository)[0].usedBranches : []",
+              "branch": "item.branch",
+              "brief": "files[\"lane-brief.md\"]",
+              "batchSize": "params.batchSize",
+              "rootRepo": "params.rootRepo",
+              "briefsDir": "params.briefsDir",
+              "gitHost": "params.gitHost",
+              "ciWaitMs": "params.ciWaitMs"
+            }
+          },
+          "events": [
+            {
+              "event": "lanesEnded",
+              "description": "The join found every lane of this round ended.",
+              "when": "size(children) > 0 && children.all(c, c.status == \"done\" && c.end in [\"finished\", \"blocked\"])"
+            }
+          ]
+        },
+        {
+          "key": "GatherLanes",
+          "roles": [
+            "session"
+          ],
+          "description": "Gather the lanes' results and see which lanes stopped behind an open pull request.",
+          "outcome": "laneResults holds every lane's latest result; a branch name is needed when a lane is blocked and was not stopped before.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "The lanes, lowest layer first: repository, layer, checkout, ordered issues with their notes."
+              },
+              {
+                "name": "stopped",
+                "description": "The repositories whose lane stopped for good, their rest set aside.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "lanes.json",
+                "description": "Every lane's latest result."
+              }
+            ],
+            "variables": [
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left."
+              },
+              {
+                "name": "blockedLanes",
+                "description": "The lanes that need another branch name.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "stoppedNow",
+                "description": "The repositories given no branch name in this round.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "askDeadline",
+                "description": "When the wait for branch names ends.",
+                "schema": {
+                  "type": "integer"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "lanesToRun",
+                "description": "The lanes to start: repository, branch.",
+                "required": false
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"lanes.json\"",
+              "content": "\"[\" + join(vars.lanes.map(l, shared[\"lanes/\" + slug(l.repository) + \".json\"]), \",\") + \"]\""
+            }
+          ],
+          "events": [
+            {
+              "event": "branchNeeded",
+              "description": "The decision found a lane stopped behind an open pull request.",
+              "when": "size(parse(files[\"lanes.json\"]).filter(l, l.status == \"blocked\" && !(l.repository in (has(vars.stopped) ? vars.stopped : [])))) > 0",
+              "set": {
+                "laneResults": "parse(files[\"lanes.json\"])",
+                "blockedLanes": "parse(files[\"lanes.json\"]).filter(l, l.status == \"blocked\" && !(l.repository in (has(vars.stopped) ? vars.stopped : [])))",
+                "stoppedNow": "[]",
+                "lanesToRun": "[]",
+                "askDeadline": "int(state.enteredAt) + int(params.branchNameWaitMs)"
+              }
+            },
+            {
+              "event": "lanesFinished",
+              "description": "The decision found no lane to resume.",
+              "when": "true",
+              "set": {
+                "laneResults": "parse(files[\"lanes.json\"])"
+              }
+            }
+          ]
+        },
+        {
+          "key": "AskBranchName",
+          "roles": [
+            "human"
+          ],
+          "description": "The human gives another branch name for one lane stopped behind an open pull request.",
+          "outcome": "The lane has a branch name it did not use before and can be resumed, or gets none.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "blockedLanes",
+                "description": "The lanes that need another branch name."
+              },
+              {
+                "name": "askDeadline",
+                "description": "When the wait for branch names ends."
+              },
+              {
+                "name": "lanesToRun",
+                "description": "The lanes to start: repository, branch.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string"
+                      },
+                      "branch": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "repository",
+                      "branch"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "stoppedNow",
+                "description": "The repositories given no branch name in this round."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "lanesToRun",
+                "description": "The lanes to start: repository, branch.",
+                "required": false
+              },
+              {
+                "name": "blockedLanes",
+                "description": "The lanes that need another branch name.",
+                "required": false
+              },
+              {
+                "name": "stoppedNow",
+                "description": "The repositories given no branch name in this round.",
+                "required": false
+              }
+            ]
+          },
+          "at": {
+            "askDeadline": "unanswered"
+          },
+          "asks": {
+            "branch": {
+              "kind": "questions",
+              "message": "The lane of ${vars.blockedLanes[0].repository} stopped at ${vars.blockedLanes[0].issues[size(vars.blockedLanes[0].issues) - 1].ref}: ${vars.blockedLanes[0].issues[size(vars.blockedLanes[0].issues) - 1].reason} ${vars.blockedLanes[0].issues[size(vars.blockedLanes[0].issues) - 1].pullRequest > 0 ? \"Pull request #\" + string(vars.blockedLanes[0].issues[size(vars.blockedLanes[0].issues) - 1].pullRequest) + \" stays open on its branch, and that branch is never restarted over it.\" : \"No pull request is known, but the lane left the branch with work on it, so it is not restarted.\"} Give another branch name to start the rest: ${join(vars.blockedLanes[0].remaining, \", \")}. Decline to leave these issues waiting on you.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "human"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "branch": {
+                    "type": "string",
+                    "title": "Branch name",
+                    "description": "A new branch for ${vars.blockedLanes[0].repository}. Used already: ${join(vars.blockedLanes[0].usedBranches, \", \")}.",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "branch"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "named",
+              "description": "The human gave a branch name new to the lane.",
+              "when": "forms.branch.status == \"answered\" && trim(forms.branch.value.branch).matches(\"^[A-Za-z0-9][A-Za-z0-9._/-]*$\") && !(trim(forms.branch.value.branch) in vars.blockedLanes[0].usedBranches)",
+              "set": {
+                "lanesToRun": "vars.lanesToRun + [{\"repository\": string(vars.blockedLanes[0].repository), \"branch\": trim(forms.branch.value.branch)}]",
+                "blockedLanes": "vars.blockedLanes.filter(l, l.repository != vars.blockedLanes[0].repository)"
+              },
+              "message": "Give a branch name of letters, digits and . _ / -, not one this lane used already."
+            },
+            {
+              "event": "declined",
+              "description": "The human gave no branch name.",
+              "when": "forms.branch.status == \"declined\"",
+              "set": {
+                "stoppedNow": "vars.stoppedNow + [string(vars.blockedLanes[0].repository)]",
+                "blockedLanes": "vars.blockedLanes.filter(l, l.repository != vars.blockedLanes[0].repository)"
+              }
+            },
+            {
+              "event": "unanswered",
+              "description": "The clock passed the deadline for branch names.",
+              "when": "forms.branch.status == \"expired\""
+            }
+          ]
+        },
+        {
+          "key": "GiveUpOnNames",
+          "roles": [
+            "session"
+          ],
+          "description": "Stop every lane still without a branch name, now that everything else is finished.",
+          "outcome": "lanesSetAside holds every lane without a branch name; no lane waits for one.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "blockedLanes",
+                "description": "The lanes that need another branch name."
+              },
+              {
+                "name": "stoppedNow",
+                "description": "The repositories given no branch name in this round."
+              },
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "stopped",
+                "description": "The repositories whose lane stopped for good, their rest set aside.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "lanesSetAside",
+                "description": "The lanes whose rest is to be set aside.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                },
+                "required": false
+              },
+              {
+                "name": "stopped",
+                "description": "The repositories whose lane stopped for good, their rest set aside.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "required": false
+              },
+              {
+                "name": "blockedLanes",
+                "description": "The lanes that need another branch name."
+              },
+              {
+                "name": "stoppedNow",
+                "description": "The repositories given no branch name in this round.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "gaveUp",
+              "description": "The session stopped the lanes left without a name.",
+              "when": "true",
+              "set": {
+                "lanesSetAside": "vars.laneResults.filter(l, l.repository in vars.stoppedNow || vars.blockedLanes.exists(b, b.repository == l.repository))",
+                "stopped": "(has(vars.stopped) ? vars.stopped : []) + vars.stoppedNow + vars.blockedLanes.map(l, string(l.repository))",
+                "stoppedNow": "[]",
+                "blockedLanes": "[]"
+              }
+            }
+          ]
+        },
+        {
+          "key": "CheckNames",
+          "roles": [
+            "session"
+          ],
+          "description": "Decide what the answers leave to do: ask for the next lane, set aside the rest of the stopped ones, resume the named ones.",
+          "outcome": "The next name is asked while blockedLanes holds a lane; then the rest of the lanes in stoppedNow is set aside; with none stopped, the lanes in lanesToRun are resumed.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "blockedLanes",
+                "description": "The lanes that need another branch name."
+              },
+              {
+                "name": "stoppedNow",
+                "description": "The repositories given no branch name in this round."
+              },
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "stopped",
+                "description": "The repositories whose lane stopped for good, their rest set aside.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "lanesSetAside",
+                "description": "The lanes whose rest is to be set aside.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "stopped",
+                "description": "The repositories whose lane stopped for good, their rest set aside.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "stoppedNow",
+                "description": "The repositories given no branch name in this round.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "nameNeeded",
+              "description": "The decision found another lane without a name.",
+              "when": "size(vars.blockedLanes) > 0"
+            },
+            {
+              "event": "restLeft",
+              "description": "The decision found a stopped lane with issues left.",
+              "when": "size(vars.stoppedNow) > 0",
+              "set": {
+                "lanesSetAside": "vars.laneResults.filter(l, l.repository in vars.stoppedNow)",
+                "stopped": "(has(vars.stopped) ? vars.stopped : []) + vars.stoppedNow",
+                "stoppedNow": "[]"
+              }
+            },
+            {
+              "event": "lanesNamed",
+              "description": "The decision found every lane named.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "SetRestAside",
+          "roles": [
+            "lane"
+          ],
+          "description": "Comment on every issue the stopped lanes did not start that it waits on a human, with the step that frees it.",
+          "outcome": "Every issue in remaining of the lanes set aside carries its own comment starting with Waiting on human:, naming the step: give a branch name, or settle the open pull request; restAside lists each with its comment.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanesSetAside",
+                "description": "The lanes whose rest is to be set aside."
+              },
+              {
+                "name": "waitingRest",
+                "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "restAside",
+                "description": "Per issue not started: ref, reason, steps, comment (the link).",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "restSetAside",
+              "description": "The lane's comments are on every issue not started.",
+              "when": "has(outputs.restAside) && vars.lanesSetAside.all(l, l.remaining.all(r, outputs.restAside.exists(a, a.ref == r && trim(a.steps) != \"\" && trim(a.comment) != \"\")))",
+              "set": {
+                "waitingRest": "vars.waitingRest + outputs.restAside"
+              },
+              "message": "restAside needs every issue in remaining of the lanes set aside, each with its steps and its comment's link; never comment twice."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "CheckResume",
+          "roles": [
+            "session"
+          ],
+          "description": "Check whether a lane that got a branch name is to be resumed.",
+          "outcome": "A lane is resumed when lanesToRun holds one; otherwise the lanes are finished.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanesToRun",
+                "description": "The lanes to start: repository, branch.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string"
+                      },
+                      "branch": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "repository",
+                      "branch"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "resumeLeft",
+              "description": "The decision found a named lane to resume.",
+              "when": "size(vars.lanesToRun) > 0"
+            },
+            {
+              "event": "lanesFinished",
+              "description": "The decision found no lane to resume.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "NextRelease",
+      "roles": [
+        "session"
+      ],
+      "description": "Gather the releases ended so far and take the next repository, lowest layer first.",
+      "outcome": "releaseResults holds one result per release ended; a release is left while there are fewer results than lanes.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "The lanes, lowest layer first: repository, layer, checkout, ordered issues with their notes."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "releases.json",
+            "description": "The results of the releases ended so far."
+          }
+        ],
+        "variables": [
+          {
+            "name": "releaseResults",
+            "description": "Each release's result: status, versions, reason, steps, comment."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases.json\"",
+          "content": "\"[\" + join(vars.lanes.filter(l, (\"releases/\" + slug(l.repository) + \".json\") in shared).map(l, shared[\"releases/\" + slug(l.repository) + \".json\"]), \",\") + \"]\""
+        }
+      ],
+      "events": [
+        {
+          "event": "releaseLeft",
+          "description": "The decision found a repository not released yet.",
+          "when": "size(parse(files[\"releases.json\"])) < size(vars.lanes)",
+          "set": {
+            "releaseResults": "parse(files[\"releases.json\"])"
+          }
+        },
+        {
+          "event": "releasesFinished",
+          "description": "The decision found every repository's release ended.",
+          "when": "true",
+          "set": {
+            "releaseResults": "parse(files[\"releases.json\"])"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReleaseRepository",
+      "roles": [
+        "session"
+      ],
+      "description": "Release one repository: the gate on its version pull request, the merge, the publish job, npm.",
+      "outcome": "The repository's release ended with its result in the run's shared data, releases/<id>.json.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "The lanes, lowest layer first: repository, layer, checkout, ordered issues with their notes."
+          },
+          {
+            "name": "releaseResults",
+            "description": "Each release's result: status, versions, reason, steps, comment.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "repository": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "pullRequest": {
+                    "type": "integer"
+                  },
+                  "versions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "steps": {
+                    "type": "string"
+                  },
+                  "comment": {
+                    "type": "string"
+                  },
+                  "findingsFixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "repository",
+                  "status",
+                  "pullRequest",
+                  "versions",
+                  "reason",
+                  "steps",
+                  "comment",
+                  "findingsFixed",
+                  "filed"
+                ]
+              }
+            }
+          },
+          {
+            "name": "laneResults",
+            "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "repository": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "position": {
+                    "type": "integer"
+                  },
+                  "usedBranches": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "pullRequest": {
+                          "type": "integer"
+                        },
+                        "mergeCommit": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "steps": {
+                          "type": "string"
+                        },
+                        "comment": {
+                          "type": "string"
+                        },
+                        "findingsFixed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "filed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "status",
+                        "pullRequest",
+                        "mergeCommit",
+                        "reason",
+                        "steps",
+                        "comment",
+                        "findingsFixed",
+                        "filed"
+                      ]
+                    }
+                  },
+                  "remaining": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "repository",
+                  "status",
+                  "position",
+                  "usedBranches",
+                  "issues",
+                  "remaining"
+                ]
+              }
+            }
+          },
+          {
+            "name": "repositories",
+            "description": "Per repository: ready, checkout, deferredBugs, release mechanics, problem."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "startedReleases",
+            "description": "The key of the release started.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "spawns": [
+        "Release"
+      ],
+      "spawn": {
+        "forEach": "[vars.lanes[size(vars.releaseResults)]]",
+        "key": "\"release-\" + slug(item.repository)",
+        "process": "Release",
+        "into": "startedReleases",
+        "parameters": {
+          "id": "slug(item.repository)",
+          "repository": "item.repository",
+          "checkout": "item.checkout",
+          "mechanics": "vars.repositories.filter(r, r.repository == item.repository)[0].mechanics",
+          "merged": "vars.laneResults.filter(l, l.repository == item.repository)[0].issues.filter(i, i.status == \"merged\").map(i, i.ref)",
+          "unreleased": "vars.releaseResults.filter(r, r.status == \"waitingOnHuman\").map(r, {\"repository\": dyn(r.repository), \"versions\": dyn(r.versions)})",
+          "rootRepo": "params.rootRepo",
+          "briefsDir": "params.briefsDir",
+          "gitHost": "params.gitHost",
+          "npmRegistry": "params.npmRegistry",
+          "ciWaitMs": "params.ciWaitMs",
+          "publishWaitMs": "params.publishWaitMs",
+          "publishCheckEveryMs": "params.publishCheckEveryMs",
+          "npmWaitMs": "params.npmWaitMs",
+          "npmCheckEveryMs": "params.npmCheckEveryMs"
+        }
+      },
+      "events": [
+        {
+          "event": "releaseEnded",
+          "description": "The join found the release ended.",
+          "when": "size(children) > 0 && children.all(c, c.status == \"done\" && c.end in [\"released\", \"nothingToRelease\", \"waitingOnHuman\"])"
+        }
+      ]
+    },
+    {
+      "key": "HandOff",
+      "description": "Hand the run off: checkpoint the root ticket, write a note only when the issues cannot hold what is left, mark the ticket, report to the human.",
+      "outcome": "The root ticket, when there is one, carries its Progress: comment and, when something waits on a human, its mark; report.md tells the human how every issue and release ended, leading with what is blocked on them.",
+      "cells": {
+        "variables": [
+          {
+            "name": "waits",
+            "description": "Whether anything waits on a human."
+          },
+          {
+            "name": "progress",
+            "description": "The link of the Progress: comment; empty when none."
+          },
+          {
+            "name": "note",
+            "description": "The handoff note's path with its commit; empty when none."
+          },
+          {
+            "name": "mark",
+            "description": "How the root ticket is marked: labelled, commented, none."
+          },
+          {
+            "name": "noteReason",
+            "description": "What the issues cannot hold."
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "repository": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "position": {
+                    "type": "integer"
+                  },
+                  "usedBranches": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "pullRequest": {
+                          "type": "integer"
+                        },
+                        "mergeCommit": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "steps": {
+                          "type": "string"
+                        },
+                        "comment": {
+                          "type": "string"
+                        },
+                        "findingsFixed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "filed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "ref",
+                        "status",
+                        "pullRequest",
+                        "mergeCommit",
+                        "reason",
+                        "steps",
+                        "comment",
+                        "findingsFixed",
+                        "filed"
+                      ]
+                    }
+                  },
+                  "remaining": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "repository",
+                  "status",
+                  "position",
+                  "usedBranches",
+                  "issues",
+                  "remaining"
+                ]
+              }
+            }
+          },
+          {
+            "name": "waitingRest",
+            "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "steps": {
+                    "type": "string"
+                  },
+                  "comment": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason",
+                  "steps",
+                  "comment"
+                ]
+              }
+            }
+          },
+          {
+            "name": "waitingAccess",
+            "description": "The issues of repositories that could not be prepared: ref, reason, steps, comment.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "steps": {
+                    "type": "string"
+                  },
+                  "comment": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "reason",
+                  "steps",
+                  "comment"
+                ]
+              }
+            }
+          },
+          {
+            "name": "releaseResults",
+            "description": "Each release's result: status, versions, reason, steps, comment.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "repository": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "pullRequest": {
+                    "type": "integer"
+                  },
+                  "versions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "steps": {
+                    "type": "string"
+                  },
+                  "comment": {
+                    "type": "string"
+                  },
+                  "findingsFixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "repository",
+                  "status",
+                  "pullRequest",
+                  "versions",
+                  "reason",
+                  "steps",
+                  "comment",
+                  "findingsFixed",
+                  "filed"
+                ]
+              }
+            }
+          },
+          {
+            "name": "setAside",
+            "description": "The issues set aside: ref, reason."
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report to the human."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "SumUp"
+        ],
+        [
+          "SumUp",
+          "summedUp",
+          "CheckpointRootTicket"
+        ],
+        [
+          "CheckpointRootTicket",
+          "noteNeeded",
+          "WriteNote"
+        ],
+        [
+          "CheckpointRootTicket",
+          "noNote",
+          "CheckMark"
+        ],
+        [
+          "CheckpointRootTicket",
+          "revise",
+          "CheckpointRootTicket"
+        ],
+        [
+          "CheckpointRootTicket",
+          "checkFailed",
+          "CheckMark"
+        ],
+        [
+          "CheckpointRootTicket",
+          "failed",
+          "CheckMark"
+        ],
+        [
+          "WriteNote",
+          "noteWritten",
+          "CheckMark"
+        ],
+        [
+          "WriteNote",
+          "revise",
+          "WriteNote"
+        ],
+        [
+          "WriteNote",
+          "checkFailed",
+          "CheckMark"
+        ],
+        [
+          "WriteNote",
+          "failed",
+          "CheckMark"
+        ],
+        [
+          "CheckMark",
+          "markNeeded",
+          "MarkRootTicket"
+        ],
+        [
+          "CheckMark",
+          "noMark",
+          "ReportToHuman"
+        ],
+        [
+          "MarkRootTicket",
+          "marked",
+          "ReportToHuman"
+        ],
+        [
+          "MarkRootTicket",
+          "revise",
+          "MarkRootTicket"
+        ],
+        [
+          "MarkRootTicket",
+          "checkFailed",
+          "ReportToHuman"
+        ],
+        [
+          "MarkRootTicket",
+          "failed",
+          "ReportToHuman"
+        ],
+        [
+          "ReportToHuman",
+          "reported",
+          "CloseRun"
+        ],
+        [
+          "ReportToHuman",
+          "revise",
+          "ReportToHuman"
+        ],
+        [
+          "ReportToHuman",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ReportToHuman",
+          "failed",
+          ""
+        ],
+        [
+          "CloseRun",
+          "waitingOnHuman",
+          ""
+        ],
+        [
+          "CloseRun",
+          "done",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "SumUp",
+          "roles": [
+            "session"
+          ],
+          "description": "Find whether anything waits on a human: an issue, a release, a repository without access, a lane stopped.",
+          "outcome": "waits is true when an issue or a release waits on a human, or a lane's rest was not started.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingRest",
+                "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingAccess",
+                "description": "The issues of repositories that could not be prepared: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result: status, versions, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "pullRequest": {
+                        "type": "integer"
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      },
+                      "findingsFixed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "filed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "pullRequest",
+                      "versions",
+                      "reason",
+                      "steps",
+                      "comment",
+                      "findingsFixed",
+                      "filed"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "waits",
+                "description": "Whether anything waits on a human.",
+                "schema": {
+                  "type": "boolean"
+                },
+                "creates": true
+              },
+              {
+                "name": "progress",
+                "description": "The link of the Progress: comment; empty when none.",
+                "schema": {
+                  "type": "string"
+                },
+                "creates": true
+              },
+              {
+                "name": "note",
+                "description": "The handoff note's path with its commit; empty when none.",
+                "schema": {
+                  "type": "string"
+                },
+                "creates": true
+              },
+              {
+                "name": "mark",
+                "description": "How the root ticket is marked: labelled, commented, none.",
+                "schema": {
+                  "type": "string"
+                },
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "summedUp",
+              "description": "The decision summed up what waits.",
+              "when": "true",
+              "set": {
+                "waits": "size(vars.waitingAccess) > 0 || vars.laneResults.exists(l, l.status == \"blocked\" || size(l.issues.filter(i, i.status == \"waitingOnHuman\")) > 0) || vars.releaseResults.exists(r, r.status == \"waitingOnHuman\")",
+                "progress": "\"\"",
+                "note": "\"\"",
+                "mark": "\"none\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "CheckpointRootTicket",
+          "roles": [
+            "session"
+          ],
+          "description": "Checkpoint the root ticket with a Progress: comment, then decide whether the issues can hold what is left or a handoff note is needed.",
+          "outcome": "With a root ticket, it carries a comment starting with Progress: that holds the table issue, pull request, release and one Waiting on human: line per waiting item, and progressLink is its link; event says whether a note is needed and noteReason why.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+              },
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingRest",
+                "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingAccess",
+                "description": "The issues of repositories that could not be prepared: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result: status, versions, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "pullRequest": {
+                        "type": "integer"
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      },
+                      "findingsFixed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "filed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "pullRequest",
+                      "versions",
+                      "reason",
+                      "steps",
+                      "comment",
+                      "findingsFixed",
+                      "filed"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "setAside",
+                "description": "The issues set aside: ref, reason."
+              },
+              {
+                "name": "waits",
+                "description": "Whether anything waits on a human."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "noteNeeded or noNote."
+              },
+              {
+                "name": "progressLink",
+                "description": "The Progress: comment's link; empty without a root ticket.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "noteReason",
+                "description": "What the issues cannot hold, else why they hold it all.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "noteNeeded",
+              "description": "The session found more left than the issues can hold.",
+              "when": "has(outputs.progressLink) && outputs.event == \"noteNeeded\" && (vars.rootTicket == \"\" || trim(outputs.progressLink) != \"\") && trim(outputs.noteReason) != \"\"",
+              "set": {
+                "progress": "outputs.progressLink"
+              },
+              "message": "Return progressLink, the link of the Progress: comment on the root ticket (read its comments again, never post a second one), and noteReason."
+            },
+            {
+              "event": "noNote",
+              "description": "The session found the issues holding all that is left.",
+              "when": "has(outputs.progressLink) && outputs.event == \"noNote\" && (vars.rootTicket == \"\" || trim(outputs.progressLink) != \"\") && trim(outputs.noteReason) != \"\"",
+              "set": {
+                "progress": "outputs.progressLink"
+              },
+              "message": "Return progressLink, the link of the Progress: comment on the root ticket (read its comments again, never post a second one), and noteReason."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "WriteNote",
+          "roles": [
+            "session"
+          ],
+          "description": "Write the handoff note in its subject's handoffs/ folder, commit it in the session's root pull request and link it from the root ticket.",
+          "outcome": "handoff-note.md holds the table of issue, pull request and release, the gate findings fixed before merging, every issue filed and the numbered Waiting on human list; notePath is its path in the root repository, noteCommit its commit, noteLink the line on the root ticket linking it.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+              },
+              {
+                "name": "noteReason",
+                "description": "What the issues cannot hold.",
+                "required": false
+              },
+              {
+                "name": "progress",
+                "description": "The link of the Progress: comment; empty when none."
+              },
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingRest",
+                "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingAccess",
+                "description": "The issues of repositories that could not be prepared: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result: status, versions, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "pullRequest": {
+                        "type": "integer"
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      },
+                      "findingsFixed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "filed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "pullRequest",
+                      "versions",
+                      "reason",
+                      "steps",
+                      "comment",
+                      "findingsFixed",
+                      "filed"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "setAside",
+                "description": "The issues set aside: ref, reason."
+              },
+              {
+                "name": "waits",
+                "description": "Whether anything waits on a human."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "handoff-note.md",
+                "description": "The handoff note as committed."
+              }
+            ],
+            "variables": [
+              {
+                "name": "notePath",
+                "description": "The note's path in the root repository, under a handoffs/ folder.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "noteCommit",
+                "description": "The commit holding it, 40 hexadecimal characters.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "noteLink",
+                "description": "The link of the root ticket's line; empty without a root ticket.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "noteWritten",
+              "description": "The session's note is committed with its four parts.",
+              "when": "has(outputs.notePath) && has(outputs.noteCommit) && hasHeading(files[\"handoff-note.md\"], \"Issues, pull requests, releases\") && hasHeading(files[\"handoff-note.md\"], \"Findings fixed before merging\") && hasHeading(files[\"handoff-note.md\"], \"Issues filed\") && hasHeading(files[\"handoff-note.md\"], \"Waiting on human\") && outputs.notePath.contains(\"handoffs/\") && outputs.noteCommit.matches(\"^[0-9a-f]{40}$\") && (vars.rootTicket == \"\" || trim(outputs.noteLink) != \"\")",
+              "set": {
+                "note": "outputs.notePath + \" at \" + outputs.noteCommit"
+              },
+              "message": "handoff-note.md needs the headings Issues, pull requests, releases; Findings fixed before merging; Issues filed; Waiting on human. Return notePath (under handoffs/), noteCommit and, with a root ticket, noteLink; never commit or comment twice."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "CheckMark",
+          "roles": [
+            "session"
+          ],
+          "description": "Check whether the root ticket must be marked as waiting on a human.",
+          "outcome": "A mark is needed when rootTicket is not empty and waits is true.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+              },
+              {
+                "name": "waits",
+                "description": "Whether anything waits on a human."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "markNeeded",
+              "description": "The decision found a root ticket with something waiting on a human.",
+              "when": "vars.rootTicket != \"\" && vars.waits"
+            },
+            {
+              "event": "noMark",
+              "description": "The decision found nothing to mark.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "MarkRootTicket",
+          "roles": [
+            "session"
+          ],
+          "description": "Label the root ticket ready-for-human; on a Wayfinder ticket, which takes no triage label, comment Waiting on human: instead.",
+          "outcome": "markedAs is labelled when the root ticket carries ready-for-human, commented when it is a Wayfinder ticket carrying a comment starting with Waiting on human:; wayfinder says which kind it is.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+              },
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingRest",
+                "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingAccess",
+                "description": "The issues of repositories that could not be prepared: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result: status, versions, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "pullRequest": {
+                        "type": "integer"
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      },
+                      "findingsFixed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "filed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "pullRequest",
+                      "versions",
+                      "reason",
+                      "steps",
+                      "comment",
+                      "findingsFixed",
+                      "filed"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "setAside",
+                "description": "The issues set aside: ref, reason."
+              },
+              {
+                "name": "waits",
+                "description": "Whether anything waits on a human."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "wayfinder",
+                "description": "Whether the root ticket is a Wayfinder ticket.",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "markedAs",
+                "description": "labelled, commented.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "labelled",
+                    "commented"
+                  ]
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "marked",
+              "description": "The session's mark is on the root ticket.",
+              "when": "has(outputs.markedAs) && outputs.markedAs == (outputs.wayfinder ? \"commented\" : \"labelled\")",
+              "set": {
+                "mark": "outputs.markedAs"
+              },
+              "message": "A Wayfinder ticket is commented, never labelled; any other ticket is labelled ready-for-human. Read the ticket again and correct the mark."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ReportToHuman",
+          "roles": [
+            "session"
+          ],
+          "description": "Report to the human how every issue and release ended, leading with what is blocked on them.",
+          "outcome": "report.md starts with the numbered Waiting on human list when something waits, each item with its exact steps; it holds the table issue, pull request, release, the findings fixed before merging, the issues filed, and each issue set aside with its reason; it names what the hand-off could not post.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket, owner/repo#n; empty when the request is a list of issues."
+              },
+              {
+                "name": "laneResults",
+                "description": "Each lane's result: status, issues ended and how, branches used, issues left.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "integer"
+                      },
+                      "usedBranches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ref": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "pullRequest": {
+                              "type": "integer"
+                            },
+                            "mergeCommit": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "steps": {
+                              "type": "string"
+                            },
+                            "comment": {
+                              "type": "string"
+                            },
+                            "findingsFixed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "filed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "ref",
+                            "status",
+                            "pullRequest",
+                            "mergeCommit",
+                            "reason",
+                            "steps",
+                            "comment",
+                            "findingsFixed",
+                            "filed"
+                          ]
+                        }
+                      },
+                      "remaining": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "position",
+                      "usedBranches",
+                      "issues",
+                      "remaining"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingRest",
+                "description": "The issues of stopped lanes not started: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "waitingAccess",
+                "description": "The issues of repositories that could not be prepared: ref, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "reason",
+                      "steps",
+                      "comment"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result: status, versions, reason, steps, comment.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "pullRequest": {
+                        "type": "integer"
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "steps": {
+                        "type": "string"
+                      },
+                      "comment": {
+                        "type": "string"
+                      },
+                      "findingsFixed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "filed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "repository",
+                      "status",
+                      "pullRequest",
+                      "versions",
+                      "reason",
+                      "steps",
+                      "comment",
+                      "findingsFixed",
+                      "filed"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "setAside",
+                "description": "The issues set aside: ref, reason."
+              },
+              {
+                "name": "waits",
+                "description": "Whether anything waits on a human."
+              },
+              {
+                "name": "progress",
+                "description": "The link of the Progress: comment; empty when none."
+              },
+              {
+                "name": "note",
+                "description": "The handoff note's path with its commit; empty when none."
+              },
+              {
+                "name": "mark",
+                "description": "How the root ticket is marked: labelled, commented, none."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "report.md",
+                "description": "The report to the human.",
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "reported",
+              "description": "The session's report names every issue.",
+              "when": "(!vars.waits || files[\"report.md\"].startsWith(\"# Waiting on human\")) && vars.laneResults.all(l, l.issues.all(i, files[\"report.md\"].contains(i.ref)) && l.remaining.all(r, files[\"report.md\"].contains(r))) && vars.waitingAccess.all(a, files[\"report.md\"].contains(a.ref)) && vars.setAside.all(s, files[\"report.md\"].contains(s.ref)) && vars.releaseResults.all(r, files[\"report.md\"].contains(r.repository))",
+              "message": "report.md must start with \"# Waiting on human\" when something waits on a human, and name every issue (merged, waiting, not started, set aside) and every repository released."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "CloseRun",
+          "roles": [
+            "session"
+          ],
+          "description": "End the run by what waits on a human.",
+          "outcome": "The run ends waitingOnHuman when waits is true, done otherwise.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "waits",
+                "description": "Whether anything waits on a human."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "waitingOnHuman",
+              "description": "The value of waits is true.",
+              "when": "vars.waits"
+            },
+            {
+              "event": "done",
+              "description": "The value of waits is false.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

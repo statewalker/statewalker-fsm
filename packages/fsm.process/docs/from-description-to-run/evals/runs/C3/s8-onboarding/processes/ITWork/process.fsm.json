@@ -1,0 +1,316 @@
+{
+  "key": "ITWork",
+  "roles": [
+    "IT",
+    "hiring manager"
+  ],
+  "description": "IT's part of the preparation: order the laptop and create the accounts, asking the hiring manager when the chosen laptop is out of stock.",
+  "outcome": "work/laptop-<line>.json holds the laptop's asset tag and its model, the email, chat and code hosting accounts being created.",
+  "cells": {
+    "variables": [
+      {
+        "name": "confirmation",
+        "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll."
+      },
+      {
+        "name": "retryAt",
+        "description": "When IT tries the order again, in epoch milliseconds."
+      },
+      {
+        "name": "laptop",
+        "description": "The laptop to order now, Mac or Linux."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "OrderLaptopAndAccounts"
+    ],
+    [
+      "OrderLaptopAndAccounts",
+      "laptopReady",
+      "PublishLaptop"
+    ],
+    [
+      "OrderLaptopAndAccounts",
+      "outOfStock",
+      "ChooseLaptop"
+    ],
+    [
+      "OrderLaptopAndAccounts",
+      "askAgain",
+      "OrderLaptopAndAccounts"
+    ],
+    [
+      "ChooseLaptop",
+      "otherModelPicked",
+      "OrderLaptopAndAccounts"
+    ],
+    [
+      "ChooseLaptop",
+      "waitChosen",
+      "PlanRetry"
+    ],
+    [
+      "PlanRetry",
+      "retryPlanned",
+      "WaitForStock"
+    ],
+    [
+      "WaitForStock",
+      "nextWorkingDay",
+      "OrderLaptopAndAccounts"
+    ],
+    [
+      "PublishLaptop",
+      "confirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "OrderLaptopAndAccounts",
+      "roles": [
+        "IT"
+      ],
+      "description": "Order the chosen laptop and create the email, chat and code hosting accounts.",
+      "outcome": "confirmation holds the asset tag with the accounts created; or the chosen laptop is reported out of stock.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "description": "The laptop to order."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll.",
+            "schema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "itResult": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "IT"
+            ]
+          },
+          "message": "IT: order a ${vars.laptop} laptop for ${params.newHire} (${params.role}, ${params.team}), starting on ${params.startDate}, and create the accounts (email, chat, code hosting). Confirm with the asset tag, or report the laptop out of stock.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "title": "Result",
+                "enum": [
+                  "confirmed",
+                  "outOfStock"
+                ]
+              },
+              "assetTag": {
+                "type": "string",
+                "title": "Asset tag",
+                "description": "The asset tag of the laptop, when you confirm."
+              },
+              "accountsCreated": {
+                "type": "boolean",
+                "title": "Accounts created",
+                "description": "Email, chat and code hosting are all created."
+              }
+            },
+            "required": [
+              "result"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "laptopReady",
+          "description": "IT confirmed the laptop with its asset tag.",
+          "when": "forms.itResult.status == \"answered\" && forms.itResult.value.result == \"confirmed\" && has(forms.itResult.value.assetTag) && trim(forms.itResult.value.assetTag) != \"\" && has(forms.itResult.value.accountsCreated) && forms.itResult.value.accountsCreated == true",
+          "set": {
+            "confirmation": "{\"assetTag\": trim(forms.itResult.value.assetTag), \"laptop\": vars.laptop}"
+          }
+        },
+        {
+          "event": "outOfStock",
+          "description": "IT reported the chosen laptop out of stock.",
+          "when": "forms.itResult.status == \"answered\" && forms.itResult.value.result == \"outOfStock\""
+        },
+        {
+          "event": "askAgain",
+          "description": "IT gave no usable confirmation.",
+          "when": "forms.itResult.status in [\"answered\", \"declined\", \"expired\"]",
+          "reason": "\"To confirm, give the asset tag once the accounts are created too.\""
+        }
+      ]
+    },
+    {
+      "key": "ChooseLaptop",
+      "roles": [
+        "hiring manager"
+      ],
+      "description": "Pick the other laptop model, or wait for the chosen one.",
+      "outcome": "laptop is the other model; or the manager waits for the chosen one.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "description": "The laptop out of stock."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "description": "The other model.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "laptopChoice": {
+          "kind": "choice",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "hiring manager"
+            ]
+          },
+          "message": "Hiring manager: the ${vars.laptop} laptop for ${params.newHire} (${params.role}, ${params.team}) is out of stock. Pick the other model (${vars.laptop == \"Mac\" ? \"Linux\" : \"Mac\"}), or wait: IT then tries again the next working day.",
+          "options": [
+            {
+              "value": "other",
+              "label": "Pick the other model"
+            },
+            {
+              "value": "wait",
+              "label": "Wait for the chosen model"
+            }
+          ]
+        }
+      },
+      "events": [
+        {
+          "event": "otherModelPicked",
+          "description": "The hiring manager picked the other model.",
+          "when": "forms.laptopChoice.status == \"answered\" && forms.laptopChoice.value.choice == \"other\"",
+          "set": {
+            "laptop": "vars.laptop == \"Mac\" ? \"Linux\" : \"Mac\""
+          }
+        },
+        {
+          "event": "waitChosen",
+          "description": "The hiring manager stayed with the chosen model.",
+          "when": "forms.laptopChoice.status in [\"answered\", \"declined\", \"expired\"]"
+        }
+      ]
+    },
+    {
+      "key": "PlanRetry",
+      "roles": [
+        "IT"
+      ],
+      "description": "Work out the next working day, when IT tries the order again.",
+      "outcome": "retryAt is the start of working day laptopRetryDays after today.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "retryAt",
+            "description": "When IT tries again, in epoch milliseconds.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "retryPlanned",
+          "description": "The day of the next try is worked out.",
+          "when": "true",
+          "set": {
+            "retryAt": "params.rehearsalDayMs > 0 ? int(state.enteredAt) + params.laptopRetryDays * params.rehearsalDayMs : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(d, (int(state.enteredAt) / 86400000 + d) * 86400000).filter(t, !((t / 86400000 + 4) % 7 in [0, 6]))[params.laptopRetryDays - 1]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "WaitForStock",
+      "roles": [
+        "IT"
+      ],
+      "description": "Wait until the next working day.",
+      "outcome": "The time retryAt holds has come.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "retryAt",
+            "description": "When IT tries again."
+          }
+        ]
+      },
+      "at": {
+        "retryAt": "nextWorkingDay"
+      },
+      "events": [
+        {
+          "event": "nextWorkingDay",
+          "description": "The clock reached the next working day.",
+          "when": "vars.retryAt <= 0"
+        }
+      ]
+    },
+    {
+      "key": "PublishLaptop",
+      "roles": [
+        "IT"
+      ],
+      "description": "Give IT's confirmation to the onboarding.",
+      "outcome": "work/laptop-<line>.json holds confirmation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"work/laptop-\" + params.line + \".json\"",
+          "content": "join([vars.confirmation], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote IT's confirmation.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

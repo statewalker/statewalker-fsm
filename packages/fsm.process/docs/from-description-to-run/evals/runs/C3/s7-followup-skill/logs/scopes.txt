@@ -1,0 +1,183 @@
+process FollowUp
+cell                  scope                               readers                                                                                                                writers
+file handoff-note.md  local WriteNote                     WriteNote                                                                                                              WriteNote
+file lane-brief.md    FollowUp                            BriefLanes,RunLanes                                                                                                    BriefLanes
+file lanes.json       local GatherLanes                   GatherLanes                                                                                                            GatherLanes
+file releases.json    local NextRelease                   NextRelease                                                                                                            NextRelease
+file report.md        FollowUp                            ReportNothingToDo,ReportToHuman                                                                                        ReportNothingToDo,ReportToHuman
+var askDeadline       FollowUp › Lanes                    AskBranchName                                                                                                          GatherLanes
+var batchSize         local BriefLanes (import)           BriefLanes                                                                                                             -
+var blockedLanes      FollowUp › Lanes                    AskBranchName,CheckNames,GiveUpOnNames                                                                                 AskBranchName,GatherLanes,GiveUpOnNames
+var briefsDir         local BriefLanes (import)           BriefLanes                                                                                                             -
+var checkoutsDir      local PrepareRepositories (import)  PrepareRepositories                                                                                                    -
+var claimed           local CollectIssues                 -                                                                                                                      CollectIssues
+var found             local CollectIssues                 -                                                                                                                      CollectIssues
+var gitHost           local CollectIssues (import)        CollectIssues                                                                                                          -
+var inCloud           local PrepareRepositories (import)  PrepareRepositories                                                                                                    -
+var laneResults       FollowUp                            CheckNames,CheckpointRootTicket,GiveUpOnNames,MarkRootTicket,ReleaseRepository,ReportToHuman,RunLanes,SumUp,WriteNote  CollectIssues,GatherLanes
+var lanes             FollowUp                            GatherLanes,NextRelease,ReleaseRepository,RunLanes                                                                     BriefLanes
+var lanesSetAside     FollowUp › Lanes                    SetRestAside                                                                                                           CheckNames,GiveUpOnNames
+var lanesToRun        FollowUp                            AskBranchName,CheckResume,RunLanes                                                                                     AskBranchName,BriefLanes,GatherLanes
+var mark              FollowUp › HandOff                  ReportToHuman                                                                                                          MarkRootTicket,SumUp
+var markedAs          local MarkRootTicket                -                                                                                                                      MarkRootTicket
+var note              FollowUp › HandOff                  ReportToHuman                                                                                                          SumUp,WriteNote
+var noteCommit        local WriteNote                     -                                                                                                                      WriteNote
+var noteLink          local WriteNote                     -                                                                                                                      WriteNote
+var notePath          local WriteNote                     -                                                                                                                      WriteNote
+var noteReason        FollowUp › HandOff                  WriteNote                                                                                                              CheckpointRootTicket
+var plan              FollowUp                            BriefLanes,PrepareRepositories                                                                                         CollectIssues
+var postedLink        local ReportNothingToDo             -                                                                                                                      ReportNothingToDo
+var progress          FollowUp › HandOff                  ReportToHuman,WriteNote                                                                                                CheckpointRootTicket,SumUp
+var progressLink      local CheckpointRootTicket          -                                                                                                                      CheckpointRootTicket
+var releaseResults    FollowUp                            CheckpointRootTicket,MarkRootTicket,ReleaseRepository,ReportToHuman,SumUp,WriteNote                                    CollectIssues,NextRelease
+var repositories      FollowUp                            BriefLanes,ReleaseRepository                                                                                           PrepareRepositories
+var request           local CollectIssues (import)        CollectIssues                                                                                                          -
+var restAside         local SetRestAside                  -                                                                                                                      SetRestAside
+var rootRepo          local CollectIssues (import)        CollectIssues                                                                                                          -
+var rootTicket        FollowUp                            CheckMark,CheckpointRootTicket,MarkRootTicket,ReportNothingToDo,ReportToHuman,WriteNote                                CollectIssues
+var setAside          FollowUp                            CheckpointRootTicket,MarkRootTicket,ReportNothingToDo,ReportToHuman,WriteNote                                          CollectIssues
+var startedLanes      local RunLanes                      -                                                                                                                      RunLanes
+var startedReleases   local ReleaseRepository             -                                                                                                                      ReleaseRepository
+var stopped           FollowUp › Lanes                    CheckNames,GatherLanes,GiveUpOnNames                                                                                   CheckNames,GiveUpOnNames
+var stoppedNow        FollowUp › Lanes                    AskBranchName,CheckNames,GiveUpOnNames                                                                                 AskBranchName,CheckNames,GatherLanes,GiveUpOnNames
+var unreachable       local PrepareRepositories           -                                                                                                                      PrepareRepositories
+var waitingAccess     FollowUp                            CheckpointRootTicket,MarkRootTicket,ReportToHuman,SumUp,WriteNote                                                      CollectIssues,PrepareRepositories
+var waitingRest       FollowUp                            CheckpointRootTicket,MarkRootTicket,ReportToHuman,SetRestAside,SumUp,WriteNote                                         CollectIssues,SetRestAside
+var waits             FollowUp › HandOff                  CheckMark,CheckpointRootTicket,CloseRun,MarkRootTicket,ReportToHuman,WriteNote                                         SumUp
+var wayfinder         local MarkRootTicket                -                                                                                                                      MarkRootTicket
+imports: parameters request, sessionBranch, rootRepo, briefsDir, checkoutsDir, gitHost, npmRegistry, inCloud, batchSize, ciWaitMs, publishWaitMs, publishCheckEveryMs, npmWaitMs, npmCheckEveryMs, branchNameWaitMs; shared lanes/*.json, releases/*.json
+exports: ends checkFailed, failed, nothingToDo, childFailed, done, waitingOnHuman
+FollowUp: shares lane-brief.md, report.md, laneResults, lanes, lanesToRun, plan, releaseResults, repositories, rootTicket, setAside, waitingAccess, waitingRest; reads from outside -; writes up -
+FollowUp › Lanes: shares askDeadline, blockedLanes, lanesSetAside, stopped, stoppedNow; reads from outside lane-brief.md, laneResults, lanes, lanesToRun, waitingRest; writes up laneResults, lanesToRun, waitingRest
+FollowUp › HandOff: shares mark, note, noteReason, progress, waits; reads from outside report.md, laneResults, releaseResults, rootTicket, setAside, waitingAccess, waitingRest; writes up report.md
+
+process Gate
+cell                 scope                        readers                                                writers
+var blockedBy        local FixCritical            -                                                      FixCritical
+var briefsDir        local ReviewChange (import)  ReviewChange                                           -
+var ci               local FixCritical            -                                                      FixCritical
+var ciWaitMs         local FixCritical (import)   FixCritical                                            -
+var decision         Gate                         PublishVerdict                                         JudgeFindings,OpenGate
+var filed            Gate                         JudgeFindings,PublishVerdict                           JudgeFindings,OpenGate
+var filedNow         local JudgeFindings          -                                                      JudgeFindings
+var findings         Gate                         JudgeFindings                                          ReviewChange
+var fixedInGate      Gate                         FixCritical,JudgeFindings,PublishVerdict               FixCritical,OpenGate
+var fixedSha         local FixCritical            -                                                      FixCritical
+var gateLine         Gate                         PublishVerdict                                         JudgeFindings,OpenGate
+var headSha          Gate (import)                FixCritical,JudgeFindings,PublishVerdict,ReviewChange  FixCritical,OpenGate
+var judged           local JudgeFindings          -                                                      JudgeFindings
+var lastReviewedSha  Gate (import)                ReviewChange                                           JudgeFindings,OpenGate
+var mergeLine        local JudgeFindings          -                                                      JudgeFindings
+var pass             Gate                         FixCritical,JudgeFindings,PublishVerdict,ReviewChange  FixCritical,JudgeFindings,OpenGate
+var records          Gate                         JudgeFindings,PublishVerdict,ReviewChange              JudgeFindings,OpenGate
+var reproduction     Gate                         ReviewChange                                           JudgeFindings,OpenGate
+var request          local JudgeFindings          -                                                      JudgeFindings
+var reviewedSha      local ReviewChange           -                                                      ReviewChange
+var risk             local ReviewChange (import)  ReviewChange                                           -
+var steps            local JudgeFindings          -                                                      JudgeFindings
+var unblockSteps     local FixCritical            -                                                      FixCritical
+var verdict          Gate                         FixCritical,PublishVerdict                             JudgeFindings,OpenGate
+var waitReason       Gate                         PublishVerdict                                         FixCritical,JudgeFindings,OpenGate
+var waitSteps        Gate                         PublishVerdict                                         FixCritical,JudgeFindings,OpenGate
+imports: parameters id, repository, checkout, pullRequest, headSha, ticket, risk, passesUsed, earlierRecords, lastReviewedSha, rootRepo, briefsDir, gitHost, ciWaitMs
+exports: shared gates/*.json (by id); ends merge, waitingOnHuman
+Gate: shares decision, filed, findings, fixedInGate, gateLine, headSha, lastReviewedSha, pass, records, reproduction, verdict, waitReason, waitSteps; reads from outside -; writes up -
+
+process Lane
+cell                 scope                         readers                                                     writers
+file verdict.json    Lane › ResolveIssue           LandPullRequest,TakeVerdict                                 TakeVerdict
+var batch            Lane                          FixIssue                                                    NextIssue
+var blockedBy        local FixIssue                -                                                           FixIssue
+var branch           Lane (import)                 FixIssue,LandPullRequest                                    StartLane
+var branchHeld       Lane                          CheckBranch                                                 FixIssue,NextIssue
+var ci               local FixIssue                -                                                           FixIssue
+var ciWaitMs         Lane › ResolveIssue (import)  FixIssue,LandPullRequest                                    -
+var comment          Lane                          CheckBranch                                                 NextIssue,PostWaiting
+var commentLink      local PostWaiting             -                                                           PostWaiting
+var filed            Lane                          CheckBranch,FixIssue,LandPullRequest,TakeVerdict            FixIssue,LandPullRequest,NextIssue,TakeVerdict
+var findingsFixed    local LandPullRequest         -                                                           LandPullRequest
+var fixedInGate      Lane › ResolveIssue           LandPullRequest,TakeVerdict                                 FixIssue,TakeVerdict
+var gateKeys         Lane › ResolveIssue           TakeVerdict                                                 RunGate
+var handback         Lane › ResolveIssue           LandPullRequest,RunGate,TakeVerdict                         FixIssue,LandPullRequest,TakeVerdict
+var head             local FixIssue                -                                                           FixIssue
+var issue            Lane                          CheckBranch,FixIssue,LandPullRequest,PostWaiting,RunGate    NextIssue
+var issueClosed      local LandPullRequest         -                                                           LandPullRequest
+var landIssues       local LandPullRequest         -                                                           LandPullRequest
+var landedRef        local LandPullRequest         -                                                           LandPullRequest
+var laneStatus       Lane                          PublishLane                                                 CheckBranch,NextIssue
+var lastReviewedSha  Lane › ResolveIssue           RunGate                                                     FixIssue,TakeVerdict
+var mergeCommit      local LandPullRequest         -                                                           LandPullRequest
+var movedTo          local LandPullRequest         -                                                           LandPullRequest
+var newIssues        local FixIssue                -                                                           FixIssue
+var openPullRequest  Lane                          CheckBranch,PostWaiting                                     FixIssue,NextIssue
+var passesUsed       Lane › ResolveIssue           RunGate                                                     FixIssue,TakeVerdict
+var position         Lane                          CheckBranch,LandPullRequest,NextIssue,PublishLane           CheckBranch,LandPullRequest,StartLane
+var postedRef        local PostWaiting             -                                                           PostWaiting
+var previousMerge    Lane                          FixIssue                                                    LandPullRequest,StartLane
+var pullRequest      local FixIssue                -                                                           FixIssue
+var recordPosted     local LandPullRequest         -                                                           LandPullRequest
+var records          Lane › ResolveIssue           RunGate                                                     FixIssue,TakeVerdict
+var ref              local FixIssue                -                                                           FixIssue
+var results          Lane                          CheckBranch,FixIssue,LandPullRequest,NextIssue,PublishLane  CheckBranch,LandPullRequest,StartLane
+var squashedHead     local LandPullRequest         -                                                           LandPullRequest
+var tests            local FixIssue                -                                                           FixIssue
+var unblockSteps     local FixIssue                -                                                           FixIssue
+var waitReason       Lane                          CheckBranch,PostWaiting                                     FixIssue,NextIssue,TakeVerdict
+var waitSteps        Lane                          CheckBranch,PostWaiting                                     FixIssue,NextIssue,TakeVerdict
+imports: parameters id, repository, checkout, issues, from, earlier, branch, usedBranches, brief, batchSize, rootRepo, briefsDir, gitHost, ciWaitMs; shared gates/*.json
+exports: shared lanes/*.json (by id); ends finished, blocked
+Lane: shares batch, branch, branchHeld, comment, filed, issue, laneStatus, openPullRequest, position, previousMerge, results, waitReason, waitSteps; reads from outside -; writes up -
+Lane › ResolveIssue: shares verdict.json, ciWaitMs, fixedInGate, gateKeys, handback, lastReviewedSha, passesUsed, records; reads from outside batch, branch, filed, issue, position, previousMerge, results; writes up branchHeld, filed, openPullRequest, position, previousMerge, results, waitReason, waitSteps
+
+process Release
+cell                  scope                                  readers                                                                                                writers
+file verdict.json     Release › Prove                        MergeVersion,TakeVerdict                                                                               TakeVerdict
+var ci                local FindVersionPullRequest           -                                                                                                      FindVersionPullRequest
+var ciWaitMs          Release › Prove (import)               FindVersionPullRequest,MergeVersion                                                                    -
+var comment           Release                                PublishRelease                                                                                         PostReleaseWaiting,StartRelease
+var commentLink       local PostReleaseWaiting               -                                                                                                      PostReleaseWaiting
+var commentText       local PostReleaseWaiting               -                                                                                                      PostReleaseWaiting
+var filed             Release                                PublishRelease,RerunPublish,TakeVerdict                                                                RerunPublish,StartRelease,TakeVerdict
+var findingsFixed     Release                                PublishRelease                                                                                         MergeVersion,StartRelease
+var fixedFindings     local MergeVersion                     -                                                                                                      MergeVersion
+var fixedInGate       Release › Prove                        MergeVersion,TakeVerdict                                                                               FindVersionPullRequest,TakeVerdict
+var flakeIssue        local RerunPublish                     -                                                                                                      RerunPublish
+var gateKeys          Release › Prove                        TakeVerdict                                                                                            RunGate
+var handback          Release                                CheckFirstPublish,CheckLowerLayers,MergeVersion,PostReleaseWaiting,PublishRelease,RunGate,TakeVerdict  FindVersionPullRequest,MergeVersion,StartRelease,TakeVerdict
+var head              local FindVersionPullRequest           -                                                                                                      FindVersionPullRequest
+var jobCommit         local CheckPublish                     -                                                                                                      CheckPublish
+var jobError          local CheckPublish                     -                                                                                                      CheckPublish
+var jobState          local CheckPublish                     -                                                                                                      CheckPublish
+var lastReviewedSha   Release › Prove                        RunGate                                                                                                FindVersionPullRequest,TakeVerdict
+var mergeCommit       local MergeVersion                     -                                                                                                      MergeVersion
+var mergeSha          Release                                CheckPublish,ConfirmVersions,RerunPublish,StartNpmWait,StartPublishWait                                MergeVersion
+var merged            local FindVersionPullRequest (import)  FindVersionPullRequest                                                                                 -
+var movedTo           local MergeVersion                     -                                                                                                      MergeVersion
+var needs             Release                                CheckLowerLayers                                                                                       FindVersionPullRequest,StartRelease
+var nextNpmCheck      Release › Publish                      PauseForNpm                                                                                            ConfirmVersions
+var nextPublishCheck  Release › Publish                      PauseForPublish                                                                                        CheckPublish
+var noRelease         local FindVersionPullRequest           -                                                                                                      FindVersionPullRequest
+var npmCommit         local ConfirmVersions                  -                                                                                                      ConfirmVersions
+var npmDeadline       Release › Publish                      PauseForNpm                                                                                            StartNpmWait
+var npmRegistry       Release (import)                       ConfirmVersions,FindVersionPullRequest                                                                 -
+var packageNotFound   local CheckPublish                     -                                                                                                      CheckPublish
+var packages          Release                                CheckFirstPublish,CheckPublish,ConfirmVersions,PostReleaseWaiting,PublishRelease,StartNpmWait          FindVersionPullRequest,StartRelease
+var passesUsed        Release › Prove                        RunGate                                                                                                FindVersionPullRequest,TakeVerdict
+var publishDeadline   Release › Publish                      PauseForPublish                                                                                        StartPublishWait
+var pullRequest       local FindVersionPullRequest           -                                                                                                      FindVersionPullRequest
+var recordPosted      local MergeVersion                     -                                                                                                      MergeVersion
+var records           Release › Prove                        RunGate                                                                                                FindVersionPullRequest,TakeVerdict
+var releases          local FindVersionPullRequest           -                                                                                                      FindVersionPullRequest
+var requires          local FindVersionPullRequest           -                                                                                                      FindVersionPullRequest
+var rerunCommit       local RerunPublish                     -                                                                                                      RerunPublish
+var reruns            Release › Publish                      CheckPublish,RerunPublish,StartPublishWait                                                             RerunPublish,StartPublishWait
+var servedVersions    local ConfirmVersions                  -                                                                                                      ConfirmVersions
+var status            Release                                PublishRelease                                                                                         ConfirmVersions,FindVersionPullRequest,StartRelease
+var waitKind          Release                                PostReleaseWaiting                                                                                     CheckFirstPublish,CheckLowerLayers,CheckPublish,MergeVersion,StartNpmWait,StartPublishWait,StartRelease,TakeVerdict
+var waitReason        Release                                PostReleaseWaiting,PublishRelease,RerunPublish                                                         CheckFirstPublish,CheckLowerLayers,CheckPublish,MergeVersion,StartNpmWait,StartPublishWait,StartRelease,TakeVerdict
+var waitSteps         Release                                PostReleaseWaiting,PublishRelease                                                                      CheckFirstPublish,CheckLowerLayers,CheckPublish,MergeVersion,StartNpmWait,StartPublishWait,StartRelease,TakeVerdict
+imports: parameters id, repository, checkout, mechanics, merged, unreleased, rootRepo, briefsDir, gitHost, npmRegistry, ciWaitMs, publishWaitMs, publishCheckEveryMs, npmWaitMs, npmCheckEveryMs; shared gates/*.json
+exports: shared releases/*.json (by id); ends released, nothingToRelease, waitingOnHuman
+Release: shares comment, filed, findingsFixed, handback, mergeSha, needs, npmRegistry, packages, status, waitKind, waitReason, waitSteps; reads from outside -; writes up -
+Release › Prove: shares verdict.json, ciWaitMs, fixedInGate, gateKeys, lastReviewedSha, passesUsed, records; reads from outside filed, handback, needs, npmRegistry, packages; writes up filed, findingsFixed, handback, mergeSha, needs, packages, status, waitKind, waitReason, waitSteps
+Release › Publish: shares nextNpmCheck, nextPublishCheck, npmDeadline, publishDeadline, reruns; reads from outside filed, mergeSha, npmRegistry, packages, waitReason; writes up filed, status, waitKind, waitReason, waitSteps

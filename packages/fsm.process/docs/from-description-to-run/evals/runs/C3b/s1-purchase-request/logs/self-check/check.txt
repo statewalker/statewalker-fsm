@@ -1,0 +1,49 @@
+validate --strict: 0 error(s), 0 warning(s)
+build: ok
+routes: ok (PurchaseRequest 18 pairs, 8 covering routes)
+cases: ok (6 table leaves, 1949 cases, 29 from cases.json)
+paths-needed: 2 crossings, 2 no path checks
+dataflow: ok (6 required reads checked on every route)
+covering routes of PurchaseRequest (8; 9 smoke paths):
+  Request:submitted → ManagerApproval/ManagerReview:approved → CheckAmount:financeNeeded → FinanceReview:approved → Order:ordered
+  Request:submitted → ManagerApproval/ManagerReview:sentBack → ManagerApproval/Revise:resubmitted → ManagerApproval/ManagerReview:rejected
+  Request:reask → Request:rejected
+  Request:submitted → ManagerApproval/ManagerReview:sentBack → ManagerApproval/Revise:reask → ManagerApproval/Revise:rejected
+  Request:submitted → ManagerApproval/ManagerReview:approved → CheckAmount:financeNeeded → FinanceReview:reask → FinanceReview:rejected
+  Request:submitted → ManagerApproval/ManagerReview:approved → CheckAmount:withinLimit → Order:rejected
+  Request:submitted → ManagerApproval/ManagerReview:reask → ManagerApproval/ManagerReview:rejected
+  Request:submitted → ManagerApproval/ManagerReview:approved → CheckAmount:withinLimit → Order:reask → Order:ordered
+rule cases (one per leaf and event):
+  PurchaseRequest/Request:submitted ← request answered {"item":"Ergonomic office chair","reason":"My current chair hurts my back","amount":240}
+  PurchaseRequest/Request:rejected ← request declined
+  PurchaseRequest/Request:reask ← request answered {"item":"  ","reason":"For work","amount":20}
+  PurchaseRequest/ManagerReview:approved ← managerReview answered {"decision":"approve"}
+  PurchaseRequest/ManagerReview:rejected ← managerReview answered {"decision":"reject","comment":"We bought chairs last month"}
+  PurchaseRequest/ManagerReview:reask ← managerReview answered {"decision":"sendBack"}
+  PurchaseRequest/ManagerReview:sentBack ← managerReview answered {"decision":"sendBack","question":"Does the price include delivery?"}
+  PurchaseRequest/Revise:resubmitted ← revise answered {"item":"Ergonomic office chair, delivered","reason":"My current chair hurts my back","amount":265}
+  PurchaseRequest/Revise:rejected ← revise declined
+  PurchaseRequest/Revise:reask ← revise answered {"item":"Chair","reason":" ","amount":240}
+  PurchaseRequest/CheckAmount:withinLimit ← {"financeThreshold":1000,"request":{"item":"Ergonomic office chair","reason":"My current chair hurts my back","amount":240},"Order_rounds":0,"orderNumber":"PO-2024-0117"}
+  PurchaseRequest/CheckAmount:financeNeeded ← {"financeThreshold":200,"request":{"item":"Ergonomic office chair","reason":"My current chair hurts my back","amount":240},"Order_rounds":0,"orderNumber":"PO-2024-0117"}
+  PurchaseRequest/FinanceReview:rejected ← financeReview answered {"decision":"reject","comment":"Over this quarter's budget"}
+  PurchaseRequest/FinanceReview:approved ← financeReview answered {"decision":"approve"}
+  PurchaseRequest/Order:ordered ← order answered {"orderNumber":"PO-2024-0117"}
+  PurchaseRequest/Order:rejected ← order declined
+  PurchaseRequest/Order:reask ← order answered {"orderNumber":"  "}
+smoke: 9 path(s) generated: smoke-PurchaseRequest-ordered, smoke-PurchaseRequest-rejected, smoke-PurchaseRequest-rejected-2, smoke-PurchaseRequest-rejected-3, smoke-PurchaseRequest-rejected-4, smoke-PurchaseRequest-rejected-5, smoke-PurchaseRequest-rejected-6, smoke-PurchaseRequest-ordered-2, smoke-PurchaseRequest-ordered-3
+  NEEDED      PurchaseRequest: var request (Request, Revise → ManagerReview, Revise, CheckAmount, FinanceReview, Order): no path checks it where it is used
+  NEEDED      PurchaseRequest: var question (ManagerReview → Revise): no path checks it where it is used
+PASS       smoke-PurchaseRequest-ordered-2 (ordered)
+PASS       smoke-PurchaseRequest-ordered-3 (ordered)
+PASS       smoke-PurchaseRequest-ordered (ordered)
+PASS       smoke-PurchaseRequest-rejected-2 (rejected)
+PASS       smoke-PurchaseRequest-rejected-3 (rejected)
+PASS       smoke-PurchaseRequest-rejected-4 (rejected)
+PASS       smoke-PurchaseRequest-rejected-5 (rejected)
+PASS       smoke-PurchaseRequest-rejected-6 (rejected)
+PASS       smoke-PurchaseRequest-rejected (rejected)
+smoke kept: 9 path(s); unreproduced: 0 (logs/check/unreproduced/)
+mapping: ok
+hard: 0
+advisory: 0

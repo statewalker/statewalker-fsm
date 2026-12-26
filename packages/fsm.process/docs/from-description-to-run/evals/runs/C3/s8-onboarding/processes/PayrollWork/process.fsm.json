@@ -1,0 +1,253 @@
+{
+  "key": "PayrollWork",
+  "roles": [
+    "Payroll",
+    "People Ops"
+  ],
+  "description": "Payroll's part of the preparation: register the signed contract, asking People Ops for the file when it is not attached.",
+  "outcome": "work/contract-<line>.json names the contract file Payroll registered.",
+  "cells": {
+    "variables": [
+      {
+        "name": "confirmation",
+        "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll."
+      },
+      {
+        "name": "contractFile",
+        "description": "Where the signed contract file is."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "ContractAttached"
+    ],
+    [
+      "ContractAttached",
+      "attached",
+      "RegisterContract"
+    ],
+    [
+      "ContractAttached",
+      "missing",
+      "ProvideContract"
+    ],
+    [
+      "ProvideContract",
+      "provided",
+      "RegisterContract"
+    ],
+    [
+      "ProvideContract",
+      "askAgain",
+      "ProvideContract"
+    ],
+    [
+      "RegisterContract",
+      "registered",
+      "PublishContract"
+    ],
+    [
+      "RegisterContract",
+      "askAgain",
+      "RegisterContract"
+    ],
+    [
+      "PublishContract",
+      "confirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "ContractAttached",
+      "roles": [
+        "Payroll"
+      ],
+      "description": "Read whether the signed contract file is attached to the request.",
+      "outcome": "contractFile is the attached file; or the parameter contract is empty.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "description": "The attached file.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "attached",
+          "description": "The contract read as attached.",
+          "when": "params.contract != \"\"",
+          "set": {
+            "contractFile": "params.contract"
+          }
+        },
+        {
+          "event": "missing",
+          "description": "The contract read as not attached.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ProvideContract",
+      "roles": [
+        "People Ops"
+      ],
+      "description": "Give Payroll the signed contract file it asks for.",
+      "outcome": "contractFile says where the signed contract file is.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "description": "The file People Ops gave.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "contract": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "People Ops"
+            ]
+          },
+          "message": "People Ops: Payroll needs the signed contract file of ${params.newHire} (${params.role}, ${params.team}); the request has none attached.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string",
+                "title": "Signed contract file",
+                "description": "The path or link of the signed contract.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "contract"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "provided",
+          "description": "People Ops gave the signed contract file.",
+          "when": "forms.contract.status == \"answered\" && trim(forms.contract.value.contract) != \"\"",
+          "set": {
+            "contractFile": "trim(forms.contract.value.contract)"
+          }
+        },
+        {
+          "event": "askAgain",
+          "description": "People Ops gave no contract file.",
+          "when": "forms.contract.status in [\"answered\", \"declined\", \"expired\"]",
+          "reason": "\"Payroll still needs the signed contract file.\""
+        }
+      ]
+    },
+    {
+      "key": "RegisterContract",
+      "roles": [
+        "Payroll"
+      ],
+      "description": "Register the signed contract.",
+      "outcome": "confirmation names the registered contract file.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "description": "The signed contract file."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll.",
+            "schema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "registration": {
+          "kind": "approval",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "Payroll"
+            ]
+          },
+          "message": "Payroll: register the contract of ${params.newHire} (${params.role}, ${params.team}), starting on ${params.startDate}. The signed file: ${vars.contractFile}. Approve once it is registered.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}"
+        }
+      },
+      "events": [
+        {
+          "event": "registered",
+          "description": "Payroll confirmed the contract registered.",
+          "when": "forms.registration.status == \"answered\" && forms.registration.value.decision == \"approve\"",
+          "set": {
+            "confirmation": "{\"contract\": vars.contractFile}"
+          }
+        },
+        {
+          "event": "askAgain",
+          "description": "Payroll did not confirm the registration.",
+          "when": "forms.registration.status in [\"answered\", \"declined\", \"expired\"]",
+          "reason": "\"The contract is still to be registered.\""
+        }
+      ]
+    },
+    {
+      "key": "PublishContract",
+      "roles": [
+        "Payroll"
+      ],
+      "description": "Give Payroll's confirmation to the onboarding.",
+      "outcome": "work/contract-<line>.json holds confirmation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"work/contract-\" + params.line + \".json\"",
+          "content": "join([vars.confirmation], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote Payroll's confirmation.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

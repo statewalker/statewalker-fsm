@@ -1,0 +1,498 @@
+{
+  "key": "ArrivalWork",
+  "roles": [
+    "IT",
+    "Facilities",
+    "Payroll",
+    "People Ops",
+    "Head of People"
+  ],
+  "description": "One line of the arrival's preparation, named by line: a team's work (it, facilities, payroll), the watch on the confirmation deadline (deadline) or the watch on the offer (offer).",
+  "outcome": "A team's line: the team confirmed. The deadline line: the Head of People cancelled, else it watches until the teams have confirmed. The offer line: People Ops reported the offer withdrawn, else it watches as long.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "TakeLine"
+    ],
+    [
+      "TakeLine",
+      "it",
+      "RunIT"
+    ],
+    [
+      "TakeLine",
+      "facilities",
+      "RunFacilities"
+    ],
+    [
+      "TakeLine",
+      "payroll",
+      "RunPayroll"
+    ],
+    [
+      "TakeLine",
+      "deadline",
+      "DeadlineWatch"
+    ],
+    [
+      "TakeLine",
+      "offer",
+      "WatchOffer"
+    ],
+    [
+      "RunIT",
+      "confirmed",
+      ""
+    ],
+    [
+      "RunFacilities",
+      "confirmed",
+      ""
+    ],
+    [
+      "RunPayroll",
+      "confirmed",
+      ""
+    ],
+    [
+      "DeadlineWatch",
+      "cancelled",
+      ""
+    ],
+    [
+      "WatchOffer",
+      "withdrawn",
+      ""
+    ],
+    [
+      "WatchOffer",
+      "askAgain",
+      "WatchOffer"
+    ]
+  ],
+  "states": [
+    {
+      "key": "TakeLine",
+      "description": "Read which line of the preparation this is.",
+      "outcome": "The line named by the parameter line is taken.",
+      "events": [
+        {
+          "event": "it",
+          "description": "The line read as IT's work.",
+          "when": "params.line == \"it\""
+        },
+        {
+          "event": "facilities",
+          "description": "The line read as Facilities' work.",
+          "when": "params.line == \"facilities\""
+        },
+        {
+          "event": "payroll",
+          "description": "The line read as Payroll's work.",
+          "when": "params.line == \"payroll\""
+        },
+        {
+          "event": "deadline",
+          "description": "The line read as the deadline watch.",
+          "when": "params.line == \"deadline\""
+        },
+        {
+          "event": "offer",
+          "description": "The line read as the offer watch.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "RunIT",
+      "roles": [
+        "IT"
+      ],
+      "description": "Have IT do its part of the preparation.",
+      "outcome": "IT confirmed: work/laptop-it.json holds what it confirmed.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "startedIT",
+            "description": "The key of the child started."
+          }
+        ]
+      },
+      "spawns": [
+        "ITWork"
+      ],
+      "spawn": {
+        "forEach": "[params.line]",
+        "key": "item",
+        "process": "ITWork",
+        "parameters": {
+          "line": "item",
+          "newHire": "params.newHire",
+          "role": "params.role",
+          "team": "params.team",
+          "startDate": "params.startDate",
+          "laptop": "params.laptop",
+          "laptopRetryDays": "params.laptopRetryDays",
+          "rehearsalDayMs": "params.rehearsalDayMs"
+        },
+        "into": "startedIT"
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The child ended with IT's confirmation.",
+          "when": "children.exists(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "RunFacilities",
+      "roles": [
+        "Facilities"
+      ],
+      "description": "Have Facilities do its part of the preparation.",
+      "outcome": "Facilities confirmed: work/desk-facilities.json holds what it confirmed.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "startedFacilities",
+            "description": "The key of the child started."
+          }
+        ]
+      },
+      "spawns": [
+        "FacilitiesWork"
+      ],
+      "spawn": {
+        "forEach": "[params.line]",
+        "key": "item",
+        "process": "FacilitiesWork",
+        "parameters": {
+          "line": "item",
+          "newHire": "params.newHire",
+          "role": "params.role",
+          "team": "params.team",
+          "startDate": "params.startDate"
+        },
+        "into": "startedFacilities"
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The child ended with Facilities's confirmation.",
+          "when": "children.exists(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "RunPayroll",
+      "roles": [
+        "Payroll"
+      ],
+      "description": "Have Payroll do its part of the preparation.",
+      "outcome": "Payroll confirmed: work/contract-payroll.json holds what it confirmed.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "startedPayroll",
+            "description": "The key of the child started."
+          }
+        ]
+      },
+      "spawns": [
+        "PayrollWork"
+      ],
+      "spawn": {
+        "forEach": "[params.line]",
+        "key": "item",
+        "process": "PayrollWork",
+        "parameters": {
+          "line": "item",
+          "newHire": "params.newHire",
+          "role": "params.role",
+          "team": "params.team",
+          "startDate": "params.startDate",
+          "contract": "params.contract"
+        },
+        "into": "startedPayroll"
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The child ended with Payroll's confirmation.",
+          "when": "children.exists(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "DeadlineWatch",
+      "description": "Watch the confirmation deadline; when a team has not confirmed by then, escalate to the Head of People, who moves the start date or cancels.",
+      "outcome": "The Head of People cancelled the onboarding; while it goes on, watch/deadline.json holds the start date in force and whether an escalation is open.",
+      "cells": {
+        "variables": [
+          {
+            "name": "confirmBy",
+            "description": "When every team must have confirmed, in epoch milliseconds."
+          },
+          {
+            "name": "startDate",
+            "description": "The start date in force."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "SetDeadline"
+        ],
+        [
+          "SetDeadline",
+          "deadlineSet",
+          "WaitForDeadline"
+        ],
+        [
+          "WaitForDeadline",
+          "deadlinePassed",
+          "DecideEscalation"
+        ],
+        [
+          "DecideEscalation",
+          "dateMoved",
+          "SetDeadline"
+        ],
+        [
+          "DecideEscalation",
+          "cancelled",
+          ""
+        ],
+        [
+          "DecideEscalation",
+          "askAgain",
+          "DecideEscalation"
+        ]
+      ],
+      "states": [
+        {
+          "key": "SetDeadline",
+          "roles": [
+            "People Ops"
+          ],
+          "description": "Work out the confirmation deadline from the start date in force.",
+          "outcome": "confirmBy is confirmationLeadDays working days before startDate; watch/deadline.json holds startDate with no escalation open.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "startDate",
+                "description": "The start date in force."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "confirmBy",
+                "description": "The deadline, in epoch milliseconds.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"watch/\" + params.line + \".json\"",
+              "content": "join([{\"open\": false, \"startDate\": vars.startDate}], \"\")",
+              "shared": true
+            }
+          ],
+          "events": [
+            {
+              "event": "deadlineSet",
+              "description": "The deadline is worked out.",
+              "when": "true",
+              "set": {
+                "confirmBy": "params.rehearsalDayMs > 0 ? int(state.enteredAt) + (10 - params.confirmationLeadDays) * params.rehearsalDayMs : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(d, (timestamp(vars.startDate + \"T00:00:00Z\") - timestamp(0)).getSeconds() * 1000 - d * 86400000).filter(t, !((t / 86400000 + 4) % 7 in [0, 6]))[params.confirmationLeadDays - 1]"
+              }
+            }
+          ]
+        },
+        {
+          "key": "WaitForDeadline",
+          "roles": [
+            "People Ops"
+          ],
+          "description": "Wait for the confirmation deadline.",
+          "outcome": "The time confirmBy holds has come with a team still to confirm.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "confirmBy",
+                "description": "The deadline."
+              }
+            ]
+          },
+          "at": {
+            "confirmBy": "deadlinePassed"
+          },
+          "events": [
+            {
+              "event": "deadlinePassed",
+              "description": "The clock passed the confirmation deadline.",
+              "when": "vars.confirmBy <= 0"
+            }
+          ]
+        },
+        {
+          "key": "DecideEscalation",
+          "roles": [
+            "Head of People",
+            "People Ops"
+          ],
+          "description": "Decide the escalation: move the start date, or cancel the onboarding.",
+          "outcome": "startDate is later than before; or the onboarding is cancelled.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "startDate",
+                "description": "The start date in force."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "startDate",
+                "description": "The new start date.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"watch/\" + params.line + \".json\"",
+              "content": "join([{\"open\": true, \"startDate\": vars.startDate}], \"\")",
+              "shared": true
+            }
+          ],
+          "asks": {
+            "escalation": {
+              "kind": "questions",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "Head of People"
+                ]
+              },
+              "message": "Head of People: People Ops escalates the onboarding of ${params.newHire} (${params.role}, ${params.team}). Not confirmed ${string(params.confirmationLeadDays)} working days before the start date ${vars.startDate}: ${join([\"work/laptop-it.json\" in shared ? \"\" : \"IT\", \"work/desk-facilities.json\" in shared ? \"\" : \"Facilities\", \"work/contract-payroll.json\" in shared ? \"\" : \"Payroll\"].filter(x, x != \"\"), \", \")}. Move the start date, or cancel the onboarding.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "title": "Decision",
+                    "enum": [
+                      "moveStartDate",
+                      "cancel"
+                    ]
+                  },
+                  "newStartDate": {
+                    "type": "string",
+                    "format": "date",
+                    "title": "New start date",
+                    "description": "Later than ${vars.startDate}, as yyyy-mm-dd, when you move it."
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "dateMoved",
+              "description": "The Head of People moved the start date.",
+              "when": "forms.escalation.status == \"answered\" && forms.escalation.value.decision == \"moveStartDate\" && has(forms.escalation.value.newStartDate) && forms.escalation.value.newStartDate.matches(\"^[0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|[12][0-9]))$\") && !(forms.escalation.value.newStartDate.endsWith(\"-02-29\") && int(forms.escalation.value.newStartDate.substring(0, 4)) % 4 != 0) && forms.escalation.value.newStartDate > vars.startDate",
+              "set": {
+                "startDate": "forms.escalation.value.newStartDate"
+              }
+            },
+            {
+              "event": "cancelled",
+              "description": "The Head of People cancelled the onboarding.",
+              "when": "forms.escalation.status == \"answered\" && forms.escalation.value.decision == \"cancel\""
+            },
+            {
+              "event": "askAgain",
+              "description": "The Head of People gave no usable decision.",
+              "when": "forms.escalation.status in [\"answered\", \"declined\", \"expired\"]",
+              "reason": "\"To move the start date, give a later one as yyyy-mm-dd; else cancel.\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "WatchOffer",
+      "roles": [
+        "People Ops"
+      ],
+      "description": "Report a withdrawn offer while the teams prepare the arrival.",
+      "outcome": "People Ops reported the offer withdrawn.",
+      "asks": {
+        "withdrawPreparation": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "People Ops"
+            ]
+          },
+          "message": "People Ops: has the offer to ${params.newHire} (${params.role}, ${params.team}) been withdrawn? Answer only then: the onboarding is cancelled at once. Otherwise leave this form open.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "offer": {
+                "type": "string",
+                "title": "The offer",
+                "enum": [
+                  "withdrawn"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "title": "Note",
+                "description": "Optional: what happened."
+              }
+            },
+            "required": [
+              "offer"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "withdrawn",
+          "description": "People Ops reported the offer withdrawn.",
+          "when": "forms.withdrawPreparation.status == \"answered\""
+        },
+        {
+          "event": "askAgain",
+          "description": "People Ops closed the withdrawal form without reporting a withdrawal.",
+          "when": "forms.withdrawPreparation.status in [\"answered\", \"declined\", \"expired\"]",
+          "reason": "\"The offer stands.\""
+        }
+      ]
+    }
+  ]
+}

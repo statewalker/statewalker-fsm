@@ -1,0 +1,135 @@
+{
+  "key": "FacilitiesWork",
+  "roles": [
+    "Facilities"
+  ],
+  "description": "Facilities' part of the preparation: the badge and the desk.",
+  "outcome": "work/desk-<line>.json holds the desk number, the badge being ready.",
+  "cells": {
+    "variables": [
+      {
+        "name": "confirmation",
+        "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PrepareBadgeAndDesk"
+    ],
+    [
+      "PrepareBadgeAndDesk",
+      "deskReady",
+      "PublishDesk"
+    ],
+    [
+      "PrepareBadgeAndDesk",
+      "askAgain",
+      "PrepareBadgeAndDesk"
+    ],
+    [
+      "PublishDesk",
+      "confirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "PrepareBadgeAndDesk",
+      "roles": [
+        "Facilities"
+      ],
+      "description": "Prepare the badge and the desk.",
+      "outcome": "confirmation holds the desk number, with the badge ready.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll.",
+            "schema": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "desk": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "Facilities"
+            ]
+          },
+          "message": "Facilities: prepare the badge and the desk for ${params.newHire} (${params.role}, ${params.team}), starting on ${params.startDate}. Confirm with the desk number.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deskNumber": {
+                "type": "string",
+                "title": "Desk number",
+                "description": "The desk prepared, once the badge is ready too.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "deskNumber"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "deskReady",
+          "description": "Facilities confirmed with the desk number.",
+          "when": "forms.desk.status == \"answered\" && trim(forms.desk.value.deskNumber) != \"\"",
+          "set": {
+            "confirmation": "{\"deskNumber\": trim(forms.desk.value.deskNumber)}"
+          }
+        },
+        {
+          "event": "askAgain",
+          "description": "Facilities gave no desk number.",
+          "when": "forms.desk.status in [\"answered\", \"declined\", \"expired\"]",
+          "reason": "\"The badge and the desk are still needed: confirm with the desk number.\""
+        }
+      ]
+    },
+    {
+      "key": "PublishDesk",
+      "roles": [
+        "Facilities"
+      ],
+      "description": "Give Facilities' confirmation to the onboarding.",
+      "outcome": "work/desk-<line>.json holds confirmation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirmed: assetTag from IT, deskNumber from Facilities, contract from Payroll."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"work/desk-\" + params.line + \".json\"",
+          "content": "join([vars.confirmation], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote Facilities' confirmation.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

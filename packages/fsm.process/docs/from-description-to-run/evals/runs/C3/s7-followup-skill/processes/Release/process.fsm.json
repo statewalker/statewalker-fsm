@@ -1,0 +1,1943 @@
+{
+  "key": "Release",
+  "roles": [
+    "lane",
+    "session"
+  ],
+  "description": "Release one repository: its version pull request goes through the gate, the session merges it, waits for the publish job and confirms that npm serves the new versions.",
+  "outcome": "The run's shared data holds releases/<id>.json: released with the versions npm serves, nothingToRelease, else waitingOnHuman with the reason, the exact steps and the comment left on the pull request.",
+  "inputs": {
+    "variables": [
+      {
+        "name": "repository",
+        "description": "The repository, owner/repo."
+      },
+      {
+        "name": "checkout",
+        "description": "The lane's checkout of it."
+      },
+      {
+        "name": "mechanics",
+        "description": "Its release mechanics: the version pull request, the publish job, how a first publish works."
+      },
+      {
+        "name": "rootRepo",
+        "description": "The checkout holding docs/process/ and docs/agents/."
+      },
+      {
+        "name": "gitHost",
+        "description": "Where the repositories are cloned from."
+      }
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "packages",
+        "description": "The packages the version pull request releases: name, version, brandNew."
+      },
+      {
+        "name": "handback",
+        "description": "The version pull request: pullRequest, headSha."
+      },
+      {
+        "name": "needs",
+        "description": "The lower-layer versions it needs, name@version."
+      },
+      {
+        "name": "waitKind",
+        "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped."
+      },
+      {
+        "name": "waitReason",
+        "description": "Why it waits on a human."
+      },
+      {
+        "name": "waitSteps",
+        "description": "The exact steps the human must take."
+      },
+      {
+        "name": "filed",
+        "description": "The issues filed on the way."
+      },
+      {
+        "name": "status",
+        "description": "released, nothingToRelease, else waitingOnHuman."
+      },
+      {
+        "name": "mergeSha",
+        "description": "The merge commit whose publish job is watched.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "findingsFixed",
+        "description": "The gate findings fixed before merging."
+      },
+      {
+        "name": "comment",
+        "description": "The link of the Waiting on human comment; empty when none."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "StartRelease"
+    ],
+    [
+      "StartRelease",
+      "started",
+      "Prove"
+    ],
+    [
+      "Prove",
+      "merged",
+      "Publish"
+    ],
+    [
+      "Prove",
+      "nothingToRelease",
+      "PublishRelease"
+    ],
+    [
+      "Prove",
+      "waitingOnHuman",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Prove",
+      "needsUnreleased",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Prove",
+      "brandNew",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Prove",
+      "checkFailed",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Prove",
+      "failed",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Prove",
+      "childFailed",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Publish",
+      "served",
+      "PublishRelease"
+    ],
+    [
+      "Publish",
+      "notFound",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Publish",
+      "failedAgain",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Publish",
+      "expired",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Publish",
+      "notServed",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Publish",
+      "checkFailed",
+      "PostReleaseWaiting"
+    ],
+    [
+      "Publish",
+      "failed",
+      "PostReleaseWaiting"
+    ],
+    [
+      "PostReleaseWaiting",
+      "posted",
+      "PublishRelease"
+    ],
+    [
+      "PostReleaseWaiting",
+      "revise",
+      "PostReleaseWaiting"
+    ],
+    [
+      "PostReleaseWaiting",
+      "checkFailed",
+      "PublishRelease"
+    ],
+    [
+      "PostReleaseWaiting",
+      "failed",
+      "PublishRelease"
+    ],
+    [
+      "PublishRelease",
+      "released",
+      ""
+    ],
+    [
+      "PublishRelease",
+      "nothingToRelease",
+      ""
+    ],
+    [
+      "PublishRelease",
+      "waitingOnHuman",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "StartRelease",
+      "roles": [
+        "session"
+      ],
+      "description": "Start the repository's release with nothing released yet.",
+      "outcome": "status is waitingOnHuman until a release is confirmed; the waiting reason and steps name an unfinished release until a later state says more.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "released, nothingToRelease, else waitingOnHuman.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "waitKind",
+            "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "waitReason",
+            "description": "Why it waits on a human.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "waitSteps",
+            "description": "The exact steps the human must take.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed on the way.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "findingsFixed",
+            "description": "The gate findings fixed before merging.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "comment",
+            "description": "The link of the Waiting on human comment; empty when none.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "packages",
+            "description": "The packages the version pull request releases: name, version, brandNew.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "brandNew": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "brandNew"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "handback",
+            "description": "The version pull request: pullRequest, headSha.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "pullRequest": {
+                  "type": "integer"
+                },
+                "headSha": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pullRequest",
+                "headSha"
+              ]
+            },
+            "creates": true
+          },
+          {
+            "name": "needs",
+            "description": "The lower-layer versions it needs, name@version.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "started",
+          "description": "The session started the release.",
+          "when": "true",
+          "set": {
+            "status": "\"waitingOnHuman\"",
+            "waitKind": "\"stopped\"",
+            "waitReason": "\"The release of \" + params.repository + \" stopped before it was finished.\"",
+            "waitSteps": "\"Look at the version pull request of \" + params.repository + \", then release it by hand from its PUBLISHING.md.\"",
+            "filed": "[]",
+            "findingsFixed": "[]",
+            "comment": "\"\"",
+            "packages": "[]",
+            "handback": "{\"pullRequest\": dyn(0), \"headSha\": dyn(\"\")}",
+            "needs": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Prove",
+      "description": "Prove the version pull request safe to release, then merge it: the gate, the lower layers it needs, a first publish no job can do.",
+      "outcome": "When merged: mergeSha is the merge commit. Otherwise the pull request stays open and waitKind, waitReason and waitSteps say what it waits on, or there is nothing to release.",
+      "cells": {
+        "files": [
+          {
+            "path": "verdict.json",
+            "description": "The gate's verdict."
+          }
+        ],
+        "variables": [
+          {
+            "name": "passesUsed",
+            "description": "The review passes it already had.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "fixedInGate",
+            "description": "The findings fixed inside the gate, as judged, with their record rows.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "string"
+                  },
+                  "recordRow": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "severity",
+                  "reason",
+                  "fix",
+                  "recordRow"
+                ]
+              }
+            }
+          },
+          {
+            "name": "records",
+            "description": "The records of those passes.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lastReviewedSha",
+            "description": "The last commit they reviewed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "gateKeys",
+            "description": "The id of the last gate opened."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "mergeSha",
+            "description": "The merge commit whose publish job is watched.",
+            "required": false
+          },
+          {
+            "name": "waitReason",
+            "description": "Why it waits on a human."
+          },
+          {
+            "name": "waitSteps",
+            "description": "The exact steps the human must take."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "FindVersionPullRequest"
+        ],
+        [
+          "FindVersionPullRequest",
+          "handedBack",
+          "RunGate"
+        ],
+        [
+          "FindVersionPullRequest",
+          "nothingToRelease",
+          ""
+        ],
+        [
+          "FindVersionPullRequest",
+          "revise",
+          "FindVersionPullRequest"
+        ],
+        [
+          "FindVersionPullRequest",
+          "checkFailed",
+          ""
+        ],
+        [
+          "FindVersionPullRequest",
+          "failed",
+          ""
+        ],
+        [
+          "RunGate",
+          "judged",
+          "TakeVerdict"
+        ],
+        [
+          "RunGate",
+          "childFailed",
+          ""
+        ],
+        [
+          "TakeVerdict",
+          "merge",
+          "CheckLowerLayers"
+        ],
+        [
+          "TakeVerdict",
+          "waitingOnHuman",
+          ""
+        ],
+        [
+          "CheckLowerLayers",
+          "needsUnreleased",
+          ""
+        ],
+        [
+          "CheckLowerLayers",
+          "clear",
+          "CheckFirstPublish"
+        ],
+        [
+          "CheckFirstPublish",
+          "brandNew",
+          ""
+        ],
+        [
+          "CheckFirstPublish",
+          "alreadyPublished",
+          "MergeVersion"
+        ],
+        [
+          "MergeVersion",
+          "merged",
+          ""
+        ],
+        [
+          "MergeVersion",
+          "headMoved",
+          "RunGate"
+        ],
+        [
+          "MergeVersion",
+          "revise",
+          "MergeVersion"
+        ],
+        [
+          "MergeVersion",
+          "checkFailed",
+          ""
+        ],
+        [
+          "MergeVersion",
+          "failed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "FindVersionPullRequest",
+          "roles": [
+            "lane"
+          ],
+          "description": "Hand back the repository's version pull request, the lane's last step.",
+          "outcome": "The open version pull request is named with its head, green CI on it, the packages and versions it releases (which are brand-new) and the lower-layer versions it needs; or nothing is to be released, noRelease saying why.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "merged",
+                "description": "The lane's issues merged in this run, owner/repo#n."
+              },
+              {
+                "name": "ciWaitMs",
+                "description": "The longest wait for CI, in milliseconds."
+              },
+              {
+                "name": "npmRegistry",
+                "description": "The npm registry."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "handedBack or nothingToRelease."
+              },
+              {
+                "name": "pullRequest",
+                "description": "The version pull request's number; 0 when none.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              {
+                "name": "head",
+                "description": "Its head commit, 40 hexadecimal characters; empty when none.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "ci",
+                "description": "The checks on that head.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "green",
+                    "red",
+                    "none"
+                  ]
+                }
+              },
+              {
+                "name": "releases",
+                "description": "The packages it releases: name, version, brandNew (npm serves no version of it).",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "brandNew": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "version",
+                      "brandNew"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "requires",
+                "description": "The versions of lower-layer packages of this run it needs, name@version.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "noRelease",
+                "description": "Why there is nothing to release; else empty.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "handedBack",
+              "description": "The lane's version pull request has green CI on its head.",
+              "when": "has(outputs.releases) && has(outputs.requires) && has(outputs.pullRequest) && has(outputs.head) && outputs.event == \"handedBack\" && outputs.pullRequest > 0 && outputs.ci == \"green\" && outputs.head.matches(\"^[0-9a-f]{40}$\") && size(outputs.releases) > 0",
+              "set": {
+                "packages": "outputs.releases",
+                "needs": "outputs.requires",
+                "handback": "{\"pullRequest\": dyn(outputs.pullRequest), \"headSha\": dyn(outputs.head)}",
+                "fixedInGate": "[]",
+                "passesUsed": "0",
+                "records": "\"\"",
+                "lastReviewedSha": "\"\""
+              },
+              "message": "handedBack needs pullRequest, head (40 hexadecimal characters), ci green on it, and releases: every package with its version and whether it is brand-new."
+            },
+            {
+              "event": "nothingToRelease",
+              "description": "The lane found nothing to release.",
+              "when": "outputs.event == \"nothingToRelease\" && trim(outputs.noRelease) != \"\"",
+              "set": {
+                "status": "\"nothingToRelease\""
+              },
+              "message": "nothingToRelease needs noRelease: why."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "RunGate",
+          "roles": [
+            "session"
+          ],
+          "description": "The session runs the merge gate on the version pull request like on any other.",
+          "outcome": "The gate ended with a verdict in the run's shared data, gates/<id>.json.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "handback",
+                "description": "The version pull request: pullRequest, headSha."
+              },
+              {
+                "name": "passesUsed",
+                "description": "The review passes it already had.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "records",
+                "description": "The records of those passes.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "lastReviewedSha",
+                "description": "The last commit they reviewed.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "gateKeys",
+                "description": "The id of the gate opened.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "spawns": [
+            "Gate"
+          ],
+          "spawn": {
+            "forEach": "[vars.handback]",
+            "key": "params.id + \"-release-pr\" + string(item.pullRequest) + \"-\" + string(state.visit)",
+            "process": "Gate",
+            "into": "gateKeys",
+            "parameters": {
+              "repository": "params.repository",
+              "checkout": "params.checkout",
+              "rootRepo": "params.rootRepo",
+              "briefsDir": "params.briefsDir",
+              "gitHost": "params.gitHost",
+              "ciWaitMs": "params.ciWaitMs",
+              "id": "params.id + \"-release-pr\" + string(item.pullRequest) + \"-\" + string(state.visit)",
+              "pullRequest": "item.pullRequest",
+              "headSha": "item.headSha",
+              "ticket": "\"release of \" + params.repository",
+              "risk": "\"the release path (class e), published APIs (class b)\"",
+              "passesUsed": "vars.passesUsed",
+              "earlierRecords": "vars.records",
+              "lastReviewedSha": "vars.lastReviewedSha"
+            }
+          },
+          "events": [
+            {
+              "event": "judged",
+              "description": "The join found the gate ended with a verdict.",
+              "when": "size(children) > 0 && children.all(c, c.status == \"done\" && c.end in [\"merge\", \"waitingOnHuman\"])"
+            }
+          ]
+        },
+        {
+          "key": "TakeVerdict",
+          "roles": [
+            "session"
+          ],
+          "description": "Read the gate's verdict on the version pull request.",
+          "outcome": "verdict.json holds the verdict, and handback the head the gate reviewed last; the decision read there is merge, else waiting on human with its reason and steps.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "gateKeys",
+                "description": "The id of the gate."
+              },
+              {
+                "name": "filed",
+                "description": "The issues filed on the way."
+              },
+              {
+                "name": "handback",
+                "description": "The version pull request: pullRequest, headSha."
+              },
+              {
+                "name": "fixedInGate",
+                "description": "The findings fixed inside the gate, as judged, with their record rows."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "verdict.json",
+                "description": "The gate's verdict."
+              }
+            ],
+            "variables": [
+              {
+                "name": "handback",
+                "description": "The version pull request: pullRequest, headSha.",
+                "required": false
+              },
+              {
+                "name": "fixedInGate",
+                "description": "The findings fixed inside the gate, as judged, with their record rows.",
+                "required": false
+              },
+              {
+                "name": "passesUsed",
+                "description": "The review passes it already had.",
+                "required": false
+              },
+              {
+                "name": "records",
+                "description": "The records of those passes.",
+                "required": false
+              },
+              {
+                "name": "lastReviewedSha",
+                "description": "The last commit they reviewed.",
+                "required": false
+              },
+              {
+                "name": "waitKind",
+                "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped.",
+                "required": false
+              },
+              {
+                "name": "waitReason",
+                "description": "Why it waits on a human.",
+                "required": false
+              },
+              {
+                "name": "waitSteps",
+                "description": "The exact steps the human must take.",
+                "required": false
+              },
+              {
+                "name": "filed",
+                "description": "The issues filed on the way.",
+                "required": false
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"verdict.json\"",
+              "content": "shared[\"gates/\" + vars.gateKeys[0] + \".json\"]"
+            }
+          ],
+          "events": [
+            {
+              "event": "merge",
+              "description": "The session's verdict is merge.",
+              "when": "parse(files[\"verdict.json\"]).decision == \"merge\"",
+              "set": {
+                "passesUsed": "int(parse(files[\"verdict.json\"]).passes)",
+                "records": "string(parse(files[\"verdict.json\"]).records)",
+                "lastReviewedSha": "string(parse(files[\"verdict.json\"]).headSha)",
+                "filed": "vars.filed + parse(files[\"verdict.json\"]).filed",
+                "fixedInGate": "vars.fixedInGate + parse(files[\"verdict.json\"]).fixedInGate",
+                "handback": "{\"pullRequest\": dyn(vars.handback.pullRequest), \"headSha\": dyn(string(parse(files[\"verdict.json\"]).headSha))}"
+              }
+            },
+            {
+              "event": "waitingOnHuman",
+              "description": "The session's verdict leaves the version pull request waiting on a human.",
+              "when": "parse(files[\"verdict.json\"]).decision == \"waitingOnHuman\"",
+              "set": {
+                "passesUsed": "int(parse(files[\"verdict.json\"]).passes)",
+                "records": "string(parse(files[\"verdict.json\"]).records)",
+                "lastReviewedSha": "string(parse(files[\"verdict.json\"]).headSha)",
+                "filed": "vars.filed + parse(files[\"verdict.json\"]).filed",
+                "fixedInGate": "vars.fixedInGate + parse(files[\"verdict.json\"]).fixedInGate",
+                "handback": "{\"pullRequest\": dyn(vars.handback.pullRequest), \"headSha\": dyn(string(parse(files[\"verdict.json\"]).headSha))}",
+                "waitKind": "\"gate\"",
+                "waitReason": "string(parse(files[\"verdict.json\"]).reason)",
+                "waitSteps": "string(parse(files[\"verdict.json\"]).steps)"
+              }
+            }
+          ]
+        },
+        {
+          "key": "CheckLowerLayers",
+          "roles": [
+            "session"
+          ],
+          "description": "Check whether the version pull request needs a lower layer's version whose release waits on a human.",
+          "outcome": "The pull request is held when a version in needs is one of the unreleased versions; otherwise it is clear.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "needs",
+                "description": "The lower-layer versions it needs, name@version."
+              },
+              {
+                "name": "handback",
+                "description": "The version pull request: pullRequest, headSha."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "waitKind",
+                "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped.",
+                "required": false
+              },
+              {
+                "name": "waitReason",
+                "description": "Why it waits on a human.",
+                "required": false
+              },
+              {
+                "name": "waitSteps",
+                "description": "The exact steps the human must take.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "needsUnreleased",
+              "description": "The decision found a needed version unreleased.",
+              "when": "size(vars.needs.filter(n, params.unreleased.exists(u, n in u.versions))) > 0",
+              "set": {
+                "waitKind": "\"lowerLayer\"",
+                "waitReason": "\"It needs \" + join(vars.needs.filter(n, params.unreleased.exists(u, n in u.versions)), \", \") + \", whose release waits on a human.\"",
+                "waitSteps": "\"Release \" + join(params.unreleased.filter(u, u.versions.exists(x, x in vars.needs)).map(u, u.repository), \", \") + \" first, then merge \" + \"pull request #\" + string(vars.handback.pullRequest) + \".\""
+              }
+            },
+            {
+              "event": "clear",
+              "description": "The decision found every needed version released.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "CheckFirstPublish",
+          "roles": [
+            "session"
+          ],
+          "description": "Check whether the version pull request would release a brand-new package, which only a human can publish first.",
+          "outcome": "The pull request is left open when a package is brand-new; otherwise it can be merged.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "packages",
+                "description": "The packages the version pull request releases: name, version, brandNew."
+              },
+              {
+                "name": "handback",
+                "description": "The version pull request: pullRequest, headSha."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "waitKind",
+                "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped.",
+                "required": false
+              },
+              {
+                "name": "waitReason",
+                "description": "Why it waits on a human.",
+                "required": false
+              },
+              {
+                "name": "waitSteps",
+                "description": "The exact steps the human must take.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "brandNew",
+              "description": "The decision found a brand-new package.",
+              "when": "vars.packages.exists(p, p.brandNew)",
+              "set": {
+                "waitKind": "\"firstPublish\"",
+                "waitReason": "\"first publish of \" + join(vars.packages.filter(p, p.brandNew).map(p, p.name), \", \")",
+                "waitSteps": "\"Publish the first version of \" + join(vars.packages.filter(p, p.brandNew).map(p, p.name), \", \") + \" by hand and add its npm trusted publisher, then merge \" + \"pull request #\" + string(vars.handback.pullRequest) + \". The repository's own steps: \" + params.mechanics"
+              }
+            },
+            {
+              "event": "alreadyPublished",
+              "description": "The decision found every package on npm already.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "MergeVersion",
+          "roles": [
+            "session"
+          ],
+          "description": "Apply the verdict's fixes to the version pull request, post the gate's record and merge it with the expected head.",
+          "outcome": "The version pull request is merged on its expected head with the gate's record posted, and mergeCommit is its merge commit; when the merge was refused because the head moved, movedTo is the new head.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ],
+            "tier": "normal",
+            "effort": "medium"
+          },
+          "inputs": {
+            "files": [
+              {
+                "path": "verdict.json",
+                "description": "The verdict: judged findings with fixes and record rows, and the gate line."
+              }
+            ],
+            "variables": [
+              {
+                "name": "handback",
+                "description": "The version pull request: pullRequest, headSha."
+              },
+              {
+                "name": "fixedInGate",
+                "description": "The findings fixed inside the gate, as judged, with their record rows."
+              },
+              {
+                "name": "ciWaitMs",
+                "description": "The longest wait for CI, in milliseconds."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "merged or headMoved."
+              },
+              {
+                "name": "mergeCommit",
+                "description": "The merge commit, 40 hexadecimal characters; empty when not merged.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "movedTo",
+                "description": "The new head when the head moved; else empty.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "recordPosted",
+                "description": "Whether the gate's record is posted on the pull request.",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "fixedFindings",
+                "description": "The verdict's findings fixed in this step, one text each; not those of fixedInGate.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "waitKind",
+                "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped.",
+                "required": false
+              },
+              {
+                "name": "waitReason",
+                "description": "Why it waits on a human.",
+                "required": false
+              },
+              {
+                "name": "waitSteps",
+                "description": "The exact steps the human must take.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "merged",
+              "description": "The session's record shows the version pull request merged.",
+              "when": "has(outputs.mergeCommit) && has(outputs.fixedFindings) && outputs.event == \"merged\" && outputs.mergeCommit.matches(\"^[0-9a-f]{40}$\") && outputs.recordPosted",
+              "set": {
+                "mergeSha": "outputs.mergeCommit",
+                "findingsFixed": "vars.fixedInGate.map(j, string(j.title)) + outputs.fixedFindings"
+              },
+              "message": "merged needs mergeCommit (40 hexadecimal characters) and recordPosted true: read the pull request again, and correct the record without merging or posting twice."
+            },
+            {
+              "event": "headMoved",
+              "description": "The merge was refused on the expected head.",
+              "when": "has(outputs.movedTo) && outputs.event == \"headMoved\" && outputs.movedTo.matches(\"^[0-9a-f]{40}$\") && outputs.movedTo != vars.handback.headSha",
+              "set": {
+                "handback": "{\"pullRequest\": dyn(vars.handback.pullRequest), \"headSha\": dyn(outputs.movedTo)}"
+              },
+              "message": "headMoved needs movedTo, the pull request's new head (40 hexadecimal characters)."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Wait for the publish job of the merge commit, then for npm to serve the new versions; a green job is not proof that npm serves them.",
+      "outcome": "Every new version is served by npm; otherwise waitKind, waitReason and waitSteps say what the release waits on.",
+      "cells": {
+        "variables": [
+          {
+            "name": "publishDeadline",
+            "description": "When the wait for the publish job ends."
+          },
+          {
+            "name": "nextPublishCheck",
+            "description": "When the publish job is read next.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "npmDeadline",
+            "description": "When the wait for npm ends."
+          },
+          {
+            "name": "nextNpmCheck",
+            "description": "When npm is read next.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "reruns",
+            "description": "How often the publish job was run again."
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "mergeSha",
+            "description": "The merge commit whose publish job is watched.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "packages",
+            "description": "The packages the version pull request releases: name, version, brandNew."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "waitReason",
+            "description": "Why it waits on a human."
+          },
+          {
+            "name": "waitSteps",
+            "description": "The exact steps the human must take."
+          },
+          {
+            "name": "status",
+            "description": "released, nothingToRelease, else waitingOnHuman."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "StartPublishWait"
+        ],
+        [
+          "StartPublishWait",
+          "publishWaitSet",
+          "CheckPublish"
+        ],
+        [
+          "CheckPublish",
+          "published",
+          "StartNpmWait"
+        ],
+        [
+          "CheckPublish",
+          "stillRunning",
+          "PauseForPublish"
+        ],
+        [
+          "CheckPublish",
+          "notFound",
+          ""
+        ],
+        [
+          "CheckPublish",
+          "firstFailure",
+          "RerunPublish"
+        ],
+        [
+          "CheckPublish",
+          "failedAgain",
+          ""
+        ],
+        [
+          "CheckPublish",
+          "revise",
+          "CheckPublish"
+        ],
+        [
+          "CheckPublish",
+          "checkFailed",
+          ""
+        ],
+        [
+          "CheckPublish",
+          "failed",
+          ""
+        ],
+        [
+          "PauseForPublish",
+          "checkAgain",
+          "CheckPublish"
+        ],
+        [
+          "PauseForPublish",
+          "expired",
+          ""
+        ],
+        [
+          "RerunPublish",
+          "rerun",
+          "StartPublishWait"
+        ],
+        [
+          "RerunPublish",
+          "revise",
+          "RerunPublish"
+        ],
+        [
+          "RerunPublish",
+          "checkFailed",
+          ""
+        ],
+        [
+          "RerunPublish",
+          "failed",
+          ""
+        ],
+        [
+          "StartNpmWait",
+          "npmWaitSet",
+          "ConfirmVersions"
+        ],
+        [
+          "ConfirmVersions",
+          "served",
+          ""
+        ],
+        [
+          "ConfirmVersions",
+          "notServedYet",
+          "PauseForNpm"
+        ],
+        [
+          "ConfirmVersions",
+          "revise",
+          "ConfirmVersions"
+        ],
+        [
+          "ConfirmVersions",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ConfirmVersions",
+          "failed",
+          ""
+        ],
+        [
+          "PauseForNpm",
+          "checkAgain",
+          "ConfirmVersions"
+        ],
+        [
+          "PauseForNpm",
+          "notServed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "StartPublishWait",
+          "roles": [
+            "session"
+          ],
+          "description": "Set the time by which the publish job must have finished.",
+          "outcome": "publishDeadline is publishWaitMs after now; reruns is 0 before a re-run; until the job ends, the release would wait on a human as late.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "mergeSha",
+                "description": "The merge commit whose publish job is watched.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "reruns",
+                "description": "How often the publish job was run again.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "publishDeadline",
+                "description": "When the wait for the publish job ends.",
+                "schema": {
+                  "type": "integer"
+                },
+                "creates": true
+              },
+              {
+                "name": "reruns",
+                "description": "How often the publish job was run again.",
+                "schema": {
+                  "type": "integer"
+                },
+                "creates": true
+              },
+              {
+                "name": "waitKind",
+                "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped.",
+                "required": false
+              },
+              {
+                "name": "waitReason",
+                "description": "Why it waits on a human.",
+                "required": false
+              },
+              {
+                "name": "waitSteps",
+                "description": "The exact steps the human must take.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "publishWaitSet",
+              "description": "The decision set the publish job's deadline.",
+              "when": "true",
+              "set": {
+                "publishDeadline": "int(state.enteredAt) + int(params.publishWaitMs)",
+                "reruns": "has(vars.reruns) ? vars.reruns : 0",
+                "waitKind": "\"publishLate\"",
+                "waitReason": "\"The publish job on \" + vars.mergeSha + \" was not confirmed as finished in time.\"",
+                "waitSteps": "\"Look at the publish job on \" + vars.mergeSha + \": once it is green, confirm the versions with npm view; if it failed, re-run the failed publish job.\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "CheckPublish",
+          "roles": [
+            "session"
+          ],
+          "description": "Read the state of the publish job on the merge commit, once.",
+          "outcome": "jobState is what the publish job on this merge commit shows now; a failed job's cause is in jobError, and packageNotFound names the packages npm answered 404 for.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "mergeSha",
+                "description": "The merge commit whose publish job is watched.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "packages",
+                "description": "The packages the version pull request releases: name, version, brandNew."
+              },
+              {
+                "name": "reruns",
+                "description": "How often the publish job was run again."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "jobCommit",
+                "description": "The commit whose job was read.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "jobState",
+                "description": "The publish job's state.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "green",
+                    "failed"
+                  ]
+                }
+              },
+              {
+                "name": "jobError",
+                "description": "The failed job's error; else empty.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "packageNotFound",
+                "description": "The packages the job's publish got a 404 for.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "published",
+              "description": "The publish job is green.",
+              "when": "outputs.jobCommit == vars.mergeSha && outputs.jobState == \"green\"",
+              "message": "jobCommit must be the merge commit in mergeSha, and a failed job needs its jobError."
+            },
+            {
+              "event": "stillRunning",
+              "description": "The publish job is still running.",
+              "when": "outputs.jobCommit == vars.mergeSha && outputs.jobState == \"running\"",
+              "set": {
+                "nextPublishCheck": "int(state.enteredAt) + int(params.publishCheckEveryMs)"
+              }
+            },
+            {
+              "event": "notFound",
+              "description": "The publish job got a 404 for a package that exists.",
+              "when": "has(outputs.packageNotFound) && outputs.jobCommit == vars.mergeSha && outputs.jobState == \"failed\" && size(outputs.packageNotFound) > 0",
+              "set": {
+                "waitKind": "\"trustedPublisher\"",
+                "waitReason": "\"npm has no trusted publisher for \" + params.repository + \" on \" + join(outputs.packageNotFound, \", \") + \"; the job holds back the packages depending on it too.\"",
+                "waitSteps": "join(outputs.packageNotFound.map(p, \"npm trust github \" + p + \" --repo \" + params.repository), \"; \") + \"; then re-run the failed publish job. No code change is needed.\""
+              }
+            },
+            {
+              "event": "firstFailure",
+              "description": "The publish job failed for the first time.",
+              "when": "has(outputs.jobError) && outputs.jobCommit == vars.mergeSha && outputs.jobState == \"failed\" && trim(outputs.jobError) != \"\" && vars.reruns == 0",
+              "set": {
+                "waitKind": "\"publishFailed\"",
+                "waitReason": "\"The publish job failed: \" + outputs.jobError",
+                "waitSteps": "\"Fix the cause in the publish job on \" + vars.mergeSha + \", then re-run the failed publish job.\""
+              }
+            },
+            {
+              "event": "failedAgain",
+              "description": "The publish job failed again after its re-run.",
+              "when": "has(outputs.jobError) && outputs.jobCommit == vars.mergeSha && outputs.jobState == \"failed\" && trim(outputs.jobError) != \"\" && vars.reruns > 0",
+              "set": {
+                "waitKind": "\"publishFailed\"",
+                "waitReason": "\"The publish job failed twice: \" + outputs.jobError",
+                "waitSteps": "\"Fix the cause in the publish job on \" + vars.mergeSha + \", then re-run the failed publish job.\""
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "PauseForPublish",
+          "roles": [
+            "CI"
+          ],
+          "description": "Wait before reading the publish job again.",
+          "outcome": "nextPublishCheck has come, or publishDeadline has passed.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "nextPublishCheck",
+                "description": "When the job is read next."
+              },
+              {
+                "name": "publishDeadline",
+                "description": "When the wait ends."
+              }
+            ]
+          },
+          "at": {
+            "nextPublishCheck": "checkAgain",
+            "publishDeadline": "expired"
+          },
+          "events": [
+            {
+              "event": "checkAgain",
+              "description": "The clock reached the next reading.",
+              "when": "false"
+            },
+            {
+              "event": "expired",
+              "description": "The clock passed the publish job's deadline.",
+              "when": "false"
+            }
+          ]
+        },
+        {
+          "key": "RerunPublish",
+          "roles": [
+            "session"
+          ],
+          "description": "Re-run only the failed jobs of the publish run, once, and file the flake in the project's tracker.",
+          "outcome": "The failed jobs of the run on this merge commit are running again, and the flake is filed: flakeIssue is its reference.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "mergeSha",
+                "description": "The merge commit whose publish job is watched.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "waitReason",
+                "description": "Why it waits on a human."
+              },
+              {
+                "name": "reruns",
+                "description": "How often the publish job was run again."
+              },
+              {
+                "name": "filed",
+                "description": "The issues filed on the way."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "rerunCommit",
+                "description": "The commit whose failed jobs were re-run.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "flakeIssue",
+                "description": "The issue filed for the flake, owner/repo#n.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "rerun",
+              "description": "The session's re-run of the failed jobs is started.",
+              "when": "has(outputs.flakeIssue) && outputs.rerunCommit == vars.mergeSha && outputs.flakeIssue.matches(\"^[^ ]+#[0-9]+$\")",
+              "set": {
+                "reruns": "vars.reruns + 1",
+                "filed": "vars.filed + [outputs.flakeIssue]"
+              },
+              "message": "Return rerunCommit (the merge commit) and flakeIssue (owner/repo#n): read the run and the tracker again, never re-run or file twice."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "StartNpmWait",
+          "roles": [
+            "session"
+          ],
+          "description": "Set the time by which npm must serve the new versions.",
+          "outcome": "npmDeadline is npmWaitMs after now; until npm serves them, the release would wait on a human as not served.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "packages",
+                "description": "The packages the version pull request releases: name, version, brandNew."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "npmDeadline",
+                "description": "When the wait for npm ends.",
+                "schema": {
+                  "type": "integer"
+                },
+                "creates": true
+              },
+              {
+                "name": "waitKind",
+                "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped.",
+                "required": false
+              },
+              {
+                "name": "waitReason",
+                "description": "Why it waits on a human.",
+                "required": false
+              },
+              {
+                "name": "waitSteps",
+                "description": "The exact steps the human must take.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "npmWaitSet",
+              "description": "The decision set npm's deadline.",
+              "when": "true",
+              "set": {
+                "npmDeadline": "int(state.enteredAt) + int(params.npmWaitMs)",
+                "waitKind": "\"notServed\"",
+                "waitReason": "\"The publish job is green, but npm was not confirmed to serve \" + join(vars.packages.map(p, p.name + \"@\" + p.version), \", \") + \".\"",
+                "waitSteps": "\"Check \" + join(vars.packages.map(p, p.name + \"@\" + p.version), \", \") + \" with npm view; if npm still does not serve them, look at the publish job's log on \" + vars.mergeSha + \" and publish again.\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "ConfirmVersions",
+          "roles": [
+            "session"
+          ],
+          "description": "Ask npm which of the new versions it serves, once.",
+          "outcome": "servedVersions lists the versions npm view answers for, name@version, read for this merge commit.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "packages",
+                "description": "The packages the version pull request releases: name, version, brandNew."
+              },
+              {
+                "name": "mergeSha",
+                "description": "The merge commit whose publish job is watched.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "npmRegistry",
+                "description": "The npm registry."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "npmCommit",
+                "description": "The merge commit whose versions were looked up.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "servedVersions",
+                "description": "The versions npm serves, name@version.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "served",
+              "description": "The registry serves every new version.",
+              "when": "outputs.npmCommit == vars.mergeSha && vars.packages.map(p, p.name + \"@\" + p.version).all(n, n in outputs.servedVersions)",
+              "set": {
+                "status": "\"released\""
+              },
+              "message": "npmCommit must be the merge commit in mergeSha."
+            },
+            {
+              "event": "notServedYet",
+              "description": "The registry lacks a new version.",
+              "when": "outputs.npmCommit == vars.mergeSha",
+              "set": {
+                "nextNpmCheck": "int(state.enteredAt) + int(params.npmCheckEveryMs)"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "PauseForNpm",
+          "roles": [
+            "npm registry"
+          ],
+          "description": "Wait before asking npm again.",
+          "outcome": "nextNpmCheck has come, or npmDeadline has passed.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "nextNpmCheck",
+                "description": "When npm is read next."
+              },
+              {
+                "name": "npmDeadline",
+                "description": "When the wait ends."
+              }
+            ]
+          },
+          "at": {
+            "nextNpmCheck": "checkAgain",
+            "npmDeadline": "notServed"
+          },
+          "events": [
+            {
+              "event": "checkAgain",
+              "description": "The clock reached the next reading.",
+              "when": "false"
+            },
+            {
+              "event": "notServed",
+              "description": "The clock passed npm's deadline.",
+              "when": "false"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "PostReleaseWaiting",
+      "roles": [
+        "session"
+      ],
+      "description": "Comment on the version pull request that the release waits on a human, with the exact steps.",
+      "outcome": "The version pull request carries a comment starting with Waiting on human: that names the cause and the exact steps; commentText is its text and commentLink its link.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "waitKind",
+            "description": "What the release waits on: gate, lowerLayer, firstPublish, trustedPublisher, publishFailed, publishLate, notServed, stopped."
+          },
+          {
+            "name": "waitReason",
+            "description": "Why it waits on a human."
+          },
+          {
+            "name": "waitSteps",
+            "description": "The exact steps the human must take."
+          },
+          {
+            "name": "handback",
+            "description": "The version pull request: pullRequest, headSha."
+          },
+          {
+            "name": "packages",
+            "description": "The packages the version pull request releases: name, version, brandNew."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "commentText",
+            "description": "The comment's text as posted.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentLink",
+            "description": "The comment's link.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "posted",
+          "description": "The session's comment names the cause with its steps.",
+          "when": "has(outputs.commentLink) && outputs.commentText.startsWith(\"Waiting on human: \") && trim(outputs.commentLink) != \"\" && (vars.waitKind != \"firstPublish\" || outputs.commentText.startsWith(\"Waiting on human: first publish of \")) && (vars.waitKind != \"trustedPublisher\" || (outputs.commentText.contains(\"npm trust github\") && outputs.commentText.contains(\"re-run the failed publish job\")))",
+          "set": {
+            "comment": "outputs.commentLink"
+          },
+          "message": "commentText must start with \"Waiting on human: \" (for firstPublish \"Waiting on human: first publish of <package>\"; for trustedPublisher it holds the npm trust github commands and \"re-run the failed publish job\"), and commentLink is its link: edit the comment you posted, never post a second one."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PublishRelease",
+      "roles": [
+        "session"
+      ],
+      "description": "Hand the release's result back to the run.",
+      "outcome": "releases/<id>.json holds the status, the version pull request, the versions, the findings fixed, the issues filed and, when it waits on a human, the reason, the steps and the comment.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "released, nothingToRelease, else waitingOnHuman."
+          },
+          {
+            "name": "handback",
+            "description": "The version pull request: pullRequest, headSha."
+          },
+          {
+            "name": "packages",
+            "description": "The packages the version pull request releases: name, version, brandNew."
+          },
+          {
+            "name": "waitReason",
+            "description": "Why it waits on a human."
+          },
+          {
+            "name": "waitSteps",
+            "description": "The exact steps the human must take."
+          },
+          {
+            "name": "comment",
+            "description": "The link of the Waiting on human comment; empty when none."
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed on the way."
+          },
+          {
+            "name": "findingsFixed",
+            "description": "The gate findings fixed before merging."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + params.id + \".json\"",
+          "shared": true,
+          "content": "join([{\"id\": dyn(params.id), \"repository\": dyn(params.repository), \"status\": dyn(vars.status), \"pullRequest\": dyn(vars.handback.pullRequest), \"versions\": dyn(vars.packages.map(p, p.name + \"@\" + p.version)), \"reason\": dyn(vars.status == \"waitingOnHuman\" ? vars.waitReason : \"\"), \"steps\": dyn(vars.status == \"waitingOnHuman\" ? vars.waitSteps : \"\"), \"comment\": dyn(vars.comment), \"findingsFixed\": dyn(vars.findingsFixed), \"filed\": dyn(vars.filed)}], \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "released",
+          "description": "The status read is released.",
+          "when": "vars.status == \"released\""
+        },
+        {
+          "event": "nothingToRelease",
+          "description": "The status read is nothingToRelease.",
+          "when": "vars.status == \"nothingToRelease\""
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The status read is waitingOnHuman.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

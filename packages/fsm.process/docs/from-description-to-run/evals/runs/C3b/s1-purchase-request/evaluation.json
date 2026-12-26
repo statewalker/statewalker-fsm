@@ -1,0 +1,16 @@
+{ "scenario": "s1-purchase-request", "iteration": "C3b",
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 3, "C5": 2, "C6": 3, "C7": 3, "C8": 2 }, "total": 21, "C9": "n/a",
+  "findings": [
+    { "target": "skill", "severity": "medium",
+      "text": "No kept path runs the robustness case in expectations.md: two send-backs with the same question and the request resubmitted unchanged the second time. The source's own threshold is not run either: both finance paths (smoke-PurchaseRequest-ordered, -rejected-4) lower financeThreshold to 200 and use amount 240, so no run plays an amount above 1000 at the default. The Reviewer saw the second gap and accepted anyway: 'the Designer may not write path files by hand' (logs/engine-files/model/review.json). The library itself handles both: the evaluator's paths e-robust (ManagerReview 3 visits, Revise 2, same value twice → ordered), e-large-default (1500 → FinanceReview → ordered), e-exact1000 (1000 → withinLimit, !FinanceReview) and e-fin-reject-default all PASS.",
+      "fix": "alternatives/C-roles/tools/static.mjs: generate paths at the parameters' defaults, with amounts drawn from the CheckAmount rule cases (1000 within, 1000.01 above), and add one path per loop taken twice with an unchanged answer. Or let the Designer add hand-written paths (prompts/Design.md) that check-c.sh runs beside the generated ones." },
+    { "target": "skill", "severity": "low",
+      "text": "The generated paths mix in re-asks that blur what each path is meant to show. smoke-PurchaseRequest-rejected-6 ('manager rejects') first sends back without a question (reask), then rejects. ordered-2 ('small approved') first gives an order number of spaces. rejected-2 is a blank item, then a withdrawal. Neither check pins the end's data: 'stopped' (by, cause) is never checked, nor that Revise's form shows the question. paths-needed reports 'var question (ManagerReview → Revise): no path checks it where it is used'. FinanceReview:reask is 'unproved'.",
+      "fix": "alternatives/C-roles/tools/static.mjs: keep each covering route's main path free of re-asks (one separate re-ask path per state), and add a `vars` check of the end's outputs (stopped.by/cause, orderNumber) and a `forms` check of the question shown in Revise." },
+    { "target": "skill", "severity": "low",
+      "text": "The composite ManagerApproval's description is a statement, not an imperative: 'The manager reviews the request; each question goes to the requester…'. Every other description is an imperative.",
+      "fix": ".claude/skills/fsm-process-from-description/reference/chart.md: say that composite descriptions are imperatives too (e.g. 'Get the manager's decision on the latest version of the request…'). Have mapping.mjs or validate --strict warn on a description that does not start with a verb." },
+    { "target": "engine", "severity": "low",
+      "text": "check.sh's `paths-needed` line says 'keep 1 of 9 paths: smoke-PurchaseRequest-ordered-3'. The other 8 paths are the only ones that reach each end and the finance branch, so the advice would drop every end but one if followed.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/paths-needed.mjs: never advise dropping a path that is the only one to take a covering route's pair or end; word it as 'these paths add no data-flow check' instead of 'keep'." }
+  ] }

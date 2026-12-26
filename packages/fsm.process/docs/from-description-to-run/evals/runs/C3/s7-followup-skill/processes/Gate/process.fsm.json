@@ -1,0 +1,959 @@
+{
+  "key": "Gate",
+  "roles": [
+    "session",
+    "reviewer",
+    "lane"
+  ],
+  "description": "The merge gate for one pull request: a fresh reviewer tries to break the change, the session judges every finding by the rubric, the lane fixes a critical one, in at most three passes.",
+  "outcome": "The run's shared data holds gates/<id>.json: the decision (merge, else waiting on human), each finding with its judged severity and reason, the record rows, the gate line, the number of passes; for a pull request waiting on a human, the reason and the exact steps.",
+  "constants": {
+    "maxPasses": 3
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "repository",
+        "description": "The repository, owner/repo."
+      },
+      {
+        "name": "checkout",
+        "description": "The lane's checkout of it."
+      },
+      {
+        "name": "pullRequest",
+        "description": "The pull request's number."
+      },
+      {
+        "name": "ticket",
+        "description": "The issue it answers, or the release it is for."
+      },
+      {
+        "name": "rootRepo",
+        "description": "The checkout holding docs/process/ and docs/agents/."
+      },
+      {
+        "name": "gitHost",
+        "description": "Where the repositories are cloned from."
+      }
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "headSha",
+        "description": "The head commit under review."
+      },
+      {
+        "name": "pass",
+        "description": "The number of this review pass, the first review counted."
+      },
+      {
+        "name": "findings",
+        "description": "The reviewer's findings, each with the risk attacked, its evidence and the reviewer's own severity."
+      },
+      {
+        "name": "lastReviewedSha",
+        "description": "The last reviewed commit; empty before the first review."
+      },
+      {
+        "name": "records",
+        "description": "The records of the earlier passes; empty before the first."
+      },
+      {
+        "name": "reproduction",
+        "description": "What the reviewer is asked to reproduce through the shipped dependencies; empty when nothing."
+      },
+      {
+        "name": "verdict",
+        "description": "The judged findings of the last pass: severity, reason, fix, record row."
+      },
+      {
+        "name": "decision",
+        "description": "merge, else waitingOnHuman."
+      },
+      {
+        "name": "gateLine",
+        "description": "The gate line for the record."
+      },
+      {
+        "name": "waitReason",
+        "description": "Why the pull request waits on a human."
+      },
+      {
+        "name": "waitSteps",
+        "description": "The exact steps the human must take."
+      },
+      {
+        "name": "fixedInGate",
+        "description": "The findings fixed inside the gate, as judged, with their record rows.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "fix": {
+                "type": "string"
+              },
+              "recordRow": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "severity",
+              "reason",
+              "fix",
+              "recordRow"
+            ]
+          }
+        }
+      },
+      {
+        "name": "filed",
+        "description": "The issues filed while judging."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "OpenGate"
+    ],
+    [
+      "OpenGate",
+      "passOpened",
+      "ReviewChange"
+    ],
+    [
+      "OpenGate",
+      "noPassLeft",
+      "PublishVerdict"
+    ],
+    [
+      "ReviewChange",
+      "reviewed",
+      "JudgeFindings"
+    ],
+    [
+      "ReviewChange",
+      "revise",
+      "ReviewChange"
+    ],
+    [
+      "ReviewChange",
+      "checkFailed",
+      "PublishVerdict"
+    ],
+    [
+      "ReviewChange",
+      "failed",
+      "PublishVerdict"
+    ],
+    [
+      "JudgeFindings",
+      "merge",
+      "PublishVerdict"
+    ],
+    [
+      "JudgeFindings",
+      "fixCritical",
+      "FixCritical"
+    ],
+    [
+      "JudgeFindings",
+      "reproductionNeeded",
+      "ReviewChange"
+    ],
+    [
+      "JudgeFindings",
+      "passesOut",
+      "PublishVerdict"
+    ],
+    [
+      "JudgeFindings",
+      "leftToHuman",
+      "PublishVerdict"
+    ],
+    [
+      "JudgeFindings",
+      "revise",
+      "JudgeFindings"
+    ],
+    [
+      "JudgeFindings",
+      "checkFailed",
+      "PublishVerdict"
+    ],
+    [
+      "JudgeFindings",
+      "failed",
+      "PublishVerdict"
+    ],
+    [
+      "FixCritical",
+      "fixed",
+      "ReviewChange"
+    ],
+    [
+      "FixCritical",
+      "blocked",
+      "PublishVerdict"
+    ],
+    [
+      "FixCritical",
+      "revise",
+      "FixCritical"
+    ],
+    [
+      "FixCritical",
+      "checkFailed",
+      "PublishVerdict"
+    ],
+    [
+      "FixCritical",
+      "failed",
+      "PublishVerdict"
+    ],
+    [
+      "PublishVerdict",
+      "merge",
+      ""
+    ],
+    [
+      "PublishVerdict",
+      "waitingOnHuman",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "OpenGate",
+      "roles": [
+        "session"
+      ],
+      "description": "Open the gate's next pass, counting the passes this pull request already had.",
+      "outcome": "pass is the number of the pass to run; the decision is waitingOnHuman until a verdict says merge; with three passes used already, no pass opens.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "pass",
+            "description": "The number of this review pass, the first review counted.",
+            "schema": {
+              "type": "integer"
+            },
+            "creates": true
+          },
+          {
+            "name": "headSha",
+            "description": "The head commit under review.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "lastReviewedSha",
+            "description": "The last reviewed commit.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "reproduction",
+            "description": "What to reproduce; empty.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "decision",
+            "description": "waitingOnHuman until judged.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "verdict",
+            "description": "The judged findings; none yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "string"
+                  },
+                  "recordRow": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "severity",
+                  "reason",
+                  "fix",
+                  "recordRow"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "gateLine",
+            "description": "The gate line; empty until judged.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "waitReason",
+            "description": "Why it would wait on a human.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "waitSteps",
+            "description": "The human's steps.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "filed",
+            "description": "Issues filed; none yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "fixedInGate",
+            "description": "The findings fixed inside this gate; none yet.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "string"
+                  },
+                  "recordRow": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "severity",
+                  "reason",
+                  "fix",
+                  "recordRow"
+                ]
+              }
+            },
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "noPassLeft",
+          "description": "The decision found three passes used already.",
+          "when": "params.passesUsed >= constants.maxPasses",
+          "set": {
+            "pass": "params.passesUsed + 1",
+            "headSha": "params.headSha",
+            "lastReviewedSha": "params.lastReviewedSha",
+            "records": "params.earlierRecords",
+            "reproduction": "\"\"",
+            "decision": "\"waitingOnHuman\"",
+            "verdict": "[]",
+            "gateLine": "\"\"",
+            "filed": "[]",
+            "fixedInGate": "[]",
+            "waitReason": "\"The head moved after the last of three review passes.\"",
+            "waitSteps": "\"Review the commits pushed since \" + params.lastReviewedSha + \" on pull request #\" + string(params.pullRequest) + \", then merge it by hand, closing its issue.\""
+          }
+        },
+        {
+          "event": "passOpened",
+          "description": "The decision found a pass left.",
+          "when": "true",
+          "set": {
+            "pass": "params.passesUsed + 1",
+            "headSha": "params.headSha",
+            "lastReviewedSha": "params.lastReviewedSha",
+            "records": "params.earlierRecords",
+            "reproduction": "\"\"",
+            "decision": "\"waitingOnHuman\"",
+            "verdict": "[]",
+            "gateLine": "\"\"",
+            "filed": "[]",
+            "fixedInGate": "[]",
+            "waitReason": "\"The gate stopped before its verdict.\"",
+            "waitSteps": "\"Finish the review of pull request #\" + string(params.pullRequest) + \" by docs/process/merging.md, then merge it by hand, else close it.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReviewChange",
+      "roles": [
+        "reviewer"
+      ],
+      "description": "Try to break the change on the risk it carries, in a scratch clone of your own; from the second pass on, review only the fix diff since the last reviewed commit.",
+      "outcome": "findings lists every way found to break the change, each with the risk attacked, evidence, a severity, whether it fails open and whether its proof went through the production path; reviewedSha is the head reviewed.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "headSha",
+            "description": "The head commit under review."
+          },
+          {
+            "name": "pass",
+            "description": "The number of this review pass, the first review counted."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries."
+          },
+          {
+            "name": "lastReviewedSha",
+            "description": "The last reviewed commit; empty on the first pass."
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records."
+          },
+          {
+            "name": "reproduction",
+            "description": "What to reproduce through the shipped dependencies; empty when nothing."
+          },
+          {
+            "name": "briefsDir",
+            "description": "The folder holding REVIEWER-BRIEF.md."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with the risk attacked, its evidence and the reviewer's own severity.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "risk": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low",
+                      "belowGate"
+                    ]
+                  },
+                  "failsOpen": {
+                    "type": "boolean"
+                  },
+                  "throughProductionPath": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "title",
+                  "risk",
+                  "evidence",
+                  "severity",
+                  "failsOpen",
+                  "throughProductionPath"
+                ]
+              }
+            },
+            "creates": true
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The commit reviewed, 40 hexadecimal characters.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer's findings are for this head.",
+          "when": "outputs.reviewedSha == vars.headSha && outputs.findings.all(x, trim(x.title) != \"\" && trim(x.evidence) != \"\")",
+          "message": "reviewedSha must be the head named in headSha, and every finding needs a title and evidence."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "JudgeFindings",
+      "roles": [
+        "session"
+      ],
+      "description": "Judge every finding yourself by the rubric, then decide: merge (with the lesser fixes named), a critical fix to re-verify, a reproduction to ask of the reviewer, else waiting on human.",
+      "outcome": "judged holds each finding with its judged severity and reason and, for each fix, its exact record row; gateLine is the record's gate line; event is the decision.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with the risk attacked, its evidence and the reviewer's own severity."
+          },
+          {
+            "name": "pass",
+            "description": "The number of this review pass, the first review counted."
+          },
+          {
+            "name": "headSha",
+            "description": "The head commit under review."
+          },
+          {
+            "name": "records",
+            "description": "The earlier passes' records, each finding with its fix."
+          },
+          {
+            "name": "fixedInGate",
+            "description": "The findings fixed inside the gate, as judged, with their record rows."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "merge, fixCritical, reproductionNeeded or leftToHuman."
+          },
+          {
+            "name": "judged",
+            "description": "Each finding as judged; fix and recordRow are empty when it needs no fix.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "string"
+                  },
+                  "recordRow": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "severity",
+                  "reason",
+                  "fix",
+                  "recordRow"
+                ]
+              }
+            }
+          },
+          {
+            "name": "mergeLine",
+            "description": "The line <!-- gate: ... --> of the record.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "description": "What the reviewer must reproduce through the shipped dependencies; empty when nothing.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "steps",
+            "description": "When a human must act: the exact steps; else empty.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedNow",
+            "description": "Issues filed in this pass for problems outside the change's scope, owner/repo#n; empty when none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "merge",
+          "description": "The session judged no critical finding open.",
+          "when": "has(outputs.judged) && has(outputs.filedNow) && has(outputs.mergeLine) && outputs.event == \"merge\" && size(outputs.judged) >= size(vars.findings) && outputs.judged.all(j, trim(j.reason) != \"\" && (trim(j.fix) == \"\" || trim(j.recordRow) != \"\")) && !outputs.judged.exists(j, j.severity == \"critical\") && outputs.mergeLine.startsWith(\"<!-- gate:\") && outputs.mergeLine.endsWith(\"-->\")",
+          "set": {
+            "verdict": "outputs.judged",
+            "filed": "vars.filed + outputs.filedNow",
+            "records": "vars.records + \"Pass \" + string(vars.pass) + \" on \" + vars.headSha + \":\\n\" + join(outputs.judged.map(j, \"- \" + j.severity + \": \" + j.title + \" (\" + j.reason + \")\" + (trim(j.fix) == \"\" ? \"\" : \" Fix: \" + j.fix)), \"\\n\") + \"\\n\"",
+            "lastReviewedSha": "vars.headSha",
+            "decision": "\"merge\"",
+            "gateLine": "outputs.mergeLine",
+            "waitReason": "\"\"",
+            "waitSteps": "\"\""
+          },
+          "message": "merge needs every finding judged with its reason, a recordRow for each fix, no finding judged critical, and mergeLine in the form <!-- gate: ... -->."
+        },
+        {
+          "event": "passesOut",
+          "description": "The check found the third pass used with the change still unproven.",
+          "when": "has(outputs.judged) && has(outputs.filedNow) && outputs.event in [\"fixCritical\", \"reproductionNeeded\"] && size(outputs.judged) >= size(vars.findings) && outputs.judged.all(j, trim(j.reason) != \"\" && (trim(j.fix) == \"\" || trim(j.recordRow) != \"\")) && vars.pass >= constants.maxPasses",
+          "set": {
+            "verdict": "outputs.judged",
+            "filed": "vars.filed + outputs.filedNow",
+            "records": "vars.records + \"Pass \" + string(vars.pass) + \" on \" + vars.headSha + \":\\n\" + join(outputs.judged.map(j, \"- \" + j.severity + \": \" + j.title + \" (\" + j.reason + \")\" + (trim(j.fix) == \"\" ? \"\" : \" Fix: \" + j.fix)), \"\\n\") + \"\\n\"",
+            "lastReviewedSha": "vars.headSha",
+            "waitReason": "\"After three review passes the change is still not proven safe: \" + join(outputs.judged.filter(j, j.severity in [\"critical\", \"high\"]).map(j, j.title), \"; \")",
+            "waitSteps": "\"Settle these findings on pull request #\" + string(params.pullRequest) + \": \" + join(outputs.judged.filter(j, trim(j.fix) != \"\").map(j, j.fix), \"; \") + \". Then have it reviewed again, else close it.\""
+          }
+        },
+        {
+          "event": "fixCritical",
+          "description": "The session judged a finding critical.",
+          "when": "has(outputs.judged) && has(outputs.filedNow) && outputs.event == \"fixCritical\" && size(outputs.judged) >= size(vars.findings) && outputs.judged.all(j, trim(j.reason) != \"\" && (trim(j.fix) == \"\" || trim(j.recordRow) != \"\")) && outputs.judged.exists(j, j.severity == \"critical\") && outputs.judged.all(j, j.severity != \"critical\" || trim(j.fix) != \"\")",
+          "set": {
+            "verdict": "outputs.judged",
+            "filed": "vars.filed + outputs.filedNow",
+            "records": "vars.records + \"Pass \" + string(vars.pass) + \" on \" + vars.headSha + \":\\n\" + join(outputs.judged.map(j, \"- \" + j.severity + \": \" + j.title + \" (\" + j.reason + \")\" + (trim(j.fix) == \"\" ? \"\" : \" Fix: \" + j.fix)), \"\\n\") + \"\\n\"",
+            "lastReviewedSha": "vars.headSha",
+            "reproduction": "\"\""
+          },
+          "message": "fixCritical needs a finding judged critical, with its reason, its fix and its recordRow."
+        },
+        {
+          "event": "reproductionNeeded",
+          "description": "The session found the proof skipping the production path.",
+          "when": "has(outputs.judged) && has(outputs.filedNow) && has(outputs.request) && outputs.event == \"reproductionNeeded\" && size(outputs.judged) >= size(vars.findings) && outputs.judged.all(j, trim(j.reason) != \"\" && (trim(j.fix) == \"\" || trim(j.recordRow) != \"\")) && trim(outputs.request) != \"\"",
+          "set": {
+            "verdict": "outputs.judged",
+            "filed": "vars.filed + outputs.filedNow",
+            "records": "vars.records + \"Pass \" + string(vars.pass) + \" on \" + vars.headSha + \":\\n\" + join(outputs.judged.map(j, \"- \" + j.severity + \": \" + j.title + \" (\" + j.reason + \")\" + (trim(j.fix) == \"\" ? \"\" : \" Fix: \" + j.fix)), \"\\n\") + \"\\n\"",
+            "lastReviewedSha": "vars.headSha",
+            "reproduction": "outputs.request",
+            "pass": "vars.pass + 1"
+          },
+          "message": "reproductionNeeded needs request: what the reviewer must reproduce through the shipped dependencies."
+        },
+        {
+          "event": "leftToHuman",
+          "description": "The session left the pull request to a human.",
+          "when": "has(outputs.judged) && has(outputs.filedNow) && has(outputs.steps) && outputs.event == \"leftToHuman\" && size(outputs.judged) >= size(vars.findings) && outputs.judged.all(j, trim(j.reason) != \"\" && (trim(j.fix) == \"\" || trim(j.recordRow) != \"\")) && trim(outputs.steps) != \"\"",
+          "set": {
+            "verdict": "outputs.judged",
+            "filed": "vars.filed + outputs.filedNow",
+            "records": "vars.records + \"Pass \" + string(vars.pass) + \" on \" + vars.headSha + \":\\n\" + join(outputs.judged.map(j, \"- \" + j.severity + \": \" + j.title + \" (\" + j.reason + \")\" + (trim(j.fix) == \"\" ? \"\" : \" Fix: \" + j.fix)), \"\\n\") + \"\\n\"",
+            "lastReviewedSha": "vars.headSha",
+            "waitReason": "\"The session's verdict leaves this pull request to a human: \" + join(outputs.judged.map(j, j.title), \"; \")",
+            "waitSteps": "outputs.steps"
+          },
+          "message": "leftToHuman needs steps: the exact steps the human must take."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FixCritical",
+      "roles": [
+        "lane"
+      ],
+      "description": "Make every fix the verdict names on the pull request's branch, the critical ones first, tests first, and wait for CI on the new head.",
+      "outcome": "fixedSha is the new head with every fix of the verdict made and CI green on it; when that cannot be reached, blockedBy says why and unblockSteps what a human must do.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "The judged findings."
+          },
+          {
+            "name": "fixedInGate",
+            "description": "The findings fixed inside the gate, as judged, with their record rows."
+          },
+          {
+            "name": "headSha",
+            "description": "The head commit under review."
+          },
+          {
+            "name": "pass",
+            "description": "The number of this review pass, the first review counted."
+          },
+          {
+            "name": "ciWaitMs",
+            "description": "The longest wait for CI, in milliseconds."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "fixed or blocked."
+          },
+          {
+            "name": "fixedSha",
+            "description": "The new head, 40 hexadecimal characters; empty when blocked.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ci",
+            "description": "The checks on that head.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "green",
+                "red",
+                "none"
+              ]
+            }
+          },
+          {
+            "name": "blockedBy",
+            "description": "Why no green fix is possible; empty when fixed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unblockSteps",
+            "description": "The exact steps a human must take; empty when fixed.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The lane's fix is on a new head with green CI.",
+          "when": "has(outputs.fixedSha) && outputs.event == \"fixed\" && outputs.ci == \"green\" && outputs.fixedSha.matches(\"^[0-9a-f]{40}$\") && outputs.fixedSha != vars.headSha",
+          "set": {
+            "headSha": "outputs.fixedSha",
+            "pass": "vars.pass + 1",
+            "fixedInGate": "vars.fixedInGate + vars.verdict.filter(j, trim(j.fix) != \"\")"
+          },
+          "message": "fixed needs fixedSha, a new head of 40 hexadecimal characters, with ci green on it."
+        },
+        {
+          "event": "blocked",
+          "description": "The lane found no green fix.",
+          "when": "has(outputs.blockedBy) && has(outputs.unblockSteps) && outputs.event == \"blocked\" && trim(outputs.blockedBy) != \"\" && trim(outputs.unblockSteps) != \"\"",
+          "set": {
+            "waitReason": "outputs.blockedBy",
+            "waitSteps": "outputs.unblockSteps"
+          },
+          "message": "blocked needs blockedBy and unblockSteps."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PublishVerdict",
+      "roles": [
+        "session"
+      ],
+      "description": "Hand the verdict back to the caller of the gate.",
+      "outcome": "gates/<id>.json holds the decision, the judged findings, the findings fixed inside the gate, the head reviewed last, the gate line, the records, the passes used, the issues filed and, when it waits on a human, the reason and the steps.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision."
+          },
+          {
+            "name": "verdict",
+            "description": "The judged findings."
+          },
+          {
+            "name": "fixedInGate",
+            "description": "The findings fixed inside the gate, as judged, with their record rows."
+          },
+          {
+            "name": "gateLine",
+            "description": "The gate line."
+          },
+          {
+            "name": "records",
+            "description": "The records of every pass."
+          },
+          {
+            "name": "headSha",
+            "description": "The head commit under review."
+          },
+          {
+            "name": "pass",
+            "description": "The number of this review pass, the first review counted."
+          },
+          {
+            "name": "waitReason",
+            "description": "Why it waits."
+          },
+          {
+            "name": "waitSteps",
+            "description": "The human's steps."
+          },
+          {
+            "name": "filed",
+            "description": "The issues filed."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + params.id + \".json\"",
+          "shared": true,
+          "content": "join([{\"decision\": dyn(vars.decision), \"pullRequest\": dyn(params.pullRequest), \"headSha\": dyn(vars.headSha), \"passes\": dyn(vars.pass), \"judged\": dyn(vars.verdict), \"fixedInGate\": dyn(vars.fixedInGate), \"gateLine\": dyn(vars.gateLine), \"records\": dyn(vars.records), \"reason\": dyn(vars.waitReason), \"steps\": dyn(vars.waitSteps), \"filed\": dyn(vars.filed)}], \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "merge",
+          "description": "The decision read is merge.",
+          "when": "vars.decision == \"merge\""
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The decision read is not merge.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

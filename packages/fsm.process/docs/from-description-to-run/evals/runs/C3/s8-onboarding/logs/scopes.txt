@@ -1,0 +1,66 @@
+process ArrivalWork
+cell                   scope                                 readers                       writers
+var confirmBy          ArrivalWork › DeadlineWatch           WaitForDeadline               SetDeadline
+var startDate          ArrivalWork › DeadlineWatch (import)  DecideEscalation,SetDeadline  DecideEscalation
+var startedFacilities  local RunFacilities                   -                             RunFacilities
+var startedIT          local RunIT                           -                             RunIT
+var startedPayroll     local RunPayroll                      -                             RunPayroll
+imports: parameters line, newHire, role, team, startDate, laptop, contract, confirmationLeadDays, laptopRetryDays, rehearsalDayMs; shared work/contract-payroll.json, work/desk-facilities.json, work/laptop-it.json
+exports: shared watch/*.json (by line); ends confirmed, cancelled, withdrawn
+ArrivalWork › DeadlineWatch: shares confirmBy, startDate; reads from outside -; writes up -
+
+process FacilitiesWork
+cell              scope           readers      writers
+var confirmation  FacilitiesWork  PublishDesk  PrepareBadgeAndDesk
+imports: parameters line, newHire, role, team, startDate
+exports: shared work/desk-*.json (by line); ends confirmed
+FacilitiesWork: shares confirmation; reads from outside -; writes up -
+
+process ITWork
+cell              scope            readers                              writers
+var confirmation  ITWork           PublishLaptop                        OrderLaptopAndAccounts
+var laptop        ITWork (import)  ChooseLaptop,OrderLaptopAndAccounts  ChooseLaptop
+var retryAt       ITWork           WaitForStock                         PlanRetry
+imports: parameters line, newHire, role, team, startDate, laptop, laptopRetryDays, rehearsalDayMs
+exports: shared work/laptop-*.json (by line); ends confirmed
+ITWork: shares confirmation, laptop, retryAt; reads from outside -; writes up -
+
+process Onboarding
+cell                            scope                    readers                                                                                                                                                                                                                            writers
+file outbox/cancellation.md     local CancelOnboarding   CancelOnboarding                                                                                                                                                                                                                   CancelOnboarding
+file outbox/manager-notice.md   local SendWelcomeEmail   -                                                                                                                                                                                                                                  SendWelcomeEmail
+file outbox/stop-facilities.md  local CancelOnboarding   -                                                                                                                                                                                                                                  CancelOnboarding
+file outbox/stop-it.md          local CancelOnboarding   -                                                                                                                                                                                                                                  CancelOnboarding
+file outbox/stop-payroll.md     local CancelOnboarding   -                                                                                                                                                                                                                                  CancelOnboarding
+file outbox/welcome-email.md    local SendWelcomeEmail   SendWelcomeEmail                                                                                                                                                                                                                   SendWelcomeEmail
+var approval                    Onboarding › Welcoming   SendWelcomeEmail                                                                                                                                                                                                                   ReviewWelcomeEmail,WriteWelcomeEmail
+var buddy                       Onboarding › FirstWeek   MeetNewHire                                                                                                                                                                                                                        AssignBuddy,BuddyNamed
+var cancelReason                Onboarding               CancelOnboarding                                                                                                                                                                                                                   PrepareArrival,RequestOnboarding,ReviewWelcomeEmail,ReviseWelcomeEmail,WaitForDayOne,WaitForSendDay,WriteWelcomeEmail
+var changes                     Onboarding › Welcoming   ReviseWelcomeEmail                                                                                                                                                                                                                 ReviewWelcomeEmail
+var dayOne                      Onboarding               WaitForDayOne                                                                                                                                                                                                                      SetDates
+var deskNumber                  Onboarding               ReviseWelcomeEmail,WriteWelcomeEmail                                                                                                                                                                                               PrepareArrival
+var email                       Onboarding › Welcoming   ReviewWelcomeEmail,ReviseWelcomeEmail,SendWelcomeEmail                                                                                                                                                                             ReviseWelcomeEmail,WriteWelcomeEmail
+var followUp                    local HoldFollowUp       -                                                                                                                                                                                                                                  HoldFollowUp
+var missingNote                 Onboarding › Requesting  RequestOnboarding                                                                                                                                                                                                                  CheckRequest
+var request                     Onboarding               AnswerSurvey,AssignBuddy,BuddyNamed,CancelOnboarding,CheckRequest,HoldFollowUp,MeetNewHire,PrepareArrival,RequestOnboarding,ReviewWelcomeEmail,ReviseWelcomeEmail,SendWelcomeEmail,WaitForDayOne,WaitForSendDay,WriteWelcomeEmail  RequestOnboarding
+var round                       Onboarding › Welcoming   ReviewWelcomeEmail,ReviseWelcomeEmail                                                                                                                                                                                              ReviewWelcomeEmail,WriteWelcomeEmail
+var sendOn                      Onboarding               ReviewWelcomeEmail,ReviseWelcomeEmail,WaitForSendDay                                                                                                                                                                               SetDates
+var startDate                   Onboarding               ReviewWelcomeEmail,ReviseWelcomeEmail,SetDates,WriteWelcomeEmail                                                                                                                                                                   PrepareArrival
+var survey                      Onboarding › FirstWeek   HoldFollowUp,RateSurvey                                                                                                                                                                                                            AnswerSurvey
+var teamsStarted                Onboarding               CancelOnboarding                                                                                                                                                                                                                   CheckRequest
+var unavailableBuddy            Onboarding › FirstWeek   AssignBuddy                                                                                                                                                                                                                        MeetNewHire
+var weekEnd                     Onboarding               WaitForWeekEnd                                                                                                                                                                                                                     SetDates
+imports: parameters confirmationLeadDays, emailLeadDays, laptopRetryDays, weekLengthDays, maxReviewRounds, followUpRating, rehearsalDayMs; shared watch/deadline.json, work/desk-facilities.json, work/laptop-it.json
+exports: ends childFailed, completed, cancelled
+Onboarding: shares cancelReason, dayOne, deskNumber, request, sendOn, startDate, teamsStarted, weekEnd; reads from outside -; writes up -
+Onboarding › Requesting: shares missingNote; reads from outside request; writes up cancelReason, request, teamsStarted
+Onboarding › Welcoming: shares approval, changes, email, round; reads from outside deskNumber, request, sendOn, startDate; writes up cancelReason
+Onboarding › FirstWeek: shares buddy, survey, unavailableBuddy; reads from outside request, weekEnd; writes up -
+
+process PayrollWork
+cell              scope        readers           writers
+var confirmation  PayrollWork  PublishContract   RegisterContract
+var contractFile  PayrollWork  RegisterContract  ContractAttached,ProvideContract
+imports: parameters line, newHire, role, team, startDate, contract
+exports: shared work/contract-*.json (by line); ends confirmed
+PayrollWork: shares confirmation, contractFile; reads from outside -; writes up -
