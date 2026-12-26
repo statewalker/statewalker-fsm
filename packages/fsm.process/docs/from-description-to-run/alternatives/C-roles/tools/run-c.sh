@@ -10,12 +10,16 @@ set -u; tag=$1; sc=$2
 REPO=/home/user/statewalker-fsm; C=$REPO/packages/fsm.process/docs/from-description-to-run/alternatives/C-roles
 S=${C_SCRATCH:-/tmp/claude-0/s/123476035823/scratchpad}; CLI=${FSM_CLI:-$REPO/packages/fsm.process/scripts/cli.mjs}
 E=$REPO/packages/fsm.process/docs/from-description-to-run/evals; SKILL=$REPO/.claude/skills/fsm-process-from-description
-W=$S/runs/$tag/$sc; rm -rf "$W"; mkdir -p "$W/expert" "$W/roles"; H=$W/home; SRC=$E/scenarios/$sc/source.md; WORK=$W/work
+W=$S/runs/$tag/$sc; rm -rf "$W"; mkdir -p "$W/expert" "$W/roles"; H=$W/home; WORK=$W/work
+# fairness (after C3b): the agents get a copy of the source in the run's own folder, never the scenario folder (it
+# holds expectations.md, the evaluator's key), and no added folder that holds evals/ (the skill and the engine's
+# examples are added instead). Bash can still reach the repository: the prompts say where to read.
+cp "$E/scenarios/$sc/source.md" "$W/source.md"; SRC=$W/source.md
 LIB=${LIB:-$C/processes}; PROC=${PROC:-Roles}
 log() { echo "$(date +%H:%M:%S) $*" >> "$W/driver.log"; }
 if [ -n "${PARAMS_JSON:-}" ]; then sed -e "s#{{SOURCE}}#$SRC#g; s#{{TARGET}}#$WORK#g" "$PARAMS_JSON" > "$W/params.json"
 else printf '{"source":"%s","work":"%s","fsmCli":"%s","skillDir":"%s","cTools":"%s"}\n' "$SRC" "$WORK" "$CLI" "$SKILL" "${C_TOOLS:-$C/tools}" > "$W/params.json"; fi
-export C_ROLE_HOME=$W/roles C_ADD_DIRS=$([ -z "${PARAMS_JSON:-}" ] && echo "$WORK:$REPO:$W") FSM_CLI=$CLI SKILL_DIR=$SKILL
+export C_ROLE_HOME=$W/roles C_ADD_DIRS=$([ -z "${PARAMS_JSON:-}" ] && echo "$WORK:$W:$SKILL:$REPO/packages/fsm.process/examples") FSM_CLI=$CLI SKILL_DIR=$SKILL
 TOOLS=${C_TOOLS:-$C/tools}
 AGENT="node $TOOLS/role-agent.mjs {promptFile} {mcpConfigFile} {allowedTools} {ownTools} {outputsSchemaFile} {model} {effort}"
 TIERS=(--tier small=claude-haiku-5-5 --tier normal=claude-sonnet-5-6 --tier big=claude-opus-5-6)
@@ -27,7 +31,7 @@ while grep -aqE "^run [0-9a-f-]+: waiting" "$out" && grep -aq "^┌─ " "$out";
   n=$((n+1)); [ $n -gt 8 ] && { log "too many forms"; break; }
   req=$(grep -a "^┌─ " "$out" | head -1 | sed 's/^┌─ //; s/ .*//')
   awk -v r="┌─ $req" 'index($0,r)==1{p=1} p{print} p&&/^└─/{exit}' "$out" | sed 's/^│ \{0,1\}//' > "$W/expert/r$n-questions.md"
-  sed -e "s#{{SOURCE}}#$SRC#; s#{{QUESTIONS}}#$W/expert/r$n-questions.md#; s#{{OUT}}#$W/expert/r$n-answers.json#" "$E/harness/expert-prompt.md" > "$W/expert/r$n-prompt.md"
+  sed -e "s#{{SOURCE}}#$E/scenarios/$sc/source.md#; s#{{QUESTIONS}}#$W/expert/r$n-questions.md#; s#{{OUT}}#$W/expert/r$n-answers.json#" "$E/harness/expert-prompt.md" > "$W/expert/r$n-prompt.md"
   log "expert round $n: $req ($(grep -c -- '- id:' "$W/expert/r$n-questions.md") questions)"
   (cd "$W/expert" && env -u C_ROLE_HOME claude -p "$(cat "$W/expert/r$n-prompt.md")" --allowedTools Read Write --permission-mode acceptEdits --output-format json > "$W/expert/r$n-reply.json" 2>&1)
   V=$(python3 -c "import json,sys;a=json.load(open('$W/expert/r$n-answers.json'))['answers'];print(json.dumps({'answers':json.dumps(a)}))" 2>/dev/null || echo '{"answers":"[]"}')

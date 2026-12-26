@@ -174,6 +174,29 @@ ANALYSIS.md §4 said C "does not fix gates, brittleness or volume". C fixes gate
 
 Two runs of one iteration differ by up to 1 point, and successive iterations of one scenario by up to 3. Iteration totals rose from 156 to 162 to 166: +6, then +4, which is about the size of the noise. Read the gain as about +1 per scenario from the path changes (C2 per criterion: 0–1 in C1, 1–3 in C2 and C3), offset elsewhere.
 
+## Fairness: what the agents could see
+
+The parent's fairness note arrived only after the runs were done; its messages were queued for hours. For every run C0–C3b:
+- the driver passed the scenario's own `source.md` path;
+- the agents had the repository as an `--add-dir`;
+- the agents' Bash can reach the whole checkout.
+
+I searched every agent transcript (`roles/calls/*.jsonl` of all 28 runs) for tool calls and outputs touching `expectations.md`, `evals/scenarios/` and `evals/runs/`:
+
+- **`expectations.md`:** no agent opened or printed any. Analysts on s3 and s7 (C1, C2, C3, C3b) ran `ls` on the scenario folder while looking for the files the source names, so the file's name was listed.
+- **Other runs' evaluations, RESULT.md and LOG.md:** no agent opened one. Repository-wide `grep -l` output named some:
+  - C3 s1 saw the names of `C2/s1` RESULT.md and evaluation.md;
+  - C3 s5 saw i9/i10 `s5` evaluation.md and LOG.md;
+  - C2 s8 saw a few lines of `C1/s8` RESULT.md in a search, and disclosed it in its own RESULT.md.
+- **Other runs' libraries of the same scenario,** content printed by searches for an engine idiom:
+  - **C3 s4:** the `cases.json` of C1/s4 and C2/s4, printed whole.
+  - **C3 s2:** timer lines of C1/s2, C2/s2 and v1/s2.
+  - **C3 s8:** timer and spawn lines of C1/s8 and C2/s8.
+  - **C1 s4, C2 s7:** lines of the skill sessions' i9/i12 `cases.json`.
+  - **C1 s3, C2 s3, C3 s3, C3b s3, C1 s7, C2 s7:** the file names of earlier runs' fixtures (`AGENT-BRIEF.md` and the like), found while looking for the documents the source names.
+
+So the evaluators' key was not read. But C3 s2, s4 and s8 saw parts of earlier designs of the same scenario, which may flatter those three C3 scores, by at most what the earlier designs got right. C1 is the cleanest iteration. Since C3b, `tools/run-c.sh` copies the source into the run's folder, adds only the work folder, the run folder, the skill and the engine's `examples/` as folders, and the prompts forbid reading `evals/`. Bash still reaches the checkout. Full isolation needs a run outside it, with copies of the skill and the CLI.
+
 ## Where the points go (C3, out of 24 per run)
 
 - **C2 (paths), 1–3.** The brief forbids agent-written paths, so the paths are code-generated. Covering-route paths reach most ends and loops on small and medium libraries (s1, s3–s6: C2 = 2–3). On the large ones (s7 and s8: 1) they miss child-process routes and data-infeasible joins.

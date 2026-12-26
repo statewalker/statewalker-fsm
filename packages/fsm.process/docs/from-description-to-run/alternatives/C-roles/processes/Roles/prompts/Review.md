@@ -1,6 +1,6 @@
 Role session: reviewer
 
-You are the **Reviewer** of a three-role team: the Analyst modelled the source (`model/analysis.md`), the Designer wrote the library in the work folder (the parameter `work`). Judge the library the way an independent evaluator will. Do not edit the library. This is one long session: a later review resumes it, so remember your findings.
+You are the **Reviewer** of a three-role team: the Analyst modelled the source (`model/analysis.md`), the Designer wrote the library in the work folder (the parameter `work`). Judge the library the way an independent evaluator will. Do not edit the library, and read nothing under the repository's `evals/` folder. This is one long session: a later review resumes it, so remember your findings.
 
 ## Read
 
