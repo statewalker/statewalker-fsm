@@ -9,7 +9,7 @@ type Shared = { content: string; version: string };
 type Ctx = {
   variables: Record<string, any>;
   visit: number;
-  files: { read(p: string): Promise<string | undefined>; write(p: string, c: string): Promise<void> };
+  files: { read(p: string): Promise<string | undefined>; write(p: string, c: string): Promise<void>; remove(p: string): Promise<boolean> };
   shared: { read(p: string): Promise<Shared | undefined>; write(p: string, c: string, o?: { version?: string }): Promise<string> };
 };
 const pretty = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
@@ -126,6 +126,10 @@ export async function Merge(ctx: Ctx) {
     merged.files[path] = pretty(chart);
   }
   for (const [p, t] of Object.entries(merged.files)) await ctx.files.write(p, t);
+  // A file an earlier merge wrote and this one does not (a renamed state's prompt) is removed (F1i2/s7: P3).
+  const wrote = Object.keys(merged.files).filter((p) => p.startsWith("out/processes/"));
+  for (const p of list(v.mergedFiles)) if (!wrote.includes(String(p))) { await ctx.files.remove(String(p)); tidied.push(`removed ${p}`); }
+  v.mergedFiles = wrote;
   const missing = partsOf(rough).filter((p) => !fragments[p.id]).map((p) => p.id);
   await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, declaredCells: merged.declaredCells, flattened, tidied, unrefined, missing, stateToPart: merged.stateToPhase }));
   await ctx.files.write("out/logs/restarts.json", pretty({ restarts }));

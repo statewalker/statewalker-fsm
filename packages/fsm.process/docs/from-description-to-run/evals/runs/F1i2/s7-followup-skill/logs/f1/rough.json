@@ -1,0 +1,774 @@
+{
+  "process": "FollowUp",
+  "description": "Resolve a set of follow-up issues across projects: collect them into lanes, prepare the repositories, run one gated lane per repository, release what merged and hand off.",
+  "outcome": "Every collected issue is merged and closed or is waiting on human with the exact steps the human must take, and the hand-off is reported to the human.",
+  "roles": [
+    "human",
+    "session",
+    "lane",
+    "reviewer"
+  ],
+  "parts": [
+    {
+      "id": "CollectIssues",
+      "purpose": "Read the four standard process documents, collect the follow-up issues the human named, check each is open, unclaimed and no duplicate, and order them into one lane per repository, lower layers first.",
+      "outcome": "Every named issue sits in exactly one ordered lane or is set aside with a stated reason.",
+      "sourceLines": [
+        [
+          9,
+          22
+        ],
+        [
+          26,
+          40
+        ]
+      ],
+      "roles": [
+        "session"
+      ],
+      "inputs": [
+        "rootTicket",
+        "issueRefs"
+      ],
+      "outputs": [
+        "lanes",
+        "setAside"
+      ],
+      "exits": [
+        {
+          "event": "lanesOrdered",
+          "meaning": "at least one issue sits in an ordered lane",
+          "to": "PrepareRepositories"
+        },
+        {
+          "event": "nothingToResolve",
+          "meaning": "every named issue was set aside with a stated reason",
+          "to": ""
+        }
+      ]
+    },
+    {
+      "id": "PrepareRepositories",
+      "purpose": "Prepare each lane's repository: in the cloud attach it with push access, clone and register it; list its deferred bugs and note its release mechanics. When one cannot be prepared, leave its issues, and the issues elsewhere that need its unreleased change, waiting on human with the exact step, and take them out of the lanes.",
+      "outcome": "Every repository still in the lanes has a checkout, its deferred bugs listed and its release mechanics noted; every issue held by a repository that could not be prepared is out of the lanes and in laneResults, waiting on human with the exact step commented.",
+      "sourceLines": [
+        [
+          42,
+          48
+        ]
+      ],
+      "roles": [
+        "session"
+      ],
+      "inputs": [
+        "lanes",
+        "inCloud"
+      ],
+      "outputs": [
+        "repositories",
+        "lanes",
+        "laneResults",
+        "releaseResults"
+      ],
+      "exits": [
+        {
+          "event": "repositoriesReady",
+          "meaning": "every repository of the lanes is prepared",
+          "to": "RunLanes"
+        },
+        {
+          "event": "partlyPrepared",
+          "meaning": "a repository could not be prepared, the issues it holds are waiting on human, and at least one lane is left to run",
+          "to": "RunLanes"
+        },
+        {
+          "event": "noLaneLeft",
+          "meaning": "every issue of the lanes is waiting on human because a repository could not be prepared, so no lane is started",
+          "to": "HandOff"
+        }
+      ]
+    },
+    {
+      "id": "RunLanes",
+      "purpose": "Write the lane brief, start one background lane per repository all at once, and run the gate on every pull request a lane hands back, its version pull request included, until each issue is merged and closed, waiting on human, or deferred until a lower layer's release. Entered again after a release, run only the deferred issues whose needed release npm view confirms.",
+      "outcome": "No lane is running; each issue of the lanes is merged and closed with its gate record posted, waiting on human with the exact steps and its claim released, or deferred naming the release it needs; each version pull request handed back has its gate decision. The entries of laneResults written before the lanes started are kept.",
+      "sourceLines": [
+        [
+          19,
+          22
+        ],
+        [
+          50,
+          78
+        ],
+        [
+          100,
+          109
+        ]
+      ],
+      "roles": [
+        "session",
+        "lane",
+        "reviewer",
+        "human"
+      ],
+      "inputs": [
+        "lanes",
+        "repositories",
+        "laneResults",
+        "sessionBranch",
+        "waitLimit"
+      ],
+      "outputs": [
+        "laneResults",
+        "versionPullRequests"
+      ],
+      "exits": [
+        {
+          "event": "lanesSettled",
+          "meaning": "every lane finished or stopped, with no issue left in work",
+          "to": "ReleaseRepositories"
+        }
+      ]
+    },
+    {
+      "id": "ReleaseRepositories",
+      "purpose": "Release the repositories whose version pull request passed the gate, lower layers first: merge it, wait for the publish job, confirm the versions with npm view; leave a first publish, a missing trusted publisher or an unconfirmed release waiting on human, and hold the releases and mark the deferred issues that depend on it.",
+      "outcome": "Each version pull request's release is confirmed with npm view, or is waiting on human or held with the evidence and the exact next step commented; each deferred issue either has its needed release confirmed or is marked waiting on human naming that release.",
+      "sourceLines": [
+        [
+          76,
+          83
+        ],
+        [
+          100,
+          109
+        ]
+      ],
+      "roles": [
+        "session",
+        "human"
+      ],
+      "inputs": [
+        "lanes",
+        "repositories",
+        "laneResults",
+        "versionPullRequests",
+        "waitLimit"
+      ],
+      "outputs": [
+        "releaseResults"
+      ],
+      "exits": [
+        {
+          "event": "dependentsUnblocked",
+          "meaning": "a release confirmed in this pass is the one a still deferred issue needs",
+          "to": "RunLanes"
+        },
+        {
+          "event": "releasesSettled",
+          "meaning": "no deferred issue is left to start",
+          "to": "HandOff"
+        }
+      ]
+    },
+    {
+      "id": "HandOff",
+      "purpose": "Checkpoint the root ticket with the progress table and the Waiting on human lines, write and link a handoff note only when the issues cannot hold what is left, label the ticket when something waits on human, and report to the human, leading with what is blocked on them.",
+      "outcome": "The root ticket, when there is one, carries the checkpoint, and the human has the report with the issue table, the findings fixed, the issues filed and the numbered Waiting on human list.",
+      "sourceLines": [
+        [
+          85,
+          98
+        ]
+      ],
+      "roles": [
+        "session",
+        "human"
+      ],
+      "inputs": [
+        "rootTicket",
+        "setAside",
+        "laneResults",
+        "releaseResults"
+      ],
+      "outputs": [
+        "handoff"
+      ],
+      "exits": [
+        {
+          "event": "allResolved",
+          "meaning": "the Waiting on human list is empty",
+          "to": ""
+        },
+        {
+          "event": "waitingOnHuman",
+          "meaning": "the Waiting on human list has at least one entry",
+          "to": ""
+        }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      {
+        "name": "rootTicket",
+        "schema": {
+          "type": "string"
+        },
+        "default": "",
+        "description": "The root ticket whose comments link the follow-up issues, as owner/repo#n; empty when the human named only a list of issues.",
+        "examples": [
+          "acme/research#12"
+        ]
+      },
+      {
+        "name": "issueRefs",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "default": [],
+        "description": "The follow-up issues the human named directly, each as owner/repo#n; empty when the root ticket links them.",
+        "examples": [
+          [
+            "acme/core#41",
+            "acme/web#7"
+          ]
+        ]
+      },
+      {
+        "name": "sessionBranch",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The session branch: the one branch name the lanes use in every repository.",
+        "examples": [
+          "claude/followup-1"
+        ]
+      },
+      {
+        "name": "inCloud",
+        "schema": {
+          "type": "boolean"
+        },
+        "default": true,
+        "description": "Whether the session runs in the cloud, where each repository must first be attached with push access, cloned and registered."
+      },
+      {
+        "name": "waitLimit",
+        "schema": {
+          "type": "string"
+        },
+        "default": "PT1H",
+        "description": "How long a background wait on the check runs, the publish job or npm lasts before it runs out, as an ISO 8601 duration. The source says only a long timeout; the default is practice.",
+        "examples": [
+          "PT1H"
+        ]
+      }
+    ],
+    "variables": [
+      {
+        "name": "lanes",
+        "producedBy": [
+          "CollectIssues",
+          "PrepareRepositories"
+        ],
+        "usedBy": [
+          "PrepareRepositories",
+          "RunLanes",
+          "ReleaseRepositories"
+        ],
+        "description": "One lane per repository, lower layers first, each with its issues in working order and their notes (the risk to watch, first publish needed). PrepareRepositories rewrites it, only when a repository could not be prepared, without the held issues and without the lanes this empties.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issue": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "bug",
+                        "feature"
+                      ]
+                    },
+                    "buildsOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "issue"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "layer",
+              "issues"
+            ]
+          }
+        }
+      },
+      {
+        "name": "setAside",
+        "producedBy": "CollectIssues",
+        "usedBy": [
+          "HandOff"
+        ],
+        "description": "The named issues left out of the lanes, each with the reason: closed, claimed or duplicate.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issue": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue",
+              "reason"
+            ]
+          }
+        }
+      },
+      {
+        "name": "repositories",
+        "producedBy": "PrepareRepositories",
+        "usedBy": [
+          "RunLanes",
+          "ReleaseRepositories"
+        ],
+        "description": "Each prepared repository: its checkout, its deferred bugs and its release mechanics (the version pull request, the publish job, how a first publish works).",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "checkout": {
+                "type": "string"
+              },
+              "deferredBugs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "releaseMechanics": {
+                "type": "object",
+                "properties": {
+                  "versionPullRequest": {
+                    "type": "string"
+                  },
+                  "publishJob": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "checkout",
+              "releaseMechanics"
+            ]
+          }
+        }
+      },
+      {
+        "name": "laneResults",
+        "producedBy": [
+          "PrepareRepositories",
+          "RunLanes"
+        ],
+        "usedBy": [
+          "RunLanes",
+          "ReleaseRepositories",
+          "HandOff"
+        ],
+        "description": "Each lane's result so far, over every pass: per issue its state, pull request, the findings fixed before merging, the exact human steps when waiting on human and the release it needs (package@version) when deferred; and the issues filed along the way. PrepareRepositories writes it first, on every exit: the issues held by a repository that could not be prepared, as waitingOnHuman with the exact step, or an empty array when none is held. RunLanes keeps these entries and adds its own.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issue": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "merged",
+                        "waitingOnHuman",
+                        "deferred"
+                      ]
+                    },
+                    "pullRequest": {
+                      "type": "string"
+                    },
+                    "findingsFixed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "humanSteps": {
+                      "type": "string"
+                    },
+                    "needsRelease": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "issue",
+                    "state"
+                  ]
+                }
+              },
+              "issuesFiled": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "issues"
+            ]
+          }
+        }
+      },
+      {
+        "name": "versionPullRequests",
+        "producedBy": "RunLanes",
+        "usedBy": [
+          "ReleaseRepositories"
+        ],
+        "description": "The version pull requests the lanes handed back in the latest pass, not yet merged: head SHA, gate decision and the packages each would release; the human steps when the gate left it waiting on human. Empty when no lane has a release.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "pullRequest": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "merge",
+                  "waitingOnHuman"
+                ]
+              },
+              "humanSteps": {
+                "type": "string"
+              },
+              "findingsFixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "brandNew": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "version"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "pullRequest",
+              "headSha",
+              "decision",
+              "packages"
+            ]
+          }
+        }
+      },
+      {
+        "name": "releaseResults",
+        "producedBy": [
+          "PrepareRepositories",
+          "ReleaseRepositories"
+        ],
+        "usedBy": [
+          "HandOff"
+        ],
+        "description": "Each release's result so far, over every pass: confirmed on npm, waiting on human, or held behind another release, with the evidence and the exact human steps; the deferred issues marked waiting on human because of it; and the issues filed along the way (flakes). PrepareRepositories writes it only on noLaneLeft, as an empty array: no lane ran, so there is no release.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "pullRequest": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "waitingOnHuman",
+                  "held"
+                ]
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "evidence": {
+                "type": "string"
+              },
+              "humanSteps": {
+                "type": "string"
+              },
+              "findingsFixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "issuesWaiting": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "issuesFiled": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "state"
+            ]
+          }
+        }
+      },
+      {
+        "name": "handoff",
+        "producedBy": "HandOff",
+        "usedBy": [],
+        "description": "The report handed to the human: what is blocked on them first, the issue to pull request to release table, the findings fixed, the issues filed, and the handoff note's link when one was written.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "waitingOnHuman": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "table": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "pullRequest": {
+                    "type": "string"
+                  },
+                  "release": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue"
+                ]
+              }
+            },
+            "findingsFixed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "issuesFiled": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "noteLink": {
+              "type": "string"
+            },
+            "report": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "waitingOnHuman",
+            "table",
+            "report"
+          ]
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "CollectIssues"
+    ],
+    [
+      "CollectIssues",
+      "lanesOrdered",
+      "PrepareRepositories"
+    ],
+    [
+      "CollectIssues",
+      "nothingToResolve",
+      ""
+    ],
+    [
+      "PrepareRepositories",
+      "repositoriesReady",
+      "RunLanes"
+    ],
+    [
+      "PrepareRepositories",
+      "partlyPrepared",
+      "RunLanes"
+    ],
+    [
+      "PrepareRepositories",
+      "noLaneLeft",
+      "HandOff"
+    ],
+    [
+      "RunLanes",
+      "lanesSettled",
+      "ReleaseRepositories"
+    ],
+    [
+      "ReleaseRepositories",
+      "dependentsUnblocked",
+      "RunLanes"
+    ],
+    [
+      "ReleaseRepositories",
+      "releasesSettled",
+      "HandOff"
+    ],
+    [
+      "HandOff",
+      "allResolved",
+      ""
+    ],
+    [
+      "HandOff",
+      "waitingOnHuman",
+      ""
+    ]
+  ],
+  "ends": [
+    {
+      "name": "allResolved",
+      "requires": "every issue collected into a lane is merged and closed, every release is confirmed with npm view, and the human has the report"
+    },
+    {
+      "name": "waitingOnHuman",
+      "requires": "at least one issue or release is waiting on human with the exact steps commented, and the human has the report leading with them"
+    },
+    {
+      "name": "nothingToResolve",
+      "requires": "every named issue is set aside with a stated reason, so no lane was started"
+    }
+  ],
+  "outputs": {
+    "variables": [
+      {
+        "name": "handoff"
+      },
+      {
+        "name": "laneResults"
+      },
+      {
+        "name": "releaseResults"
+      },
+      {
+        "name": "setAside"
+      }
+    ],
+    "files": []
+  },
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  }
+}

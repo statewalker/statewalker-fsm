@@ -332,17 +332,22 @@ export function staticFindings(summary: string): { errors: string[]; gaps: strin
  */
 export function tidyProcess(name: string, root: any, files: Record<string, string>): string[] {
   const removed: string[] = [];
-  const agents = new Set(allStates(root).filter((s) => s?.agent && !list(s?.states).length).map((s) => String(s.key)));
+  // A prompt is stale only when no state has its key (F1i2/s7: a leaf inherits its agent block from an ancestor, so
+  // "has its own agent" is no test of an agent state).
+  const keys = new Set(allStates(root).map((s) => String(s?.key)));
+  const prompted = (k: string) => `out/processes/${name}/prompts/${k}.md` in files;
   for (const p of Object.keys(files)) {
     const m = new RegExp(`^out/processes/${name}/prompts/([^/]+)\\.md$`).exec(p);
-    if (m && !agents.has(m[1])) { delete files[p]; removed.push(`prompt ${m[1]}`); }
+    if (m && !keys.has(m[1])) { delete files[p]; removed.push(`prompt ${m[1]}`); }
   }
   for (const s of allStates(root)) {
-    if (!s?.agent || !Array.isArray(s.events) || !s.outputs?.variables) continue;
+    if (list(s?.states).length || !(s?.agent || prompted(String(s?.key))) || !Array.isArray(s.events) || !s.outputs?.variables) continue;
     const set = new Set(s.events.flatMap((r: any) => Object.keys(r?.set ?? {})));
     const keep = list(s.outputs.variables).filter((v: any) => !set.has(String(v?.name)) || String(v?.name) === "event");
     if (keep.length !== s.outputs.variables.length) { removed.push(...list(s.outputs.variables).filter((v: any) => !keep.includes(v)).map((v: any) => `${s.key} output ${v.name}`)); s.outputs.variables = keep; }
   }
+  // The root's outputs: an early end leaves them unwritten (F1i2/s7: required root outputs failed every early end).
+  for (const side of ["variables", "files"]) for (const o of list(root?.outputs?.[side])) if (o.required !== false) { o.required = false; removed.push(`root output ${o.name ?? o.path} required`); }
   // A form can always be declined: its leaf's outputs are optional (F1i2/s3: a decline failed the run).
   for (const s of allStates(root)) {
     if (!s?.asks || list(s?.states).length) continue;

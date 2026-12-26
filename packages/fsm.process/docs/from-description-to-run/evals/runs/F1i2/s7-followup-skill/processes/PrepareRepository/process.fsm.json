@@ -1,0 +1,331 @@
+{
+  "key": "PrepareRepository",
+  "description": "Prepare one lane's repository for its lane.",
+  "outcome": "repositories/<slug>.json in the run's shared data holds the prepared repository, or unprepared/<slug>.json why it could not be prepared with the human's step.",
+  "cells": {
+    "variables": [
+      {
+        "name": "checkout",
+        "description": "The absolute path of the repository's checkout."
+      },
+      {
+        "name": "deferredBugs",
+        "description": "The repository's deferred bugs."
+      },
+      {
+        "name": "releaseMechanics",
+        "description": "The version pull request, the publish job and how a first publish works."
+      },
+      {
+        "name": "problem",
+        "description": "Why the checkout cannot be obtained."
+      },
+      {
+        "name": "humanStep",
+        "description": "The exact step the human takes to unblock the repository."
+      }
+    ]
+  },
+  "agent": {
+    "tier": "small",
+    "effort": "low"
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "CheckOut"
+    ],
+    [
+      "CheckOut",
+      "checkedOut",
+      "Survey"
+    ],
+    [
+      "CheckOut",
+      "revise",
+      "CheckOut"
+    ],
+    [
+      "CheckOut",
+      "blocked",
+      "PublishBlocked"
+    ],
+    [
+      "CheckOut",
+      "checkFailed",
+      ""
+    ],
+    [
+      "CheckOut",
+      "failed",
+      ""
+    ],
+    [
+      "Survey",
+      "surveyed",
+      "Publish"
+    ],
+    [
+      "Survey",
+      "revise",
+      "Survey"
+    ],
+    [
+      "Survey",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Survey",
+      "failed",
+      ""
+    ],
+    [
+      "Publish",
+      "prepared",
+      ""
+    ],
+    [
+      "PublishBlocked",
+      "blocked",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "CheckOut",
+      "description": "Get a checkout of the repository: in the cloud, attach it with push access, clone it and register it.",
+      "outcome": "checkout holds the path of the repository's checkout, or problem and humanStep say what was refused and what unblocks it.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, as owner/repo."
+          },
+          {
+            "name": "inCloud",
+            "description": "Whether the session runs in the cloud."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Glob",
+          "add_repo",
+          "register_repo_root"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "checkedOut when the checkout exists; blocked when it cannot be obtained."
+          },
+          {
+            "name": "checkout",
+            "required": false,
+            "description": "The absolute path of the repository's checkout.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "problem",
+            "required": false,
+            "description": "Why the checkout cannot be obtained, in the words of the error.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "humanStep",
+            "required": false,
+            "description": "The exact step the human takes to unblock the repository.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "checkedOut",
+          "description": "The repository has a checkout.",
+          "when": "outputs.event == \"checkedOut\" && has(outputs.checkout) && trim(outputs.checkout) != \"\"",
+          "message": "Return event checkedOut with checkout, the absolute path of the checkout; or event blocked with problem."
+        },
+        {
+          "event": "blocked",
+          "description": "The agent reported that no checkout can be obtained.",
+          "when": "outputs.event == \"blocked\" && has(outputs.problem) && trim(outputs.problem) != \"\" && has(outputs.humanStep) && trim(outputs.humanStep) != \"\"",
+          "message": "A blocked checkout needs problem, what was refused, and humanStep, the exact step that unblocks it.",
+          "reason": "outputs.problem"
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Survey",
+      "description": "Read the repository's deferred bugs and its release mechanics.",
+      "outcome": "deferredBugs lists the deferred bugs, and releaseMechanics notes the version pull request, the publish job and the first publish.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, as owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the checkout."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Glob",
+          "Grep"
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "surveyed once both are read."
+          },
+          {
+            "name": "deferredBugs",
+            "description": "The deferred bugs, one line each: owner/repo#n and title; empty when there is none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "The version pull request, the publish job and how a first publish works.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "versionPullRequest": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "publishJob": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "firstPublish": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "versionPullRequest",
+                "publishJob",
+                "firstPublish"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "surveyed",
+          "description": "The agent returned the deferred bugs with the release mechanics.",
+          "when": "outputs.event == \"surveyed\"",
+          "message": "Return event surveyed with deferredBugs and releaseMechanics."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the prepared repository to the run's shared data.",
+      "outcome": "repositories/<slug>.json holds the repository's entry.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, as owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the checkout."
+          },
+          {
+            "name": "deferredBugs",
+            "description": "The deferred bugs."
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "The release mechanics."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"repositories/\" + slug(params.repository) + \".json\"",
+          "content": "join([{\"repository\": params.repository, \"checkout\": vars.checkout, \"deferredBugs\": vars.deferredBugs, \"releaseMechanics\": vars.releaseMechanics}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "prepared",
+          "description": "The entry is in the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "PublishBlocked",
+      "description": "Publish why the repository could not be prepared to the run's shared data.",
+      "outcome": "unprepared/<slug>.json holds the repository, the reason and the human's step.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, as owner/repo."
+          },
+          {
+            "name": "problem",
+            "description": "What was refused."
+          },
+          {
+            "name": "humanStep",
+            "description": "The step that unblocks the repository."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"unprepared/\" + slug(params.repository) + \".json\"",
+          "content": "join([{\"repository\": params.repository, \"reason\": vars.problem, \"humanSteps\": vars.humanStep}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "blocked",
+          "description": "The refusal is in the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

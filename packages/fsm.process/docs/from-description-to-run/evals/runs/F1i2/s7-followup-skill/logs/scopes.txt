@@ -1,0 +1,441 @@
+process FollowUp
+cell                     scope                           readers                                                                                         writers
+file handoff-note.md     local WriteNote                 WriteNote                                                                                       WriteNote
+file lane-results.json   local CollectLaneResults        CollectLaneResults                                                                              CollectLaneResults
+file repositories.json   local GatherRepositories        GatherRepositories                                                                              GatherRepositories
+file unprepared.json     local GatherRepositories        GatherRepositories                                                                              GatherRepositories
+var blocked              FollowUp › PrepareRepositories  GatherRepositories                                                                              PrepareEach
+var blockedBy            local CheckRelease              -                                                                                               CheckRelease
+var checkBlockedBy       local CheckIssues               -                                                                                               CheckIssues
+var checkEvidence        local CheckRelease              -                                                                                               CheckRelease
+var checkedIssues        local CheckIssues               -                                                                                               CheckIssues
+var checkpointLink       local Checkpoint                -                                                                                               Checkpoint
+var claimBlockedBy       local ClaimIssues               -                                                                                               ClaimIssues
+var claimedIssues        local ClaimIssues               -                                                                                               ClaimIssues
+var comment              local LeaveWaiting              -                                                                                               LeaveWaiting
+var commentUrl           local LeaveWaiting              -                                                                                               LeaveWaiting
+var commit               local MergeVersion              -                                                                                               MergeVersion
+var confirmed            FollowUp › RunLanes             SelectLanes                                                                                     PlanPass
+var confirmedNow         FollowUp › ReleaseRepositories  ConfirmRelease,Settle                                                                           ConfirmRelease,Queue
+var current              FollowUp › ReleaseRepositories  CheckRelease,ConfirmRelease,LeaveWaiting,MergeVersion                                           Pick
+var eligibleIssues       FollowUp › CollectIssues        ClaimIssues,OrderLanes                                                                          CheckIssues,ClaimIssues
+var filed                local ConfirmRelease            -                                                                                               ConfirmRelease
+var handoff              local ReportHandOff             -                                                                                               ReportHandOff
+var held                 FollowUp › PrepareRepositories  TakeOutHeld                                                                                     HoldIssues
+var holdKind             FollowUp › ReleaseRepositories  LeaveWaiting                                                                                    CheckRelease,ConfirmRelease,MergeVersion,Pick
+var holdWhy              FollowUp › ReleaseRepositories  LeaveWaiting                                                                                    CheckRelease,ConfirmRelease,MergeVersion,Pick
+var inCloud              local PrepareEach (import)      PrepareEach                                                                                     -
+var issueRefs            local CheckIssues (import)      CheckIssues                                                                                     -
+var laneBrief            FollowUp › RunLanes             RunRepositoryLanes                                                                              PlanPass
+var laneKeys             FollowUp › RunLanes             CollectLaneResults                                                                              RunRepositoryLanes
+var laneResults          FollowUp                        CollectLaneResults,CompileProgress,MarkDeferred,PlanPass,RunRepositoryLanes,SelectLanes,Settle  CollectLaneResults,GatherRepositories,TakeOutHeld
+var lanes                FollowUp                        GatherRepositories,HoldIssues,PlanPass,PrepareEach,Queue,SelectLanes,TakeOutHeld                OrderLanes,TakeOutHeld
+var markedResults        local MarkDeferred              -                                                                                               MarkDeferred
+var mergeAnswer          local MergeVersion              -                                                                                               MergeVersion
+var mergeCommit          FollowUp › ReleaseRepositories  ConfirmRelease                                                                                  MergeVersion
+var newPackages          local CheckRelease              -                                                                                               CheckRelease
+var nextStep             local LeaveWaiting              -                                                                                               LeaveWaiting
+var noteComment          local MarkTicket                -                                                                                               MarkTicket
+var noteLink             FollowUp › HandOff              MarkTicket,ReportHandOff,RouteTicket                                                            WriteNote
+var noteUrl              local WriteNote                 -                                                                                               WriteNote
+var orderBlockedBy       local OrderLanes                -                                                                                               OrderLanes
+var position             FollowUp › ReleaseRepositories  ConfirmRelease,LeaveWaiting,Pick                                                                ConfirmRelease,LeaveWaiting,Queue
+var progress             FollowUp › HandOff              Checkpoint,MarkTicket,ReportHandOff,RouteTicket,WriteNote                                       CompileProgress
+var refusedClaims        local ClaimIssues               -                                                                                               ClaimIssues
+var releaseEvidence      local ConfirmRelease            -                                                                                               ConfirmRelease
+var releaseFiled         FollowUp › ReleaseRepositories  LeaveWaiting                                                                                    ConfirmRelease,Pick
+var releaseQueue         FollowUp › ReleaseRepositories  Pick                                                                                            Queue
+var releaseResults       FollowUp                        CheckRelease,CompileProgress,ConfirmRelease,LeaveWaiting,MarkDeferred,Queue,Settle              ConfirmRelease,LeaveWaiting,MarkDeferred,Queue,TakeOutHeld
+var repositories         FollowUp                        CheckRelease,ConfirmRelease,LeaveWaiting,PlanPass,RunRepositoryLanes                            GatherRepositories
+var rootTicket           FollowUp (import)               CheckIssues,Checkpoint,MarkTicket,RouteTicket                                                   -
+var runLanes             FollowUp › RunLanes             RunRepositoryLanes                                                                              SelectLanes
+var served               local ConfirmRelease            -                                                                                               ConfirmRelease
+var sessionBranch        FollowUp › RunLanes (import)    PlanPass,RunRepositoryLanes                                                                     -
+var setAside             FollowUp                        ClaimIssues,ReportHandOff                                                                       CheckIssues,ClaimIssues
+var unprepared           FollowUp › PrepareRepositories  HoldIssues                                                                                      GatherRepositories
+var untrusted            local ConfirmRelease            -                                                                                               ConfirmRelease
+var versionPullRequests  FollowUp                        Pick,Queue                                                                                      CollectLaneResults,SelectLanes
+var waitLimit            FollowUp (import)               ConfirmRelease,PlanPass,RunRepositoryLanes                                                      -
+var waitingMark          local MarkTicket                -                                                                                               MarkTicket
+imports: parameters rootTicket, issueRefs, sessionBranch, inCloud, waitLimit; shared lane-results/*.json, lane-versions/*.json, repositories/*.json, unprepared/*.json
+exports: ends nothingToResolve, allResolved, waitingOnHuman, checkFailed, failed, timedOut
+FollowUp: shares laneResults, lanes, releaseResults, repositories, rootTicket, setAside, versionPullRequests, waitLimit; reads from outside -; writes up -
+FollowUp › CollectIssues: shares eligibleIssues; reads from outside rootTicket, setAside; writes up lanes, setAside
+FollowUp › PrepareRepositories: shares blocked, held, unprepared; reads from outside lanes; writes up laneResults, lanes, releaseResults, repositories
+FollowUp › RunLanes: shares confirmed, laneBrief, laneKeys, runLanes, sessionBranch; reads from outside laneResults, lanes, repositories, waitLimit; writes up laneResults, versionPullRequests
+FollowUp › ReleaseRepositories: shares confirmedNow, current, holdKind, holdWhy, mergeCommit, position, releaseFiled, releaseQueue; reads from outside laneResults, lanes, releaseResults, repositories, versionPullRequests, waitLimit; writes up releaseResults
+FollowUp › HandOff: shares noteLink, progress; reads from outside laneResults, releaseResults, rootTicket, setAside; writes up -
+flow PrepareEach -> GatherRepositories: variable blocked
+flow PlanPass -> SelectLanes: variable confirmed
+flow ConfirmRelease -> Settle: variable confirmedNow
+flow Queue -> ConfirmRelease: variable confirmedNow
+flow Queue -> Settle: variable confirmedNow
+flow Pick -> CheckRelease: variable current
+flow Pick -> ConfirmRelease: variable current
+flow Pick -> LeaveWaiting: variable current
+flow Pick -> MergeVersion: variable current
+flow CheckIssues -> ClaimIssues: variable eligibleIssues
+flow CheckIssues -> OrderLanes: variable eligibleIssues
+flow ClaimIssues -> OrderLanes: variable eligibleIssues
+flow HoldIssues -> TakeOutHeld: variable held
+flow CheckRelease -> LeaveWaiting: variable holdKind
+flow ConfirmRelease -> LeaveWaiting: variable holdKind
+flow MergeVersion -> LeaveWaiting: variable holdKind
+flow Pick -> LeaveWaiting: variable holdKind
+flow CheckRelease -> LeaveWaiting: variable holdWhy
+flow ConfirmRelease -> LeaveWaiting: variable holdWhy
+flow MergeVersion -> LeaveWaiting: variable holdWhy
+flow Pick -> LeaveWaiting: variable holdWhy
+flow PlanPass -> RunRepositoryLanes: variable laneBrief
+flow RunRepositoryLanes -> CollectLaneResults: variable laneKeys
+flow CollectLaneResults -> CompileProgress: variable laneResults
+flow CollectLaneResults -> MarkDeferred: variable laneResults
+flow CollectLaneResults -> PlanPass: variable laneResults
+flow CollectLaneResults -> RunRepositoryLanes: variable laneResults
+flow CollectLaneResults -> SelectLanes: variable laneResults
+flow CollectLaneResults -> Settle: variable laneResults
+flow GatherRepositories -> CollectLaneResults: variable laneResults
+flow GatherRepositories -> CompileProgress: variable laneResults
+flow GatherRepositories -> MarkDeferred: variable laneResults
+flow GatherRepositories -> PlanPass: variable laneResults
+flow GatherRepositories -> RunRepositoryLanes: variable laneResults
+flow GatherRepositories -> SelectLanes: variable laneResults
+flow GatherRepositories -> Settle: variable laneResults
+flow TakeOutHeld -> CollectLaneResults: variable laneResults
+flow TakeOutHeld -> CompileProgress: variable laneResults
+flow TakeOutHeld -> MarkDeferred: variable laneResults
+flow TakeOutHeld -> PlanPass: variable laneResults
+flow TakeOutHeld -> RunRepositoryLanes: variable laneResults
+flow TakeOutHeld -> SelectLanes: variable laneResults
+flow TakeOutHeld -> Settle: variable laneResults
+flow OrderLanes -> GatherRepositories: variable lanes
+flow OrderLanes -> HoldIssues: variable lanes
+flow OrderLanes -> PlanPass: variable lanes
+flow OrderLanes -> PrepareEach: variable lanes
+flow OrderLanes -> Queue: variable lanes
+flow OrderLanes -> SelectLanes: variable lanes
+flow OrderLanes -> TakeOutHeld: variable lanes
+flow TakeOutHeld -> GatherRepositories: variable lanes
+flow TakeOutHeld -> HoldIssues: variable lanes
+flow TakeOutHeld -> PlanPass: variable lanes
+flow TakeOutHeld -> PrepareEach: variable lanes
+flow TakeOutHeld -> Queue: variable lanes
+flow TakeOutHeld -> SelectLanes: variable lanes
+flow MergeVersion -> ConfirmRelease: variable mergeCommit
+flow WriteNote -> MarkTicket: variable noteLink
+flow WriteNote -> ReportHandOff: variable noteLink
+flow WriteNote -> RouteTicket: variable noteLink
+flow ConfirmRelease -> LeaveWaiting: variable position
+flow ConfirmRelease -> Pick: variable position
+flow LeaveWaiting -> ConfirmRelease: variable position
+flow LeaveWaiting -> Pick: variable position
+flow Queue -> ConfirmRelease: variable position
+flow Queue -> LeaveWaiting: variable position
+flow Queue -> Pick: variable position
+flow CompileProgress -> Checkpoint: variable progress
+flow CompileProgress -> MarkTicket: variable progress
+flow CompileProgress -> ReportHandOff: variable progress
+flow CompileProgress -> RouteTicket: variable progress
+flow CompileProgress -> WriteNote: variable progress
+flow ConfirmRelease -> LeaveWaiting: variable releaseFiled
+flow Pick -> LeaveWaiting: variable releaseFiled
+flow Queue -> Pick: variable releaseQueue
+flow ConfirmRelease -> CheckRelease: variable releaseResults
+flow ConfirmRelease -> CompileProgress: variable releaseResults
+flow ConfirmRelease -> LeaveWaiting: variable releaseResults
+flow ConfirmRelease -> MarkDeferred: variable releaseResults
+flow ConfirmRelease -> Queue: variable releaseResults
+flow ConfirmRelease -> Settle: variable releaseResults
+flow LeaveWaiting -> CheckRelease: variable releaseResults
+flow LeaveWaiting -> CompileProgress: variable releaseResults
+flow LeaveWaiting -> ConfirmRelease: variable releaseResults
+flow LeaveWaiting -> MarkDeferred: variable releaseResults
+flow LeaveWaiting -> Queue: variable releaseResults
+flow LeaveWaiting -> Settle: variable releaseResults
+flow MarkDeferred -> CheckRelease: variable releaseResults
+flow MarkDeferred -> CompileProgress: variable releaseResults
+flow MarkDeferred -> ConfirmRelease: variable releaseResults
+flow MarkDeferred -> LeaveWaiting: variable releaseResults
+flow MarkDeferred -> Queue: variable releaseResults
+flow MarkDeferred -> Settle: variable releaseResults
+flow Queue -> CheckRelease: variable releaseResults
+flow Queue -> CompileProgress: variable releaseResults
+flow Queue -> ConfirmRelease: variable releaseResults
+flow Queue -> LeaveWaiting: variable releaseResults
+flow Queue -> MarkDeferred: variable releaseResults
+flow Queue -> Settle: variable releaseResults
+flow TakeOutHeld -> CheckRelease: variable releaseResults
+flow TakeOutHeld -> CompileProgress: variable releaseResults
+flow TakeOutHeld -> ConfirmRelease: variable releaseResults
+flow TakeOutHeld -> LeaveWaiting: variable releaseResults
+flow TakeOutHeld -> MarkDeferred: variable releaseResults
+flow TakeOutHeld -> Queue: variable releaseResults
+flow TakeOutHeld -> Settle: variable releaseResults
+flow GatherRepositories -> CheckRelease: variable repositories
+flow GatherRepositories -> ConfirmRelease: variable repositories
+flow GatherRepositories -> LeaveWaiting: variable repositories
+flow GatherRepositories -> PlanPass: variable repositories
+flow GatherRepositories -> RunRepositoryLanes: variable repositories
+flow SelectLanes -> RunRepositoryLanes: variable runLanes
+flow CheckIssues -> ClaimIssues: variable setAside
+flow CheckIssues -> ReportHandOff: variable setAside
+flow ClaimIssues -> ReportHandOff: variable setAside
+flow GatherRepositories -> HoldIssues: variable unprepared
+flow CollectLaneResults -> Pick: variable versionPullRequests
+flow CollectLaneResults -> Queue: variable versionPullRequests
+flow SelectLanes -> Pick: variable versionPullRequests
+flow SelectLanes -> Queue: variable versionPullRequests
+
+process PrepareRepository
+cell                  scope                       readers                                 writers
+var checkout          PrepareRepository           Publish,Survey                          CheckOut
+var deferredBugs      PrepareRepository           Publish                                 Survey
+var humanStep         PrepareRepository           PublishBlocked                          CheckOut
+var inCloud           local CheckOut (import)     CheckOut                                -
+var problem           PrepareRepository           PublishBlocked                          CheckOut
+var releaseMechanics  PrepareRepository           Publish                                 Survey
+var repository        PrepareRepository (import)  CheckOut,Publish,PublishBlocked,Survey  -
+imports: parameters repository, inCloud
+exports: shared repositories/*.json (by repository), unprepared/*.json (by repository); ends checkFailed, failed, prepared, blocked
+PrepareRepository: shares checkout, deferredBugs, humanStep, problem, releaseMechanics, repository; reads from outside -; writes up -
+flow CheckOut -> Publish: variable checkout
+flow CheckOut -> Survey: variable checkout
+flow Survey -> Publish: variable deferredBugs
+flow CheckOut -> PublishBlocked: variable humanStep
+flow CheckOut -> PublishBlocked: variable problem
+flow Survey -> Publish: variable releaseMechanics
+
+process RepositoryLane
+cell                  scope                           readers                                                                                                         writers
+var branch            RepositoryLane                  AskBranch,Report,StopLane,WorkIssue                                                                             AskBranch,Start
+var brief             RepositoryLane (import)         FinishPullRequest,FixFindings,HandBackVersion,HoldPullRequest,StopLane,WorkIssue                                -
+var checkout          RepositoryLane (import)         FinishPullRequest,FixFindings,HandBackVersion,Judge,Review,WorkIssue                                            -
+var ci                RepositoryLane                  -                                                                                                               FinishPullRequest,FixFindings,HandBackVersion,WorkIssue
+var current           RepositoryLane                  FinishPullRequest,HoldPullRequest,Judge,Review,WorkIssue                                                        NextIssue
+var filed             RepositoryLane                  FinishPullRequest,FixFindings,Judge,Report,WorkIssue                                                            FinishPullRequest,FixFindings,Judge,Start,WorkIssue
+var findingsFixed     RepositoryLane                  -                                                                                                               Judge,NextIssue
+var fixed             RepositoryLane                  FinishPullRequest,Judge                                                                                         Judge,NextIssue,Start
+var headSha           RepositoryLane                  HoldPullRequest,Judge,Review,StopLane                                                                           FinishPullRequest,FixFindings,HandBackVersion,NextIssue,Start,WorkIssue
+var humanSteps        RepositoryLane                  HoldPullRequest                                                                                                 FinishPullRequest,FixFindings,HandBackVersion,HoldPullRequest,Judge,NextIssue,Start,StopLane,WorkIssue
+var issues            RepositoryLane (import)         AskBranch,NextIssue,StopLane                                                                                    -
+var issuesFiled       RepositoryLane                  -                                                                                                               FinishPullRequest,FixFindings,Judge,WorkIssue
+var kind              RepositoryLane                  FinishPullRequest,HoldPullRequest,Judge,Review,StopLane                                                         NextIssue,Start
+var lane              local Report (import)           Report                                                                                                          -
+var leftOpen          local StopLane                  -                                                                                                               StopLane
+var mergeCommit       RepositoryLane                  -                                                                                                               FinishPullRequest,NextIssue
+var needsRelease      RepositoryLane                  -                                                                                                               NextIssue,WorkIssue
+var openPullRequest   RepositoryLane                  AskBranch,NextIssue,Report,StopLane                                                                             AskBranch,FinishPullRequest,HoldPullRequest,Start,StopLane
+var packages          RepositoryLane                  FinishPullRequest,HoldPullRequest,StopLane                                                                      HandBackVersion,NextIssue,Start
+var passes            RepositoryLane                  Judge,Review                                                                                                    NextIssue,Review
+var prior             RepositoryLane (import)         Report,Start                                                                                                    -
+var pullRequest       RepositoryLane                  FinishPullRequest,FixFindings,HoldPullRequest,Judge,Review,StopLane                                             HandBackVersion,NextIssue,Start,WorkIssue
+var releaseMechanics  local HandBackVersion (import)  HandBackVersion                                                                                                 -
+var repository        RepositoryLane (import)         AskBranch,FinishPullRequest,FixFindings,HandBackVersion,HoldPullRequest,Judge,Report,Review,StopLane,WorkIssue  -
+var results           RepositoryLane                  AskBranch,FinishPullRequest,HandBackVersion,HoldPullRequest,NextIssue,Report,StopLane,WorkIssue                 FinishPullRequest,HoldPullRequest,Start,StopLane,WorkIssue
+var review            RepositoryLane                  Judge                                                                                                           NextIssue,Review
+var reviewLog         RepositoryLane                  Judge,Review                                                                                                    Judge,NextIssue
+var reviewedSha       RepositoryLane                  FinishPullRequest,FixFindings,Review                                                                            NextIssue,Review
+var sessionBranch     local Start (import)            Start                                                                                                           -
+var stopped           local StopLane                  -                                                                                                               StopLane
+var verdict           RepositoryLane                  FinishPullRequest,FixFindings,HoldPullRequest                                                                   Judge,NextIssue,Start
+var versionGate       RepositoryLane                  Report,StopLane                                                                                                 FinishPullRequest,HoldPullRequest,Start,StopLane
+var waitLimit         RepositoryLane (import)         FinishPullRequest,FixFindings,HandBackVersion,WorkIssue                                                         -
+imports: parameters lane, repository, checkout, releaseMechanics, issues, brief, sessionBranch, prior, waitLimit
+exports: shared lane-results/*.json (by lane), lane-versions/*.json (by lane); ends failed, reported
+RepositoryLane: shares branch, brief, checkout, ci, current, filed, findingsFixed, fixed, headSha, humanSteps, issues, issuesFiled, kind, mergeCommit, needsRelease, openPullRequest, packages, passes, prior, pullRequest, repository, results, review, reviewLog, reviewedSha, verdict, versionGate, waitLimit; reads from outside -; writes up -
+flow AskBranch -> Report: variable branch
+flow AskBranch -> StopLane: variable branch
+flow AskBranch -> WorkIssue: variable branch
+flow Start -> AskBranch: variable branch
+flow Start -> Report: variable branch
+flow Start -> StopLane: variable branch
+flow Start -> WorkIssue: variable branch
+flow NextIssue -> FinishPullRequest: variable current
+flow NextIssue -> HoldPullRequest: variable current
+flow NextIssue -> Judge: variable current
+flow NextIssue -> Review: variable current
+flow NextIssue -> WorkIssue: variable current
+flow FinishPullRequest -> FixFindings: variable filed
+flow FinishPullRequest -> Judge: variable filed
+flow FinishPullRequest -> Report: variable filed
+flow FinishPullRequest -> WorkIssue: variable filed
+flow FixFindings -> FinishPullRequest: variable filed
+flow FixFindings -> Judge: variable filed
+flow FixFindings -> Report: variable filed
+flow FixFindings -> WorkIssue: variable filed
+flow Judge -> FinishPullRequest: variable filed
+flow Judge -> FixFindings: variable filed
+flow Judge -> Report: variable filed
+flow Judge -> WorkIssue: variable filed
+flow Start -> FinishPullRequest: variable filed
+flow Start -> FixFindings: variable filed
+flow Start -> Judge: variable filed
+flow Start -> Report: variable filed
+flow Start -> WorkIssue: variable filed
+flow WorkIssue -> FinishPullRequest: variable filed
+flow WorkIssue -> FixFindings: variable filed
+flow WorkIssue -> Judge: variable filed
+flow WorkIssue -> Report: variable filed
+flow Judge -> FinishPullRequest: variable fixed
+flow NextIssue -> FinishPullRequest: variable fixed
+flow NextIssue -> Judge: variable fixed
+flow Start -> FinishPullRequest: variable fixed
+flow Start -> Judge: variable fixed
+flow FinishPullRequest -> HoldPullRequest: variable headSha
+flow FinishPullRequest -> Judge: variable headSha
+flow FinishPullRequest -> Review: variable headSha
+flow FinishPullRequest -> StopLane: variable headSha
+flow FixFindings -> HoldPullRequest: variable headSha
+flow FixFindings -> Judge: variable headSha
+flow FixFindings -> Review: variable headSha
+flow FixFindings -> StopLane: variable headSha
+flow HandBackVersion -> HoldPullRequest: variable headSha
+flow HandBackVersion -> Judge: variable headSha
+flow HandBackVersion -> Review: variable headSha
+flow HandBackVersion -> StopLane: variable headSha
+flow NextIssue -> HoldPullRequest: variable headSha
+flow NextIssue -> Judge: variable headSha
+flow NextIssue -> Review: variable headSha
+flow NextIssue -> StopLane: variable headSha
+flow Start -> HoldPullRequest: variable headSha
+flow Start -> Judge: variable headSha
+flow Start -> Review: variable headSha
+flow Start -> StopLane: variable headSha
+flow WorkIssue -> HoldPullRequest: variable headSha
+flow WorkIssue -> Judge: variable headSha
+flow WorkIssue -> Review: variable headSha
+flow WorkIssue -> StopLane: variable headSha
+flow FinishPullRequest -> HoldPullRequest: variable humanSteps
+flow FixFindings -> HoldPullRequest: variable humanSteps
+flow HandBackVersion -> HoldPullRequest: variable humanSteps
+flow Judge -> HoldPullRequest: variable humanSteps
+flow NextIssue -> HoldPullRequest: variable humanSteps
+flow Start -> HoldPullRequest: variable humanSteps
+flow StopLane -> HoldPullRequest: variable humanSteps
+flow WorkIssue -> HoldPullRequest: variable humanSteps
+flow NextIssue -> FinishPullRequest: variable kind
+flow NextIssue -> HoldPullRequest: variable kind
+flow NextIssue -> Judge: variable kind
+flow NextIssue -> Review: variable kind
+flow NextIssue -> StopLane: variable kind
+flow Start -> FinishPullRequest: variable kind
+flow Start -> HoldPullRequest: variable kind
+flow Start -> Judge: variable kind
+flow Start -> Review: variable kind
+flow Start -> StopLane: variable kind
+flow AskBranch -> NextIssue: variable openPullRequest
+flow AskBranch -> Report: variable openPullRequest
+flow AskBranch -> StopLane: variable openPullRequest
+flow FinishPullRequest -> AskBranch: variable openPullRequest
+flow FinishPullRequest -> NextIssue: variable openPullRequest
+flow FinishPullRequest -> Report: variable openPullRequest
+flow FinishPullRequest -> StopLane: variable openPullRequest
+flow HoldPullRequest -> AskBranch: variable openPullRequest
+flow HoldPullRequest -> NextIssue: variable openPullRequest
+flow HoldPullRequest -> Report: variable openPullRequest
+flow HoldPullRequest -> StopLane: variable openPullRequest
+flow Start -> AskBranch: variable openPullRequest
+flow Start -> NextIssue: variable openPullRequest
+flow Start -> Report: variable openPullRequest
+flow Start -> StopLane: variable openPullRequest
+flow StopLane -> AskBranch: variable openPullRequest
+flow StopLane -> NextIssue: variable openPullRequest
+flow StopLane -> Report: variable openPullRequest
+flow HandBackVersion -> FinishPullRequest: variable packages
+flow HandBackVersion -> HoldPullRequest: variable packages
+flow HandBackVersion -> StopLane: variable packages
+flow NextIssue -> FinishPullRequest: variable packages
+flow NextIssue -> HoldPullRequest: variable packages
+flow NextIssue -> StopLane: variable packages
+flow Start -> FinishPullRequest: variable packages
+flow Start -> HoldPullRequest: variable packages
+flow Start -> StopLane: variable packages
+flow NextIssue -> Judge: variable passes
+flow NextIssue -> Review: variable passes
+flow Review -> Judge: variable passes
+flow HandBackVersion -> FinishPullRequest: variable pullRequest
+flow HandBackVersion -> FixFindings: variable pullRequest
+flow HandBackVersion -> HoldPullRequest: variable pullRequest
+flow HandBackVersion -> Judge: variable pullRequest
+flow HandBackVersion -> Review: variable pullRequest
+flow HandBackVersion -> StopLane: variable pullRequest
+flow NextIssue -> FinishPullRequest: variable pullRequest
+flow NextIssue -> FixFindings: variable pullRequest
+flow NextIssue -> HoldPullRequest: variable pullRequest
+flow NextIssue -> Judge: variable pullRequest
+flow NextIssue -> Review: variable pullRequest
+flow NextIssue -> StopLane: variable pullRequest
+flow Start -> FinishPullRequest: variable pullRequest
+flow Start -> FixFindings: variable pullRequest
+flow Start -> HoldPullRequest: variable pullRequest
+flow Start -> Judge: variable pullRequest
+flow Start -> Review: variable pullRequest
+flow Start -> StopLane: variable pullRequest
+flow WorkIssue -> FinishPullRequest: variable pullRequest
+flow WorkIssue -> FixFindings: variable pullRequest
+flow WorkIssue -> HoldPullRequest: variable pullRequest
+flow WorkIssue -> Judge: variable pullRequest
+flow WorkIssue -> Review: variable pullRequest
+flow WorkIssue -> StopLane: variable pullRequest
+flow FinishPullRequest -> AskBranch: variable results
+flow FinishPullRequest -> HandBackVersion: variable results
+flow FinishPullRequest -> HoldPullRequest: variable results
+flow FinishPullRequest -> NextIssue: variable results
+flow FinishPullRequest -> Report: variable results
+flow FinishPullRequest -> StopLane: variable results
+flow FinishPullRequest -> WorkIssue: variable results
+flow HoldPullRequest -> AskBranch: variable results
+flow HoldPullRequest -> FinishPullRequest: variable results
+flow HoldPullRequest -> HandBackVersion: variable results
+flow HoldPullRequest -> NextIssue: variable results
+flow HoldPullRequest -> Report: variable results
+flow HoldPullRequest -> StopLane: variable results
+flow HoldPullRequest -> WorkIssue: variable results
+flow Start -> AskBranch: variable results
+flow Start -> FinishPullRequest: variable results
+flow Start -> HandBackVersion: variable results
+flow Start -> HoldPullRequest: variable results
+flow Start -> NextIssue: variable results
+flow Start -> Report: variable results
+flow Start -> StopLane: variable results
+flow Start -> WorkIssue: variable results
+flow StopLane -> AskBranch: variable results
+flow StopLane -> FinishPullRequest: variable results
+flow StopLane -> HandBackVersion: variable results
+flow StopLane -> HoldPullRequest: variable results
+flow StopLane -> NextIssue: variable results
+flow StopLane -> Report: variable results
+flow StopLane -> WorkIssue: variable results
+flow WorkIssue -> AskBranch: variable results
+flow WorkIssue -> FinishPullRequest: variable results
+flow WorkIssue -> HandBackVersion: variable results
+flow WorkIssue -> HoldPullRequest: variable results
+flow WorkIssue -> NextIssue: variable results
+flow WorkIssue -> Report: variable results
+flow WorkIssue -> StopLane: variable results
+flow NextIssue -> Judge: variable review
+flow Review -> Judge: variable review
+flow Judge -> Review: variable reviewLog
+flow NextIssue -> Judge: variable reviewLog
+flow NextIssue -> Review: variable reviewLog
+flow NextIssue -> FinishPullRequest: variable reviewedSha
+flow NextIssue -> FixFindings: variable reviewedSha
+flow NextIssue -> Review: variable reviewedSha
+flow Review -> FinishPullRequest: variable reviewedSha
+flow Review -> FixFindings: variable reviewedSha
+flow Judge -> FinishPullRequest: variable verdict
+flow Judge -> FixFindings: variable verdict
+flow Judge -> HoldPullRequest: variable verdict
+flow NextIssue -> FinishPullRequest: variable verdict
+flow NextIssue -> FixFindings: variable verdict
+flow NextIssue -> HoldPullRequest: variable verdict
+flow Start -> FinishPullRequest: variable verdict
+flow Start -> FixFindings: variable verdict
+flow Start -> HoldPullRequest: variable verdict
+flow FinishPullRequest -> Report: variable versionGate
+flow FinishPullRequest -> StopLane: variable versionGate
+flow HoldPullRequest -> Report: variable versionGate
+flow HoldPullRequest -> StopLane: variable versionGate
+flow Start -> Report: variable versionGate
+flow Start -> StopLane: variable versionGate
+flow StopLane -> Report: variable versionGate

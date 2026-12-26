@@ -1,0 +1,2064 @@
+{
+  "CheckIssues": [
+    {
+      "name": "one issue free to work, another closed",
+      "vars": {
+        "rootTicket": "",
+        "issueRefs": [
+          "acme/core#41",
+          "acme/web#7"
+        ],
+        "event": "issuesEligible",
+        "checkBlockedBy": "",
+        "checkedIssues": [
+          {
+            "issue": "acme/core#41",
+            "repository": "acme/core",
+            "title": "a",
+            "kind": "bug",
+            "status": "free",
+            "duplicateOf": "",
+            "evidence": "",
+            "buildsOn": [],
+            "notes": ""
+          },
+          {
+            "issue": "acme/web#7",
+            "repository": "acme/web",
+            "title": "b",
+            "kind": "feature",
+            "status": "notOpen",
+            "duplicateOf": "",
+            "evidence": "closed by a merge",
+            "buildsOn": [],
+            "notes": ""
+          }
+        ]
+      },
+      "expect": "issuesEligible"
+    },
+    {
+      "name": "every named issue claimed",
+      "vars": {
+        "rootTicket": "",
+        "issueRefs": [
+          "acme/core#41"
+        ],
+        "event": "nothingToResolve",
+        "checkBlockedBy": "",
+        "checkedIssues": [
+          {
+            "issue": "acme/core#41",
+            "repository": "acme/core",
+            "title": "a",
+            "kind": "bug",
+            "status": "claimed",
+            "duplicateOf": "",
+            "evidence": "claimed by another session",
+            "buildsOn": [],
+            "notes": ""
+          }
+        ]
+      },
+      "expect": "nothingToResolve"
+    },
+    {
+      "name": "a named issue left out is sent back",
+      "vars": {
+        "rootTicket": "",
+        "issueRefs": [
+          "acme/core#41"
+        ],
+        "event": "nothingToResolve",
+        "checkBlockedBy": "",
+        "checkedIssues": []
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "an unreadable root ticket never ends as nothing to resolve",
+      "vars": {
+        "rootTicket": "acme/research#12",
+        "issueRefs": [],
+        "event": "nothingToResolve",
+        "checkBlockedBy": "root ticket",
+        "checkedIssues": []
+      },
+      "expect": "revise"
+    }
+  ],
+  "ClaimIssues": [
+    {
+      "name": "one claim taken, one lost",
+      "vars": {
+        "eligibleIssues": [
+          {
+            "issue": "acme/core#41"
+          },
+          {
+            "issue": "acme/web#7"
+          }
+        ],
+        "setAside": [],
+        "event": "issuesClaimed",
+        "claimBlockedBy": "",
+        "claimedIssues": [
+          "acme/core#41"
+        ],
+        "refusedClaims": [
+          {
+            "issue": "acme/web#7",
+            "reason": "claimed meanwhile"
+          }
+        ]
+      },
+      "expect": "issuesClaimed"
+    },
+    {
+      "name": "every claim lost",
+      "vars": {
+        "eligibleIssues": [
+          {
+            "issue": "acme/core#41"
+          }
+        ],
+        "setAside": [],
+        "event": "nothingToResolve",
+        "claimBlockedBy": "",
+        "claimedIssues": [],
+        "refusedClaims": [
+          {
+            "issue": "acme/core#41",
+            "reason": "claimed meanwhile"
+          }
+        ]
+      },
+      "expect": "nothingToResolve"
+    },
+    {
+      "name": "an issue with no claim result is sent back",
+      "vars": {
+        "eligibleIssues": [
+          {
+            "issue": "acme/core#41"
+          },
+          {
+            "issue": "acme/web#7"
+          }
+        ],
+        "setAside": [],
+        "event": "issuesClaimed",
+        "claimBlockedBy": "",
+        "claimedIssues": [
+          "acme/core#41"
+        ],
+        "refusedClaims": []
+      },
+      "expect": "revise"
+    }
+  ],
+  "OrderLanes": [
+    {
+      "name": "lower layer first, bug then basis feature then the one built on it",
+      "vars": {
+        "eligibleIssues": [
+          {
+            "issue": "acme/core#5",
+            "repository": "acme/core",
+            "kind": "feature",
+            "buildsOn": [
+              "acme/core#9"
+            ]
+          },
+          {
+            "issue": "acme/core#9",
+            "repository": "acme/core",
+            "kind": "feature",
+            "buildsOn": []
+          },
+          {
+            "issue": "acme/core#12",
+            "repository": "acme/core",
+            "kind": "bug",
+            "buildsOn": []
+          },
+          {
+            "issue": "acme/web#7",
+            "repository": "acme/web",
+            "kind": "bug",
+            "buildsOn": []
+          }
+        ],
+        "event": "lanesOrdered",
+        "orderBlockedBy": "",
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#12",
+                "kind": "bug",
+                "buildsOn": []
+              },
+              {
+                "issue": "acme/core#9",
+                "kind": "feature",
+                "buildsOn": []
+              },
+              {
+                "issue": "acme/core#5",
+                "kind": "feature",
+                "buildsOn": [
+                  "acme/core#9"
+                ]
+              }
+            ]
+          },
+          {
+            "repository": "acme/web",
+            "layer": 2,
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "kind": "bug",
+                "buildsOn": []
+              }
+            ]
+          }
+        ]
+      },
+      "expect": "lanesOrdered"
+    },
+    {
+      "name": "a built-on issue listed after its dependent is sent back",
+      "vars": {
+        "eligibleIssues": [
+          {
+            "issue": "acme/core#5",
+            "repository": "acme/core",
+            "kind": "feature",
+            "buildsOn": [
+              "acme/core#9"
+            ]
+          },
+          {
+            "issue": "acme/core#9",
+            "repository": "acme/core",
+            "kind": "feature",
+            "buildsOn": []
+          }
+        ],
+        "event": "lanesOrdered",
+        "orderBlockedBy": "",
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#5",
+                "kind": "feature",
+                "buildsOn": [
+                  "acme/core#9"
+                ]
+              },
+              {
+                "issue": "acme/core#9",
+                "kind": "feature",
+                "buildsOn": []
+              }
+            ]
+          }
+        ]
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "a higher layer listed first is sent back",
+      "vars": {
+        "eligibleIssues": [
+          {
+            "issue": "acme/core#5",
+            "repository": "acme/core",
+            "kind": "bug",
+            "buildsOn": []
+          },
+          {
+            "issue": "acme/web#7",
+            "repository": "acme/web",
+            "kind": "bug",
+            "buildsOn": []
+          }
+        ],
+        "event": "lanesOrdered",
+        "orderBlockedBy": "",
+        "lanes": [
+          {
+            "repository": "acme/web",
+            "layer": 2,
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "kind": "bug",
+                "buildsOn": []
+              }
+            ]
+          },
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#5",
+                "kind": "bug",
+                "buildsOn": []
+              }
+            ]
+          }
+        ]
+      },
+      "expect": "revise"
+    }
+  ],
+  "GatherRepositories": [
+    {
+      "name": "every lane's repository is listed",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#41"
+              }
+            ]
+          }
+        ],
+        "blocked": []
+      },
+      "files": {
+        "repositories.json": "[{\"repository\":\"acme/core\",\"checkout\":\"/work/core\",\"deferredBugs\":[],\"releaseMechanics\":{}}]",
+        "unprepared.json": "[]"
+      },
+      "expect": "repositoriesReady"
+    },
+    {
+      "name": "one repository is refused",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#41"
+              }
+            ]
+          },
+          {
+            "repository": "acme/web",
+            "layer": 2,
+            "issues": [
+              {
+                "issue": "acme/web#7"
+              }
+            ]
+          }
+        ],
+        "blocked": [
+          "repository-acme-core"
+        ]
+      },
+      "files": {
+        "repositories.json": "[{\"repository\":\"acme/web\",\"checkout\":\"/work/web\",\"deferredBugs\":[],\"releaseMechanics\":{}}]",
+        "unprepared.json": "[{\"repository\":\"acme/core\",\"reason\":\"push refused\",\"humanSteps\":\"grant push access to acme/core\"}]"
+      },
+      "expect": "someUnprepared"
+    }
+  ],
+  "HoldIssues": [
+    {
+      "name": "the refused repository's issue and its dependent are held, an independent one is not",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#41"
+              }
+            ]
+          },
+          {
+            "repository": "acme/web",
+            "layer": 2,
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "buildsOn": [
+                  "acme/core#41"
+                ]
+              },
+              {
+                "issue": "acme/web#8"
+              }
+            ]
+          }
+        ],
+        "unprepared": [
+          {
+            "repository": "acme/core",
+            "reason": "push refused",
+            "humanSteps": "grant push access to acme/core"
+          }
+        ],
+        "event": "held",
+        "held": [
+          {
+            "issue": "acme/core#41",
+            "repository": "acme/core",
+            "reason": "push refused",
+            "humanSteps": "grant push access to acme/core",
+            "comment": "https://example.test/1"
+          },
+          {
+            "issue": "acme/web#7",
+            "repository": "acme/web",
+            "reason": "needs acme/core",
+            "humanSteps": "grant push access to acme/core",
+            "comment": "https://example.test/2"
+          }
+        ]
+      },
+      "outputs": {
+        "event": "held",
+        "held": [
+          {
+            "issue": "acme/core#41",
+            "repository": "acme/core",
+            "reason": "push refused",
+            "humanSteps": "grant push access to acme/core",
+            "comment": "https://example.test/1"
+          },
+          {
+            "issue": "acme/web#7",
+            "repository": "acme/web",
+            "reason": "needs acme/core",
+            "humanSteps": "grant push access to acme/core",
+            "comment": "https://example.test/2"
+          }
+        ]
+      },
+      "expect": "held"
+    },
+    {
+      "name": "a dependent left out is sent back",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#41"
+              }
+            ]
+          },
+          {
+            "repository": "acme/web",
+            "layer": 2,
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "buildsOn": [
+                  "acme/core#41"
+                ]
+              }
+            ]
+          }
+        ],
+        "unprepared": [
+          {
+            "repository": "acme/core",
+            "reason": "push refused",
+            "humanSteps": "grant push access to acme/core"
+          }
+        ],
+        "event": "held",
+        "held": [
+          {
+            "issue": "acme/core#41",
+            "repository": "acme/core",
+            "reason": "push refused",
+            "humanSteps": "grant push access to acme/core",
+            "comment": "https://example.test/1"
+          }
+        ]
+      },
+      "outputs": {
+        "event": "held",
+        "held": [
+          {
+            "issue": "acme/core#41",
+            "repository": "acme/core",
+            "reason": "push refused",
+            "humanSteps": "grant push access to acme/core",
+            "comment": "https://example.test/1"
+          }
+        ]
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "an issue of the refused repository left out is sent back",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#41"
+              }
+            ]
+          }
+        ],
+        "unprepared": [
+          {
+            "repository": "acme/core",
+            "reason": "clone failed",
+            "humanSteps": "fix the clone of acme/core"
+          }
+        ],
+        "event": "held",
+        "held": []
+      },
+      "outputs": {
+        "event": "held",
+        "held": []
+      },
+      "expect": "revise"
+    }
+  ],
+  "TakeOutHeld": [
+    {
+      "name": "an independent issue is left to run",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#41"
+              }
+            ]
+          },
+          {
+            "repository": "acme/web",
+            "layer": 2,
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "buildsOn": [
+                  "acme/core#41"
+                ]
+              },
+              {
+                "issue": "acme/web#8"
+              }
+            ]
+          }
+        ],
+        "held": [
+          {
+            "issue": "acme/core#41",
+            "humanSteps": "grant push access to acme/core"
+          },
+          {
+            "issue": "acme/web#7",
+            "humanSteps": "grant push access to acme/core"
+          }
+        ]
+      },
+      "expect": "partlyPrepared"
+    },
+    {
+      "name": "every issue is held",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/core",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/core#41"
+              }
+            ]
+          },
+          {
+            "repository": "acme/web",
+            "layer": 2,
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "buildsOn": [
+                  "acme/core#41"
+                ]
+              }
+            ]
+          }
+        ],
+        "held": [
+          {
+            "issue": "acme/core#41",
+            "humanSteps": "grant push access to acme/core"
+          },
+          {
+            "issue": "acme/web#7",
+            "humanSteps": "grant push access to acme/core"
+          }
+        ]
+      },
+      "expect": "noLaneLeft"
+    }
+  ],
+  "PlanPass": [
+    {
+      "name": "nothing deferred, nothing confirmed",
+      "vars": {
+        "laneResults": [],
+        "event": "passPlanned",
+        "confirmed": [],
+        "laneBrief": "Work in order."
+      },
+      "expect": "passPlanned"
+    },
+    {
+      "name": "a needed release confirmed",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.2.0"
+              }
+            ]
+          }
+        ],
+        "event": "passPlanned",
+        "confirmed": [
+          "@acme/core@1.2.0"
+        ],
+        "laneBrief": "Work in order."
+      },
+      "expect": "passPlanned"
+    },
+    {
+      "name": "a release no deferred entry needs is sent back",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.2.0"
+              }
+            ]
+          }
+        ],
+        "event": "passPlanned",
+        "confirmed": [
+          "@acme/core@9.9.9"
+        ],
+        "laneBrief": "Work in order."
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "a release of a merged entry is sent back",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#6",
+                "state": "merged"
+              }
+            ]
+          }
+        ],
+        "event": "passPlanned",
+        "confirmed": [
+          "@acme/core@1.2.0"
+        ],
+        "laneBrief": "Work in order."
+      },
+      "expect": "revise"
+    }
+  ],
+  "SelectLanes": [
+    {
+      "name": "first pass takes every issue",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/web",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/web#6"
+              },
+              {
+                "issue": "acme/web#7"
+              }
+            ]
+          }
+        ],
+        "laneResults": [],
+        "confirmed": []
+      },
+      "expect": "lanesDue"
+    },
+    {
+      "name": "held entries beside an issue with no result",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/web",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/web#7"
+              }
+            ]
+          }
+        ],
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#8",
+                "state": "waitingOnHuman",
+                "humanSteps": "Grant push access to acme/core."
+              }
+            ]
+          }
+        ],
+        "confirmed": []
+      },
+      "expect": "lanesDue"
+    },
+    {
+      "name": "the confirmed deferred issue",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/web",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/web#6"
+              },
+              {
+                "issue": "acme/web#7"
+              }
+            ]
+          }
+        ],
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#6",
+                "state": "merged"
+              },
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.2.0"
+              }
+            ]
+          }
+        ],
+        "confirmed": [
+          "@acme/core@1.2.0"
+        ]
+      },
+      "expect": "lanesDue"
+    },
+    {
+      "name": "a merged issue is never run again",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/web",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/web#6"
+              }
+            ]
+          }
+        ],
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#6",
+                "state": "merged"
+              }
+            ]
+          }
+        ],
+        "confirmed": [
+          "@acme/core@1.2.0"
+        ]
+      },
+      "expect": "lanesSettled"
+    },
+    {
+      "name": "a held issue is never run",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/web",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/web#8"
+              }
+            ]
+          }
+        ],
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#8",
+                "state": "waitingOnHuman",
+                "humanSteps": "Grant push access to acme/core."
+              }
+            ]
+          }
+        ],
+        "confirmed": []
+      },
+      "expect": "lanesSettled"
+    },
+    {
+      "name": "an unconfirmed deferred issue waits",
+      "vars": {
+        "lanes": [
+          {
+            "repository": "acme/web",
+            "layer": 1,
+            "issues": [
+              {
+                "issue": "acme/web#7"
+              }
+            ]
+          }
+        ],
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.2.0"
+              }
+            ]
+          }
+        ],
+        "confirmed": []
+      },
+      "expect": "lanesSettled"
+    }
+  ],
+  "CollectLaneResults": [
+    {
+      "name": "a record replaced, a held one kept",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/core",
+            "issues": []
+          },
+          {
+            "repository": "acme/api",
+            "issues": [
+              {
+                "issue": "acme/api#3",
+                "state": "waitingOnHuman",
+                "humanSteps": "Grant push access."
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "lane-results.json": "{\"records\": [{\"repository\": \"acme/core\", \"issues\": []}], \"versions\": []}"
+      },
+      "expect": "lanesSettled"
+    }
+  ],
+  "RepositoryLane/Start": [
+    {
+      "name": "no earlier record",
+      "vars": {
+        "prior": [],
+        "sessionBranch": "claude/followup-1"
+      },
+      "expect": "started"
+    },
+    {
+      "name": "held entries only",
+      "vars": {
+        "prior": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#8",
+                "state": "waitingOnHuman",
+                "humanSteps": "Do it."
+              }
+            ]
+          }
+        ],
+        "sessionBranch": "claude/followup-1"
+      },
+      "expect": "started"
+    },
+    {
+      "name": "an earlier pass's record",
+      "vars": {
+        "prior": [
+          {
+            "repository": "acme/core",
+            "issues": [],
+            "branch": "other",
+            "openPullRequest": "https://example.test/pr/1"
+          }
+        ],
+        "sessionBranch": "claude/followup-1"
+      },
+      "expect": "started"
+    }
+  ],
+  "RepositoryLane/NextIssue": [
+    {
+      "name": "all done",
+      "vars": {
+        "issues": [
+          {
+            "issue": "acme/core#1"
+          }
+        ],
+        "results": [
+          {
+            "issue": "acme/core#1",
+            "state": "merged"
+          }
+        ],
+        "openPullRequest": ""
+      },
+      "expect": "issuesDone"
+    },
+    {
+      "name": "blocked",
+      "vars": {
+        "issues": [
+          {
+            "issue": "acme/core#1"
+          }
+        ],
+        "results": [],
+        "openPullRequest": "https://example.test/pr/1"
+      },
+      "expect": "branchBlocked"
+    },
+    {
+      "name": "next",
+      "vars": {
+        "issues": [
+          {
+            "issue": "acme/core#1"
+          }
+        ],
+        "results": [],
+        "openPullRequest": ""
+      },
+      "expect": "issueDue"
+    }
+  ],
+  "RepositoryLane/AskBranch": [
+    {
+      "name": "another name",
+      "vars": {
+        "issues": [
+          {
+            "issue": "acme/core#1"
+          }
+        ],
+        "repository": "acme/core",
+        "branch": "claude/followup-1",
+        "openPullRequest": "u",
+        "results": []
+      },
+      "forms": {
+        "askBranch": {
+          "status": "answered",
+          "value": {
+            "branch": "claude/followup-2"
+          }
+        }
+      },
+      "expect": "branchGiven"
+    },
+    {
+      "name": "the same name",
+      "vars": {
+        "issues": [
+          {
+            "issue": "acme/core#1"
+          }
+        ],
+        "repository": "acme/core",
+        "branch": "claude/followup-1",
+        "openPullRequest": "u",
+        "results": []
+      },
+      "forms": {
+        "askBranch": {
+          "status": "answered",
+          "value": {
+            "branch": "claude/followup-1"
+          }
+        }
+      },
+      "expect": "reask"
+    },
+    {
+      "name": "declined",
+      "vars": {
+        "issues": [
+          {
+            "issue": "acme/core#1"
+          }
+        ],
+        "repository": "acme/core",
+        "branch": "claude/followup-1",
+        "openPullRequest": "u",
+        "results": []
+      },
+      "forms": {
+        "askBranch": {
+          "status": "declined"
+        }
+      },
+      "expect": "branchRefused"
+    }
+  ],
+  "RepositoryLane/WorkIssue": [
+    {
+      "name": "handed back",
+      "vars": {
+        "filed": [],
+        "results": [],
+        "current": {
+          "issue": "acme/core#1"
+        },
+        "event": "handedBack",
+        "pullRequest": "u",
+        "headSha": "0123456789012345678901234567890123456789",
+        "ci": "green"
+      },
+      "expect": "handedBack"
+    },
+    {
+      "name": "deferred",
+      "vars": {
+        "filed": [],
+        "results": [],
+        "current": {
+          "issue": "acme/core#1"
+        },
+        "event": "deferred",
+        "needsRelease": "@acme/core@1.2.0"
+      },
+      "expect": "deferred"
+    },
+    {
+      "name": "held, one issue filed",
+      "vars": {
+        "filed": [],
+        "results": [],
+        "current": {
+          "issue": "acme/core#1"
+        },
+        "event": "heldForHuman",
+        "humanSteps": "Do it.",
+        "issuesFiled": [
+          "acme/core#9"
+        ]
+      },
+      "expect": "heldForHuman"
+    }
+  ],
+  "RepositoryLane/Judge": [
+    {
+      "name": "cleared",
+      "vars": {
+        "filed": [],
+        "fixed": [],
+        "reviewLog": "",
+        "review": "none",
+        "passes": 1,
+        "event": "mergeCleared",
+        "verdict": "v",
+        "findingsFixed": [
+          "a"
+        ]
+      },
+      "expect": "mergeCleared"
+    },
+    {
+      "name": "second pass asked",
+      "vars": {
+        "filed": [],
+        "fixed": [],
+        "reviewLog": "",
+        "review": "r",
+        "passes": 2,
+        "event": "fixRequired",
+        "verdict": "v"
+      },
+      "expect": "fixRequired"
+    },
+    {
+      "name": "passes spent",
+      "vars": {
+        "filed": [],
+        "fixed": [],
+        "reviewLog": "",
+        "review": "r",
+        "passes": 3,
+        "event": "fixRequired",
+        "verdict": "v"
+      },
+      "expect": "passesSpent"
+    },
+    {
+      "name": "held",
+      "vars": {
+        "filed": [],
+        "passes": 1,
+        "event": "heldForHuman",
+        "humanSteps": "Do it."
+      },
+      "expect": "heldForHuman"
+    }
+  ],
+  "RepositoryLane/FixFindings": [
+    {
+      "name": "a new head",
+      "vars": {
+        "filed": [],
+        "reviewedSha": "0123456789012345678901234567890123456789",
+        "event": "fixPushed",
+        "headSha": "1123456789012345678901234567890123456789",
+        "ci": "green"
+      },
+      "expect": "fixPushed"
+    },
+    {
+      "name": "held",
+      "vars": {
+        "filed": [],
+        "event": "heldForHuman",
+        "humanSteps": "Do it."
+      },
+      "expect": "heldForHuman"
+    }
+  ],
+  "RepositoryLane/FinishPullRequest": [
+    {
+      "name": "issue merged",
+      "vars": {
+        "kind": "issue",
+        "filed": [],
+        "results": [],
+        "current": {
+          "issue": "acme/core#1"
+        },
+        "pullRequest": "u",
+        "fixed": [],
+        "event": "merged",
+        "mergeCommit": "0123456789012345678901234567890123456789"
+      },
+      "expect": "merged"
+    },
+    {
+      "name": "version cleared",
+      "vars": {
+        "repository": "acme/core",
+        "kind": "version",
+        "filed": [],
+        "pullRequest": "u",
+        "fixed": [],
+        "packages": [],
+        "event": "versionCleared",
+        "headSha": "0123456789012345678901234567890123456789",
+        "ci": "green"
+      },
+      "expect": "versionCleared"
+    },
+    {
+      "name": "held",
+      "vars": {
+        "kind": "issue",
+        "filed": [],
+        "event": "heldForHuman",
+        "humanSteps": "Do it."
+      },
+      "expect": "heldForHuman"
+    }
+  ],
+  "RepositoryLane/HoldPullRequest": [
+    {
+      "name": "issue held",
+      "vars": {
+        "kind": "issue",
+        "results": [],
+        "current": {
+          "issue": "acme/core#1"
+        },
+        "pullRequest": "",
+        "event": "issueHeld",
+        "humanSteps": "Do it."
+      },
+      "expect": "issueHeld"
+    },
+    {
+      "name": "version held",
+      "vars": {
+        "repository": "acme/core",
+        "kind": "version",
+        "pullRequest": "u",
+        "headSha": "0123456789012345678901234567890123456789",
+        "packages": [],
+        "event": "versionHeld",
+        "humanSteps": "Do it."
+      },
+      "expect": "versionHeld"
+    }
+  ],
+  "RepositoryLane/HandBackVersion": [
+    {
+      "name": "handed back",
+      "vars": {
+        "event": "versionHandedBack",
+        "pullRequest": "u",
+        "headSha": "0123456789012345678901234567890123456789",
+        "ci": "green",
+        "packages": [
+          {
+            "name": "@acme/core",
+            "version": "1.2.0"
+          }
+        ]
+      },
+      "expect": "versionHandedBack"
+    },
+    {
+      "name": "nothing to release",
+      "vars": {
+        "event": "noRelease"
+      },
+      "expect": "noRelease"
+    },
+    {
+      "name": "held",
+      "vars": {
+        "event": "heldForHuman",
+        "pullRequest": "u",
+        "headSha": "0123456789012345678901234567890123456789",
+        "humanSteps": "Do it."
+      },
+      "expect": "heldForHuman"
+    }
+  ],
+  "RepositoryLane/StopLane": [
+    {
+      "name": "rest settled",
+      "vars": {
+        "issues": [
+          {
+            "issue": "acme/core#1"
+          }
+        ],
+        "kind": "issue",
+        "results": [],
+        "openPullRequest": "",
+        "event": "restStopped",
+        "stopped": [
+          {
+            "issue": "acme/core#1",
+            "state": "waitingOnHuman",
+            "humanSteps": "Do it."
+          }
+        ],
+        "leftOpen": ""
+      },
+      "expect": "restStopped"
+    },
+    {
+      "name": "version settled",
+      "vars": {
+        "repository": "acme/core",
+        "kind": "version",
+        "versionGate": [],
+        "pullRequest": "u",
+        "headSha": "0123456789012345678901234567890123456789",
+        "packages": [],
+        "event": "versionStopped",
+        "humanSteps": "Do it."
+      },
+      "expect": "versionStopped"
+    }
+  ],
+  "Pick": [
+    {
+      "name": "queue exhausted",
+      "vars": {
+        "releaseQueue": [
+          "acme/core"
+        ],
+        "position": 1,
+        "versionPullRequests": []
+      },
+      "expect": "queueDone"
+    },
+    {
+      "name": "gate left it waiting",
+      "vars": {
+        "releaseQueue": [
+          "acme/core"
+        ],
+        "position": 0,
+        "versionPullRequests": [
+          {
+            "repository": "acme/core",
+            "pullRequest": "acme/core#5",
+            "headSha": "a1",
+            "decision": "waitingOnHuman",
+            "packages": []
+          }
+        ]
+      },
+      "expect": "gateLeftOpen"
+    },
+    {
+      "name": "gate passed",
+      "vars": {
+        "releaseQueue": [
+          "acme/core"
+        ],
+        "position": 0,
+        "versionPullRequests": [
+          {
+            "repository": "acme/core",
+            "pullRequest": "acme/core#5",
+            "headSha": "a1",
+            "decision": "merge",
+            "packages": []
+          }
+        ]
+      },
+      "expect": "gatePassed"
+    }
+  ],
+  "CheckRelease": [
+    {
+      "name": "nothing stops it",
+      "vars": {
+        "current": {
+          "repository": "acme/web",
+          "packages": [
+            {
+              "name": "@acme/web",
+              "version": "2.0.0"
+            }
+          ]
+        },
+        "releaseResults": [],
+        "event": "clear",
+        "newPackages": [],
+        "blockedBy": [],
+        "checkEvidence": "npm knows it."
+      },
+      "expect": "clear"
+    },
+    {
+      "name": "brand new package",
+      "vars": {
+        "current": {
+          "repository": "acme/web",
+          "packages": [
+            {
+              "name": "@acme/web",
+              "version": "2.0.0"
+            }
+          ]
+        },
+        "releaseResults": [],
+        "event": "firstPublishNeeded",
+        "newPackages": [
+          "@acme/web"
+        ],
+        "blockedBy": [],
+        "checkEvidence": "404."
+      },
+      "expect": "firstPublishNeeded"
+    },
+    {
+      "name": "behind a waiting release",
+      "vars": {
+        "current": {
+          "repository": "acme/web",
+          "packages": [
+            {
+              "name": "@acme/web",
+              "version": "2.0.0"
+            }
+          ]
+        },
+        "releaseResults": [
+          {
+            "repository": "acme/core",
+            "state": "waitingOnHuman",
+            "versions": [
+              "@acme/core@1.1.0"
+            ]
+          }
+        ],
+        "event": "heldBehind",
+        "newPackages": [],
+        "blockedBy": [
+          "@acme/core@1.1.0"
+        ],
+        "checkEvidence": "depends on it."
+      },
+      "expect": "heldBehind"
+    },
+    {
+      "name": "blocked by a confirmed release is sent back",
+      "vars": {
+        "current": {
+          "repository": "acme/web",
+          "packages": [
+            {
+              "name": "@acme/web",
+              "version": "2.0.0"
+            }
+          ]
+        },
+        "releaseResults": [
+          {
+            "repository": "acme/core",
+            "state": "confirmed",
+            "versions": [
+              "@acme/core@1.1.0"
+            ]
+          }
+        ],
+        "event": "heldBehind",
+        "newPackages": [],
+        "blockedBy": [
+          "@acme/core@1.1.0"
+        ],
+        "checkEvidence": "depends on it."
+      },
+      "expect": "revise"
+    }
+  ],
+  "ConfirmRelease": [
+    {
+      "name": "every version served",
+      "vars": {
+        "current": {
+          "repository": "acme/core",
+          "pullRequest": "acme/core#5",
+          "packages": [
+            {
+              "name": "@acme/core",
+              "version": "1.1.0"
+            }
+          ]
+        },
+        "releaseResults": [],
+        "confirmedNow": [],
+        "position": 0,
+        "event": "confirmed",
+        "served": [
+          "@acme/core@1.1.0"
+        ],
+        "untrusted": [],
+        "releaseEvidence": "run green; npm serves it.",
+        "filed": []
+      },
+      "expect": "confirmed"
+    },
+    {
+      "name": "green job but not served is sent back",
+      "vars": {
+        "current": {
+          "repository": "acme/core",
+          "pullRequest": "acme/core#5",
+          "packages": [
+            {
+              "name": "@acme/core",
+              "version": "1.1.0"
+            }
+          ]
+        },
+        "releaseResults": [],
+        "confirmedNow": [],
+        "position": 0,
+        "event": "confirmed",
+        "served": [],
+        "untrusted": [],
+        "releaseEvidence": "run green.",
+        "filed": []
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "no trusted publisher",
+      "vars": {
+        "current": {
+          "repository": "acme/core",
+          "pullRequest": "acme/core#5",
+          "packages": [
+            {
+              "name": "@acme/core",
+              "version": "1.1.0"
+            }
+          ]
+        },
+        "releaseResults": [],
+        "confirmedNow": [],
+        "position": 0,
+        "event": "publisherMissing",
+        "served": [],
+        "untrusted": [
+          "@acme/core"
+        ],
+        "releaseEvidence": "404 on publish.",
+        "filed": []
+      },
+      "expect": "publisherMissing"
+    },
+    {
+      "name": "wait ran out",
+      "vars": {
+        "current": {
+          "repository": "acme/core",
+          "pullRequest": "acme/core#5",
+          "packages": [
+            {
+              "name": "@acme/core",
+              "version": "1.1.0"
+            }
+          ]
+        },
+        "releaseResults": [],
+        "confirmedNow": [],
+        "position": 0,
+        "event": "unconfirmed",
+        "served": [],
+        "untrusted": [],
+        "releaseEvidence": "still running after PT1H.",
+        "filed": [
+          "acme/core#9"
+        ]
+      },
+      "expect": "unconfirmed"
+    }
+  ],
+  "LeaveWaiting": [
+    {
+      "name": "first publish commented",
+      "vars": {
+        "current": {
+          "repository": "acme/web",
+          "pullRequest": "acme/web#3",
+          "packages": [
+            {
+              "name": "@acme/web",
+              "version": "2.0.0"
+            }
+          ]
+        },
+        "holdKind": "firstPublish",
+        "holdWhy": "First publish needed.",
+        "releaseResults": [],
+        "releaseFiled": [],
+        "position": 0,
+        "event": "commented",
+        "comment": "Waiting on human: first publish of @acme/web. Run npm publish, then add the trusted publisher.",
+        "commentUrl": "https://github.com/acme/web/pull/3#c1",
+        "nextStep": "Run npm publish, then add the trusted publisher."
+      },
+      "expect": "commented"
+    },
+    {
+      "name": "trusted publisher without the commands is sent back",
+      "vars": {
+        "current": {
+          "repository": "acme/web",
+          "pullRequest": "acme/web#3",
+          "packages": [
+            {
+              "name": "@acme/web",
+              "version": "2.0.0"
+            }
+          ]
+        },
+        "holdKind": "publisherMissing",
+        "holdWhy": "404.",
+        "releaseResults": [],
+        "releaseFiled": [],
+        "position": 0,
+        "event": "commented",
+        "comment": "Waiting on human: fix npm.",
+        "commentUrl": "https://github.com/acme/web/pull/3#c1",
+        "nextStep": "fix npm."
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "held behind another release",
+      "vars": {
+        "current": {
+          "repository": "acme/web",
+          "pullRequest": "acme/web#3",
+          "packages": [
+            {
+              "name": "@acme/web",
+              "version": "2.0.0"
+            }
+          ]
+        },
+        "holdKind": "held",
+        "holdWhy": "Held.",
+        "releaseResults": [],
+        "releaseFiled": [],
+        "position": 0,
+        "event": "commented",
+        "comment": "Held: confirm @acme/core@1.1.0 first.",
+        "commentUrl": "https://github.com/acme/web/pull/3#c1",
+        "nextStep": "confirm @acme/core@1.1.0 first."
+      },
+      "expect": "commented"
+    }
+  ],
+  "Settle": [
+    {
+      "name": "needed release confirmed in this pass",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.1.0"
+              }
+            ]
+          }
+        ],
+        "confirmedNow": [
+          "@acme/core@1.1.0"
+        ],
+        "releaseResults": [
+          {
+            "repository": "acme/core",
+            "state": "confirmed",
+            "versions": [
+              "@acme/core@1.1.0"
+            ]
+          }
+        ]
+      },
+      "expect": "dependentsUnblocked"
+    },
+    {
+      "name": "needed release left waiting",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.1.0"
+              }
+            ]
+          }
+        ],
+        "confirmedNow": [],
+        "releaseResults": [
+          {
+            "repository": "acme/core",
+            "state": "waitingOnHuman",
+            "versions": [
+              "@acme/core@1.1.0"
+            ]
+          }
+        ]
+      },
+      "expect": "deferredStranded"
+    },
+    {
+      "name": "nothing deferred",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "merged"
+              }
+            ]
+          }
+        ],
+        "confirmedNow": [
+          "@acme/web@2.0.0"
+        ],
+        "releaseResults": []
+      },
+      "expect": "releasesSettled"
+    }
+  ],
+  "MarkDeferred": [
+    {
+      "name": "marked on the waiting release",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.1.0"
+              }
+            ]
+          }
+        ],
+        "releaseResults": [
+          {
+            "repository": "acme/core",
+            "pullRequest": "acme/core#5",
+            "state": "waitingOnHuman",
+            "versions": [
+              "@acme/core@1.1.0"
+            ]
+          }
+        ],
+        "event": "releasesSettled",
+        "markedResults": [
+          {
+            "repository": "acme/core",
+            "pullRequest": "acme/core#5",
+            "state": "waitingOnHuman",
+            "versions": [
+              "@acme/core@1.1.0"
+            ],
+            "issuesWaiting": [
+              "acme/web#7"
+            ]
+          }
+        ]
+      },
+      "expect": "releasesSettled"
+    },
+    {
+      "name": "a dropped issue is sent back",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/web",
+            "issues": [
+              {
+                "issue": "acme/web#7",
+                "state": "deferred",
+                "needsRelease": "@acme/core@1.1.0"
+              }
+            ]
+          }
+        ],
+        "releaseResults": [
+          {
+            "repository": "acme/core",
+            "pullRequest": "acme/core#5",
+            "state": "waitingOnHuman",
+            "versions": [
+              "@acme/core@1.1.0"
+            ]
+          }
+        ],
+        "event": "releasesSettled",
+        "markedResults": [
+          {
+            "repository": "acme/core",
+            "pullRequest": "acme/core#5",
+            "state": "waitingOnHuman",
+            "versions": [
+              "@acme/core@1.1.0"
+            ]
+          }
+        ]
+      },
+      "expect": "revise"
+    }
+  ],
+  "MergeVersion": [
+    {
+      "name": "merged",
+      "vars": {
+        "event": "merged",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "mergeAnswer": "Merged."
+      },
+      "expect": "merged"
+    },
+    {
+      "name": "head moved",
+      "vars": {
+        "event": "mergeRefused",
+        "commit": "",
+        "mergeAnswer": "Head branch was modified."
+      },
+      "expect": "mergeRefused"
+    }
+  ],
+  "CompileProgress": [
+    {
+      "name": "a blocked issue and a held release",
+      "vars": {
+        "laneResults": [
+          {
+            "repository": "acme/core",
+            "issues": [
+              {
+                "issue": "acme/core#41",
+                "state": "merged",
+                "findingsFixed": [
+                  "token not revoked"
+                ]
+              },
+              {
+                "issue": "acme/core#42",
+                "state": "waitingOnHuman",
+                "humanSteps": "publish it"
+              }
+            ],
+            "issuesFiled": [
+              "acme/core#50"
+            ]
+          }
+        ],
+        "releaseResults": [
+          {
+            "repository": "acme/core",
+            "state": "held",
+            "issuesWaiting": [
+              "acme/web#7"
+            ]
+          }
+        ]
+      },
+      "expect": "compiled"
+    },
+    {
+      "name": "nothing ran",
+      "vars": {
+        "laneResults": [],
+        "releaseResults": []
+      },
+      "expect": "compiled"
+    }
+  ],
+  "Checkpoint": [
+    {
+      "name": "the comment is posted",
+      "vars": {
+        "rootTicket": "acme/research#12",
+        "event": "checkpointed",
+        "checkpointLink": "https://example.com/acme/research/12#c1"
+      },
+      "expect": "checkpointed"
+    },
+    {
+      "name": "no root ticket",
+      "vars": {
+        "rootTicket": "",
+        "event": "checkpointed"
+      },
+      "expect": "checkpointed"
+    },
+    {
+      "name": "a root ticket without its comment",
+      "vars": {
+        "rootTicket": "acme/research#12",
+        "event": "checkpointed"
+      },
+      "expect": "revise"
+    }
+  ],
+  "WriteNote": [
+    {
+      "name": "a committed note with its four sections",
+      "vars": {
+        "event": "noteWritten",
+        "noteUrl": "https://example.com/handoffs/note.md"
+      },
+      "files": {
+        "handoff-note.md": "## Issues\n\n## Findings fixed\n\n## Issues filed\n\n## Waiting on human\n\nNothing"
+      },
+      "expect": "noteWritten"
+    },
+    {
+      "name": "no note",
+      "vars": {
+        "event": "noNote",
+        "noteUrl": ""
+      },
+      "expect": "noNote"
+    }
+  ],
+  "RouteTicket": [
+    {
+      "name": "no root ticket",
+      "vars": {
+        "rootTicket": "",
+        "noteLink": "",
+        "progress": {
+          "waitingOnHuman": [
+            "acme/core#41: publish it"
+          ],
+          "table": [],
+          "findingsFixed": [],
+          "issuesFiled": []
+        }
+      },
+      "expect": "ticketSettled"
+    },
+    {
+      "name": "a root ticket with something waiting",
+      "vars": {
+        "rootTicket": "acme/research#12",
+        "noteLink": "",
+        "progress": {
+          "waitingOnHuman": [
+            "acme/core#41: publish it"
+          ],
+          "table": [],
+          "findingsFixed": [],
+          "issuesFiled": []
+        }
+      },
+      "expect": "ticketToMark"
+    }
+  ],
+  "MarkTicket": [
+    {
+      "name": "a waiting list labels the ticket",
+      "vars": {
+        "noteLink": "",
+        "progress": {
+          "waitingOnHuman": [
+            "acme/core#41: publish it"
+          ],
+          "table": [],
+          "findingsFixed": [],
+          "issuesFiled": []
+        },
+        "event": "ticketMarked",
+        "noteComment": "",
+        "waitingMark": "label"
+      },
+      "expect": "ticketMarked"
+    }
+  ],
+  "ReportHandOff": [
+    {
+      "name": "nothing waits",
+      "vars": {
+        "noteLink": "",
+        "setAside": [],
+        "progress": {
+          "waitingOnHuman": [],
+          "table": [
+            {
+              "issue": "acme/core#41",
+              "pullRequest": "",
+              "release": ""
+            }
+          ],
+          "findingsFixed": [],
+          "issuesFiled": []
+        }
+      },
+      "expect": "allResolved"
+    },
+    {
+      "name": "something waits",
+      "vars": {
+        "noteLink": "",
+        "setAside": [
+          {
+            "issue": "acme/core#40",
+            "reason": "closed"
+          }
+        ],
+        "progress": {
+          "waitingOnHuman": [
+            "acme/core#41: publish it"
+          ],
+          "table": [
+            {
+              "issue": "acme/core#41",
+              "pullRequest": "",
+              "release": ""
+            }
+          ],
+          "findingsFixed": [],
+          "issuesFiled": []
+        }
+      },
+      "expect": "waitingOnHuman"
+    }
+  ]
+}

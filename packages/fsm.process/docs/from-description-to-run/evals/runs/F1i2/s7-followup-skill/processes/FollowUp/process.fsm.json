@@ -1,0 +1,3255 @@
+{
+  "key": "FollowUp",
+  "description": "Resolve a set of follow-up issues across projects: collect them into lanes, prepare the repositories, run one gated lane per repository, release what merged and hand off.",
+  "outcome": "Every collected issue is merged and closed or is waiting on human with the exact steps the human must take, and the hand-off is reported to the human.",
+  "roles": [
+    "human",
+    "session",
+    "lane",
+    "reviewer"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "handoff"
+      },
+      {
+        "name": "laneResults"
+      },
+      {
+        "name": "releaseResults"
+      },
+      {
+        "name": "setAside"
+      }
+    ],
+    "files": []
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "CollectIssues"
+    ],
+    [
+      "CollectIssues",
+      "lanesOrdered",
+      "PrepareRepositories"
+    ],
+    [
+      "CollectIssues",
+      "nothingToResolve",
+      ""
+    ],
+    [
+      "PrepareRepositories",
+      "repositoriesReady",
+      "RunLanes"
+    ],
+    [
+      "PrepareRepositories",
+      "partlyPrepared",
+      "RunLanes"
+    ],
+    [
+      "PrepareRepositories",
+      "noLaneLeft",
+      "HandOff"
+    ],
+    [
+      "RunLanes",
+      "lanesSettled",
+      "ReleaseRepositories"
+    ],
+    [
+      "ReleaseRepositories",
+      "dependentsUnblocked",
+      "RunLanes"
+    ],
+    [
+      "ReleaseRepositories",
+      "releasesSettled",
+      "HandOff"
+    ],
+    [
+      "HandOff",
+      "allResolved",
+      ""
+    ],
+    [
+      "HandOff",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "CollectIssues",
+      "checkFailed",
+      ""
+    ],
+    [
+      "CollectIssues",
+      "failed",
+      ""
+    ],
+    [
+      "PrepareRepositories",
+      "failed",
+      ""
+    ],
+    [
+      "PrepareRepositories",
+      "checkFailed",
+      ""
+    ],
+    [
+      "RunLanes",
+      "failed",
+      ""
+    ],
+    [
+      "RunLanes",
+      "timedOut",
+      ""
+    ],
+    [
+      "RunLanes",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ReleaseRepositories",
+      "failed",
+      ""
+    ],
+    [
+      "ReleaseRepositories",
+      "checkFailed",
+      ""
+    ],
+    [
+      "HandOff",
+      "checkFailed",
+      ""
+    ],
+    [
+      "HandOff",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "CollectIssues",
+      "description": "Collect the follow-up issues the human named, then order the ones free to work into one lane per repository, lower layers first.",
+      "outcome": "Every named issue sits in exactly one ordered lane or is set aside with a stated reason.",
+      "roles": [
+        "session"
+      ],
+      "agent": {
+        "tier": "normal",
+        "effort": "medium",
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket whose comments link the follow-up issues; empty when the human named only a list."
+          },
+          {
+            "name": "issueRefs",
+            "description": "The follow-up issues the human named directly, each as owner/repo#n."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "required": false,
+            "description": "One lane per repository, lower layers first, each with its issues in working order."
+          },
+          {
+            "name": "setAside",
+            "required": false,
+            "description": "The named issues left out of the lanes, each with its reason.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issue",
+                  "reason"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "eligibleIssues",
+            "description": "The named issues still free to work, each with the facts recorded when it was checked."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "CheckIssues"
+        ],
+        [
+          "CheckIssues",
+          "issuesEligible",
+          "ClaimIssues"
+        ],
+        [
+          "CheckIssues",
+          "nothingToResolve",
+          ""
+        ],
+        [
+          "CheckIssues",
+          "revise",
+          "CheckIssues"
+        ],
+        [
+          "CheckIssues",
+          "checkFailed",
+          ""
+        ],
+        [
+          "CheckIssues",
+          "failed",
+          ""
+        ],
+        [
+          "ClaimIssues",
+          "issuesClaimed",
+          "OrderLanes"
+        ],
+        [
+          "ClaimIssues",
+          "nothingToResolve",
+          ""
+        ],
+        [
+          "ClaimIssues",
+          "revise",
+          "ClaimIssues"
+        ],
+        [
+          "ClaimIssues",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ClaimIssues",
+          "failed",
+          ""
+        ],
+        [
+          "OrderLanes",
+          "lanesOrdered",
+          ""
+        ],
+        [
+          "OrderLanes",
+          "revise",
+          "OrderLanes"
+        ],
+        [
+          "OrderLanes",
+          "checkFailed",
+          ""
+        ],
+        [
+          "OrderLanes",
+          "failed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "CheckIssues",
+          "description": "Read the four process documents, list every follow-up issue the human named, then check each one is open, unclaimed and no duplicate.",
+          "outcome": "Each named issue is recorded once with its checked facts; each one failing a check is in setAside with its reason.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket whose comments link the follow-up issues; may be empty."
+              },
+              {
+                "name": "issueRefs",
+                "description": "The follow-up issues the human named directly; may be empty."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "issuesEligible when at least one issue is free to work; nothingToResolve when none is."
+              },
+              {
+                "name": "checkBlockedBy",
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The document, root ticket or tracker that could not be read; empty when everything was read."
+              },
+              {
+                "name": "checkedIssues",
+                "description": "Every named issue, once, with the facts found about it.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string",
+                        "description": "owner/repo#n"
+                      },
+                      "repository": {
+                        "type": "string",
+                        "description": "owner/repo"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "bug",
+                          "feature"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "free",
+                          "notOpen",
+                          "claimed",
+                          "duplicate"
+                        ],
+                        "description": "free: open, without another's live claim, no duplicate. Else the first check it fails: notOpen, claimed, duplicate."
+                      },
+                      "duplicateOf": {
+                        "type": "string",
+                        "description": "The issue it duplicates, as owner/repo#n; empty when none."
+                      },
+                      "evidence": {
+                        "type": "string",
+                        "description": "What shows it is not open or is claimed; empty otherwise."
+                      },
+                      "buildsOn": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The issues it builds on, each as owner/repo#n."
+                      },
+                      "notes": {
+                        "type": "string",
+                        "description": "The risk to watch, a first publish needed; empty when none."
+                      }
+                    },
+                    "required": [
+                      "issue",
+                      "repository",
+                      "title",
+                      "kind",
+                      "status",
+                      "duplicateOf",
+                      "evidence",
+                      "buildsOn",
+                      "notes"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "issuesEligible",
+              "description": "The session's check left at least one issue free to work.",
+              "when": "outputs.event == \"issuesEligible\" && outputs.checkBlockedBy == \"\" && params.issueRefs.all(r, outputs.checkedIssues.exists(c, c.issue == r)) && outputs.checkedIssues.all(c, outputs.checkedIssues.filter(o, o.issue == c.issue).size() == 1 && c.repository != \"\" && c.issue.startsWith(c.repository) && (params.rootTicket != \"\" || c.issue in params.issueRefs) && (c.status == \"free\" || c.status == \"duplicate\" || c.evidence != \"\") && (c.status != \"duplicate\" || (c.duplicateOf != \"\" && c.duplicateOf != c.issue && !outputs.checkedIssues.exists(o, o.issue == c.duplicateOf && o.status == \"duplicate\" && o.duplicateOf == c.issue)))) && outputs.checkedIssues.exists(c, c.status == \"free\")",
+              "message": "Return issuesEligible only when some issue has status free. checkedIssues must hold every issue of issueRefs, and no issue twice. Each issue starts with its repository. Without a root ticket, list only the issues of issueRefs. An issue that is notOpen or claimed needs its evidence. A duplicate names another issue in duplicateOf; of two issues that duplicate each other, mark only one duplicate. Fill checkBlockedBy only when something could not be read.",
+              "set": {
+                "eligibleIssues": "outputs.checkedIssues.filter(c, c.status == \"free\")",
+                "setAside": "outputs.checkedIssues.filter(c, c.status != \"free\").map(c, {\"issue\": c.issue, \"reason\": c.status == \"notOpen\" ? \"not open: \" + c.evidence : (c.status == \"claimed\" ? \"claimed: \" + c.evidence : \"duplicate of \" + c.duplicateOf)})"
+              }
+            },
+            {
+              "event": "nothingToResolve",
+              "description": "The session's check left no issue free to work.",
+              "when": "outputs.event == \"nothingToResolve\" && outputs.checkBlockedBy == \"\" && params.issueRefs.all(r, outputs.checkedIssues.exists(c, c.issue == r)) && outputs.checkedIssues.all(c, outputs.checkedIssues.filter(o, o.issue == c.issue).size() == 1 && c.repository != \"\" && c.issue.startsWith(c.repository) && (params.rootTicket != \"\" || c.issue in params.issueRefs) && (c.status == \"free\" || c.status == \"duplicate\" || c.evidence != \"\") && (c.status != \"duplicate\" || (c.duplicateOf != \"\" && c.duplicateOf != c.issue && !outputs.checkedIssues.exists(o, o.issue == c.duplicateOf && o.status == \"duplicate\" && o.duplicateOf == c.issue)))) && !outputs.checkedIssues.exists(c, c.status == \"free\")",
+              "message": "Return nothingToResolve only when no issue has status free. checkedIssues must hold every issue of issueRefs, and no issue twice. Each issue starts with its repository. Without a root ticket, list only the issues of issueRefs. An issue that is notOpen or claimed needs its evidence. A duplicate names another issue in duplicateOf; of two issues that duplicate each other, mark only one duplicate. Fill checkBlockedBy only when something could not be read.",
+              "set": {
+                "setAside": "outputs.checkedIssues.map(c, {\"issue\": c.issue, \"reason\": c.status == \"notOpen\" ? \"not open: \" + c.evidence : (c.status == \"claimed\" ? \"claimed: \" + c.evidence : \"duplicate of \" + c.duplicateOf)})"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ClaimIssues",
+          "description": "Claim each issue free to work for this session, as the issue tracker document defines claims.",
+          "outcome": "Each issue free to work carries this session's claim, or is in setAside with the reason the claim was not taken.",
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "eligibleIssues",
+                "description": "The issues to claim."
+              },
+              {
+                "name": "setAside",
+                "description": "The issues already left out."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "issuesClaimed when the session holds at least one claim; nothingToResolve when it holds none."
+              },
+              {
+                "name": "claimBlockedBy",
+                "schema": {
+                  "type": "string"
+                },
+                "description": "What kept the tracker from being reached; empty when it was reached."
+              },
+              {
+                "name": "claimedIssues",
+                "description": "The issues whose claim this session holds, each as owner/repo#n.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "refusedClaims",
+                "description": "The issues whose claim was not taken, each with why.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "issue",
+                      "reason"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "issuesClaimed",
+              "description": "The session holds a claim on at least one issue.",
+              "when": "outputs.event == \"issuesClaimed\" && outputs.claimBlockedBy == \"\" && vars.eligibleIssues.all(e, (e.issue in outputs.claimedIssues) != outputs.refusedClaims.exists(c, c.issue == e.issue)) && outputs.claimedIssues.all(n, vars.eligibleIssues.exists(e, e.issue == n)) && outputs.refusedClaims.all(c, vars.eligibleIssues.exists(e, e.issue == c.issue) && outputs.refusedClaims.filter(o, o.issue == c.issue).size() == 1 && c.reason != \"\") && size(outputs.claimedIssues) > 0",
+              "message": "Return issuesClaimed only when some claim is held. Put each issue of eligibleIssues in claimedIssues or in refusedClaims with its reason, never in both, and no other issue. Fill claimBlockedBy only when the tracker could not be reached.",
+              "set": {
+                "eligibleIssues": "vars.eligibleIssues.filter(e, e.issue in outputs.claimedIssues)",
+                "setAside": "vars.setAside + outputs.refusedClaims.map(c, {\"issue\": c.issue, \"reason\": \"not claimed: \" + c.reason})"
+              }
+            },
+            {
+              "event": "nothingToResolve",
+              "description": "The session could claim none of the issues.",
+              "when": "outputs.event == \"nothingToResolve\" && outputs.claimBlockedBy == \"\" && vars.eligibleIssues.all(e, (e.issue in outputs.claimedIssues) != outputs.refusedClaims.exists(c, c.issue == e.issue)) && outputs.claimedIssues.all(n, vars.eligibleIssues.exists(e, e.issue == n)) && outputs.refusedClaims.all(c, vars.eligibleIssues.exists(e, e.issue == c.issue) && outputs.refusedClaims.filter(o, o.issue == c.issue).size() == 1 && c.reason != \"\") && size(outputs.claimedIssues) == 0",
+              "message": "Return nothingToResolve only when every claim was refused. Put each issue of eligibleIssues in refusedClaims with its reason, and no other issue. Fill claimBlockedBy only when the tracker could not be reached.",
+              "set": {
+                "setAside": "vars.setAside + outputs.refusedClaims.map(c, {\"issue\": c.issue, \"reason\": \"not claimed: \" + c.reason})"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "OrderLanes",
+          "description": "Group the claimed issues into one lane per repository, lower layers first, each lane's issues in working order.",
+          "outcome": "Every claimed issue sits in exactly one lane; the lanes rise by layer; each lane puts bugs before features, a basis issue before the one built on it.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "eligibleIssues",
+                "description": "The claimed issues with their checked facts."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "lanesOrdered when the lanes are written."
+              },
+              {
+                "name": "orderBlockedBy",
+                "schema": {
+                  "type": "string"
+                },
+                "description": "What kept the project table from being read; empty when it was read."
+              },
+              {
+                "name": "lanes",
+                "description": "One lane per repository, lower layers first, each with its issues in working order and their notes.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string"
+                      },
+                      "layer": {
+                        "type": "integer"
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "issue": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "bug",
+                                "feature"
+                              ]
+                            },
+                            "buildsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "notes": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "issue"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "repository",
+                      "layer",
+                      "issues"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "lanesOrdered",
+              "description": "The session's lanes hold every claimed issue in order.",
+              "when": "outputs.event == \"lanesOrdered\" && outputs.orderBlockedBy == \"\" && vars.eligibleIssues.all(e, outputs.lanes.filter(l, l.issues.exists(i, i.issue == e.issue)).size() == 1) && outputs.lanes.all(l, size(l.issues) > 0 && outputs.lanes.filter(m, m.repository == l.repository).size() == 1 && l.issues.all(i, has(i.kind) && has(i.buildsOn) && l.issues.filter(j, j.issue == i.issue).size() == 1 && vars.eligibleIssues.exists(e, e.issue == i.issue && e.repository == l.repository && e.kind == i.kind && e.buildsOn.all(b, b in i.buildsOn))) && l.issues.map(i, i.kind) == l.issues.sortBy(\"kind\").map(i, i.kind) && l.issues.all(i, i.buildsOn.all(b, !l.issues.exists(x, x.issue == b && x.kind == i.kind) || (\" \" + join(l.issues.map(x, x.issue), \" \") + \" \").matches(\" \" + b + \" (.* )?\" + i.issue + \" \")))) && outputs.lanes.map(l, l.layer) == outputs.lanes.sortBy(\"layer\").map(l, l.layer)",
+              "message": "lanes must hold each issue of eligibleIssues exactly once, in the one lane of its own repository, with its recorded kind and buildsOn, and nothing else. No lane is empty. Order the lanes by rising layer. Within a lane put bugs before features, and among issues of one kind put a basis issue before the one built on it. Fill orderBlockedBy only when the project table could not be read."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        }
+      ]
+    },
+    {
+      "key": "PrepareRepositories",
+      "description": "Prepare each lane's repository, holding the issues of any repository that cannot be prepared.",
+      "outcome": "Every repository still in the lanes has a checkout, its deferred bugs listed and its release mechanics noted; every held issue is out of the lanes and in laneResults as waiting on human.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "One lane per repository, lower layers first."
+          },
+          {
+            "name": "inCloud",
+            "description": "Whether the session runs in the cloud."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "repositories",
+            "description": "Each prepared repository: its checkout, its deferred bugs and its release mechanics."
+          },
+          {
+            "name": "lanes",
+            "required": false,
+            "description": "The lanes without the held issues, rewritten only when a repository could not be prepared."
+          },
+          {
+            "name": "laneResults",
+            "description": "The held issues, per repository; an empty array when none is held."
+          },
+          {
+            "name": "releaseResults",
+            "required": false,
+            "description": "An empty array, written only when no lane is left."
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "blocked",
+            "description": "The keys of the children whose repository could not be prepared."
+          },
+          {
+            "name": "unprepared",
+            "description": "Each repository that could not be prepared, with the reason and the human's step."
+          },
+          {
+            "name": "held",
+            "description": "The issues held waiting on a human because a repository could not be prepared."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "PrepareEach"
+        ],
+        [
+          "PrepareEach",
+          "allEnded",
+          "GatherRepositories"
+        ],
+        [
+          "PrepareEach",
+          "failed",
+          ""
+        ],
+        [
+          "GatherRepositories",
+          "repositoriesReady",
+          ""
+        ],
+        [
+          "GatherRepositories",
+          "someUnprepared",
+          "HoldIssues"
+        ],
+        [
+          "HoldIssues",
+          "held",
+          "TakeOutHeld"
+        ],
+        [
+          "HoldIssues",
+          "revise",
+          "HoldIssues"
+        ],
+        [
+          "HoldIssues",
+          "checkFailed",
+          ""
+        ],
+        [
+          "HoldIssues",
+          "failed",
+          ""
+        ],
+        [
+          "TakeOutHeld",
+          "partlyPrepared",
+          ""
+        ],
+        [
+          "TakeOutHeld",
+          "noLaneLeft",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "PrepareEach",
+          "description": "Prepare every lane's repository, one PrepareRepository child per lane, all at once.",
+          "outcome": "Every child ended, with its repository prepared or the reason it could not be in the run's shared data.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "One lane per repository."
+              },
+              {
+                "name": "inCloud",
+                "description": "Whether the session runs in the cloud."
+              }
+            ]
+          },
+          "spawns": [
+            "PrepareRepository"
+          ],
+          "spawn": {
+            "forEach": "vars.lanes",
+            "key": "\"repository-\" + slug(item.repository)",
+            "process": "PrepareRepository",
+            "parameters": {
+              "repository": "item.repository",
+              "inCloud": "params.inCloud"
+            }
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "blocked",
+                "description": "The keys of the children whose repository could not be prepared.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "allEnded",
+              "description": "Every child ended with its repository prepared or refused.",
+              "when": "children.all(c, c.status == \"done\" && c.end in [\"prepared\", \"blocked\"])",
+              "set": {
+                "blocked": "children.filter(c, c.end == \"blocked\").map(c, c.key)"
+              }
+            },
+            {
+              "event": "failed",
+              "description": "A child broke down before settling its repository.",
+              "when": "children.all(c, c.status != \"pending\") && children.exists(c, !(c.end in [\"prepared\", \"blocked\"]))",
+              "reason": "\"Preparation broke down: \" + join(children.filter(c, !(c.end in [\"prepared\", \"blocked\"])).map(c, c.key), \", \")"
+            }
+          ]
+        },
+        {
+          "key": "GatherRepositories",
+          "description": "List the prepared repositories and the unprepared ones, each in the order of the lanes.",
+          "outcome": "repositories holds one entry per prepared repository, and unprepared one entry per refused one.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "One lane per repository, lower layers first."
+              },
+              {
+                "name": "blocked",
+                "description": "The keys of the children whose repository could not be prepared."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "repositories.json",
+                "description": "The prepared repositories, as a JSON list."
+              },
+              {
+                "path": "unprepared.json",
+                "description": "The unprepared repositories, as a JSON list."
+              }
+            ],
+            "variables": [
+              {
+                "name": "repositories",
+                "description": "Each prepared repository: its checkout, its deferred bugs and its release mechanics.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string"
+                      },
+                      "checkout": {
+                        "type": "string"
+                      },
+                      "deferredBugs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "releaseMechanics": {
+                        "type": "object",
+                        "properties": {
+                          "versionPullRequest": {
+                            "type": "string"
+                          },
+                          "publishJob": {
+                            "type": "string"
+                          },
+                          "firstPublish": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "repository",
+                      "checkout",
+                      "releaseMechanics"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "unprepared",
+                "required": false,
+                "description": "Each repository that could not be prepared, with the reason and the human's step.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "humanSteps": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "repository",
+                      "reason",
+                      "humanSteps"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "laneResults",
+                "required": false,
+                "description": "An empty array when every repository is prepared.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"repositories.json\"",
+              "content": "\"[\" + join(vars.lanes.filter(l, !((\"repository-\" + slug(l.repository)) in vars.blocked)).map(l, shared[\"repositories/\" + slug(l.repository) + \".json\"]), \",\") + \"]\""
+            },
+            {
+              "path": "\"unprepared.json\"",
+              "content": "\"[\" + join(vars.lanes.filter(l, (\"repository-\" + slug(l.repository)) in vars.blocked).map(l, shared[\"unprepared/\" + slug(l.repository) + \".json\"]), \",\") + \"]\""
+            }
+          ],
+          "events": [
+            {
+              "event": "someUnprepared",
+              "description": "At least one repository was refused.",
+              "when": "size(vars.blocked) > 0",
+              "set": {
+                "repositories": "parse(files[\"repositories.json\"])",
+                "unprepared": "parse(files[\"unprepared.json\"])"
+              }
+            },
+            {
+              "event": "repositoriesReady",
+              "description": "No repository was refused.",
+              "when": "true",
+              "set": {
+                "repositories": "parse(files[\"repositories.json\"])",
+                "laneResults": "[]"
+              }
+            }
+          ]
+        },
+        {
+          "key": "HoldIssues",
+          "description": "Mark every issue that an unprepared repository blocks as waiting on a human, with the step that unblocks it.",
+          "outcome": "Each blocked issue carries a Waiting on human comment with the reason and the exact step, and held lists it.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "One lane per repository, each with its issues and what they build on."
+              },
+              {
+                "name": "unprepared",
+                "description": "Each repository that could not be prepared, with the reason and the human's step."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "held once every blocked issue is commented."
+              },
+              {
+                "name": "held",
+                "description": "One entry per held issue.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string"
+                      },
+                      "repository": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "humanSteps": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "comment": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "issue",
+                      "repository",
+                      "reason",
+                      "humanSteps",
+                      "comment"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "held",
+              "description": "The agent listed every issue the unprepared repositories block.",
+              "when": "outputs.event == \"held\" && vars.lanes.all(l, l.issues.all(i, outputs.held.exists(h, h.issue == i.issue) || (!vars.unprepared.exists(u, u.repository == l.repository) && !(has(i.buildsOn) && i.buildsOn.exists(b, outputs.held.exists(h, h.issue == b)))))) && outputs.held.all(h, vars.lanes.exists(l, l.issues.exists(i, i.issue == h.issue)))",
+              "message": "held must list every issue of each unprepared repository's lane, every issue whose buildsOn names a held issue, and only issues of the lanes, each with the URL of its Waiting on human comment."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "TakeOutHeld",
+          "description": "Take the held issues out of the lanes, drop the emptied lanes, and record each held issue as waiting on human.",
+          "outcome": "lanes holds no held issue and no empty lane, and laneResults holds every held issue with its exact step.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "One lane per repository, lower layers first."
+              },
+              {
+                "name": "held",
+                "description": "The issues held waiting on a human."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "The lanes without the held issues and without the emptied lanes.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              {
+                "name": "laneResults",
+                "description": "Per repository with a held issue, each held issue as waitingOnHuman with the exact step.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              {
+                "name": "releaseResults",
+                "required": false,
+                "description": "An empty array, as no lane runs.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "noLaneLeft",
+              "description": "Every issue of the lanes is held.",
+              "when": "vars.lanes.all(l, l.issues.all(i, vars.held.exists(h, h.issue == i.issue)))",
+              "set": {
+                "lanes": "[]",
+                "laneResults": "vars.lanes.filter(l, l.issues.exists(i, vars.held.exists(h, h.issue == i.issue))).map(l, {\"repository\": l.repository, \"issues\": l.issues.filter(i, vars.held.exists(h, h.issue == i.issue)).map(i, {\"issue\": i.issue, \"state\": \"waitingOnHuman\", \"humanSteps\": vars.held.filter(h, h.issue == i.issue)[0].humanSteps})})",
+                "releaseResults": "[]"
+              }
+            },
+            {
+              "event": "partlyPrepared",
+              "description": "At least one issue of the lanes is not held.",
+              "when": "true",
+              "set": {
+                "lanes": "vars.lanes.map(l, {\"repository\": l.repository, \"layer\": l.layer, \"issues\": l.issues.filter(i, !vars.held.exists(h, h.issue == i.issue))}).filter(l, size(l.issues) > 0)",
+                "laneResults": "vars.lanes.filter(l, l.issues.exists(i, vars.held.exists(h, h.issue == i.issue))).map(l, {\"repository\": l.repository, \"issues\": l.issues.filter(i, vars.held.exists(h, h.issue == i.issue)).map(i, {\"issue\": i.issue, \"state\": \"waitingOnHuman\", \"humanSteps\": vars.held.filter(h, h.issue == i.issue)[0].humanSteps})})"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "RunLanes",
+      "description": "Run one gated background lane per repository until no issue is left in work.",
+      "outcome": "No lane is running; each issue of the lanes is merged and closed with its gate record posted, waiting on human with the exact steps and its claim released, or deferred naming the release it needs; each version pull request handed back has its gate decision. The entries of laneResults written before the lanes started are kept.",
+      "roles": [
+        "session",
+        "lane",
+        "reviewer",
+        "human"
+      ],
+      "agent": {
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "One lane per repository, lower layers first, each with its issues in working order."
+          },
+          {
+            "name": "repositories",
+            "description": "Each prepared repository: checkout, deferred bugs, release mechanics."
+          },
+          {
+            "name": "laneResults",
+            "description": "The results written before this pass: issues held while preparing, then those of earlier passes; empty when there are none."
+          },
+          {
+            "name": "sessionBranch",
+            "description": "The one branch name the lanes use in every repository."
+          },
+          {
+            "name": "waitLimit",
+            "description": "How long a background wait lasts before it runs out."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "required": false,
+            "description": "Each lane's result so far, over every pass."
+          },
+          {
+            "name": "versionPullRequests",
+            "required": false,
+            "description": "The version pull requests handed back in the latest pass, with their gate decisions."
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "confirmed",
+            "description": "The needed releases npm view confirms, each as package@version.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "laneBrief",
+            "description": "The brief every lane of this pass is given.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runLanes",
+            "description": "The lanes of this pass: each repository with the issues it works now.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "name": "laneKeys",
+            "description": "The keys of this pass's lanes."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "PlanPass"
+        ],
+        [
+          "PlanPass",
+          "passPlanned",
+          "SelectLanes"
+        ],
+        [
+          "PlanPass",
+          "revise",
+          "PlanPass"
+        ],
+        [
+          "PlanPass",
+          "failed",
+          ""
+        ],
+        [
+          "PlanPass",
+          "timedOut",
+          ""
+        ],
+        [
+          "PlanPass",
+          "checkFailed",
+          ""
+        ],
+        [
+          "SelectLanes",
+          "lanesDue",
+          "RunRepositoryLanes"
+        ],
+        [
+          "SelectLanes",
+          "lanesSettled",
+          ""
+        ],
+        [
+          "RunRepositoryLanes",
+          "laneEnded",
+          "CollectLaneResults"
+        ],
+        [
+          "CollectLaneResults",
+          "lanesSettled",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "PlanPass",
+          "description": "Confirm the releases the deferred issues need, claim each issue this pass takes, then write the lane brief.",
+          "outcome": "confirmed holds the needed releases npm view serves; each issue of the lanes with no result in laneResults, or deferred on a confirmed release, is claimed or named in the brief as held by another session; laneBrief holds the brief.",
+          "roles": [
+            "session"
+          ],
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "One lane per repository, lower layers first."
+              },
+              {
+                "name": "repositories",
+                "description": "Each prepared repository and its checkout."
+              },
+              {
+                "name": "sessionBranch",
+                "description": "The session branch."
+              },
+              {
+                "name": "waitLimit",
+                "description": "How long a background wait lasts before it runs out."
+              },
+              {
+                "name": "laneResults",
+                "description": "The results written before this pass."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "passPlanned"
+                  ]
+                }
+              },
+              {
+                "name": "confirmed",
+                "description": "The needed releases npm view confirms, each as package@version.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "laneBrief",
+                "description": "The lane brief.",
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "passPlanned",
+              "description": "The session planned the pass.",
+              "when": "outputs.event == \"passPlanned\" && outputs.confirmed.all(c, vars.laneResults.exists(r, r.issues.exists(d, d.state == \"deferred\" && has(d.needsRelease) && d.needsRelease == c)))",
+              "message": "confirmed lists only releases that a deferred entry of laneResults names in needsRelease, each copied as written there; return an empty list when none is confirmed."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "SelectLanes",
+          "description": "Select each lane's issues with no result, with those deferred on a confirmed release.",
+          "outcome": "runLanes holds the lanes with an issue to run, or versionPullRequests is empty and no lane starts.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "The lanes."
+              },
+              {
+                "name": "laneResults",
+                "description": "The results written before this pass."
+              },
+              {
+                "name": "confirmed",
+                "description": "The confirmed releases."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "runLanes",
+                "required": false,
+                "description": "The lanes of this pass."
+              },
+              {
+                "name": "versionPullRequests",
+                "required": false,
+                "description": "Empty when no lane starts."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "lanesDue",
+              "description": "A lane holds an issue to run.",
+              "when": "vars.lanes.exists(l, l.issues.exists(i, !vars.laneResults.exists(r, r.issues.exists(d, d.issue == i.issue)) || vars.laneResults.exists(r, r.issues.exists(d, d.issue == i.issue && d.state == \"deferred\" && has(d.needsRelease) && d.needsRelease in vars.confirmed))))",
+              "set": {
+                "runLanes": "vars.lanes.filter(l, l.issues.exists(i, !vars.laneResults.exists(r, r.issues.exists(d, d.issue == i.issue)) || vars.laneResults.exists(r, r.issues.exists(d, d.issue == i.issue && d.state == \"deferred\" && has(d.needsRelease) && d.needsRelease in vars.confirmed)))).map(l, {\"repository\": l.repository, \"issues\": l.issues.filter(i, !vars.laneResults.exists(r, r.issues.exists(d, d.issue == i.issue)) || vars.laneResults.exists(r, r.issues.exists(d, d.issue == i.issue && d.state == \"deferred\" && has(d.needsRelease) && d.needsRelease in vars.confirmed)))})"
+              }
+            },
+            {
+              "event": "lanesSettled",
+              "description": "The decision found no issue to run in this pass.",
+              "when": "true",
+              "set": {
+                "versionPullRequests": "[]"
+              }
+            }
+          ]
+        },
+        {
+          "key": "RunRepositoryLanes",
+          "description": "Start one RepositoryLane child per lane of this pass, all at once.",
+          "outcome": "Every lane of this pass has ended and published its result.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "runLanes",
+                "description": "The lanes of this pass."
+              },
+              {
+                "name": "repositories",
+                "description": "The prepared repositories."
+              },
+              {
+                "name": "laneBrief",
+                "description": "The brief of every lane."
+              },
+              {
+                "name": "laneResults",
+                "description": "The records written before this pass."
+              },
+              {
+                "name": "sessionBranch",
+                "description": "The session branch."
+              },
+              {
+                "name": "waitLimit",
+                "description": "The longest wait on the check runs."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "laneKeys",
+                "description": "The keys of this pass's lanes."
+              }
+            ]
+          },
+          "spawns": [
+            "RepositoryLane"
+          ],
+          "spawn": {
+            "forEach": "vars.runLanes",
+            "key": "\"lane-\" + slug(item.repository) + \"-\" + string(state.visit)",
+            "process": "RepositoryLane",
+            "parameters": {
+              "lane": "\"lane-\" + slug(item.repository) + \"-\" + string(state.visit)",
+              "repository": "item.repository",
+              "checkout": "vars.repositories.filter(r, r.repository == item.repository)[0].checkout",
+              "releaseMechanics": "vars.repositories.filter(r, r.repository == item.repository)[0].releaseMechanics",
+              "issues": "item.issues",
+              "brief": "vars.laneBrief",
+              "sessionBranch": "params.sessionBranch",
+              "prior": "vars.laneResults.filter(r, r.repository == item.repository)",
+              "waitLimit": "params.waitLimit"
+            },
+            "into": "laneKeys"
+          },
+          "events": [
+            {
+              "event": "laneEnded",
+              "description": "Every lane published its result.",
+              "when": "children.all(c, c.status == \"done\" && c.end == \"reported\")"
+            }
+          ]
+        },
+        {
+          "key": "CollectLaneResults",
+          "description": "Merge the lanes' results into the records written before this pass and list this pass's version decisions.",
+          "outcome": "laneResults holds the records of the repositories run in this pass, with every other earlier record unchanged; versionPullRequests holds this pass's decisions only.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "laneKeys",
+                "description": "The keys of this pass's lanes."
+              },
+              {
+                "name": "laneResults",
+                "description": "The records written before this pass."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "lane-results.json",
+                "description": "This pass's records and version decisions."
+              }
+            ],
+            "variables": [
+              {
+                "name": "laneResults",
+                "required": false,
+                "description": "Each lane's result so far."
+              },
+              {
+                "name": "versionPullRequests",
+                "required": false,
+                "description": "This pass's version decisions."
+              }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"lane-results.json\"",
+              "content": "\"{\\\"records\\\": [\" + join(vars.laneKeys.map(k, shared[\"lane-results/\" + k + \".json\"]), \",\") + \"], \\\"versions\\\": [\" + join(vars.laneKeys.map(k, shared[\"lane-versions/\" + k + \".json\"]).filter(v, v != \"\"), \",\") + \"]}\""
+            }
+          ],
+          "events": [
+            {
+              "event": "lanesSettled",
+              "description": "The decision merged the results of every lane.",
+              "when": "files[\"lane-results.json\"] != \"\"",
+              "set": {
+                "laneResults": "vars.laneResults.filter(r, !parse(files[\"lane-results.json\"]).records.exists(n, n.repository == r.repository)) + parse(files[\"lane-results.json\"]).records",
+                "versionPullRequests": "parse(files[\"lane-results.json\"]).versions"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "ReleaseRepositories",
+      "description": "Release the repositories whose version pull request passed the gate, one at a time, lower layers first. Leave waiting on human or held every release that npm does not serve.",
+      "outcome": "Each version pull request's release is confirmed with npm view, or is waiting on human or held with the evidence and the exact next step commented; each deferred issue either has its needed release confirmed or is marked waiting on human naming that release.",
+      "roles": [
+        "session",
+        "human"
+      ],
+      "agent": {
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "One lane per repository, lower layers first."
+          },
+          {
+            "name": "repositories",
+            "description": "Each prepared repository: its checkout and release mechanics."
+          },
+          {
+            "name": "laneResults",
+            "description": "Each lane's result so far, with the release each deferred issue needs."
+          },
+          {
+            "name": "versionPullRequests",
+            "description": "The version pull requests of the latest pass, with their gate decision."
+          },
+          {
+            "name": "waitLimit",
+            "description": "How long a wait on the publish job or npm lasts, as an ISO 8601 duration."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "releaseResults",
+            "description": "Each release's result so far, over every pass."
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "releaseQueue",
+            "description": "The repositories with a version pull request in this pass, lower layers first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "position",
+            "description": "The index in releaseQueue of the release at hand.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "current",
+            "description": "The version pull request at hand.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "repository": {
+                  "type": "string"
+                },
+                "pullRequest": {
+                  "type": "string"
+                },
+                "headSha": {
+                  "type": "string"
+                },
+                "decision": {
+                  "type": "string",
+                  "enum": [
+                    "merge",
+                    "waitingOnHuman"
+                  ]
+                },
+                "humanSteps": {
+                  "type": "string"
+                },
+                "findingsFixed": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "packages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "brandNew": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "version"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repository",
+                "pullRequest",
+                "headSha",
+                "decision",
+                "packages"
+              ]
+            }
+          },
+          {
+            "name": "confirmedNow",
+            "description": "The package@version releases npm view confirmed in this pass.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "holdKind",
+            "description": "Why the release at hand is not confirmed.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "gate",
+                "firstPublish",
+                "held",
+                "mergeRefused",
+                "publisherMissing",
+                "unconfirmed"
+              ]
+            }
+          },
+          {
+            "name": "holdWhy",
+            "description": "The evidence for leaving the release at hand unconfirmed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit of the version pull request at hand.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "releaseFiled",
+            "description": "The issues filed while releasing the repository at hand.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "Queue"
+        ],
+        [
+          "Queue",
+          "queued",
+          "Pick"
+        ],
+        [
+          "Pick",
+          "queueDone",
+          "Settle"
+        ],
+        [
+          "Pick",
+          "gateLeftOpen",
+          "LeaveWaiting"
+        ],
+        [
+          "Pick",
+          "gatePassed",
+          "CheckRelease"
+        ],
+        [
+          "CheckRelease",
+          "clear",
+          "MergeVersion"
+        ],
+        [
+          "CheckRelease",
+          "firstPublishNeeded",
+          "LeaveWaiting"
+        ],
+        [
+          "CheckRelease",
+          "heldBehind",
+          "LeaveWaiting"
+        ],
+        [
+          "CheckRelease",
+          "revise",
+          "CheckRelease"
+        ],
+        [
+          "CheckRelease",
+          "failed",
+          ""
+        ],
+        [
+          "CheckRelease",
+          "checkFailed",
+          ""
+        ],
+        [
+          "MergeVersion",
+          "merged",
+          "ConfirmRelease"
+        ],
+        [
+          "MergeVersion",
+          "mergeRefused",
+          "LeaveWaiting"
+        ],
+        [
+          "MergeVersion",
+          "revise",
+          "MergeVersion"
+        ],
+        [
+          "MergeVersion",
+          "failed",
+          ""
+        ],
+        [
+          "MergeVersion",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ConfirmRelease",
+          "confirmed",
+          "Pick"
+        ],
+        [
+          "ConfirmRelease",
+          "publisherMissing",
+          "LeaveWaiting"
+        ],
+        [
+          "ConfirmRelease",
+          "unconfirmed",
+          "LeaveWaiting"
+        ],
+        [
+          "ConfirmRelease",
+          "revise",
+          "ConfirmRelease"
+        ],
+        [
+          "ConfirmRelease",
+          "failed",
+          ""
+        ],
+        [
+          "ConfirmRelease",
+          "checkFailed",
+          ""
+        ],
+        [
+          "LeaveWaiting",
+          "commented",
+          "Pick"
+        ],
+        [
+          "LeaveWaiting",
+          "revise",
+          "LeaveWaiting"
+        ],
+        [
+          "LeaveWaiting",
+          "failed",
+          ""
+        ],
+        [
+          "LeaveWaiting",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Settle",
+          "dependentsUnblocked",
+          ""
+        ],
+        [
+          "Settle",
+          "deferredStranded",
+          "MarkDeferred"
+        ],
+        [
+          "Settle",
+          "releasesSettled",
+          ""
+        ],
+        [
+          "MarkDeferred",
+          "releasesSettled",
+          ""
+        ],
+        [
+          "MarkDeferred",
+          "revise",
+          "MarkDeferred"
+        ],
+        [
+          "MarkDeferred",
+          "failed",
+          ""
+        ],
+        [
+          "MarkDeferred",
+          "checkFailed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Queue",
+          "description": "Order this pass's version pull requests by their repository's layer, keeping the results of earlier passes.",
+          "outcome": "releaseQueue lists each repository with a version pull request, lower layers first.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "lanes",
+                "description": "One lane per repository, with its layer."
+              },
+              {
+                "name": "versionPullRequests",
+                "description": "The version pull requests of the latest pass."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "releaseQueue",
+                "description": "The repositories to release, in order.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "position",
+                "description": "The index of the release at hand.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              {
+                "name": "confirmedNow",
+                "description": "The releases confirmed in this pass.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result so far.",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "queued",
+              "description": "The decision ordered the version pull requests of this pass.",
+              "when": "true",
+              "set": {
+                "releaseQueue": "vars.lanes.sortBy(\"layer\").map(l, l.repository).filter(r, vars.versionPullRequests.exists(p, p.repository == r))",
+                "position": "0",
+                "confirmedNow": "[]",
+                "releaseResults": "has(vars.releaseResults) ? vars.releaseResults : []"
+              }
+            }
+          ]
+        },
+        {
+          "key": "Pick",
+          "description": "Take the next version pull request of the queue and route it by its gate decision.",
+          "outcome": "current holds the next version pull request, or the queue is exhausted.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "releaseQueue",
+                "description": "The repositories to release, in order."
+              },
+              {
+                "name": "position",
+                "description": "The index of the release at hand."
+              },
+              {
+                "name": "versionPullRequests",
+                "description": "The version pull requests of the latest pass."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The version pull request at hand.",
+                "required": false,
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "repository": {
+                      "type": "string"
+                    },
+                    "pullRequest": {
+                      "type": "string"
+                    },
+                    "headSha": {
+                      "type": "string"
+                    },
+                    "decision": {
+                      "type": "string",
+                      "enum": [
+                        "merge",
+                        "waitingOnHuman"
+                      ]
+                    },
+                    "humanSteps": {
+                      "type": "string"
+                    },
+                    "findingsFixed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "packages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "brandNew": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "version"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "pullRequest",
+                    "headSha",
+                    "decision",
+                    "packages"
+                  ]
+                }
+              },
+              {
+                "name": "holdKind",
+                "description": "Why the release at hand is not confirmed.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "gate",
+                    "firstPublish",
+                    "held",
+                    "mergeRefused",
+                    "publisherMissing",
+                    "unconfirmed"
+                  ]
+                }
+              },
+              {
+                "name": "holdWhy",
+                "description": "The evidence for it.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "releaseFiled",
+                "description": "The issues filed for the release at hand.",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "gateLeftOpen",
+              "description": "The decision read that the gate left the next version pull request waiting on human.",
+              "when": "vars.position < size(vars.releaseQueue) && vars.versionPullRequests.exists(p, p.repository == vars.releaseQueue[vars.position] && p.decision == \"waitingOnHuman\")",
+              "set": {
+                "current": "vars.versionPullRequests.filter(p, p.repository == vars.releaseQueue[vars.position])[0]",
+                "holdKind": "\"gate\"",
+                "holdWhy": "\"The merge gate left the version pull request waiting on human.\"",
+                "releaseFiled": "[]"
+              }
+            },
+            {
+              "event": "gatePassed",
+              "description": "The decision read that the next version pull request passed the gate.",
+              "when": "vars.position < size(vars.releaseQueue) && vars.versionPullRequests.exists(p, p.repository == vars.releaseQueue[vars.position])",
+              "set": {
+                "current": "vars.versionPullRequests.filter(p, p.repository == vars.releaseQueue[vars.position])[0]",
+                "holdKind": "\"\"",
+                "holdWhy": "\"\"",
+                "releaseFiled": "[]"
+              }
+            },
+            {
+              "event": "queueDone",
+              "description": "The decision found no version pull request left in the queue.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "CheckRelease",
+          "description": "Check, before merging, that npm already has each package of the version pull request and that it depends on no release left unconfirmed.",
+          "outcome": "Every package is named as existing or new on npm, and every unconfirmed release the pull request depends on is named.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The version pull request at hand."
+              },
+              {
+                "name": "repositories",
+                "description": "Each repository's checkout and release mechanics."
+              },
+              {
+                "name": "releaseResults",
+                "description": "The releases so far; those not confirmed block their dependents."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "clear, firstPublishNeeded or heldBehind.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "clear",
+                    "firstPublishNeeded",
+                    "heldBehind"
+                  ]
+                }
+              },
+              {
+                "name": "newPackages",
+                "description": "The packages of the pull request that npm view does not know.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "blockedBy",
+                "description": "The unconfirmed package@version releases the pull request depends on.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "checkEvidence",
+                "description": "What npm view and the manifests showed.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "firstPublishNeeded",
+              "description": "The session found a package of the version pull request that npm does not know.",
+              "when": "outputs.event == \"firstPublishNeeded\" && size(outputs.newPackages) > 0 && outputs.newPackages.all(n, vars.current.packages.exists(p, p.name == n))",
+              "set": {
+                "holdKind": "\"firstPublish\"",
+                "holdWhy": "\"First publish needed of \" + join(outputs.newPackages, \", \") + \". \" + outputs.checkEvidence"
+              }
+            },
+            {
+              "event": "heldBehind",
+              "description": "The session found that the version pull request depends on an unconfirmed release.",
+              "when": "outputs.event == \"heldBehind\" && size(outputs.newPackages) == 0 && size(outputs.blockedBy) > 0 && outputs.blockedBy.all(b, vars.releaseResults.exists(r, r.state != \"confirmed\" && has(r.versions) && b in r.versions))",
+              "set": {
+                "holdKind": "\"held\"",
+                "holdWhy": "\"Held behind the release of \" + join(outputs.blockedBy, \", \") + \". \" + outputs.checkEvidence"
+              }
+            },
+            {
+              "event": "clear",
+              "description": "The session found nothing that stops the release.",
+              "when": "outputs.event == \"clear\" && size(outputs.newPackages) == 0 && size(outputs.blockedBy) == 0",
+              "message": "Claim clear only with newPackages and blockedBy both empty; firstPublishNeeded with newPackages naming packages of current; heldBehind with newPackages empty and blockedBy naming versions of releases in releaseResults that are not confirmed."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "MergeVersion",
+          "description": "Merge the version pull request at the head commit the gate reviewed.",
+          "outcome": "The pull request is merged with its merge commit known, or the merge was refused.",
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Bash"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The version pull request at hand, with the reviewed head commit."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "merged or mergeRefused.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "merged",
+                    "mergeRefused"
+                  ]
+                }
+              },
+              {
+                "name": "commit",
+                "description": "The merge commit's SHA; empty when refused.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "mergeAnswer",
+                "description": "What the git host answered.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "merged",
+              "description": "The git host merged the version pull request.",
+              "when": "outputs.event == \"merged\" && outputs.commit.matches(\"^[0-9a-f]{40}$\")",
+              "set": {
+                "mergeCommit": "outputs.commit"
+              }
+            },
+            {
+              "event": "mergeRefused",
+              "description": "The git host refused to merge the version pull request.",
+              "when": "outputs.event == \"mergeRefused\" && trim(outputs.mergeAnswer) != \"\"",
+              "message": "For merged return commit as the 40-character merge commit SHA; for mergeRefused return the git host's answer in mergeAnswer.",
+              "set": {
+                "holdKind": "\"mergeRefused\"",
+                "holdWhy": "\"The merge was refused: \" + outputs.mergeAnswer"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ConfirmRelease",
+          "description": "Wait in the background for the publish job on the merge commit, then confirm the new versions with npm view.",
+          "outcome": "Every new version npm serves is listed, with the publish job's run as evidence.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The version pull request at hand, with the packages it releases."
+              },
+              {
+                "name": "mergeCommit",
+                "description": "The merge commit the publish job runs on."
+              },
+              {
+                "name": "repositories",
+                "description": "Each repository's checkout and release mechanics."
+              },
+              {
+                "name": "waitLimit",
+                "description": "How long the wait lasts before it runs out."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "confirmed, publisherMissing or unconfirmed.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "confirmed",
+                    "publisherMissing",
+                    "unconfirmed"
+                  ]
+                }
+              },
+              {
+                "name": "served",
+                "description": "The package@version releases of this pull request that npm view serves.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "untrusted",
+                "description": "The existing packages whose publish answered 404.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "releaseEvidence",
+                "description": "The publish job's run and what npm view answered.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "filed",
+                "description": "The issues filed for flakes or out-of-scope problems.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "confirmed",
+              "description": "npm view serves every new version of the pull request.",
+              "when": "outputs.event == \"confirmed\" && has(outputs.served) && has(outputs.filed) && vars.current.packages.all(p, (p.name + \"@\" + p.version) in outputs.served) && trim(outputs.releaseEvidence) != \"\"",
+              "set": {
+                "confirmedNow": "vars.confirmedNow + outputs.served",
+                "releaseResults": "vars.releaseResults.filter(r, !(r.repository == vars.current.repository && has(r.pullRequest) && r.pullRequest == vars.current.pullRequest)) + [{\"repository\": vars.current.repository, \"pullRequest\": vars.current.pullRequest, \"state\": \"confirmed\", \"versions\": vars.current.packages.map(p, p.name + \"@\" + p.version), \"evidence\": outputs.releaseEvidence, \"findingsFixed\": has(vars.current.findingsFixed) ? vars.current.findingsFixed : [], \"issuesFiled\": outputs.filed}]",
+                "position": "int(vars.position) + 1"
+              }
+            },
+            {
+              "event": "publisherMissing",
+              "description": "The publish job answered 404 for a package that already exists.",
+              "when": "outputs.event == \"publisherMissing\" && has(outputs.served) && has(outputs.filed) && size(outputs.untrusted) > 0 && outputs.untrusted.all(n, vars.current.packages.exists(p, p.name == n)) && trim(outputs.releaseEvidence) != \"\"",
+              "set": {
+                "confirmedNow": "vars.confirmedNow + outputs.served",
+                "holdKind": "\"publisherMissing\"",
+                "holdWhy": "\"No npm trusted publisher for \" + join(outputs.untrusted, \", \") + \". Served so far: \" + (size(outputs.served) > 0 ? join(outputs.served, \", \") : \"none\") + \". \" + outputs.releaseEvidence",
+                "releaseFiled": "outputs.filed"
+              }
+            },
+            {
+              "event": "unconfirmed",
+              "description": "The session could not confirm every new version with npm view.",
+              "when": "outputs.event == \"unconfirmed\" && has(outputs.served) && has(outputs.filed) && !vars.current.packages.all(p, (p.name + \"@\" + p.version) in outputs.served) && trim(outputs.releaseEvidence) != \"\"",
+              "message": "Claim confirmed only when served lists every package@version of current; publisherMissing with untrusted naming packages of current; unconfirmed when some version is not served. Always give releaseEvidence.",
+              "set": {
+                "confirmedNow": "vars.confirmedNow + outputs.served",
+                "holdKind": "\"unconfirmed\"",
+                "holdWhy": "\"Release not confirmed. Served so far: \" + (size(outputs.served) > 0 ? join(outputs.served, \", \") : \"none\") + \". \" + outputs.releaseEvidence",
+                "releaseFiled": "outputs.filed"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "LeaveWaiting",
+          "description": "Comment the evidence and the exact next step for a release left waiting on human or held.",
+          "outcome": "The comment is posted on the version pull request and releaseResults holds the release with its next step.",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The version pull request at hand."
+              },
+              {
+                "name": "holdKind",
+                "description": "gate, firstPublish, held, mergeRefused, publisherMissing or unconfirmed."
+              },
+              {
+                "name": "holdWhy",
+                "description": "The evidence."
+              },
+              {
+                "name": "repositories",
+                "description": "Each repository's release mechanics, with how a first publish works."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "commented once the comment is posted.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "commented"
+                  ]
+                }
+              },
+              {
+                "name": "comment",
+                "description": "The text of the posted comment.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "commentUrl",
+                "description": "The posted comment's URL.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "nextStep",
+                "description": "The exact next step, as commented.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "commented",
+              "description": "The session posted the comment on the version pull request.",
+              "when": "outputs.event == \"commented\" && outputs.commentUrl.startsWith(\"https://\") && trim(outputs.nextStep) != \"\" && containsLoose(outputs.comment, outputs.nextStep) && (vars.holdKind == \"held\" || containsLoose(outputs.comment, \"Waiting on human\")) && (vars.holdKind != \"firstPublish\" || containsLoose(outputs.comment, \"Waiting on human: first publish of\")) && (vars.holdKind != \"publisherMissing\" || (containsLoose(outputs.nextStep, \"npm trust github\") && containsLoose(outputs.nextStep, \"re-run the failed publish job\")))",
+              "message": "Post the comment and return its URL, its text and the next step it contains. A release not held starts its comment with \"Waiting on human\"; a first publish with \"Waiting on human: first publish of <package>\"; a missing trusted publisher gives the npm trust github commands and \"re-run the failed publish job\".",
+              "set": {
+                "releaseResults": "vars.releaseResults.filter(r, !(r.repository == vars.current.repository && has(r.pullRequest) && r.pullRequest == vars.current.pullRequest)) + [{\"repository\": vars.current.repository, \"pullRequest\": vars.current.pullRequest, \"state\": vars.holdKind == \"held\" ? \"held\" : \"waitingOnHuman\", \"versions\": vars.current.packages.map(p, p.name + \"@\" + p.version), \"evidence\": vars.holdWhy + \" \" + outputs.commentUrl, \"humanSteps\": outputs.nextStep, \"findingsFixed\": has(vars.current.findingsFixed) ? vars.current.findingsFixed : [], \"issuesFiled\": vars.releaseFiled}]",
+                "position": "int(vars.position) + 1"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Settle",
+          "description": "Compare the release each deferred issue needs with the releases confirmed.",
+          "outcome": "The part knows whether a deferred issue can start, is stranded, or none is left.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "laneResults",
+                "description": "Each issue's state, with the release a deferred one needs."
+              },
+              {
+                "name": "confirmedNow",
+                "description": "The releases confirmed in this pass."
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result so far."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "dependentsUnblocked",
+              "description": "The decision found a deferred issue whose needed release was confirmed in this pass.",
+              "when": "vars.laneResults.exists(l, l.issues.exists(i, i.state == \"deferred\" && has(i.needsRelease) && i.needsRelease in vars.confirmedNow))"
+            },
+            {
+              "event": "deferredStranded",
+              "description": "The decision found a deferred issue whose needed release is not confirmed.",
+              "when": "vars.laneResults.exists(l, l.issues.exists(i, i.state == \"deferred\" && !(has(i.needsRelease) && vars.releaseResults.exists(r, r.state == \"confirmed\" && has(r.versions) && i.needsRelease in r.versions))))"
+            },
+            {
+              "event": "releasesSettled",
+              "description": "The decision found no deferred issue left to start.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "MarkDeferred",
+          "description": "Mark waiting on human each deferred issue whose needed release is not confirmed, naming that release.",
+          "outcome": "Each such issue carries the comment and is listed in the issuesWaiting of a release result.",
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Bash"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "laneResults",
+                "description": "Each issue's state, with the release a deferred one needs."
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's result so far."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "releasesSettled once every such issue is commented.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "releasesSettled"
+                  ]
+                }
+              },
+              {
+                "name": "markedResults",
+                "description": "releaseResults with each marked issue added to an issuesWaiting list.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repository": {
+                        "type": "string"
+                      },
+                      "pullRequest": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "confirmed",
+                          "waitingOnHuman",
+                          "held"
+                        ]
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "evidence": {
+                        "type": "string"
+                      },
+                      "humanSteps": {
+                        "type": "string"
+                      },
+                      "findingsFixed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issuesWaiting": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "issuesFiled": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "repository",
+                      "state"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "releasesSettled",
+              "description": "The session marked every stranded deferred issue.",
+              "when": "outputs.event == \"releasesSettled\" && has(outputs.markedResults) && vars.laneResults.all(l, l.issues.all(i, i.state != \"deferred\" || (has(i.needsRelease) && vars.releaseResults.exists(r, r.state == \"confirmed\" && has(r.versions) && i.needsRelease in r.versions)) || outputs.markedResults.exists(r, has(r.issuesWaiting) && i.issue in r.issuesWaiting))) && vars.releaseResults.all(o, outputs.markedResults.exists(r, r.repository == o.repository && r.state == o.state && (!has(o.pullRequest) || (has(r.pullRequest) && r.pullRequest == o.pullRequest))))",
+              "message": "Return in markedResults every entry of releaseResults with its repository, pull request and state unchanged, and list every deferred issue whose needed release is not confirmed in the issuesWaiting of one entry.",
+              "set": {
+                "releaseResults": "outputs.markedResults"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        }
+      ]
+    },
+    {
+      "key": "HandOff",
+      "description": "Checkpoint the root ticket, keep a handoff note when needed, mark what waits on the human, and report to the human.",
+      "outcome": "The root ticket, when there is one, carries the checkpoint, and the human has the report with the issue table, the findings fixed, the issues filed and the numbered Waiting on human list.",
+      "roles": [
+        "session",
+        "human"
+      ],
+      "agent": {
+        "tier": "small",
+        "effort": "low"
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "progress",
+            "description": "The compiled progress: the Waiting on human list, the issue table, the findings fixed and the issues filed."
+          },
+          {
+            "name": "noteLink",
+            "description": "The link to the handoff note; empty when no note was written."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "handoff",
+            "description": "The report handed to the human.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "waitingOnHuman": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "table": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string"
+                      },
+                      "pullRequest": {
+                        "type": "string"
+                      },
+                      "release": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "issue"
+                    ]
+                  }
+                },
+                "findingsFixed": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "issuesFiled": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "noteLink": {
+                  "type": "string"
+                },
+                "report": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "waitingOnHuman",
+                "table",
+                "report"
+              ]
+            }
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "CompileProgress"
+        ],
+        [
+          "CompileProgress",
+          "compiled",
+          "Checkpoint"
+        ],
+        [
+          "Checkpoint",
+          "checkpointed",
+          "WriteNote"
+        ],
+        [
+          "Checkpoint",
+          "revise",
+          "Checkpoint"
+        ],
+        [
+          "Checkpoint",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Checkpoint",
+          "failed",
+          ""
+        ],
+        [
+          "WriteNote",
+          "noteWritten",
+          "RouteTicket"
+        ],
+        [
+          "WriteNote",
+          "noNote",
+          "RouteTicket"
+        ],
+        [
+          "WriteNote",
+          "revise",
+          "WriteNote"
+        ],
+        [
+          "WriteNote",
+          "checkFailed",
+          ""
+        ],
+        [
+          "WriteNote",
+          "failed",
+          ""
+        ],
+        [
+          "RouteTicket",
+          "ticketToMark",
+          "MarkTicket"
+        ],
+        [
+          "RouteTicket",
+          "ticketSettled",
+          "ReportHandOff"
+        ],
+        [
+          "MarkTicket",
+          "ticketMarked",
+          "ReportHandOff"
+        ],
+        [
+          "MarkTicket",
+          "revise",
+          "MarkTicket"
+        ],
+        [
+          "MarkTicket",
+          "checkFailed",
+          ""
+        ],
+        [
+          "MarkTicket",
+          "failed",
+          ""
+        ],
+        [
+          "ReportHandOff",
+          "allResolved",
+          ""
+        ],
+        [
+          "ReportHandOff",
+          "waitingOnHuman",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "CompileProgress",
+          "description": "Compile where every issue ended from the lane results and the release results.",
+          "outcome": "progress has a table row per lane issue, a Waiting on human entry per blocked issue or release, every fixed finding and every filed issue.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "laneResults",
+                "description": "Each lane's issues with their state, pull request, findings, human steps and issues filed."
+              },
+              {
+                "name": "releaseResults",
+                "description": "Each release's state, versions, human steps, waiting issues and issues filed."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "compiled",
+              "description": "The decision compiled the progress of every issue.",
+              "when": "true",
+              "set": {
+                "progress": "{\"table\": parse(\"[\" + join(vars.laneResults.filter(l, has(l.issues)).map(l, join(l.issues.map(i, {\"issue\": i.issue, \"pullRequest\": has(i.pullRequest) ? i.pullRequest : \"\", \"release\": has(i.needsRelease) ? i.needsRelease : i.state != \"merged\" ? \"\" : join(vars.releaseResults.filter(r, has(r.repository) && r.repository == l.repository && has(r.versions)).map(r, join(r.versions, \", \")), \", \")}), \",\")).filter(s, s != \"\"), \",\") + \"]\"), \"waitingOnHuman\": parse(\"[\" + join([join(vars.laneResults.filter(l, has(l.issues)).map(l, join(l.issues.filter(i, i.state != \"merged\").map(i, {\"s\": i.issue + \": \" + (has(i.humanSteps) && i.humanSteps != \"\" ? i.humanSteps : has(i.needsRelease) ? \"waits for the release of \" + i.needsRelease : \"waiting on human\")}), \",\")).filter(s, s != \"\"), \",\"), join(vars.releaseResults.filter(r, has(r.repository)).map(r, join((has(r.issuesWaiting) ? r.issuesWaiting : []).filter(n, !vars.laneResults.exists(l, l.issues.exists(i, i.issue == n && i.state != \"merged\"))).map(n, {\"s\": n + \": waits on the release of \" + r.repository}), \",\")).filter(s, s != \"\"), \",\"), join(vars.releaseResults.filter(r, has(r.state) && r.state != \"confirmed\").map(r, {\"s\": r.repository + \": \" + (has(r.humanSteps) && r.humanSteps != \"\" ? r.humanSteps : has(r.evidence) && r.evidence != \"\" ? r.evidence : \"release \" + r.state)}), \",\")].filter(s, s != \"\"), \",\") + \"]\").map(e, e.s), \"findingsFixed\": parse(\"[\" + join([join(vars.laneResults.filter(l, has(l.issues)).map(l, join(l.issues.map(i, join((has(i.findingsFixed) ? i.findingsFixed : []).map(f, {\"s\": f}), \",\")).filter(s, s != \"\"), \",\")).filter(s, s != \"\"), \",\"), join(vars.releaseResults.filter(r, has(r.repository)).map(r, join((has(r.findingsFixed) ? r.findingsFixed : []).map(f, {\"s\": f}), \",\")).filter(s, s != \"\"), \",\")].filter(s, s != \"\"), \",\") + \"]\").map(e, e.s), \"issuesFiled\": parse(\"[\" + join([join(vars.laneResults.filter(l, has(l.issues)).map(l, join((has(l.issuesFiled) ? l.issuesFiled : []).map(n, {\"s\": n}), \",\")).filter(s, s != \"\"), \",\"), join(vars.releaseResults.filter(r, has(r.repository)).map(r, join((has(r.issuesFiled) ? r.issuesFiled : []).map(n, {\"s\": n}), \",\")).filter(s, s != \"\"), \",\")].filter(s, s != \"\"), \",\") + \"]\").map(e, e.s)}"
+              }
+            }
+          ]
+        },
+        {
+          "key": "Checkpoint",
+          "description": "Post the compiled progress as the checkpoint of the root ticket when there is one.",
+          "outcome": "A root ticket carries the Progress comment with its table and its Waiting on human lines; without a root ticket nothing is posted.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket as owner/repo#n; empty when there is none."
+              },
+              {
+                "name": "progress",
+                "description": "The compiled progress."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "Read",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "checkpointed once the comment is posted, or at once when there is no root ticket.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "checkpointed"
+                  ]
+                }
+              },
+              {
+                "name": "checkpointLink",
+                "required": false,
+                "description": "The link to the Progress comment on the root ticket.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "checkpointed",
+              "description": "The session finished the checkpoint step.",
+              "when": "outputs.event == \"checkpointed\" && (params.rootTicket == \"\" || (has(outputs.checkpointLink) && trim(outputs.checkpointLink) != \"\"))",
+              "message": "Post the Progress comment on the root ticket and return its link as checkpointLink."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "WriteNote",
+          "description": "Write a handoff note, committed in the session's root pull request, only when the issues cannot hold what is left.",
+          "outcome": "Either the note is committed in its subject's handoffs folder with a copy in handoff-note.md, or the issues hold all that is left and no note is written.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "progress",
+                "description": "The compiled progress."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "Read",
+              "Write",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "handoff-note.md",
+                "required": false,
+                "description": "A copy of the committed handoff note."
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "description": "noteWritten when a note was committed; noNote when the issues hold what is left.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "noteWritten",
+                    "noNote"
+                  ]
+                }
+              },
+              {
+                "name": "noteUrl",
+                "required": false,
+                "description": "The link to the committed handoff note; empty when no note was written.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "noteWritten",
+              "description": "The session committed a handoff note.",
+              "when": "outputs.event == \"noteWritten\" && has(outputs.noteUrl) && trim(outputs.noteUrl) != \"\" && hasHeading(files[\"handoff-note.md\"], \"Issues\") && hasHeading(files[\"handoff-note.md\"], \"Findings fixed\") && hasHeading(files[\"handoff-note.md\"], \"Issues filed\") && hasHeading(files[\"handoff-note.md\"], \"Waiting on human\")",
+              "message": "For noteWritten, return noteUrl and write handoff-note.md with the sections ## Issues, ## Findings fixed, ## Issues filed and ## Waiting on human.",
+              "set": {
+                "noteLink": "has(outputs.noteUrl) ? outputs.noteUrl : \"\""
+              }
+            },
+            {
+              "event": "noNote",
+              "description": "The session judged that the issues hold what is left.",
+              "when": "outputs.event == \"noNote\"",
+              "set": {
+                "noteLink": "\"\""
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "RouteTicket",
+          "description": "Decide whether the root ticket needs a mark.",
+          "outcome": "A root ticket with a note to link or a Waiting on human entry goes on to be marked; otherwise the report comes next.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket as owner/repo#n; empty when there is none."
+              },
+              {
+                "name": "noteLink",
+                "description": "The link to the handoff note; empty when no note was written."
+              },
+              {
+                "name": "progress",
+                "description": "The compiled progress."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "ticketToMark",
+              "description": "The decision found something to mark on the root ticket.",
+              "when": "params.rootTicket != \"\" && (vars.noteLink != \"\" || size(vars.progress.waitingOnHuman) > 0)"
+            },
+            {
+              "event": "ticketSettled",
+              "description": "The decision found nothing to mark on a root ticket.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "MarkTicket",
+          "description": "Link the handoff note on the root ticket and mark the ticket as waiting on the human when the list has entries.",
+          "outcome": "The root ticket links the note when one exists, and carries ready-for-human or a Waiting on human comment exactly when the list has entries.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "rootTicket",
+                "description": "The root ticket as owner/repo#n."
+              },
+              {
+                "name": "noteLink",
+                "description": "The link to the handoff note; empty when no note was written."
+              },
+              {
+                "name": "progress",
+                "description": "The compiled progress."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "Read",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "ticketMarked once the root ticket is marked.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "ticketMarked"
+                  ]
+                }
+              },
+              {
+                "name": "noteComment",
+                "description": "The link to the comment naming the note; empty when there is no note.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "waitingMark",
+                "description": "label for ready-for-human, comment for a Wayfinder ticket, none when nothing waits.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "label",
+                    "comment",
+                    "none"
+                  ]
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "ticketMarked",
+              "description": "The session marked the root ticket.",
+              "when": "outputs.event == \"ticketMarked\" && (vars.noteLink == \"\" ? outputs.noteComment == \"\" : trim(outputs.noteComment) != \"\") && (size(vars.progress.waitingOnHuman) == 0 ? outputs.waitingMark == \"none\" : outputs.waitingMark != \"none\")",
+              "message": "Return noteComment (the comment's link, empty when there is no note) and waitingMark: label or comment when the list has entries, none when it is empty."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ReportHandOff",
+          "description": "Report the hand-off to the human, leading with what is blocked on them.",
+          "outcome": "handoff holds a report with the numbered Waiting on human list first, then the issue table, the findings fixed, the issues filed, the issues set aside and the note's link.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "progress",
+                "description": "The compiled progress."
+              },
+              {
+                "name": "setAside",
+                "description": "The issues left out of the lanes, with reasons."
+              },
+              {
+                "name": "noteLink",
+                "description": "The link to the handoff note; empty when no note was written."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "handoff",
+                "description": "The report handed to the human."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "waitingOnHuman",
+              "description": "The decision composed a report that leads with the Waiting on human list.",
+              "when": "size(vars.progress.waitingOnHuman) > 0",
+              "set": {
+                "handoff": "{\"waitingOnHuman\": (has(vars.progress) && has(vars.progress.waitingOnHuman) && type(vars.progress.waitingOnHuman) == list ? vars.progress.waitingOnHuman : []), \"table\": (has(vars.progress) && has(vars.progress.table) && type(vars.progress.table) == list ? vars.progress.table : []), \"findingsFixed\": (has(vars.progress) && has(vars.progress.findingsFixed) && type(vars.progress.findingsFixed) == list ? vars.progress.findingsFixed : []), \"issuesFiled\": (has(vars.progress) && has(vars.progress.issuesFiled) && type(vars.progress.issuesFiled) == list ? vars.progress.issuesFiled : []), \"noteLink\": vars.noteLink, \"report\": \"## Waiting on human\\n\\n1. \" + join((has(vars.progress) && has(vars.progress.waitingOnHuman) && type(vars.progress.waitingOnHuman) == list ? vars.progress.waitingOnHuman : []), \"\\n1. \") + \"\\n\\n## Issues\\n\\n| Issue | Pull request | Release |\\n| --- | --- | --- |\\n\" + join((has(vars.progress) && has(vars.progress.table) && type(vars.progress.table) == list ? vars.progress.table : []).filter(r, has(r.issue)).map(r, \"| \" + r.issue + \" | \" + r.pullRequest + \" | \" + r.release + \" |\"), \"\\n\") + \"\\n\\n## Findings fixed\\n\\n\" + (size((has(vars.progress) && has(vars.progress.findingsFixed) && type(vars.progress.findingsFixed) == list ? vars.progress.findingsFixed : [])) > 0 ? \"- \" + join((has(vars.progress) && has(vars.progress.findingsFixed) && type(vars.progress.findingsFixed) == list ? vars.progress.findingsFixed : []), \"\\n- \") : \"None.\") + \"\\n\\n## Issues filed\\n\\n\" + (size((has(vars.progress) && has(vars.progress.issuesFiled) && type(vars.progress.issuesFiled) == list ? vars.progress.issuesFiled : [])) > 0 ? \"- \" + join((has(vars.progress) && has(vars.progress.issuesFiled) && type(vars.progress.issuesFiled) == list ? vars.progress.issuesFiled : []), \"\\n- \") : \"None.\") + \"\\n\\n## Set aside\\n\\n\" + (size(vars.setAside) > 0 ? \"- \" + join(vars.setAside.filter(a, has(a.issue)).map(a, a.issue + \": \" + a.reason), \"\\n- \") : \"None.\") + (vars.noteLink != \"\" ? \"\\n\\nHandoff note: \" + vars.noteLink : \"\")}"
+              }
+            },
+            {
+              "event": "allResolved",
+              "description": "The decision composed a report with an empty Waiting on human list.",
+              "when": "true",
+              "set": {
+                "handoff": "{\"waitingOnHuman\": (has(vars.progress) && has(vars.progress.waitingOnHuman) && type(vars.progress.waitingOnHuman) == list ? vars.progress.waitingOnHuman : []), \"table\": (has(vars.progress) && has(vars.progress.table) && type(vars.progress.table) == list ? vars.progress.table : []), \"findingsFixed\": (has(vars.progress) && has(vars.progress.findingsFixed) && type(vars.progress.findingsFixed) == list ? vars.progress.findingsFixed : []), \"issuesFiled\": (has(vars.progress) && has(vars.progress.issuesFiled) && type(vars.progress.issuesFiled) == list ? vars.progress.issuesFiled : []), \"noteLink\": vars.noteLink, \"report\": \"Nothing waits on you.\\n\\n## Issues\\n\\n| Issue | Pull request | Release |\\n| --- | --- | --- |\\n\" + join((has(vars.progress) && has(vars.progress.table) && type(vars.progress.table) == list ? vars.progress.table : []).filter(r, has(r.issue)).map(r, \"| \" + r.issue + \" | \" + r.pullRequest + \" | \" + r.release + \" |\"), \"\\n\") + \"\\n\\n## Findings fixed\\n\\n\" + (size((has(vars.progress) && has(vars.progress.findingsFixed) && type(vars.progress.findingsFixed) == list ? vars.progress.findingsFixed : [])) > 0 ? \"- \" + join((has(vars.progress) && has(vars.progress.findingsFixed) && type(vars.progress.findingsFixed) == list ? vars.progress.findingsFixed : []), \"\\n- \") : \"None.\") + \"\\n\\n## Issues filed\\n\\n\" + (size((has(vars.progress) && has(vars.progress.issuesFiled) && type(vars.progress.issuesFiled) == list ? vars.progress.issuesFiled : [])) > 0 ? \"- \" + join((has(vars.progress) && has(vars.progress.issuesFiled) && type(vars.progress.issuesFiled) == list ? vars.progress.issuesFiled : []), \"\\n- \") : \"None.\") + \"\\n\\n## Set aside\\n\\n\" + (size(vars.setAside) > 0 ? \"- \" + join(vars.setAside.filter(a, has(a.issue)).map(a, a.issue + \": \" + a.reason), \"\\n- \") : \"None.\") + (vars.noteLink != \"\" ? \"\\n\\nHandoff note: \" + vars.noteLink : \"\")}"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "lanes",
+        "description": "One lane per repository, lower layers first, each with its issues in working order and their notes (the risk to watch, first publish needed). PrepareRepositories rewrites it, only when a repository could not be prepared, without the held issues and without the lanes this empties.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "integer"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issue": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "bug",
+                        "feature"
+                      ]
+                    },
+                    "buildsOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "issue"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "layer",
+              "issues"
+            ]
+          }
+        }
+      },
+      {
+        "name": "repositories",
+        "description": "Each prepared repository: its checkout, its deferred bugs and its release mechanics (the version pull request, the publish job, how a first publish works).",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "checkout": {
+                "type": "string"
+              },
+              "deferredBugs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "releaseMechanics": {
+                "type": "object",
+                "properties": {
+                  "versionPullRequest": {
+                    "type": "string"
+                  },
+                  "publishJob": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "checkout",
+              "releaseMechanics"
+            ]
+          }
+        }
+      },
+      {
+        "name": "versionPullRequests",
+        "description": "The version pull requests the lanes handed back in the latest pass, not yet merged: head SHA, gate decision and the packages each would release; the human steps when the gate left it waiting on human. Empty when no lane has a release.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "pullRequest": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "merge",
+                  "waitingOnHuman"
+                ]
+              },
+              "humanSteps": {
+                "type": "string"
+              },
+              "findingsFixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "brandNew": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "version"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "repository",
+              "pullRequest",
+              "headSha",
+              "decision",
+              "packages"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

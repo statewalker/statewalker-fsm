@@ -1,0 +1,170 @@
+{
+  "restarts": [
+    {
+      "level": 0,
+      "owner": "root",
+      "askedBy": "PrepareRepositories",
+      "round": 1,
+      "changes": [
+        {
+          "kind": "addExit",
+          "name": "partlyPrepared",
+          "why": "Meaning: a repository could not be prepared, its issues wait on a human, and at least one lane is left to run. To RunLanes. repositoriesReady keeps its meaning (every repository of the lanes is prepared) and does not cover this."
+        },
+        {
+          "kind": "addExit",
+          "name": "noLaneLeft",
+          "why": "Meaning: every issue of the lanes is waiting on human because a repository could not be prepared. To HandOff, starting no lane. On this route releaseResults and versionPullRequests are unwritten, so HandOff must read releaseResults as optional."
+        },
+        {
+          "kind": "addOutput",
+          "name": "laneResults",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repository": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "merged",
+                          "waitingOnHuman",
+                          "deferred"
+                        ]
+                      },
+                      "pullRequest": {
+                        "type": "string"
+                      },
+                      "findingsFixed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "humanSteps": {
+                        "type": "string"
+                      },
+                      "needsRelease": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "issue",
+                      "state"
+                    ]
+                  }
+                },
+                "issuesFiled": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "repository",
+                "issues"
+              ]
+            }
+          },
+          "why": "The held issues enter it as waitingOnHuman with the exact step, so HandOff lists them. Written only on partlyPrepared and noLaneLeft. RunLanes must take laneResults as an input and keep these entries when it writes its own."
+        },
+        {
+          "kind": "addOutput",
+          "name": "lanes",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repository": {
+                  "type": "string"
+                },
+                "layer": {
+                  "type": "integer"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "issue": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "bug",
+                          "feature"
+                        ]
+                      },
+                      "buildsOn": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "notes": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "issue"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "repository",
+                "layer",
+                "issues"
+              ]
+            }
+          },
+          "why": "Rewritten without the held issues and without emptied lanes, so RunLanes starts no lane for an unprepared repository and works no held issue. Written only when a repository could not be prepared."
+        }
+      ],
+      "why": "The owner answered unpreparedRepository: only that repository's issues wait on a human and the other lanes run; issues elsewhere that need its unreleased change are held too; when no repository can be prepared, no lane starts and the run goes to the hand-off. The contract's one exit and one output cannot express this. Until it changes, the draft comments the held issues and then ends the run on failed.",
+      "outcome": "to Revise"
+    },
+    {
+      "level": 0,
+      "owner": "root",
+      "round": 2,
+      "revision": true,
+      "contractsChanged": [
+        "PrepareRepositories",
+        "RunLanes"
+      ],
+      "rerefined": [
+        "PrepareRepositories",
+        "RunLanes"
+      ],
+      "decisions": [
+        {
+          "part": "PrepareRepositories",
+          "accepted": true,
+          "why": "The source ends each issue merged and closed or waiting on human with the exact steps (line 9), and step 2 cannot be done for a repository that cannot be attached or cloned; the proposal reports the owner's answer that only the issues it holds wait and the other lanes run. Accepted: exits partlyPrepared (to RunLanes) and noLaneLeft (to HandOff), outputs laneResults and lanes. Two adjustments. laneResults is written on every exit, an empty array when nothing is held, because RunLanes now reads it on the repositoriesReady route too. Contracts have no optional inputs, so instead of HandOff reading releaseResults as optional, PrepareRepositories writes it as an empty array on noLaneLeft. RunLanes takes laneResults as an input and keeps the held entries. HandOff and ReleaseRepositories keep their contracts.",
+          "changed": [
+            "PrepareRepositories",
+            "RunLanes"
+          ]
+        }
+      ]
+    }
+  ]
+}
