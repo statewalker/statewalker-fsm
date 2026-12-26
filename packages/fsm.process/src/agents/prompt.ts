@@ -175,6 +175,7 @@ function whereItSits(input: PromptInput): string[] {
     lines.push(`- Part of the process ${origin.process}${parent}`);
     const spawning = aboutState(origin.description, origin.outcome);
     lines.push(`- Started by its state ${origin.path.join(" › ")}${spawning}`);
+    lines.push(...spawnContext(origin, [...ancestors.map((a) => a.inputs), state.inputs]));
   }
   const [root, ...composites] = ancestors;
   if (root || input.process) {
@@ -197,6 +198,31 @@ function whereItSits(input: PromptInput): string[] {
   }
   if (!lines.length) return [];
   return ["## Where this state sits", "", ...lines, ""];
+}
+
+/**
+ * The spawning state's declared inputs a child kept (their values at spawn time), under its
+ * "Started by" line: read-only context. A name this state or an ancestor declares is left out (its
+ * own value is shown there); the parent's files are named, not given (a path this state or an
+ * ancestor declares is left out too).
+ */
+function spawnContext(origin: SpawnOrigin, own: Array<DataSpecs | undefined>): string[] {
+  const declared = new Set(own.flatMap((specs) => (specs?.variables ?? []).map((v) => v.name)));
+  const ownPaths = new Set(own.flatMap((specs) => (specs?.files ?? []).map((f) => f.path)));
+  const out: string[] = [];
+  for (const v of origin.inputs?.variables ?? []) {
+    if (declared.has(v.name)) continue;
+    const cut =
+      v.cut !== undefined
+        ? ` (cut: the first ${v.json.length} of ${v.cut} characters of its JSON)`
+        : "";
+    out.push(`  - variable \`${v.name}\` = ${v.json}${cut}${about(v.description)}`);
+  }
+  for (const f of origin.inputs?.files ?? []) {
+    if (ownPaths.has(f.path)) continue;
+    out.push(`  - \`${f.path}\` (the parent's file, not in your folder)${about(f.description)}`);
+  }
+  return out;
 }
 
 /** The declared output variables as an object schema: what an agent call returns. */

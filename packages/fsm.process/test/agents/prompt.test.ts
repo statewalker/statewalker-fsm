@@ -281,6 +281,43 @@ describe("buildPrompt, where the state sits (state hierarchies)", () => {
     );
   });
 
+  it("shows the spawning state's inputs a child kept, but for the names it declares", () => {
+    const prompt = buildPrompt({
+      state: { ...leaf, inputs: { variables: [{ name: "question" }] } },
+      instructions: "Write it.",
+      variables: { question: "Own?" },
+      present: {},
+      spawnedBy: {
+        process: "Report",
+        path: ["Report", "Sections"],
+        inputs: {
+          variables: [
+            { name: "subject", json: '"tides"', description: "What the report is about." },
+            { name: "question", json: '"Theirs?"' },
+            { name: "notes", json: '"aaaa', cut: 3002 },
+          ],
+          files: [{ path: "brief.md", description: "The brief." }, { path: "plan.md" }],
+        },
+      },
+      ancestors: [{ key: "Section", inputs: { files: [{ path: "plan.md" }] } }],
+    });
+    expect(section(prompt)).toBe(
+      [
+        "## Where this state sits",
+        "",
+        "- Part of the process Report",
+        "- Started by its state Report › Sections",
+        '  - variable `subject` = "tides" — What the report is about.',
+        '  - variable `notes` = "aaaa (cut: the first 5 of 3002 characters of its JSON)',
+        "  - `brief.md` (the parent's file, not in your folder) — The brief.",
+        "- Process Section",
+        "  - `plan.md` (optional; absent)",
+        "",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("is left out when there is nothing to say", () => {
     const prompt = buildPrompt({
       state: leaf,
