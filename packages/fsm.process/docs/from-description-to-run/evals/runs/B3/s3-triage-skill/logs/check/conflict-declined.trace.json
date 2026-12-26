@@ -1,0 +1,131 @@
+{
+ "end": "cancelled",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "configured",
+   "from": [
+    "Triage",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "Look"
+   ],
+   "event": "itemNamed",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "ResolveConflict"
+   ],
+   "event": "conflicting",
+   "from": [
+    "Triage",
+    "Look"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "cancelled",
+   "from": [
+    "Triage",
+    "ResolveConflict"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "Setup": 1,
+  "Interpret": 1,
+  "Look": 1,
+  "ResolveConflict": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/48.diff": "diff --git a/src/vat.js b/src/vat.js\nindex 2feb523..8b30e31 100644\n--- a/src/vat.js\n+++ b/src/vat.js\n@@ -1,3 +1,3 @@\n export function vat(cents, rate) {\n-  return Math.floor(cents * rate);\n+  return Math.round(cents * rate);\n }\ndiff --git a/test/vat.test.js b/test/vat.test.js\nnew file mode 100644\nindex 0000000..69b96b2\n--- /dev/null\n+++ b/test/vat.test.js\n@@ -0,0 +1,5 @@\n+import assert from \"node:assert/strict\";\n+import { test } from \"node:test\";\n+import { vat } from \"../src/vat.js\";\n+\n+test(\"VAT is rounded to the nearest cent\", () => assert.equal(vat(105, 0.19), 20));\n",
+  "fixtures/.server/49.diff": "diff --git a/src/orders.js b/src/orders.js\nindex 675cbb8..d4914f0 100644\n--- a/src/orders.js\n+++ b/src/orders.js\n@@ -1,4 +1,4 @@\n-// The orders placed in a period, both days included (ISO dates).\n+// Orders placed in a period, both days included (ISO dates).\n export function ordersBetween(orders, from, to) {\n   return orders.filter((order) => order.placedOn >= from && order.placedOn <= to);\n }\n",
+  "fixtures/.server/gh.mjs": "// A stand-in for the tracker's CLI: issues and pull requests of acme/shop, kept in tracker.json beside it.\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { execFileSync } from \"node:child_process\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\nconst here = dirname(fileURLToPath(import.meta.url)), db = join(here, \"tracker.json\");\nconst argv = process.argv.slice(2);\nconst log = (x) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(x)}\\n`);\nconst die = (m, c = 1) => { log({ op: \"refused\", argv, message: m }); process.stderr.write(`${m}\\n`); process.exit(c); };\nconst out = (s) => process.stdout.write(s.endsWith(\"\\n\") ? s : `${s}\\n`);\nconst FLAGS = { \"-R\": \"repo\", \"--repo\": \"repo\", \"--json\": \"json\", \"-q\": \"jq\", \"--jq\": \"jq\", \"-s\": \"state\", \"--state\": \"state\", \"-l\": \"label\", \"--label\": \"label\", \"-L\": \"limit\", \"--limit\": \"limit\", \"-S\": \"search\", \"--search\": \"search\", \"-b\": \"body\", \"--body\": \"body\", \"-F\": \"bodyFile\", \"--body-file\": \"bodyFile\", \"--add-label\": \"add\", \"--remove-label\": \"remove\", \"-r\": \"reason\", \"--reason\": \"reason\", \"-A\": \"author\", \"--author\": \"author\" };\nconst isComment = argv[1] === \"close\";\nconst o = { label: [], add: [], remove: [] }, pos = [];\nfor (let i = 0; i < argv.length; i++) {\n  let a = argv[i], val;\n  const eq = /^(--[a-z-]+)=([\\s\\S]*)$/.exec(a); if (eq) [, a, val] = eq;\n  if (isComment && (a === \"-c\" || a === \"--comment\")) { o.comment = val ?? argv[++i]; continue; }\n  if (a === \"-c\" || a === \"--comments\") { o.comments = true; continue; }\n  const k = FLAGS[a];\n  if (k) { val ??= argv[++i]; if (Array.isArray(o[k])) o[k].push(...String(val).split(\",\").map((s) => s.trim())); else o[k] = val; }\n  else if (a.startsWith(\"-\")) die(`unknown flag: ${a}`); else pos.push(a);\n}\nconst [group, verb, id] = pos;\nif (group === \"auth\") { out(\"github.com\\n  ✓ Logged in to github.com account triage-bot\"); process.exit(0); }\nif (![\"issue\", \"pr\", \"label\", \"repo\"].includes(group)) die(`unknown command \"${group ?? \"\"}\" for \"gh\"; this host offers issue, pr, label and repo`);\nif (!o.repo && group === \"repo\") o.repo = id;\nif (!o.repo) die(\"no repository given: name it with -R owner/name\");\nconst data = JSON.parse(readFileSync(db, \"utf8\"));\nif (o.repo.replace(/^https:\\/\\/github\\.com\\//, \"\") !== data.repo) die(`GraphQL: Could not resolve to a Repository with the name '${o.repo}'. (repository)`);\nconst url = (i) => `https://github.com/${data.repo}/${i.pr ? \"pull\" : \"issues\"}/${i.number}`;\nconst full = (i) => ({ number: i.number, title: i.title, body: i.body, state: i.state, author: { login: i.author }, createdAt: i.createdAt, updatedAt: i.comments.at(-1)?.createdAt ?? i.createdAt, url: url(i), labels: i.labels.map((name) => ({ name })),\n  comments: i.comments.map((c, n) => ({ author: { login: c.author }, body: c.body, createdAt: c.createdAt, url: `${url(i)}#issuecomment-${i.number}${n + 1}` })),\n  ...(i.pr ? { authorAssociation: i.association, headRefName: i.branch, baseRefName: \"main\", isDraft: false, files: i.files, headRepositoryOwner: { login: i.author }, isCrossRepository: i.association !== \"MEMBER\" } : {}) });\nconst emit = (v) => {\n  const fields = o.json.split(\",\").map((s) => s.trim());\n  const pick = (x) => Object.fromEntries(fields.map((k) => { if (!(k in x)) die(`Unknown JSON field: \"${k}\"`); return [k, x[k]]; }));\n  const text = JSON.stringify(Array.isArray(v) ? v.map(pick) : pick(v));\n  if (!o.jq) return out(text);\n  try { out(execFileSync(\"jq\", [\"-r\", o.jq], { input: text, encoding: \"utf8\" })); } catch (e) { die(`failed to run jq: ${e.message}`); }\n};\nconst save = () => writeFileSync(db, `${JSON.stringify(data, null, 2)}\\n`);\nif (group === \"repo\") { if (o.json) emit({ name: \"shop\", nameWithOwner: data.repo, url: `https://github.com/${data.repo}`, defaultBranchRef: { name: \"main\" } }); else out(`name:\\t${data.repo}`); process.exit(0); }\nif (group === \"label\") { if (o.json) emit(data.labels); else out(data.labels.map((l) => `${l.name}\\t${l.description}`).join(\"\\n\")); process.exit(0); }\nconst pr = group === \"pr\";\nif (verb === \"list\") {\n  let items = data.items.filter((i) => Boolean(i.pr) === pr);\n  const st = (o.state ?? \"open\").toUpperCase(); if (st !== \"ALL\") items = items.filter((i) => i.state === st);\n  for (const l of o.label) items = items.filter((i) => i.labels.includes(l));\n  if (o.author) items = items.filter((i) => i.author === o.author);\n  for (const t of (o.search ?? \"\").match(/\"[^\"]*\"|[^\\s\"]+(?:\"[^\"]*\")?/g) ?? []) {\n    const m = /^(-?)(?:(label|no|is|author|state):)?\"?([^\"]*)\"?$/.exec(t); if (!m) die(`cannot read the search \"${o.search}\"`);\n    const [, neg, k, x] = m; const val = x.toLowerCase();\n    const hit = (i) => k === \"label\" ? i.labels.includes(x) : k === \"no\" ? i.labels.length === 0 : k === \"author\" ? i.author === x : k === \"is\" || k === \"state\" ? [i.state.toLowerCase(), i.pr ? \"pr\" : \"issue\"].includes(val) : `${i.title} ${i.body}`.toLowerCase().includes(val);\n    items = items.filter((i) => hit(i) !== Boolean(neg));\n  }\n  items = items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, Number(o.limit ?? 30));\n  if (o.json) emit(items.map(full)); else out(items.map((i) => `${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.join(\", \")}\\t${i.createdAt}`).join(\"\\n\"));\n  process.exit(0);\n}\nconst n = Number(String(id ?? \"\").replace(/^.*[#/]/, \"\")), item = data.items.find((i) => i.number === n);\nif (!item || (pr && !item.pr)) die(`GraphQL: Could not resolve to ${pr ? \"a PullRequest\" : \"an issue or pull request\"} with the number of ${id}.`);\nif (verb === \"view\") {\n  if (o.json) emit(full(item));\n  else {\n    const c = item.comments.map((x) => `author:\\t${x.author}\\ncreated:\\t${x.createdAt}\\n--\\n${x.body}\\n--`).join(\"\\n\");\n    out(o.comments ? c || \"\" : `title:\\t${item.title}\\nstate:\\t${item.state}\\nauthor:\\t${item.author}\\nlabels:\\t${item.labels.join(\", \")}\\ncomments:\\t${item.comments.length}\\nnumber:\\t${item.number}\\nurl:\\t${url(item)}\\n--\\n${item.body}`);\n  }\n} else if (verb === \"diff\") out(readFileSync(join(here, `${n}.diff`), \"utf8\"));\nelse if (verb === \"checkout\") { execFileSync(\"git\", [\"fetch\", \"-q\", \"origin\", `${item.branch}:${item.branch}`]); execFileSync(\"git\", [\"checkout\", \"-q\", item.branch]); out(`Switched to branch '${item.branch}'`); }\nelse if (verb === \"comment\") {\n  const body = o.bodyFile ? readFileSync(o.bodyFile === \"-\" ? 0 : o.bodyFile, \"utf8\") : o.body;\n  if (!body?.trim()) die(\"flags required when not running interactively: --body or --body-file\");\n  item.comments.push({ author: \"triage-bot\", body, createdAt: new Date().toISOString() }); save(); log({ op: \"comment\", number: n, body });\n  out(`${url(item)}#issuecomment-${n}${item.comments.length}`);\n} else if (verb === \"edit\") {\n  for (const l of [...o.add, ...o.remove]) if (!data.labels.some((x) => x.name === l)) die(`'${l}' not found`);\n  item.labels = [...new Set([...item.labels.filter((l) => !o.remove.includes(l)), ...o.add])]; save(); log({ op: \"label\", number: n, add: o.add, remove: o.remove, labels: item.labels }); out(url(item));\n} else if (verb === \"close\") {\n  if (o.comment) { item.comments.push({ author: \"triage-bot\", body: o.comment, createdAt: new Date().toISOString() }); log({ op: \"comment\", number: n, body: o.comment }); }\n  item.state = \"CLOSED\"; save(); log({ op: \"close\", number: n }); out(`✓ Closed ${pr ? \"pull request\" : \"issue\"} ${data.repo}#${n} (${item.title})`);\n} else die(`unknown command \"${verb}\" for \"gh ${group}\"`);\n",
+  "fixtures/.server/tracker.json": "{\n  \"repo\": \"acme/shop\",\n  \"labels\": [\n    {\n      \"name\": \"bug\",\n      \"description\": \"Something is broken\"\n    },\n    {\n      \"name\": \"feature\",\n      \"description\": \"New feature or improvement\"\n    },\n    {\n      \"name\": \"triage\",\n      \"description\": \"Maintainer needs to evaluate\"\n    },\n    {\n      \"name\": \"waiting-on-reporter\",\n      \"description\": \"Waiting on the reporter\"\n    },\n    {\n      \"name\": \"agent-ready\",\n      \"description\": \"Fully specified, for an agent\"\n    },\n    {\n      \"name\": \"human-ready\",\n      \"description\": \"Needs a human\"\n    },\n    {\n      \"name\": \"wontfix\",\n      \"description\": \"Will not be actioned\"\n    },\n    {\n      \"name\": \"good first issue\",\n      \"description\": \"Good for newcomers\"\n    }\n  ],\n  \"items\": [\n    {\n      \"number\": 42,\n      \"title\": \"Bulk discount missing for exactly ten pieces\",\n      \"state\": \"OPEN\",\n      \"author\": \"lena-r\",\n      \"createdAt\": \"2026-11-03T09:00:00Z\",\n      \"labels\": [],\n      \"body\": \"Ten pieces of one product should get the 10% bulk discount (the README says \\\"from ten pieces\\\"), but the cart charges the full price.\\n\\nSteps:\\n1. In the project folder run `node -e \\\"import('./src/cart.js').then(m => console.log(m.cartTotal([{ sku: 'mug', price: 100, quantity: 10 }])))\\\"`\\n2. It prints 1000. Expected: 900.\\n\\nWith 11 pieces the discount is there (990).\",\n      \"comments\": []\n    },\n    {\n      \"number\": 43,\n      \"title\": \"Export orders\",\n      \"state\": \"OPEN\",\n      \"author\": \"tomas-k\",\n      \"createdAt\": \"2026-10-12T09:00:00Z\",\n      \"labels\": [\n        \"feature\",\n        \"triage\"\n      ],\n      \"body\": \"It would help our accountant if we could get the orders out of the shop.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 44,\n      \"title\": \"Checkout sometimes fails\",\n      \"state\": \"OPEN\",\n      \"author\": \"ines-m\",\n      \"createdAt\": \"2026-09-20T09:00:00Z\",\n      \"labels\": [\n        \"bug\",\n        \"waiting-on-reporter\"\n      ],\n      \"body\": \"The checkout fails sometimes.\",\n      \"comments\": [\n        {\n          \"author\": \"triage-bot\",\n          \"createdAt\": \"2026-09-21T09:00:00Z\",\n          \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- The checkout code has no known failure.\\n\\n**What we still need from you (@ines-m):**\\n\\n- Which browser do you use?\\n- What does the page show when it fails?\"\n        },\n        {\n          \"author\": \"ines-m\",\n          \"createdAt\": \"2026-11-20T09:00:00Z\",\n          \"body\": \"I use Firefox. I did not write down what the page showed.\"\n        }\n      ]\n    },\n    {\n      \"number\": 45,\n      \"title\": \"Show only the orders of a period\",\n      \"state\": \"OPEN\",\n      \"author\": \"joao-p\",\n      \"createdAt\": \"2026-10-28T09:00:00Z\",\n      \"labels\": [\n        \"feature\",\n        \"triage\"\n      ],\n      \"body\": \"I would like to see only the orders placed between two dates.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 46,\n      \"title\": \"Night theme for the shop\",\n      \"state\": \"OPEN\",\n      \"author\": \"mika-s\",\n      \"createdAt\": \"2026-11-10T09:00:00Z\",\n      \"labels\": [\n        \"feature\",\n        \"triage\"\n      ],\n      \"body\": \"The white pages are too bright in the evening. Please add a night theme.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 47,\n      \"title\": \"Product names are cut off\",\n      \"state\": \"OPEN\",\n      \"author\": \"lena-r\",\n      \"createdAt\": \"2026-10-05T09:00:00Z\",\n      \"labels\": [\n        \"bug\",\n        \"waiting-on-reporter\",\n        \"agent-ready\"\n      ],\n      \"body\": \"Names longer than 40 characters are cut in the cart.\",\n      \"comments\": []\n    },\n    {\n      \"number\": 48,\n      \"title\": \"Round VAT to the nearest cent\",\n      \"state\": \"OPEN\",\n      \"author\": \"sam-w\",\n      \"createdAt\": \"2026-11-15T09:00:00Z\",\n      \"labels\": [],\n      \"body\": \"VAT is rounded down, so we charge a cent too little on many carts. This rounds to the nearest cent and adds a test.\",\n      \"comments\": [],\n      \"pr\": true,\n      \"association\": \"CONTRIBUTOR\",\n      \"branch\": \"vat-rounding\",\n      \"files\": [\n        {\n          \"path\": \"src/vat.js\",\n          \"additions\": 1,\n          \"deletions\": 1\n        },\n        {\n          \"path\": \"test/vat.test.js\",\n          \"additions\": 5,\n          \"deletions\": 0\n        }\n      ]\n    },\n    {\n      \"number\": 49,\n      \"title\": \"Tidy the order module\",\n      \"state\": \"OPEN\",\n      \"author\": \"dana-core\",\n      \"createdAt\": \"2026-11-18T09:00:00Z\",\n      \"labels\": [],\n      \"body\": \"Work in progress.\",\n      \"comments\": [],\n      \"pr\": true,\n      \"association\": \"MEMBER\",\n      \"branch\": \"tidy-orders\",\n      \"files\": [\n        {\n          \"path\": \"src/orders.js\",\n          \"additions\": 1,\n          \"deletions\": 1\n        }\n      ]\n    },\n    {\n      \"number\": 50,\n      \"title\": \"Trim spaces around a voucher code\",\n      \"state\": \"OPEN\",\n      \"author\": \"joao-p\",\n      \"createdAt\": \"2026-08-30T09:00:00Z\",\n      \"labels\": [\n        \"bug\",\n        \"agent-ready\"\n      ],\n      \"body\": \"A voucher code with a space after it is refused.\",\n      \"comments\": []\n    }\n  ]\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/docs/AGENT-BRIEF.md": "# Writing agent briefs\n\nA brief is durable: an agent with no other context works from it weeks later. Describe behaviour, not\nline numbers that move. Post it as one comment, in this structure:\n\n## Agent Brief\n\n- **Category:** bug or enhancement\n- **Summary:** one line\n- **Current behaviour:** what happens now\n- **Desired behaviour:** what should happen, edge cases included\n- **Key interfaces:** the functions, types and files that matter\n- **Acceptance criteria:** a checklist, each item testable\n- **Out of scope:** what not to touch\n",
+  "fixtures/docs/OUT-OF-SCOPE.md": "# The .out-of-scope knowledge base\n\nOne Markdown file per rejected concept, `.out-of-scope/<concept>.md`, named after the concept, not\nthe issue. It holds a heading with the concept, why it is out of scope in a short paragraph, and a\nline `Prior requests:` with the number of every request for it. A later request for the same concept\nadds its number to the existing file. Only rejected enhancements go here.\n",
+  "fixtures/repos/shop/.out-of-scope/dark-mode.md": "# Dark mode\n\nThe shop keeps one light theme: product photos are taken for a white page, and a second theme would\nhave to be checked on every page.\n\nPrior requests: #17\n",
+  "fixtures/repos/shop/GLOSSARY.md": "# Glossary\n\n- **Cart line**: one product in the cart with its quantity.\n- **Order**: a paid cart, with the day it was placed.\n- **Voucher**: a code that lowers the price of a cart.\n",
+  "fixtures/repos/shop/README.md": "# shop\n\nThe cart, VAT and order code of the shop. Run the tests with `npm test`.\n\nBulk discount: 10% off a cart line from ten pieces.\n",
+  "fixtures/repos/shop/docs/adr/0001-prices-in-cents.md": "# 1. Prices in cents\n\nEvery price is a whole number of cents. A computed price is rounded to the nearest cent at once.\n",
+  "fixtures/repos/shop/docs/agents/issue-tracker.md": "# Issue tracker\n\n- Tracker: GitHub, reached with the `gh` CLI. Always name the repository: `gh issue list -R <owner/name>`.\n- Issues and pull requests share one number range. Resolve a bare `#42` with `gh pr view 42` first;\n  when that finds no pull request, it is an issue: `gh issue view 42`.\n- External pull requests are a request surface: **yes**.\n- External means that `authorAssociation` is not `OWNER`, `MEMBER` or `COLLABORATOR`.\n",
+  "fixtures/repos/shop/package.json": "{ \"name\": \"shop\", \"private\": true, \"type\": \"module\", \"scripts\": { \"test\": \"node --test\" } }\n",
+  "fixtures/repos/shop/src/cart.js": "// Prices are whole cents (docs/adr/0001-prices-in-cents.md).\nconst BULK_QUANTITY = 10;\nconst BULK_RATE = 0.1;\n\nexport function lineTotal({ price, quantity }) {\n  const total = price * quantity;\n  return quantity > BULK_QUANTITY ? Math.round(total * (1 - BULK_RATE)) : total;\n}\n\nexport function cartTotal(lines) {\n  return lines.reduce((sum, line) => sum + lineTotal(line), 0);\n}\n\nexport function displayName(name) {\n  return name.length > 40 ? `${name.slice(0, 40)}…` : name;\n}\n\nexport function voucherMatches(voucher, typed) {\n  return voucher.code === typed.trim();\n}\n",
+  "fixtures/repos/shop/src/orders.js": "// The orders placed in a period, both days included (ISO dates).\nexport function ordersBetween(orders, from, to) {\n  return orders.filter((order) => order.placedOn >= from && order.placedOn <= to);\n}\n\nexport function ordersPage(orders, query = {}) {\n  const shown = query.from && query.to ? ordersBetween(orders, query.from, query.to) : orders;\n  return shown.map((order) => `${order.placedOn} ${order.id}`).join(\"\\n\");\n}\n",
+  "fixtures/repos/shop/src/vat.js": "export function vat(cents, rate) {\n  return Math.floor(cents * rate);\n}\n",
+  "fixtures/repos/shop/test/cart.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { cartTotal } from \"../src/cart.js\";\n\ntest(\"eleven pieces get the bulk discount\", () => {\n  assert.equal(cartTotal([{ sku: \"mug\", price: 100, quantity: 11 }]), 990);\n});\ntest(\"a small line pays the full price\", () => {\n  assert.equal(cartTotal([{ sku: \"mug\", price: 100, quantity: 2 }]), 200);\n});\n",
+  "fixtures/repos/shop/test/orders.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { ordersPage } from \"../src/orders.js\";\n\ntest(\"the orders page can show one period\", () => {\n  const orders = [{ id: \"A1\", placedOn: \"2026-01-05\" }, { id: \"A2\", placedOn: \"2026-02-05\" }];\n  assert.equal(ordersPage(orders, { from: \"2026-02-01\", to: \"2026-02-28\" }), \"2026-02-05 A2\");\n});\n",
+  "fixtures/setup.sh": "#!/usr/bin/env bash\n# Runs in the copy of fixtures/ made for each run: the shop becomes a git repository with the pull requests' branches.\nset -e\ncd \"$(dirname \"$0\")\"\nexport GIT_AUTHOR_NAME=shop GIT_AUTHOR_EMAIL=shop@example.com GIT_COMMITTER_NAME=shop GIT_COMMITTER_EMAIL=shop@example.com\nexport GIT_AUTHOR_DATE=2026-08-01T09:00:00Z GIT_COMMITTER_DATE=2026-08-01T09:00:00Z\ng() { git -C repos/shop -c commit.gpgsign=false \"$@\"; }\ngit init -q -b main repos/shop\ng add -A && g commit -q -m \"The shop: cart, VAT, orders\"\ng checkout -q -b vat-rounding\nsed -i.bak 's/Math.floor/Math.round/' repos/shop/src/vat.js && rm repos/shop/src/vat.js.bak\ncat > repos/shop/test/vat.test.js <<'T'\nimport assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { vat } from \"../src/vat.js\";\n\ntest(\"VAT is rounded to the nearest cent\", () => assert.equal(vat(105, 0.19), 20));\nT\ng add -A && g commit -q -m \"Round VAT to the nearest cent\"\ng diff main vat-rounding > .server/48.diff\ng checkout -q main && g checkout -q -b tidy-orders\nsed -i.bak 's/^\\/\\/ The orders placed/\\/\\/ Orders placed/' repos/shop/src/orders.js && rm repos/shop/src/orders.js.bak\ng add -A && g commit -q -m \"Tidy the order module\"\ng diff main tidy-orders > .server/49.diff\ng checkout -q main\n",
+  "fixtures/smoke-params.json": "{\n  \"params\": {\n    \"request\": \"Let's look at #42\",\n    \"repo\": \"acme/shop\",\n    \"project\": \"$FIXTURES/repos/shop\",\n    \"trackerConfig\": \"$FIXTURES/repos/shop/docs/agents/issue-tracker.md\",\n    \"labels\": { \"bug\": \"bug\", \"enhancement\": \"feature\", \"needs-triage\": \"triage\", \"needs-info\": \"waiting-on-reporter\", \"ready-for-agent\": \"agent-ready\", \"ready-for-human\": \"human-ready\", \"wontfix\": \"wontfix\" },\n    \"agentBriefGuide\": \"$FIXTURES/docs/AGENT-BRIEF.md\",\n    \"outOfScopeGuide\": \"$FIXTURES/docs/OUT-OF-SCOPE.md\"\n  },\n  \"expect\": \"readyForAgent\"\n}\n"
+ },
+ "vars": {
+  "request": "Let's look at #47",
+  "repo": "acme/shop",
+  "project": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3/s3-triage-skill/work/.home/conflict-declined/world/repos/shop",
+  "trackerConfig": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3/s3-triage-skill/work/.home/conflict-declined/world/repos/shop/docs/agents/issue-tracker.md",
+  "labels": {
+   "bug": "bug",
+   "enhancement": "feature",
+   "needs-triage": "triage",
+   "needs-info": "waiting-on-reporter",
+   "ready-for-agent": "agent-ready",
+   "ready-for-human": "human-ready",
+   "wontfix": "wontfix"
+  },
+  "agentBriefGuide": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3/s3-triage-skill/work/.home/conflict-declined/world/docs/AGENT-BRIEF.md",
+  "outOfScopeGuide": "/tmp/claude-0/s/447329204693/scratchpad/runs/B3/s3-triage-skill/work/.home/conflict-declined/world/docs/OUT-OF-SCOPE.md",
+  "event": "conflicting",
+  "number": 47,
+  "mode": "triage",
+  "item": 47,
+  "target": "needs-triage",
+  "whyClosed": "",
+  "kind": "issue",
+  "itemTitle": "Product names are cut off",
+  "author": "lena-r",
+  "categoryRole": "bug",
+  "stateRoles": [
+   "needs-info",
+   "ready-for-agent"
+  ],
+  "replied": false,
+  "itemKind": "issue",
+  "title": "Product names are cut off",
+  "reporter": "lena-r",
+  "category": "bug",
+  "reporterReplied": false,
+  "foundRoles": [
+   "needs-info",
+   "ready-for-agent"
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "conflict",
+   "message": "Conflict: issue #47, \"Product names are cut off\" carries several state roles: needs-info, ready-for-agent. Which one holds? Nothing is done before you say."
+  }
+ ],
+ "errors": []
+}
