@@ -14,3 +14,5 @@ tail -3 out/logs/check/run.txt
 If the Bash call times out (the check still running), run `for i in $(seq 1 55); do [ -f out/logs/check/exit.txt ] && break; sleep 10; done; tail -3 out/logs/check/run.txt` until `out/logs/check/exit.txt` exists. Never start a second check while one runs.
 
 Done when `out/logs/check/summary.txt` and `out/logs/check/exit.txt` are this round's.
+
+Commands you run keep any temporary file or copy in `./.scratch/` inside your folder (`mkdir -p .scratch`), never a fixed `/tmp/...` path: other runs share `/tmp`.

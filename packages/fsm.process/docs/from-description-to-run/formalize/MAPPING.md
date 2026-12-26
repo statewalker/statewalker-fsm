@@ -11,7 +11,7 @@ The root's stages are grouped in six phase composites, each with a description, 
 | "Intake", "Inventory" | `Formalize/Read` (`Intake`, `NumberLines`, `Inventory`): `source.md`; `source.lines.md`, `model/inventory.json` | a phase |
 | "Analyse", "Gaps", "Clarify" | `Formalize/Model` (`Analyse`, `Gaps`, `Answerer`, `Owner`, `OwnerForm`, `Record`): `model/model.json`, `model/questions.json`, `model/answers.json`, all optional (a child's failure leaves them unwritten) | a phase, its loop inside |
 | "Events", "Chart" | `Formalize/Draw` (`Events`, `Chart`, `ChartTexts`): `model/events.json`; the charts, `out/logs/residue.json`, `out/logs/chart-texts.json`, `processes` | a phase, entered at `Chart` on a send-back |
-| "Build" | `Formalize/Make` (`Build`, `BuildCode`, `Assemble`): `pathFiles`, `codeFiles` | a phase, entered at `BuildCode` for `toCode` |
+| "Build" | `Formalize/Make` (`Build`, `BuildPaths`, `BuildCode`, `Assemble`): `pathFiles`, `codeFiles` | a phase, entered at `BuildCode` for `toCode` |
 | "Verify" | `Formalize/Prove` (`Check`, `Verify`): `out/logs/check/summary.txt`, `model/verify.json`, `verified` | a phase; its send-backs leave it for `Draw` or `Make` |
 | "Report" | `Formalize/Finish` (`Measure`, `Report`, `Outcome`): `out/logs/code-size.json`, `out/logs/coverage.json`; `out/MAPPING.md`, `out/RESULT.md`, `exportedTo` | a phase |
 
@@ -59,6 +59,12 @@ The root's stages are grouped in six phase composites, each with a description, 
 | (fz6, PERFORMANCE.md) the check runs once per round, outside the verdict | `Formalize/Check` (small tier, low effort, one foreground `check.sh` call, `CHECK_JOBS` paths at a time; after a chart-only fix the named paths first) `checked` → `Verify`, which only reads (path `formalized`, its `route`) | agent work, its files checked in code |
 | (fz6) the paths' formalizer reads a brief, not the model | `Paths/Prepare` writes `model/brief.md` (ends, loops, person states, every chart's states, rules, asks, outputs) | code |
 | (fz6) a required output another state also writes | `ChartTexts` `reword` (path `required-output`) | code |
+| (fz7, fz6c/s1: Paths beside Code had no triggers and stubbed them) in code style the paths run on the code | `Build` spawns `Code` alone and returns `codeBuilt` (`pathsAfterCode`) → `BuildPaths`, which spawns `Paths` with Code's files (shared `build/code.json`) and the stand-in player among its inputs (`paths-c<n>`), `built` → `BuildCode` `skipped`; `chartFault`, `checkFailed`, `childFailed` as `Build`'s (paths `code-first`, `code-style`, their `route` and `vars`) | a route and a join |
+| (fz7, fz6/s1: "resubmitted" held only for an edit differing from what was sent back) no condition the source does not state | `ListStates.md` asks a stricter reading (`states:condition:<State>`); `ChartTexts` `reword` for a rule comparing a form's answer with the `vars.<x>` its `defaults` pre-fill (`prefilled` in `chart-texts.json`; path `invented-condition`) | code |
+| (fz7, fz6/s1: the repeat path got past a re-ask with a third answer) a person loop's repeat resubmits the pre-filled values unchanged | `Paths/CheckPaths` `revise` for a repeat path re-asking the edit state, never resubmitting its defaults' values, or giving answers not one per pinned visit (path `honest-repeat`, its `route` and `files`); `Verify.md`: such a re-ask is a chart fault | code |
+| (fz7, fz6/s1: `Order:rejected`, an expert's answer, untaken) every event an answer decided is taken by a path | `Events.md`'s `answer` on a row, and `states:decline-after:`, `gap:decline-after-approval:`, `gap:no-decline:` for a decline; `Paths/CheckPaths` `revise` until a route takes each (path `answer-proof`); a decline so decided gets its own generated path (path `declines-generated`) | code |
+| (fz7, fz6/s1: "person's state FillIn has no decline event") a decline row per person's state before the agent writes | `Formalize/Events`' handler seeds `declined` (`seeded: true`) where the model gives the decline's `to` | code |
+| (fz7, fz6c/s1: a trigger returned `undefined` for a whitespace answer) a code-style form trigger never waits on an answered form | `WriteCode.md` (the re-ask event with its reason); `Code/CheckCode` `revise` for an `undefined` return outside a status test and for a value test with no self-loop | code |
 | "Code: triggers, handlers, prompts and scripted stand-ins" | `Code/WriteCode` | agent work with Bash, checked, bounded |
 | "Paths: `out/paths/*.json` and `out/fixtures/`" | `Paths/WritePaths`, `Paths/CheckPaths` | agent work, then a code check (`pathProblems`): it reads files at computed paths |
 | (engine) the build children's files back into the root's `out/` | `Formalize/Assemble` | code (`codeFiles`, `pathFiles`) |
@@ -95,10 +101,10 @@ States carry `holds: { label, facts }` (DESIGN "States are facts"): the analysis
 | role | states | sends |
 | --- | --- | --- |
 | caller (starts the run: `Formalize`) | (none: gives `source`, `target`, `fsmCli`, `checkScript`, `skillDir`, `ownerNotes`, `answerer`) | |
-| formalizer | `Intake`, `Inventory`, `Analyse`, `Events`, `Chart`, `Build`, `BuildCode`, `Verify`, `Report`, `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `WritePaths` | `copied` (`Intake`), `written` (`WritePaths`) |
+| formalizer | `Intake`, `Inventory`, `Analyse`, `Events`, `Chart`, `Build`, `BuildPaths`, `BuildCode`, `Verify`, `Report`, `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `WritePaths` | `copied` (`Intake`), `written` (`WritePaths`) |
 | owner | `Owner`, `OwnerForm` | `answered` (`OwnerForm`), `declined` (`OwnerForm`) |
 | (check, decision, clock) | `Inventory`, `Owner`, `OwnerForm`, `Events`, `Chart`, `ChartTexts`, `Verify`, `Report`, `Gaps`, `Answerer`, `Outcome`, `ListRoles`, `ListData`, `ListSystems`, `ListStates`, `WriteCode`, `CheckCode`, `WritePaths`, `CheckPaths` | `listed`, `revise`, `checkFailed`, `answered` (`Owner`), `unusable`, `drawn`, `checked`, `kept`, `reword`, `verified`, `toChart`, `toCode`, `toPaths`, `roundsOut`, `reported`, `ask`, `askLast`, `settled`, `redoStates`, `checkFailed` (`Gaps`), `byAgent`, `byPerson`, `formalized`, `unverified` |
-| (handler, join) | `NumberLines`, `Record`, `Assemble`, `Measure`, `Analyse`, `Build`, `BuildCode`, `Prepare`, `Publish`, `Stopped`, `TimedOut` | `numbered`, `recorded`, `recordedLast`, `skipped` (`BuildCode`), `measured`, `assembled`, `analysed`, `built`, `childFailed`, `prepared`, `published`, `checkFailed` (`Stopped`) |
+| (handler, join) | `NumberLines`, `Record`, `Assemble`, `Measure`, `Analyse`, `Build`, `BuildPaths`, `BuildCode`, `Prepare`, `Publish`, `Stopped`, `TimedOut` | `numbered`, `recorded`, `recordedLast`, `skipped` (`BuildCode`), `measured`, `assembled`, `analysed`, `built`, `codeBuilt` (`Build`), `childFailed`, `prepared`, `published`, `checkFailed` (`Stopped`) |
 | (engine) | every agent state, `TimedOut` | `failed`, `timedOut` |
 
 ## Goals

@@ -1169,7 +1169,7 @@
     },
     {
       "key": "Make",
-      "description": "Make the library runnable from the charts: the paths, fixtures and stand-in rows (the Paths child), the residue's code (the Code child, beside Paths or after it), all copied into out/; on a send-back from Prove, only the part at fault.",
+      "description": "Make the library runnable from the charts: the paths, fixtures and stand-in rows (the Paths child), the residue's code (the Code child: beside Paths or after it in tables style, before Paths in code style, whose paths run on that code), all copied into out/; on a send-back from Prove, only the part at fault.",
       "outcome": "out/ holds this round's paths, fixtures, stand-in rows and player (pathFiles) and the residue's code (codeFiles, none without a residue), each child passing its check; or the paths' child reported a chart fault, its reason given to Draw; or a child failed its check three times or failed.",
       "inputs": {
         "files": [
@@ -1221,6 +1221,11 @@
         ],
         [
           "Build",
+          "codeBuilt",
+          "BuildPaths"
+        ],
+        [
+          "Build",
           "chartFault",
           ""
         ],
@@ -1231,6 +1236,26 @@
         ],
         [
           "Build",
+          "childFailed",
+          ""
+        ],
+        [
+          "BuildPaths",
+          "built",
+          "BuildCode"
+        ],
+        [
+          "BuildPaths",
+          "chartFault",
+          ""
+        ],
+        [
+          "BuildPaths",
+          "checkFailed",
+          ""
+        ],
+        [
+          "BuildPaths",
           "childFailed",
           ""
         ],
@@ -1266,8 +1291,8 @@
           "roles": [
             "formalizer"
           ],
-          "description": "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; wait for them.",
-          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; or a child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to Chart; or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
+          "description": "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; in code style the Code child alone first, the Paths child then starting from its code (BuildPaths); wait for them.",
+          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; in code style with both due, shared build/code.json holds the code and the paths are left to BuildPaths; or a child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to Chart; or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
           "spawns": [
             "Paths",
             "Code"
@@ -1340,12 +1365,102 @@
                 "name": "chartSignature",
                 "required": false,
                 "description": "The charts' routes, asks and rules when the paths were last written: a chart change that keeps them keeps the paths."
+              },
+              {
+                "name": "pathsAfterCode",
+                "required": false,
+                "description": "Code style: whether the Paths child starts after the Code child, from its files (BuildPaths)."
+              },
+              {
+                "name": "pathsReason",
+                "required": false,
+                "description": "Why the paths run again this round, for BuildPaths."
+              },
+              {
+                "name": "buildRound",
+                "required": false,
+                "description": "This round's number (Build's visit), the round BuildPaths gives the Paths child."
               }
             ]
           },
           "events": {
             "built": "The join found every child of this round published.",
             "checkFailed": "The join found a child ended on its check's bound.",
+            "chartFault": "The join found the paths' child reporting a chart fault.",
+            "codeBuilt": "The join found the Code child published, the paths due after it (code style)."
+          }
+        },
+        {
+          "key": "BuildPaths",
+          "roles": [
+            "formalizer"
+          ],
+          "description": "Code style: start the Paths child with the Code child's files among its inputs, so its paths run on the real triggers and handlers, and wait for it.",
+          "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, written against the code in shared build/code.json and passing its check; or the Paths child ended on its check's bound, reason naming it; or it reported a chart fault (at most twice), its reason and fix given to Chart.",
+          "spawns": [
+            "Paths"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "source.md"
+              },
+              {
+                "path": "model/model.json"
+              },
+              {
+                "path": "model/events.json"
+              },
+              {
+                "path": "out/logs/check/summary.txt",
+                "required": false
+              },
+              {
+                "path": "out/logs/residue.json"
+              }
+            ],
+            "variables": [
+              {
+                "name": "processes"
+              },
+              {
+                "name": "pathFiles",
+                "required": false
+              },
+              {
+                "name": "fsmCli"
+              },
+              {
+                "name": "skillDir"
+              },
+              {
+                "name": "chartFaults",
+                "required": false
+              },
+              {
+                "name": "style",
+                "required": false
+              },
+              {
+                "name": "pathsReason",
+                "required": false
+              },
+              {
+                "name": "buildRound",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "pathsPending"
+              }
+            ]
+          },
+          "events": {
+            "built": "The join found the Paths child published.",
+            "checkFailed": "The join found the Paths child ended on its check's bound.",
             "chartFault": "The join found the paths' child reporting a chart fault."
           }
         },
@@ -1629,6 +1744,14 @@
               },
               {
                 "path": "out/logs/check/summary.txt"
+              },
+              {
+                "path": "model/events.json",
+                "required": false
+              },
+              {
+                "path": "model/answers.json",
+                "required": false
               }
             ]
           },

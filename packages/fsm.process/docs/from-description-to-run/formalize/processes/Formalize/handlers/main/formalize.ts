@@ -448,6 +448,39 @@ function promptReads(text: string): string[] {
 // every state key, every leaf's event texts and every state's outcome, the parameters with a default, and per leaf
 // what the table check needs (its table, agent block, outputs, rounds, spawns, asks, prompt), per process of processes;
 // and out/logs/residue.json as read. Report reads it too: the charts' keys without the charts.
+// fz7: a decline row per person's state, seeded before the agent writes (fz6/s1's only Events send-back was "person's
+// state FillIn has no decline event"). Each form a person answers can be declined; the row goes where the state's
+// declined next goes, else where the model's other declines go; a state with neither is left to the agent (and to the
+// check). The agent keeps it (rewording the fact, the when for the form's id) or renames it; nothing it wrote is changed.
+export async function Events(ctx: Ctx) {
+  const model = parse(await ctx.files.read("model/model.json"));
+  const states = list(model?.states?.states);
+  const ends = list(model?.states?.ends).map((e: any) => String(e?.name));
+  const old = parse(await ctx.files.read("model/events.json"));
+  const rows = list(old?.events);
+  const declining = (when: unknown) => /declin/i.test(String(when ?? ""));
+  const anywhere = states.flatMap((s: any) => list(s?.next)).find((n: any) => declining(n?.when))?.to;
+  const seeded: any[] = [];
+  for (const s of states) {
+    if (s?.kind !== "person" || rows.some((e: any) => String(e?.state) === String(s?.id) && /declin/i.test(String(e?.event)))) continue;
+    const to = list(s?.next).find((n: any) => declining(n?.when))?.to ?? anywhere;
+    if (!to || (!ends.includes(String(to)) && !states.some((x: any) => String(x?.id) === String(to)))) continue;
+    const ask = String(s.id).charAt(0).toLowerCase() + String(s.id).slice(1);
+    seeded.push({
+      state: String(s.id),
+      event: "declined",
+      fact: `The ${String(s?.role ?? "person")} declined the form.`,
+      sender: String(s?.role ?? ""),
+      observedOn: "actor",
+      to: String(to),
+      when: `forms.${ask}.status == "declined"`,
+      seeded: true,
+    });
+  }
+  if (!seeded.length) return;
+  await ctx.files.write("model/events.json", pretty({ ...(old && typeof old === "object" ? old : {}), events: [...rows, ...seeded] }));
+}
+
 export async function ChartTexts(ctx: Ctx) {
   const states: { proc: string; state: string }[] = [];
   const events: { proc: string; state: string; event: string; text: string }[] = [];
@@ -540,6 +573,14 @@ export async function ChartTexts(ctx: Ctx) {
           spawn: !!st?.spawn,
           writes: list(st?.write).length,
           asks: Object.keys(st?.asks ?? {}),
+          // fz7: the form fields its defaults pre-fill from a variable as it stands (`vars.<name>`), for the lint of a
+          // rule comparing the answer with what the form showed (an invented "must differ").
+          prefilled: Object.entries(st?.asks ?? {}).flatMap(([ask, a]: [string, any]) =>
+            Object.entries(a?.defaults ?? {}).flatMap(([field, expr]) => {
+              const m = /^\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(String(expr));
+              return m ? [{ ask, field, var: m[1] }] : [];
+            }),
+          ),
           inputs: declared, // its own input variables and those its ancestors declare (the prompt shows them all)
           ownOutputs: list(st?.outputs?.variables).map((v: any) => String(v?.name)),
         });
@@ -643,26 +684,68 @@ export async function Build(ctx: Ctx) {
   ctx.variables.chartSignature = signature;
   const residue = await residueOf(ctx);
   const early = residue.length > 0 && redo.includes("code") && !residue.some((r) => r?.kind === "standin");
+  // fz7: in code style the paths run on the code (fz6c/s1: Paths beside Code had no triggers or handlers and wrote stub
+  // code to run its checks, 893 s): Code first, then BuildPaths starts Paths with Code's files among its inputs.
+  const codeFirst = styleOf(ctx) === "code" && early && redo.includes("paths");
   const keys: string[] = [];
-  if (redo.includes("paths")) {
-    const written = list(ctx.variables.pathFiles).map(String);
-    // A later round: what the last round wrote (none after a chart fault) and why the paths run again.
-    const previous = ctx.visit > 1 ? { result: written, reason } : undefined;
+  if (redo.includes("paths") && !codeFirst) {
     keys.push(`paths-r${ctx.visit}`);
-    ctx.spawn(keys[0], {
-      process: "Paths",
-      parameters: {
-        files: await buildFiles(ctx, written), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit, style: styleOf(ctx),
-        ...(previous ? { previous } : {}),
-      },
-    });
+    await spawnPaths(ctx, keys[0], reason, ctx.visit, {});
   }
   if (early) {
     keys.push(`code-p${ctx.visit}`);
     await spawnCode(ctx, keys[keys.length - 1], []);
   }
   ctx.variables.codeEarly = early;
+  ctx.variables.pathsAfterCode = codeFirst;
+  ctx.variables.pathsReason = reason;
+  ctx.variables.buildRound = ctx.visit;
   ctx.variables.buildPending = keys;
+}
+
+// The Paths child of a round: the source, the model, the charts, what the last round wrote and, so that its own
+// check runs the paths it writes, the stand-in player and, in code style, the code (Code's new files, given as
+// `code`, else the code out/ holds). On a later round, what the last round wrote and why the paths run again.
+async function spawnPaths(ctx: Ctx, key: string, reason: string, round: number, code: Record<string, string>) {
+  const written = list(ctx.variables.pathFiles).map(String);
+  const previous = round > 1 ? { result: written, reason } : undefined;
+  const kept = styleOf(ctx) === "code" ? list(ctx.variables.codeFiles).map(String) : [];
+  const files = { ...(await buildFiles(ctx, [...written, ...kept])), ...(await playerFiles(ctx)) };
+  for (const [p, t] of Object.entries(code)) if (/^out\/processes\//.test(p) && !p.includes("..")) files[p] = String(t);
+  ctx.spawn(key, {
+    process: "Paths",
+    parameters: {
+      files, reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round, style: styleOf(ctx),
+      ...(previous ? { previous } : {}),
+    },
+  });
+}
+// Code style, after Build's Code child published: the Paths child, its inputs holding Code's files.
+export async function BuildPaths(ctx: Ctx) {
+  const code = parse((await ctx.shared.read("build/code.json"))?.content)?.files ?? {};
+  const key = `paths-c${ctx.visit}`;
+  await spawnPaths(ctx, key, String(ctx.variables.pathsReason ?? ""), Number(ctx.variables.buildRound ?? ctx.visit), code);
+  ctx.variables.pathsPending = [key];
+}
+
+// The stand-in player for every process with agent states: lib/standins.ts (the skill's player, verbatim) and
+// scripted/index.ts (one export per agent state the residue gives no coded stand-in), as a map of files.
+async function playerFiles(ctx: Ctx): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const residue = await residueOf(ctx);
+  for (const n of list(ctx.variables.processes).map(String)) {
+    const coded = new Set(residue.filter((r) => String(r?.process) === n && r?.kind === "standin").map((r) => String(r?.state)));
+    const played = agentLeaves(parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`))).filter((s) => !coded.has(s));
+    if (!played.length) continue;
+    out[`out/processes/${n}/lib/standins.ts`] = String((player as any).text);
+    out[`out/processes/${n}/scripted/index.ts`] = [
+      "// The agent states' stand-ins: the fixed player (lib/standins.ts) plays scripted/standins.json. Written by Formalize.",
+      'import { play } from "../lib/standins.ts";',
+      ...played.map((s) => `export const ${s} = play(${JSON.stringify(s)});`),
+      "",
+    ].join("\n");
+  }
+  return out;
 }
 
 // The paths' files into out/, then the stand-in player for every process with agent states: lib/standins.ts (the
@@ -678,20 +761,9 @@ export async function BuildCode(ctx: Ctx) {
     written.push(p);
   }
   const residue = await residueOf(ctx);
-  for (const n of list(ctx.variables.processes).map(String)) {
-    const coded = new Set(residue.filter((r) => String(r?.process) === n && r?.kind === "standin").map((r) => String(r?.state)));
-    const played = agentLeaves(parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`))).filter((s) => !coded.has(s));
-    if (!played.length) continue;
-    const index = [
-      "// The agent states' stand-ins: the fixed player (lib/standins.ts) plays scripted/standins.json. Written by Formalize.",
-      'import { play } from "../lib/standins.ts";',
-      ...played.map((s) => `export const ${s} = play(${JSON.stringify(s)});`),
-      "",
-    ].join("\n");
-    for (const [p, t] of [[`out/processes/${n}/lib/standins.ts`, String((player as any).text)], [`out/processes/${n}/scripted/index.ts`, index]]) {
-      await ctx.files.write(p, t);
-      written.push(p);
-    }
+  for (const [p, t] of Object.entries(await playerFiles(ctx))) {
+    await ctx.files.write(p, t);
+    written.push(p);
   }
   // What the previous round wrote and this one no longer names goes (a first world's fixtures, fz3/s3 finding 1).
   await removeStale(ctx, before, written);

@@ -67,3 +67,5 @@ Write `out/processes/<Name>/prompts/<State>.md` for every agent state: what to d
 Run `node <fsmCli> validate out/processes > out/logs/validate.txt 2>&1` and read it. Do not run the charts (no throwaway stand-ins, no `run`): the paths' stage and Verify run them. Fix every line but a missing trigger (`P1`) of a `rule` or `built` leaf of `out/logs/residue.json`, and validate again. An `E1` line names an expression that does not type-check (`Draft/events[0].when: No such key: amout`): fix the rule or the declaration's schema.
 
 Done when every text passes the lint above, every composite has a description, an outcome and the outputs its leaves produce, every leaf has a table or a residue entry with its reason, every `set` is read, every agent state has its prompt and a tier and an effort (its own or inherited), `out/logs/validate.txt` holds the validator's output reporting only the residue's `P1` (once code exists: only code errors), and `processes` names every process folder.
+
+Commands you run keep any temporary file or copy in `./.scratch/` inside your folder (`mkdir -p .scratch`), never a fixed `/tmp/...` path: other runs share `/tmp`.

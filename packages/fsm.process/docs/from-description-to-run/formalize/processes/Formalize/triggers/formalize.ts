@@ -49,7 +49,7 @@ function join(d: { get(k: string): unknown }, keys: unknown, ok: string) {
   if (!stopped.length) return ok;
   const reason = stopped
     .map((k) => {
-      const kind = String(k).replace(/-[rp]\d+$/, ""); // code-p<n>: Code beside Paths (Build); code-r<n>: after (BuildCode)
+      const kind = String(k).replace(/-[rpc]\d+$/, ""); // code-p<n>: Code beside Paths (Build); code-r<n>: after (BuildCode); paths-c<n>: after Code (BuildPaths)
       return `${kind}: ${norm(text(d.get(`shared:/failures/${kind}.md`))) || "its check failed three times"}`;
     })
     .join("; ");
@@ -250,7 +250,7 @@ function eventProblems(model: any, events: any): string[] {
   for (const s of states) {
     const own = evs.filter((e) => String(e?.state) === String(s.id));
     if (!own.length) problems.push(`state ${s.id} has no way out`);
-    if (s.kind === "person" && !own.some((e) => /declin/i.test(String(e?.event)))) problems.push(`person's state ${s.id} has no decline event`);
+    if (s.kind === "person" && !own.some((e) => /declin/i.test(String(e?.event)) || /\.status\s*==\s*"declined"/.test(String(e?.when ?? "")))) problems.push(`person's state ${s.id} has no decline event`);
     if (s.kind === "agent") {
       if (!own.some((e) => e?.event === REVISE)) problems.push(`agent state ${s.id} has no revise event`);
       if (!own.some((e) => e?.event === "failed")) problems.push(`agent state ${s.id} has no failed event`);
@@ -377,6 +377,16 @@ function codeStyleProblems(texts: any): string[] {
   }
   return problems;
 }
+// The first comparison in `when` of a pre-filled field with its variable (`forms.<ask>.value.<field> != vars.<var>`, either
+// side, `==` too), as "forms.<ask>.value.<field> with vars.<var>".
+function inventedCondition(when: string, prefilled: any[]): string | undefined {
+  for (const f of prefilled) {
+    const form = `forms\\.${f.ask}\\.value\\.${f.field}\\b`;
+    const v = `vars\\.${f.var}\\b`;
+    if (new RegExp(`${form}\\s*[!=]=\\s*${v}|${v}\\s*[!=]=\\s*${form}`).test(when)) return `forms.${f.ask}.value.${f.field} with vars.${f.var}`;
+  }
+  return undefined;
+}
 function tableProblems(texts: any, style?: unknown): string[] {
   if (style === "code") return codeStyleProblems(texts);
   const problems: string[] = [];
@@ -440,6 +450,12 @@ function tableProblems(texts: any, style?: unknown): string[] {
         if (/\bforms\.\w+\.value\b/.test(when) && /trim\(|size\(|!=\s*""|[<>]=?|matches\(|startsWith\(|endsWith\(|contains/.test(when) && !rule?.message)
           problems.push(`${where}.events[${i}] (${rule?.event}) tests a field's value with no message: the engine asks the form again when no rule holds and shows that message, so say what a good answer is ("Give a reason that is not blank.")`);
       }
+    // fz7 (fz6/s1: "resubmitted" held only when the edit differed from what was sent back, which the source never
+    // says): a rule comparing a form's answer with the variable its defaults pre-fill the field from.
+    for (const [i, rule] of list(leaf.table).entries()) {
+      const p = inventedCondition(String(rule?.when ?? ""), list(leaf.prefilled));
+      if (p) problems.push(`${where}.events[${i}] (${rule?.event}) compares ${p}, which the form's defaults pre-fill: a rule may not require the person to change what they were shown unless the source says so; drop the comparison (a stricter reading is a Gaps question)`);
+    }
     if (!leaf.agent || !leaf.table) continue;
     if (!list(leaf.outputs).some((o: any) => o.name === "event")) problems.push(`${where}: an agent state declares an output event, so the agent names its event and the rules check the evidence`);
     const untyped = list(leaf.outputs).filter((o: any) => !o.schema && o.name !== "event").map((o: any) => o.name); // event: the engine makes it the enum of the table's events
@@ -557,18 +573,28 @@ const joinOrSkip = (d: { get(k: string): unknown }, keys: unknown, ok: string, n
   Array.isArray(keys) && !keys.length ? none : join(d, keys, ok);
 // A chart fault the paths' child found and proved goes to Chart with its reason and fix, before Verify (fz5/s3
 // finding 1), at most twice in a run; after that the paths go on to Verify as they are.
+// A paths' child's join: a chart fault it found and proved goes to Chart (as above), else the join's own result.
+function pathsJoin(d: { get(k: string): unknown }, keys: unknown) {
+  const r = joinOrSkip(d, keys, "built", "built");
+  if (r !== "built" || !list(keys).some((k) => String(k).startsWith("paths-"))) return r;
+  const fault = json(d.get("shared:/build/paths.json"))?.chartFault;
+  const n = Number(d.get("var:chartFaults") ?? 0);
+  if (!fault || !norm(fault.reason) || n >= 2) return r;
+  const paths = list(fault.paths).map(String).join(", ");
+  const reason = `Paths found a chart fault${paths ? ` (failing: ${paths})` : ""}: ${norm(fault.reason)}${norm(fault.fix) ? ` Fix it proved: ${norm(fault.fix)}` : ""}`;
+  return { event: "chartFault", facts: { reason }, assign: { chartFaults: n + 1 } };
+}
+// Code style with both children due (fz7): Build's join is Code's alone; the paths follow it in BuildPaths.
 export const Build = observe(
-  { watch: ["job:*", "var:buildPending", "var:chartFaults", "shared:/failures/paths.md", "shared:/failures/code.md", "shared:/build/paths.json"] },
+  { watch: ["job:*", "var:buildPending", "var:chartFaults", "var:pathsAfterCode", "shared:/failures/paths.md", "shared:/failures/code.md", "shared:/build/paths.json"] },
   (d) => {
-    const r = joinOrSkip(d, d.get("var:buildPending"), "built", "built");
-    if (r !== "built" || !list(d.get("var:buildPending")).some((k) => String(k).startsWith("paths-"))) return r;
-    const fault = json(d.get("shared:/build/paths.json"))?.chartFault;
-    const n = Number(d.get("var:chartFaults") ?? 0);
-    if (!fault || !norm(fault.reason) || n >= 2) return r;
-    const paths = list(fault.paths).map(String).join(", ");
-    const reason = `Paths found a chart fault${paths ? ` (failing: ${paths})` : ""}: ${norm(fault.reason)}${norm(fault.fix) ? ` Fix it proved: ${norm(fault.fix)}` : ""}`;
-    return { event: "chartFault", facts: { reason }, assign: { chartFaults: n + 1 } };
+    const r = pathsJoin(d, d.get("var:buildPending"));
+    return r === "built" && d.get("var:pathsAfterCode") === true ? "codeBuilt" : r;
   },
+);
+export const BuildPaths = observe(
+  { watch: ["job:*", "var:pathsPending", "var:chartFaults", "shared:/failures/paths.md", "shared:/build/paths.json"] },
+  (d) => pathsJoin(d, d.get("var:pathsPending")),
 );
 export const BuildCode = observe({ watch: ["job:*", "var:codePending", "shared:/failures/code.md"] }, (d) => joinOrSkip(d, d.get("var:codePending"), "built", "skipped"));
 

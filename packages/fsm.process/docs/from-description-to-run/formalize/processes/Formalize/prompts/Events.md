@@ -1,5 +1,7 @@
 Read `model/model.json` (inventory, Cast in `cast.roles`, states, ends and loops in `states`, answers) and `source.md`. For each state of `states.states`, list its **events**: the facts ending a visit, each with its sender and where it leads.
 
+`model/events.json` may already hold a `declined` row for each person's state (`"seeded": true`), written before you from the model: keep it, correcting its fact, its `to` or its `when` (the form's id) where the source says otherwise, or rename it to the end's own event; drop `seeded` once you checked it.
+
 ## An event is an observable fact of its own
 
 An event is what triggers a change, not necessarily a fact of either state's `holds`; the new state's label or facts are what it leaves. It is checked where it is observed, never on how the work went. `observedOn` says where:
@@ -34,7 +36,12 @@ Chart writes each leaf's events as a table of rules in CEL. Draft each event's r
 
 - `when`: the condition that fires it, over what the state's work leaves: a form's answer (`forms.review.status == "answered" && forms.review.value.decision == "approve"`, a decline `forms.review.status == "declined"`), an agent's claimed event and its evidence (`outputs.event == "drafted" && size(outputs.risks) > 0`), a decision's value (`vars.amount > params.financeThreshold`, its last branch `"true"`), a join (`children.all(c, c.status == "done")`). Name a form by the state in lower camelCase (`review`) and its fields as the source does. No `when` for `revise`, `checkFailed`, `failed`, `childFailed`, `timedOut` and clock events: the engine sends them.
 - A shared file a child publishes is read by a literal path in a `when` (`"sections/a.md" in shared`), never a computed one (`shared["sections/" + s.id + ".md"]`): the engine cannot watch it, so the join tests `children` and a later `write` composes the files.
+- `answer` (optional): the id of the answer in `model/model.json`'s `answers` that decided the event (an expert said the reviewer may decline here, or which way a branch goes): `"answer": "states:decline-after:Order"`. A path must take every such event, so name it on each event an answer added or decided.
 - `set` (optional): `{ "<variable>": "<CEL>" }`, only for a variable a later state, form text, write, spawn or outcome reads (`"set": { "request": "forms.fill.value" }`), never a verdict nobody reads.
+
+## Style `code`
+
+In style `code` (`style` among the process's inputs) a trigger decides each leaf's events. A person's form whose answer is tested (a field that must not be blank, a value in a range) gets its own event for the invalid answer, back to the same state (`"event": "invalid"`, "The check found the answer invalid.", sent by `(check)`, its `when` the failing test, what is wrong carried as the reason): the trigger then proposes that event, so the form is asked again with the reason, and never proposes nothing for an answered form.
 
 ## Where it leads
 

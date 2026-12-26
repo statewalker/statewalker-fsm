@@ -210,7 +210,7 @@ async function generateRounds(ctx: Ctx, written: string[]): Promise<string[]> {
 // decline. One path per distinct end the root's declines lead to (fz5/s1: five decline paths, one per form, all ending
 // rejected), covering every decline that ends there; the agent writes none. A decline whose end the chart does not
 // give statically (it goes through work, not a funnel whose one rule is "true") is left to the agent.
-async function generateDeclines(ctx: Ctx, written: string[]): Promise<{ made: string[]; covered: Set<string> }> {
+async function generateDeclines(ctx: Ctx, written: string[], answered: Set<string> = new Set()): Promise<{ made: string[]; covered: Set<string> }> {
   const parse = (t: string | undefined): any => { try { return t?.trim() ? JSON.parse(t) : undefined; } catch { return undefined; } };
   const covered = new Set<string>();
   const made: string[] = [];
@@ -228,7 +228,9 @@ async function generateDeclines(ctx: Ctx, written: string[]): Promise<{ made: st
     const m = /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(String(w));
     if (m) names.add(m[1]);
   }
-  const ends = new Map<string, { file: string; body: any; covers: string[] }>();
+  // Keyed by the end, or by the end and the state for a decline an expert's answer decided (fz7: fz6/s1's
+  // states:decline-after:Order made Order:rejected, which shared ManagerReview's end and so had no path).
+  const ends = new Map<string, { end: string; file: string; body: any; covers: string[] }>();
   for (const name of names) {
     const chart = parse(await ctx.files.read(`out/processes/${name}/process.fsm.json`));
     if (!chart || !sources.some((s) => s.body.process === name)) continue; // only a process the paths run as their root
@@ -253,7 +255,8 @@ async function generateDeclines(ctx: Ctx, written: string[]): Promise<{ made: st
           const end = resolve(chain, String(st.key), String(rule.event));
           if (!end) continue;
           const cover = `decline:${st.key}`;
-          const have = ends.get(end);
+          const slot = answered.has(`${name}/${st.key}`) ? `${end}|${st.key}` : end;
+          const have = ends.get(slot);
           if (have) { have.covers.push(cover); continue; }
           const ask = m[1];
           const src = sources.find((s) => s.body.process === name && s.body.answers.some((a: any) => a?.request === ask));
@@ -268,14 +271,14 @@ async function generateDeclines(ctx: Ctx, written: string[]): Promise<{ made: st
             visits: { [st.key]: 1 },
             answers: [...before, { request: ask, decline: "Not now." }],
           };
-          ends.set(end, { file: `out/paths/decline-${slug}.json`, body, covers: [cover] });
+          ends.set(slot, { end, file: `out/paths/decline-${slug}.json`, body, covers: [cover] });
         }
       }
       for (const k of kids) walk(k, [...chain, st]);
     };
     walk(chart, []);
   }
-  for (const [end, { file, body, covers }] of ends) {
+  for (const { end, file, body, covers } of ends.values()) {
     await ctx.files.write(file, `${JSON.stringify(body, null, 2)}\n`);
     made.push(file);
     for (const c of covers) covered.add(c);
@@ -284,6 +287,98 @@ async function generateDeclines(ctx: Ctx, written: string[]): Promise<{ made: st
   index.paths = index.paths.filter((p: any) => !(p?.generated && /\/decline-[^/]+\.json$/.test(String(p?.file)) && !made.includes(String(p?.file))));
   await ctx.files.write("model/paths.json", `${JSON.stringify(index, null, 2)}\n`);
   return { made, covered };
+}
+
+// fz7: the state/event pairs an expert's answer decided, each of which a path must take: an event of
+// model/events.json naming its answer (`answer`), and the decline of a state an answer about its decline names
+// (states:decline-after:<State>, gap:decline-after-approval:<State>, gap:no-decline:<State>). Only pairs the charts
+// hold count (a pair the chart lacks is the chart's fault, Verify's to find).
+const DECLINE_ANSWER = /^(?:states:decline-after|gap:decline-after-approval|gap:no-decline):([A-Za-z0-9_]+)$/;
+type Leaf = { proc: string; st: any };
+function chartLeaves(charts: Record<string, any>): Leaf[] {
+  const out: Leaf[] = [];
+  for (const [proc, chart] of Object.entries(charts)) {
+    const walk = (st: any, top: boolean) => {
+      const kids = Array.isArray(st?.states) ? st.states : [];
+      if (!top && !kids.length) out.push({ proc, st });
+      kids.forEach((k: any) => walk(k, false));
+    };
+    if (chart) walk(chart, true);
+  }
+  return out;
+}
+const eventsOf = (st: any): string[] => (Array.isArray(st?.events) ? st.events.map((r: any) => String(r?.event)) : Object.keys(st?.events ?? {}));
+// A leaf's decline event: a rule testing a form's declined status, else (code style) an event named for a decline.
+function declineOf(st: any, rows: any[]): string | undefined {
+  if (Array.isArray(st?.events)) return st.events.find((r: any) => /\bforms\.\w+\.status\s*==\s*"declined"/.test(String(r?.when ?? "")))?.event;
+  const named = rows.find((e) => String(e?.state) === String(st?.key) && /status\s*==\s*"declined"/.test(String(e?.when ?? "")))?.event;
+  return named && eventsOf(st).includes(String(named)) ? String(named) : eventsOf(st).find((e) => /declin/i.test(e));
+}
+function answeredPairs(leaves: Leaf[], model: any, events: any): { proc: string; state: string; event: string; answer: string }[] {
+  const rows = Array.isArray(events?.events) ? events.events : [];
+  const ids = new Set((Array.isArray(model?.answers) ? model.answers : []).map((a: any) => String(a?.id)));
+  const out = new Map<string, { proc: string; state: string; event: string; answer: string }>();
+  const add = (state: string, event: string | undefined, answer: string) => {
+    const leaf = leaves.find((l) => String(l.st?.key) === state);
+    if (!leaf || !event || !eventsOf(leaf.st).includes(event)) return;
+    const key = `${leaf.proc}/${state}:${event}`;
+    if (!out.has(key)) out.set(key, { proc: leaf.proc, state, event, answer });
+  };
+  for (const e of rows) if (typeof e?.answer === "string" && e.answer.trim()) add(String(e?.state), String(e?.event), e.answer);
+  for (const id of ids) {
+    const m = DECLINE_ANSWER.exec(String(id));
+    const leaf = m && leaves.find((l) => String(l.st?.key) === m[1]);
+    if (leaf) add(m![1], declineOf(leaf.st, rows), String(id));
+  }
+  return [...out.values()];
+}
+const takes = (body: any, state: string, event: string) =>
+  (Array.isArray(body?.route) ? body.route : []).some((r: unknown) => typeof r === "string" && (r === `${state}:${event}` || r.endsWith(`/${state}:${event}`)));
+// A form leaf's pre-filled fields: `defaults` entries that are a variable as it stands (`vars.<name>`).
+function prefilled(st: any): { ask: string; field: string; v: string }[] {
+  const out: { ask: string; field: string; v: string }[] = [];
+  if (!st?.asks || st?.agent) return out;
+  for (const [ask, spec] of Object.entries(st.asks) as [string, any][])
+    for (const [field, expr] of Object.entries(spec?.defaults ?? {})) {
+      const m = /^\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(String(expr));
+      if (m) out.push({ ask, field, v: m[1] });
+    }
+  return out;
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// The honest repeat (fz7, fz6/s1: the repeat path got past the chart's re-ask of an unchanged edit by adding a
+// changed third answer): in a loop through a person whose edit state's form is pre-filled from vars, one answer to it
+// resubmits the pre-filled values (equal to the latest earlier answer giving each field), the edit state is never
+// re-asked, the reviewer's and the edit state's visits are pinned and each form state gets one answer per visit.
+function repeatProblems(body: any, file: string, edit: Leaf, reviewer: Leaf | undefined): string[] {
+  const problems: string[] = [];
+  const key = String(edit.st.key);
+  const fields = prefilled(edit.st);
+  const asks = new Set(fields.map((f) => f.ask));
+  const answers: any[] = Array.isArray(body?.answers) ? body.answers : [];
+  if (takes(body, key, "reask")) problems.push(`${file} re-asks ${key} ("${key}:reask"): the repeat resubmits the pre-filled values unchanged and goes on to the reviewer's next form; never add an answer to get past a re-ask (a chart refusing the unchanged values is a chartFault)`);
+  const valueOf = (a: any) => (a?.answer && typeof a.answer === "object" ? a.answer : a?.value && typeof a.value === "object" ? a.value : undefined);
+  const unchanged = answers.some((a, i) => {
+    const value = valueOf(a);
+    if (!asks.has(String(a?.request)) || !value) return false;
+    return fields.filter((f) => f.ask === a.request).every((f) => {
+      for (let j = i - 1; j >= 0; j--) {
+        const v = valueOf(answers[j]);
+        if (v && (f.v in v || f.field in v)) return same(value[f.field], f.v in v ? v[f.v] : v[f.field]);
+      }
+      return false;
+    });
+  });
+  if (!unchanged) problems.push(`${file} never resubmits ${key}'s pre-filled values unchanged (${fields.map((f) => `${f.field} from vars.${f.v}`).join(", ")}): the repeat's second answer to ${[...asks].join(", ")} equals the earlier answer those defaults come from`);
+  for (const leaf of [edit, ...(reviewer ? [reviewer] : [])]) {
+    const k = String(leaf.st.key);
+    const ids = new Set(Object.keys(leaf.st.asks ?? {}));
+    const n = answers.filter((a) => ids.has(String(a?.request))).length;
+    const pinned = body?.visits?.[k];
+    if (typeof pinned !== "number") problems.push(`${file} does not pin visits of ${k}: pin them, one answer per visit`);
+    else if (n !== pinned) problems.push(`${file} gives ${n} answers to ${[...ids].join(", ")} for ${pinned} visits of ${k}: exactly one answer per visit, none spare`);
+  }
+  return problems;
 }
 
 // The paths' check reads files at computed paths, so a handler gathers the problems the trigger judges.
@@ -298,7 +393,16 @@ export async function CheckPaths(ctx: Ctx) {
   const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
   const problems: string[] = [];
   const model = parse(await ctx.files.read("model/model.json")) ?? {};
-  const declines = await generateDeclines(ctx, list(ctx.variables.written).map(String));
+  const events = parse(await ctx.files.read("model/events.json"));
+  const charts: Record<string, any> = {};
+  for (const w of [...list(ctx.variables.written), ...list(ctx.variables.given)].map(String)) {
+    const m = /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(w);
+    if (m && !(m[1] in charts)) charts[m[1]] = parse(await ctx.files.read(w));
+  }
+  const leaves = chartLeaves(charts);
+  const pairs = answeredPairs(leaves, model, events);
+  const declinesAnswered = new Set(pairs.filter((p) => declineOf(leaves.find((l) => l.proc === p.proc && String(l.st?.key) === p.state)?.st, list(events?.events)) === p.event).map((p) => `${p.proc}/${p.state}`));
+  const declines = await generateDeclines(ctx, list(ctx.variables.written).map(String), declinesAnswered);
   const generated = [...declines.made, ...(await generateRounds(ctx, list(ctx.variables.written).map(String)))];
   if (generated.length) ctx.variables.written = [...new Set([...list(ctx.variables.written).map(String), ...generated])];
   const written = list(ctx.variables.written).map(String);
@@ -336,6 +440,27 @@ export async function CheckPaths(ctx: Ctx) {
     if (!bounded && covers.has(`loop:${id}:bound`)) problems.push(`loop ${id} has no bound: drop the loop:${id}:bound cover and its path`);
   }
   for (const s of list(model?.states?.states)) if (s?.kind === "person" && !covers.has(`decline:${s.id}`)) problems.push(`no path covers decline:${s.id}`);
+  // fz7: the repeat of a person loop whose edit form is pre-filled resubmits those values unchanged (repeatProblems).
+  const formLeaf = (id: unknown) => leaves.find((l) => String(l.st?.key) === String(id) && l.st?.asks && !l.st?.agent);
+  for (const l of list(model?.states?.loops)) {
+    if (!throughPerson(l)) continue;
+    const id = String(l?.item ?? `${l?.from}-${l?.back}`);
+    const edit = [formLeaf(l?.back), formLeaf(l?.from)].find((x) => x && prefilled(x.st).length);
+    if (!edit) continue;
+    const reviewer = [formLeaf(l?.from), formLeaf(l?.back)].find((x) => x && x !== edit);
+    const repeats = paths.filter((p) => list(p?.covers).map(String).includes(`loop:${id}:repeat`));
+    if (!repeats.length) continue; // "no path covers loop:<id>:repeat" above
+    const found: string[][] = [];
+    for (const p of repeats) found.push(repeatProblems(parse(await ctx.files.read(String(p?.file))), String(p?.file), edit, reviewer));
+    if (!found.some((f) => !f.length)) problems.push(...found[0]);
+  }
+  // fz7: every event an expert's answer decided is taken by some path (fz6/s1: Order:rejected, from
+  // states:decline-after:Order, untaken).
+  const runnable: any[] = [];
+  for (const p of paths) if (!p?.real) { const b = parse(await ctx.files.read(String(p?.file ?? ""))); if (b) runnable.push(b); }
+  for (const pr of pairs)
+    if (!runnable.some((b) => takes(b, pr.state, pr.event)))
+      problems.push(`no path takes ${pr.proc}/${pr.state}:${pr.event}, which the answer ${pr.answer} decided: write a path whose route has "${pr.state}:${pr.event}"${declinesAnswered.has(`${pr.proc}/${pr.state}`) ? ` (for a decline, one of your paths answering the forms before ${pr.state} is enough: the decline path is then generated)` : ""}`);
   // A form leaf whose rule tests a field's value is asked again when no rule holds (the engine's reask): one path
   // answers it blank or invalid and checks "<State>:reask" with the state visited twice.
   const bodies: any[] = [];

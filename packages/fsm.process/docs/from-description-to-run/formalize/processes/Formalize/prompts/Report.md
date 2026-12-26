@@ -39,3 +39,5 @@ mkdir -p "<target>" && cp -R out/. "<target>/" && rm -rf "<target>/.home"
 Return the variable `exportedTo`: the target path, as given.
 
 Done when `out/MAPPING.md` and `out/RESULT.md` exist, every end and loop of the model is named in `MAPPING.md`, `out/logs/mapping.txt` holds `MAPPING.md: ok`, `out/logs/check/summary.txt` holds it in place of the check's `MAPPING.md` lines, and `<target>` holds the work folder.
+
+Commands you run keep any temporary file or copy in `./.scratch/` inside your folder (`mkdir -p .scratch`), never a fixed `/tmp/...` path: other runs share `/tmp`.

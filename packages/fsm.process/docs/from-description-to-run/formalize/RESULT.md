@@ -8,10 +8,12 @@ Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`
 
 ```
 validate: ok; build: ok
+PASS       answer-proof (formalized)
 PASS       cast-bound (checkFailed)
 PASS       chart-fault (formalized)
 PASS       chart-lint (formalized)
 PASS       child-fails (childFailed)
+PASS       code-first (formalized)
 PASS       code-style (formalized)
 PASS       computed-read (formalized)
 PASS       decline-after-approval (formalized)
@@ -22,7 +24,9 @@ PASS       fan-out (formalized)
 PASS       form-interp (formalized)
 PASS       formalized (formalized)
 PASS       hierarchy-lint (formalized)
+PASS       honest-repeat (formalized)
 PASS       idle-role (formalized)
+PASS       invented-condition (formalized)
 PASS       inventory-bound (checkFailed)
 PASS       last-round (formalized)
 PASS       missing-source (failed)
@@ -45,7 +49,7 @@ PASS       unverified (unverified)
 PASS       verify-sendback (formalized)
 ```
 
-No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. After fz7's tiers 35 paths, 40 s (LOG.md, fz7 (tiers)); after fz6's hierarchy change 34 paths (LOG.md, fz6 (hierarchy)); after the fz6 changes (33 paths): 31.8 s with `CHECK_JOBS` at its default (3 on this 4-CPU machine), 101.9 s with fz5's serial `check.sh`, the same lines; after fz5 28 paths; after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
+No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. After fz7's fixes from fz6 39 paths, 39 s (LOG.md, fz7 (fixes from fz6)); after fz7's tiers 35 paths, 40 s (LOG.md, fz7 (tiers)); after fz6's hierarchy change 34 paths (LOG.md, fz6 (hierarchy)); after the fz6 changes (33 paths): 31.8 s with `CHECK_JOBS` at its default (3 on this 4-CPU machine), 101.9 s with fz5's serial `check.sh`, the same lines; after fz5 28 paths; after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
 
 ## Paths
 
@@ -54,6 +58,10 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `formalized` | `sample.md` | `formalized` | one question round by the Owner agent, Events revised once (a fact joining two facts), every stage once; fz4: every leaf a table, no residue, so `BuildCode` `skipped` and no Code child (`codeLines` 0), the player and `standins.json` written, `coverage.json` names `real-leave` |
 | `two-rounds` | `two-rounds.md` | `formalized` | the questions loop twice (a new role, then its state's missing decline), then settles at the two-round bound |
 | `person` | `sample.md`, `answerer: person` | `formalized` | the form's message (id, item, the source's quote, the default), answered as `[{ id, answer, kind }]`; `by: expert`, `kind: fact` in answers.json and RESULT.md |
+| `code-first` | `sample.md`, `style: code` | `formalized` | fz7: Build runs Code alone (`code-p1`, `codeBuilt`), then BuildPaths runs Paths (`paths-c1`) with Code's `triggers/leave.ts` among its files (the stand-in refuses to write paths without it); never `Build:built` |
+| `invented-condition` | `invented.md` | `formalized` | fz7: the first chart's Review rule requires `forms.review.value.reason != vars.reason`, which its `defaults` pre-fill; ChartTexts `reword`, the second chart drops the comparison and keeps the defaults |
+| `honest-repeat` | `resubmit.md` | `formalized` | fz7: the first repeat path re-asks Review and adds a changed third answer; CheckPaths `revise`; the second resubmits the shown reason unchanged, two answers for two visits, no `Review:reask` |
+| `answer-proof` | `proof.md` | `formalized` | fz7: Events names `states:approve:Review` on Review's `approved`; the first paths take no `Review:approved`, CheckPaths `revise`, the second add `answer-review-approved` |
 | `person-declines` | `sample.md`, `answerer: person` | `formalized` | an unusable answer re-asks; the decline assumes for all (`kind: assume`, `by: expert`) |
 | `missing-source` | `missing.md` | `failed` | Intake cannot read the source |
 | `inventory-bound` | `quoted.md` | `checkFailed` | Inventory's check fails three times (typographic quotes copied as straight ones) |
@@ -122,6 +130,7 @@ Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). T
 
 - **After the fz5 evaluations and PERFORMANCE.md** (iteration fz6): Chart and WritePaths on Sonnet; the check run once per round by a Haiku `Check` state (the CLI host has no command job, so a code state cannot run it), `check.sh` running `CHECK_JOBS` paths at a time with the CLI bundled once, and reporting a run stalled on an answered form no rule took; Verify reads only. Fewer paths: declines generated per distinct end, one `bound-*` per process, `sendback-*` per distinct agent-state shape (with `visits`), the repeat being the twice path, a re-ask path required for a guarded form. ChartTexts refuses a computed `shared`/`files` read in a rule (and the engine's validate, E1), a guarded form rule without a `message`, and a required agent output another state also writes. `chartFault` from Paths to Chart before Verify, the paths kept when the chart's routes, asks and rules did not change. Prompts carry the engine facts and `model/brief.md`. Start parameter `style` (`tables`, `code`) for the experiment. Hand trial: LOG.md (fz6).
 - **The user's rule on models** (iteration fz7, tiers): Formalize's stages and the libraries it writes name a tier and an effort per agent state, inherited, never a model; ChartTexts refuses a written agent state with neither and any `agent.model` (path `tier-lint`); `code-size.json` counts agent states by tier and effort; the evaluator judges under C4 whether they fit the work. DESIGN.md's "Models by stage" lists a smaller tier each stage could later take.
+- **After the fz6 controlled comparison** (fz7, fixes from fz6): in code style Code runs before Paths (`BuildPaths`), and Paths runs its checks on Code's files; no rule compares a form's answer with what its defaults pre-filled; a person loop's repeat resubmits those values unchanged; every event an expert's answer decided is on some path; Events starts from a seeded decline per person's state; a code-style form trigger never waits on an answered form; agents' scratch files stay in `./.scratch/`.
 
 ## Assumptions and untested
 

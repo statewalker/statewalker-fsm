@@ -34,9 +34,16 @@ async function context(call: Call) {
 const ROUNDS = "Every draft goes through the assistant's check.";
 const DECLINES = "A declined review closes the request, and a blank reason is asked again.";
 const FAULT = "The paths' stage finds the chart wrong once.";
+const INVENTED = "The lead re-edits the reason before sending it on.";
+const RESUBMIT = "The lead may resubmit the reason as it stands.";
+const PROOF = "The owner settles how the lead approves.";
 export async function WritePaths(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
+  // fz7: in code style the paths run on Code's triggers, which the stage must find among its files (Code ran first);
+  // the real agent would otherwise stub them to run its checks (fz6c/s1).
+  if (call.inputs.style === "code" && !(await read(call, "/out/processes/Leave/triggers/leave.ts")))
+    throw new Error("style code: no out/processes/Leave/triggers/leave.ts to run the paths on: the Code stage has not run before the paths");
   // The stand-in's blind spot, keyed by a line of the source: with it, the clock's end gets no path on any visit.
   const skip = new Set(source.includes("Expired requests are never reopened.") ? ["expired"] : []);
   const ends = list(model.states?.ends).map((e) => String(e.name)).filter((e) => !skip.has(e));
@@ -69,9 +76,20 @@ export async function WritePaths(call: Call) {
     await add(`${l.item}-twice`, to, [`loop:${l.item}:twice`]);
     if (l.bound !== null && l.bound !== undefined) await add(`${l.item}-bound`, to, [`loop:${l.item}:bound`]);
     await add(`${l.item}-exit`, to, [`loop:${l.item}:exit`]);
-    if (throughPerson(l) && !noRepeat) await add(`${l.item}-repeat`, to, [`loop:${l.item}:repeat`]);
+    // fz7: with the lead's form pre-filled, the repeat resubmits the shown reason unchanged; under RESUBMIT the first
+    // visit gets past the chart's re-ask with a changed third answer instead (fz6/s1), which CheckPaths refuses.
+    const prefill = source.includes(INVENTED) || source.includes(RESUBMIT);
+    const bent = source.includes(RESUBMIT) && !/re-asks Review|never resubmits Review/.test(reason);
+    const repeat = !prefill
+      ? {}
+      : bent
+        ? { route: ["Review:reask"], visits: { Review: 2 }, answers: [{ request: "review", answer: { reason: "Covered." } }, { request: "review", answer: { reason: "Covered." } }, { request: "review", answer: { reason: "Covered, checked again." } }] }
+        : { route: ["Review:done"], visits: { Review: 2 }, answers: [{ request: "review", answer: { reason: "Covered." } }, { request: "review", answer: { reason: "Covered." } }] };
+    if (throughPerson(l) && !noRepeat) await add(`${l.item}-repeat`, to, [`loop:${l.item}:repeat`], repeat);
   }
   if (!declines) for (const s of list(model.states?.states).filter((s) => s.kind === "person")) await add(`decline-${s.id}`, ends[ends.length - 1] ?? "done", [`decline:${s.id}`]);
+  // fz7: the owner's answer decided Review:approved; the stand-in takes it only once the check names it.
+  if (source.includes(PROOF) && /no path takes Leave\/Review:approved/.test(reason)) await add("answer-review-approved", ends[0] ?? "done", [], { route: ["Review:approved"] });
   if (declines)
     for (const st of new Set([...reasonNow.matchAll(/"(\w+):reask"/g)].map((m) => m[1])))
       await add(`reask-${st.toLowerCase()}`, ends[0] ?? "done", [], { route: [`${st}:reask`], visits: { [st]: 2 } });

@@ -83,8 +83,11 @@ const camel = (s: string) => {
   const words = s.toLowerCase().replace(/[^a-z ]/g, "").split(" ").filter(Boolean);
   return words.map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : w)).join("") || "done";
 };
+// fz7: the owner's answer decided Review's approval (the event names it): a path must take Review:approved.
+const PROOF = "The owner settles how the lead approves.";
 export async function Events(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
+  const proof = ((await read(call, "/source.md")) ?? "").split("\n").includes(PROOF);
   const revised = !!reasonOf(call);
   const events: any[] = [];
   for (const s of list(model.states?.states)) {
@@ -111,7 +114,8 @@ export async function Events(call: Call) {
         : event === "declined"
           ? 'forms.review.status == "declined"'
           : `forms.review.status == "answered" && forms.review.value.decision == "${event}"`;
-      events.push({ state: s.id, event, fact, observedOn: agent ? "entity" : "actor", sender: agent ? "(check)" : s.role, to: n.to, when });
+      const answer = proof && s.id === "Review" && event === "approved" ? { answer: "states:approve:Review" } : {};
+      events.push({ state: s.id, event, fact, observedOn: agent ? "entity" : "actor", sender: agent ? "(check)" : s.role, to: n.to, when, ...answer });
     }
     if (s.kind === "agent") {
       events.push({ state: s.id, event: "revise", fact: `The check found the ${s.id} output failing its check.`, observedOn: "entity", sender: "(check)", to: s.id });
@@ -152,6 +156,11 @@ const SHARED_OUTPUT = "Both assistants keep the same task list.";
 // fz7 (tiers): the first chart pins the assistant to a vendor's model and sets no tier or effort (ChartTexts' lint);
 // the fix puts a tier and an effort on the root, which the agent state inherits.
 const MODEL = "The assistant runs on a named model.";
+// fz7: the lead's form is pre-filled from the request (defaults vars.reason). Under INVENTED the first chart adds a
+// condition the source does not state (the reason must differ from the one shown, fz6/s1), which the lint refuses;
+// RESUBMIT draws it right at once (its paths' repeat is the test). PROOF names Review's approval approved.
+const INVENTED = "The lead re-edits the reason before sending it on.";
+const RESUBMIT = "The lead may resubmit the reason as it stands.";
 export async function Chart(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -173,6 +182,9 @@ export async function Chart(call: Call) {
   const computed = has(COMPUTED) && !/by a computed path/.test(reason ?? "");
   const sharedRequired = has(SHARED_OUTPUT) && !/declared outputs did not change/.test(reason ?? "");
   const pinned = has(MODEL) && !/sets agent\.model|has no agent\.tier/.test(reason ?? "");
+  const prefill = (has(INVENTED) || has(RESUBMIT)) && !codeStyle;
+  const invented = has(INVENTED) && !/which the form's defaults pre-fill/.test(reason ?? "");
+  const approvedEvent = has(PROOF) ? "approved" : "done";
   const leaf = (s: any, i: number) => {
     const residue = (overlap && s.id === "Review") || codeStyle;
     const events = codeStyle
@@ -196,11 +208,15 @@ export async function Chart(call: Call) {
                   { event: "declined", when: 'forms.review.status == "declined"', description: "The check found the form declined." },
                   { event: "done", when: 'forms.review.status == "answered" && forms.review.value.reason.trim() != ""', description: "The check found the form answered with a reason.", message: "Give a reason that is not blank." },
                 ]
-              : [{ event: "done", when: 'forms.review.status == "answered"', description: "The check found the form answered." }]),
+              : prefill
+                ? [{ event: "done", when: `forms.review.status == "answered"${invented ? " && forms.review.value.reason != vars.reason" : ""}`, description: "The check found the form answered.", ...(invented ? { message: "Change the reason." } : {}) }]
+                : [{ event: approvedEvent, when: 'forms.review.status == "answered"', description: "The check found the form answered." }]),
           ...(computed && s.kind === "agent" ? [{ event: "done", when: 'shared["cover/" + vars.task + ".md"] != ""', description: "The check found the task's line." }] : []),
         ];
     // A person's form worded from the run's data: ${} in its message and a field's description, a default.
-    const asks = declines && s.kind === "person"
+    const asks = prefill && s.kind === "person"
+      ? { asks: { review: { kind: "questions", message: "Review the leave request.", schema: { type: "object", properties: { reason: { type: "string", description: "The reason, as the employee gave it." } } }, defaults: { reason: "vars.reason" } } } }
+      : declines && s.kind === "person"
       ? { asks: { review: { kind: "questions", message: "Review the leave request.", schema: { type: "object", properties: { reason: { type: "string", description: "Why." } } } } } }
       : has(SHOWS) && s.kind === "person"
         ? {
@@ -318,6 +334,7 @@ export async function Chart(call: Call) {
   const properties = {
     ...(hours ? { hoursLimit: { type: "number", default: 1000 } } : {}),
     ...(phase ? { teamSize: { type: "integer", description: "The team's size." } } : {}),
+    ...(prefill ? { reason: { type: "string", description: "The employee's reason." } } : {}),
   };
   await put(call, "/out/processes/Leave/process.fsm.json", pretty(chart));
   await put(call, "/out/processes/Leave/process.json", pretty({ name: "Leave", version: 1, description: chart.description, parameters: { type: "object", properties } }));
