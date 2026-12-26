@@ -4,6 +4,7 @@
 // visit's call runs as its agent job (agent-jobs.ts): a resumed visit gets the job's outcome back
 // and is not called again.
 
+import type { AgentEffort, AgentTier } from "../definitions/index.ts";
 import type { Transcript, TranscriptSlice } from "./agent-transcript.ts";
 import type { Answer, InputRequest, StateContext } from "./context.ts";
 import type { LoadedProcess, RunFiles } from "./ports.ts";
@@ -31,9 +32,15 @@ export type AgentEventSummary =
 export type AgentCallRecord = {
   /** Numbered from 1 within its visit. */
   call: number;
-  /** The adapter's registered name, and the model it ran (after alias resolution). */
+  /** The adapter's registered name, and the model it ran (after alias and tier resolution). */
   adapter: string;
   model?: string;
+  /** The kind of model the chart asked for (`agent.tier`), when the model came from it. */
+  tier?: AgentTier;
+  /** The effort the chart asked for (`agent.effort`). */
+  effort?: AgentEffort;
+  /** How the model and effort were resolved, when not as asked (an edge fallback, effort ignored). */
+  notes?: string[];
   prompt: string;
   events: AgentEventSummary[];
   /** The declared outputs kept from its result. */

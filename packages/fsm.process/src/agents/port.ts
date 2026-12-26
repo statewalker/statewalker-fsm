@@ -1,7 +1,15 @@
 // The agent-adapter port: what an agent state's agent call gives an adapter, and what the adapter
 // streams back. Adapters: scripted stand-ins (./scripted.ts), the CLI adapter (node entry), later
 // harness sessions and Flue agents.
-import type { AgentUsage, JsonSchema, RunFiles, TranscriptEntry } from "../core/index.ts";
+import type {
+  AgentEffort,
+  AgentTier,
+  AgentUsage,
+  JsonSchema,
+  RunFiles,
+  TierModels,
+  TranscriptEntry,
+} from "../core/index.ts";
 
 /** A tool of a call's tool set: an engine tool (`ask`, `read_data`) or one of the host's. */
 export type AgentTool = {
@@ -12,8 +20,17 @@ export type AgentTool = {
   run(input: Record<string, unknown>, options: { signal: AbortSignal }): Promise<unknown>;
 };
 
-/** The agent options of a state (`agent` in the chart, nearer states winning): `model`, …. */
-export type AgentOptions = { model?: string; [option: string]: unknown };
+/**
+ * The agent options of a state (`agent` in the chart, nearer states winning): `model`, `tier`,
+ * `effort`, …. In a call, `model` is the concrete model (aliases and tiers resolved; absent: the
+ * adapter's default), `tier` the kind asked for when the model came from it, `effort` the effort.
+ */
+export type AgentOptions = {
+  model?: string;
+  tier?: AgentTier;
+  effort?: AgentEffort;
+  [option: string]: unknown;
+};
 
 /** Where a call comes from: for the adapter's logs and for scripted stand-ins. */
 export type AgentCallSource = {
@@ -96,6 +113,13 @@ export type AgentAdapter = {
    * it waits fails the visit.
    */
   resumes?: boolean;
+  /**
+   * The adapter's own model for each tier (the claude preset's: small, normal, big); the host's
+   * `tiers` (createAgents) win over them.
+   */
+  tiers?: TierModels;
+  /** The adapter passes `call.agent.effort` on to its agent; otherwise an effort is ignored. */
+  effort?: boolean;
   run(call: AgentCall, options: { signal: AbortSignal }): AsyncIterable<AgentEvent>;
   /**
    * Why the adapter cannot run on this runtime (the CLI adapter where processes cannot be

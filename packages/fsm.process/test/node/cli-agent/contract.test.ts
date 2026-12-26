@@ -32,6 +32,7 @@ describe("the CLI agent contract", () => {
       "system",
       "systemFile",
       "model",
+      "effort",
       "dir",
       "mcpUrl",
       "mcpConfigFile",

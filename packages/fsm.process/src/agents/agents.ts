@@ -11,6 +11,7 @@ import {
   type AgentUsage,
   type AgentVisit,
   agentBlockOf,
+  agentModelChoiceOf,
   agentTimeoutMs,
   asksIn,
   type DataSpecs,
@@ -24,12 +25,14 @@ import {
   sliceWriter,
   stateChainOf,
   statePathOf,
+  type TierModels,
   type TranscriptEntry,
   transcriptUsage,
   utf8Text,
 } from "../core/index.ts";
 import type { AgentAdapter, AgentCall, AgentEvent, AgentOptions, AgentTool } from "./port.ts";
 import { buildPrompt, declaredInputs, outputSchema } from "./prompt.ts";
+import { resolveAgentModel } from "./tiers.ts";
 import { ENGINE_TOOLS, type EngineToolName, engineTools } from "./tools.ts";
 
 export type AgentsOptions = {
@@ -39,8 +42,13 @@ export type AgentsOptions = {
   default?: string;
   /** The host's tools, by name: a tool set lists them by that name. */
   tools?: Record<string, AgentTool>;
-  /** Model aliases: a state's `agent.model` is resolved through them. */
+  /** Model aliases: a state's `agent.model` (and a tier's model) is resolved through them. */
   models?: Record<string, string>;
+  /**
+   * The host's model for each tier (`agent.tier`: edge, small, normal, big), over the adapter's
+   * own (`AgentAdapter.tiers`). See tiers.ts.
+   */
+  tiers?: TierModels;
   /** The agent's view of the run; the instance's data folder when absent. */
   files?(visit: AgentVisit): RunFiles;
   /** How many latest lines the progress block shows (5). */
@@ -248,12 +256,24 @@ export function createAgents(options: AgentsOptions): AgentStates {
         adapter: _adapter,
         tools: toolNames,
         timeout,
+        model: _model,
+        tier: _tier,
+        effort: askedEffort,
         ...agentRest
       } = agent as AgentOptions & { adapter?: unknown; tools?: unknown; timeout?: unknown };
-      const model =
-        typeof agentRest.model === "string"
-          ? (options.models?.[agentRest.model] ?? agentRest.model)
-          : undefined;
+      // The model: a pinned one, or the tier's (tiers.ts); the effort, if the adapter takes it.
+      const resolved = resolveAgentModel(
+        agentModelChoiceOf(stateChainOf(process.bundle.chart, state.path)),
+        askedEffort,
+        {
+          aliases: options.models,
+          tiers: options.tiers,
+          adapterTiers: adapter.tiers,
+          adapterEffort: adapter.effort === true,
+          adapterName,
+        },
+      );
+      const { model, tier, effort } = resolved;
 
       // The states above this one: their descriptions, outcomes and inputs reach the prompt.
       const ancestors = stateChainOf(process.bundle.chart, state.path)
@@ -357,7 +377,12 @@ export function createAgents(options: AgentsOptions): AgentStates {
         ownTools,
         inputs: declaredInputs(state, ctx.variables),
         ...reasons,
-        agent: { ...agentRest, ...(model ? { model } : {}) },
+        agent: {
+          ...agentRest,
+          ...(model ? { model } : {}),
+          ...(tier ? { tier } : {}),
+          ...(effort ? { effort } : {}),
+        },
         source: {
           run: visit.run,
           instance: visit.instance,
@@ -488,6 +513,9 @@ export function createAgents(options: AgentsOptions): AgentStates {
         call: number,
         adapter: adapterName,
         ...(model ? { model } : {}),
+        ...(tier ? { tier } : {}),
+        ...(effort ? { effort } : {}),
+        ...(resolved.notes.length ? { notes: resolved.notes } : {}),
         prompt,
         events: summarise([...before, ...events]),
         ...(result && !error ? { outputs: kept } : {}),

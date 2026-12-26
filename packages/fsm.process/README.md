@@ -383,6 +383,7 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 | P1–P8 | every leaf has a trigger; only declared events are proposed; names match states; a leaf with a handler or prompt declares outputs; paths stay in the run folder; no engine or package imports (but the trigger helpers); no `node:` imports; triggers are declarations, not functions |
 | P9–P11 | warnings: a stand-in reads only its state's declared inputs; a leaf declares only events its trigger can return (when every value it returns is a literal); a handler reads only variables its state declares |
 | A1–A4 | an agent state with file outputs lists `Write` (warning); its trigger's variables are not its outputs (warning); a leaf's agent block has its prompt; one that can be visited again lists `Read` too (warning) |
+| A5, A6 | an agent block's `timeout` is a duration or a number of ms; its `tier` and `effort` are known values (a block setting both `model` and `tier` is a warning) |
 | T1 | timers are well formed: `after` maps durations, `at` maps variable paths, to declared events; only a leaf has a `timeout`, a duration |
 | R1 | a state's `commit` is `"on-exit"`, a declared file's `commit` is `"on-write"` |
 | O1 | a composite's declared outputs are produced by the states inside it (declared, set, assigned or written there); at run time a leaf's proposal leaving it needs each required one present ([State hierarchies](docs/authoring.md#state-hierarchies)) |
@@ -1269,9 +1270,17 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   4. the hook's `default` (or its only adapter).
 
   A run keeps its binding in `run.json`, so a resumed run uses the same adapters.
-- **Agent options** come from a state's `agent` in the chart (`model`, `tools`, `timeout` as a duration like `10m` or a number of ms, and
+- **Agent options** come from a state's `agent` in the chart (`model`, `tier`, `effort`, `tools`, `timeout` as a duration like `10m` or a number of ms, and
   options for the adapter). Every `agent` along the state's path applies, the nearer one winning, so
   the root state sets them for the process. A model alias resolves through `models`.
+- **Model tiers and effort**: `agent.tier` (`edge`, `small`, `normal`, `big`) asks for a kind of
+  model, `agent.effort` (`low`, `medium`, `high`) for an effort ([docs/authoring.md](docs/authoring.md#model-tiers-and-effort)).
+  A pinned `agent.model` wins over a tier (the nearest block setting either decides). The host
+  maps tiers (`createAgents({ tiers })`) over the adapter's own (`AgentAdapter.tiers`: the claude
+  preset's `CLAUDE_TIERS`); `edge` without a model of its own takes the small tier's. An adapter
+  that takes an effort says so (`AgentAdapter.effort`); others ignore it. What was not as asked is
+  the call record's `notes`; the record keeps `tier`, `effort` and the resolved `model`
+  (`resolveAgentModel`, agents/tiers.ts).
 - **The prompt** is built from:
   - the state's description and outcome;
   - its declared inputs, with whether each file is present and each variable's value;
@@ -1748,7 +1757,7 @@ const agents = createAgents({
 ```
 
 - **The command** is a `cmd:` template: argv, or a string split on spaces. Placeholders fill one
-  argument each: `{prompt}`, `{promptFile}`, `{system}`, `{systemFile}`, `{model}`, `{dir}`,
+  argument each: `{prompt}`, `{promptFile}`, `{system}`, `{systemFile}`, `{model}`, `{effort}`, `{dir}`,
   `{mcpUrl}`, `{mcpConfigFile}` (Claude's format), `{outputsSchema}`, `{outputsSchemaFile}`,
   `{allowedTools}` (`mcp__fsm__<tool>` for the served tools, then `ownTools`, comma-separated),
   `{ownTools}` (the state's own tools alone, comma-separated, empty for none). A
@@ -1766,14 +1775,17 @@ const agents = createAgents({
   (the preset parser's), else `{}`.
 - **Events**: stdout lines through the preset's parser (each line is text by default); the
   served tool calls are reported by the adapter.
+- **Tiers and effort**: the adapter's `tiers` are the preset's, with `tiers` in its options over
+  them (createAgents' `tiers` win over both). It takes an effort when its command has an
+  `{effort}` placeholder (both presets do).
 - **Ending**: a non-zero exit fails the call with the tail of stderr. The call's signal kills the
   agent's process group (SIGTERM, then SIGKILL after `killGrace`, 3 s); processes it leaves
   running when it exits are sent SIGTERM.
 
 | Preset | Command |
 |---|---|
-| `claude` | `claude -p --output-format stream-json --verbose --no-session-persistence --mcp-config {mcpConfigFile} --strict-mcp-config --tools {ownTools} --allowedTools {allowedTools} --permission-mode dontAsk [--model] [--append-system-prompt] --json-schema {outputsSchema}`, prompt on stdin, `MCP_TOOL_TIMEOUT` of a day |
-| `codex` | `codex exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write -C {dir} [-m] --output-schema {outputsSchemaFile}`, `approval_policy="never"`, the `fsm` server by `-c mcp_servers.fsm.*` (`url`, `bearer_token_env_var`, `tool_timeout_sec`, `default_tools_approval_mode="approve"`), prompt on stdin (`-`) |
+| `claude` | `claude -p --output-format stream-json --verbose --no-session-persistence --mcp-config {mcpConfigFile} --strict-mcp-config --tools {ownTools} --allowedTools {allowedTools} --permission-mode dontAsk [--model] [--effort] [--append-system-prompt] --json-schema {outputsSchema}`, prompt on stdin, `MCP_TOOL_TIMEOUT` of a day; tiers `CLAUDE_TIERS` (small claude-haiku-5-5, normal claude-sonnet-5-6, big claude-opus-5-6; no edge) |
+| `codex` | `codex exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write -C {dir} [-m] [-c model_reasoning_effort] --output-schema {outputsSchemaFile}`, no tiers, `approval_policy="never"`, the `fsm` server by `-c mcp_servers.fsm.*` (`url`, `bearer_token_env_var`, `tool_timeout_sec`, `default_tools_approval_mode="approve"`), prompt on stdin (`-`) |
 
 The names agents depend on (the server `fsm`, `submit_outputs`, the `FSM_*` variables, the
 placeholders, the MCP configuration's shape) have one definition, `src/node/cli-agent/contract.ts`

@@ -177,6 +177,34 @@ describe("the claude preset", () => {
     expect(PRESETS.claude.stdin).toBe(true);
   });
 
+  it("passes the effort as --effort, after the model, when the call has one", () => {
+    const argv = expandTemplate(PRESETS.claude.cmd, { ...values, model: "opus", effort: "high" });
+    expect(argv.slice(argv.indexOf("--model"), argv.indexOf("--model") + 4)).toEqual([
+      "--model",
+      "opus",
+      "--effort",
+      "high",
+    ]);
+    expect(expandTemplate(PRESETS.claude.cmd, values)).not.toContain("--effort");
+  });
+
+  it("maps the tiers to Claude's models, edge left to the engine's small fallback", () => {
+    expect(PRESETS.claude.tiers).toEqual({
+      small: "claude-haiku-5-5",
+      normal: "claude-sonnet-5-6",
+      big: "claude-opus-5-6",
+    });
+    const adapter = cliAdapter("claude");
+    expect(adapter.tiers).toEqual(PRESETS.claude.tiers);
+    expect(adapter.effort).toBe(true);
+    // An adapter's own tiers go over the preset's.
+    expect(cliAdapter({ preset: "claude", tiers: { small: "s", edge: "e" } }).tiers).toEqual({
+      ...PRESETS.claude.tiers,
+      small: "s",
+      edge: "e",
+    });
+  });
+
   it("makes only the state's own tools available: none when it lists none (#307)", () => {
     const none = expandTemplate(PRESETS.claude.cmd, { ...values, ownTools: "" });
     expect(none[none.indexOf("--tools") + 1]).toBe("");
@@ -287,6 +315,15 @@ describe("the codex preset", () => {
       "-",
     ]);
     expect(expandTemplate(PRESETS.codex.cmd, values)).not.toContain("-m");
+    const withEffort = expandTemplate(PRESETS.codex.cmd, { ...values, effort: "medium" });
+    expect(withEffort.slice(withEffort.indexOf("-C") + 2, withEffort.indexOf("-C") + 4)).toEqual([
+      "-c",
+      'model_reasoning_effort="medium"',
+    ]);
+    // Codex has no tier models of its own; a command without {effort} takes none.
+    expect(cliAdapter("codex").tiers).toBeUndefined();
+    expect(cliAdapter("codex").effort).toBe(true);
+    expect(cliAdapter({ cmd: ["my-agent", "{promptFile}"] }).effort).toBe(false);
   });
 
   it("parses exec --json: messages, commands, other servers' tools, usage, the outputs", () => {
@@ -387,6 +424,33 @@ describe("the presets end to end, with a fake CLI printing their lines", () => {
       allowed: "mcp__fsm__submit_outputs,Read,Write",
     });
     expect(await argsOf([])).toEqual({ tools: "", allowed: "mcp__fsm__submit_outputs" });
+  });
+
+  it("claude: the CLI gets the call's model and effort (--model, --effort)", async () => {
+    const adapter = cliAdapter({
+      preset: "claude",
+      cmd: [process.execPath, FAKE, ...(PRESETS.claude.cmd.slice(1) as string[][])],
+    });
+    const argsOf = async (agent: AgentCall["agent"]) => {
+      const steps = [{ echoArgs: true }];
+      const events = await drain(
+        adapter.run({ ...call([]), prompt: `FAKE ${JSON.stringify(steps)}`, agent }, { signal }),
+      );
+      const line = events.find((e) => e.type === "text" && e.text.startsWith("args ")) as {
+        text: string;
+      };
+      return JSON.parse(line.text.slice(5)) as string[];
+    };
+    const args = await argsOf({ model: "claude-haiku-5-5", tier: "small", effort: "low" });
+    expect(args.slice(args.indexOf("--model"), args.indexOf("--model") + 4)).toEqual([
+      "--model",
+      "claude-haiku-5-5",
+      "--effort",
+      "low",
+    ]);
+    const bare = await argsOf({});
+    expect(bare).not.toContain("--model");
+    expect(bare).not.toContain("--effort");
   });
 
   it("codex: the last message's JSON makes the outputs", async () => {

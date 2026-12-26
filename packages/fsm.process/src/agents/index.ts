@@ -13,4 +13,5 @@ export * from "./port.ts";
 export { buildPrompt, declaredInputs, outputSchema, type PromptInput } from "./prompt.ts";
 export { type RecordedCall, type RecordedCalls, recordedAdapter } from "./recorded.ts";
 export { type ScriptedOptions, type StandIn, scriptedAdapter } from "./scripted.ts";
+export { type ModelResolution, parseTierOverrides, resolveAgentModel } from "./tiers.ts";
 export { ENGINE_TOOLS, type EngineToolName, engineTools } from "./tools.ts";

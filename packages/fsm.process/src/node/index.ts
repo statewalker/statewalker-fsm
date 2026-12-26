@@ -16,6 +16,7 @@ export {
   SUBMIT_TOOL,
 } from "./cli-agent/contract.ts";
 export {
+  CLAUDE_TIERS,
   type CliLineEvent,
   type CliParser,
   type CliParserFactory,

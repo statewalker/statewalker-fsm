@@ -26,6 +26,7 @@ export const PLACEHOLDERS = [
   "system",
   "systemFile",
   "model",
+  "effort",
   "dir",
   "mcpUrl",
   "mcpConfigFile",

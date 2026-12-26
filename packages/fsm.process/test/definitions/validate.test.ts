@@ -607,6 +607,65 @@ describe("validateLibrary", () => {
     });
   });
 
+  describe("A6: an agent block's tier, effort and model", () => {
+    const issues = (agent: Record<string, unknown>, on: "Draft" | "Review" = "Draft") =>
+      validateLibrary(
+        withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+          const state = on === "Review" ? c : stateOf(c, on);
+          state.agent = { ...(state.agent ?? {}), ...agent };
+        }),
+      )
+        .issues.filter((i) => i.rule === "A6")
+        .map((i) => [i.severity, i.path.join("/"), i.message]);
+
+    it("accepts every tier and effort, on a leaf and as a process's default", () => {
+      for (const tier of ["edge", "small", "normal", "big"]) expect(issues({ tier })).toEqual([]);
+      for (const effort of ["low", "medium", "high"]) expect(issues({ effort })).toEqual([]);
+      expect(issues({ tier: "big", effort: "high" }, "Review")).toEqual([]);
+      expect(issues({ model: "claude-opus-5-6", effort: "low" })).toEqual([]);
+    });
+
+    it("refuses an unknown tier or effort, and a model that is not a name", () => {
+      expect(issues({ tier: "huge", effort: "max" })).toEqual([
+        ["error", "Review/Draft", 'agent.tier: "huge" is not a tier (edge, small, normal, big)'],
+        ["error", "Review/Draft", 'agent.effort: "max" is not an effort (low, medium, high)'],
+      ]);
+      expect(issues({ model: 3 }).map(([s]) => s)).toEqual(["error"]);
+      expect(issues({ tier: "Small" }, "Review").map(([, path]) => path)).toEqual(["Review"]);
+    });
+
+    it("warns when a block sets both model and tier: the model wins", () => {
+      expect(issues({ model: "m-1", tier: "small" })).toEqual([
+        [
+          "warning",
+          "Review/Draft",
+          'agent sets both model "m-1" and tier "small": the model wins (a pinned concrete model), the tier is ignored',
+        ],
+      ]);
+      expect(
+        validateLibrary(
+          withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+            stateOf(c, "Draft").agent = {
+              ...(stateOf(c, "Draft").agent ?? {}),
+              model: "m",
+              tier: "big",
+            };
+          }),
+        ).valid,
+      ).toBe(true);
+    });
+
+    it("does not warn on a model and a tier set at different levels", () => {
+      const result = validateLibrary(
+        withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+          c.agent = { ...(c.agent ?? {}), tier: "small" };
+          stateOf(c, "Draft").agent = { ...(stateOf(c, "Draft").agent ?? {}), model: "m" };
+        }),
+      );
+      expect(result.issues.filter((i) => i.rule === "A6")).toEqual([]);
+    });
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(

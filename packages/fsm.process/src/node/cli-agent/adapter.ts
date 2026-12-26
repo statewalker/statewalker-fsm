@@ -14,7 +14,7 @@ import {
   type AgentTool,
   eventStream,
 } from "../../agents/index.ts";
-import type { AgentUsage } from "../../core/index.ts";
+import type { AgentUsage, TierModels } from "../../core/index.ts";
 import {
   AGENT_ENV,
   encodeMcpConfig,
@@ -57,6 +57,8 @@ export type CliAdapterOptions = {
   tmpDir?: string;
   /** Whether this runtime may spawn processes (by default: Node's permission model allows it). */
   canSpawn?: () => boolean;
+  /** The model of each tier, over the preset's (`agent.tier`; createAgents' `tiers` win). */
+  tiers?: TierModels;
 };
 
 /** Fills a template; throws on an unknown placeholder or a required one without a value. */
@@ -147,8 +149,13 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
   const killGrace = opts.killGrace ?? 3000;
   const canSpawn = opts.canSpawn ?? defaultCanSpawn;
   const parent = opts.tmpDir ?? tmpdir();
+  const presetTiers = (preset as { tiers?: TierModels } | undefined)?.tiers;
+  const tiers: TierModels = { ...presetTiers, ...opts.tiers };
 
   return {
+    ...(Object.keys(tiers).length ? { tiers } : {}),
+    // A command takes an effort only through its `{effort}` placeholder.
+    effort: usesAny(cmd, ["effort"]),
     unavailable: () =>
       canSpawn()
         ? undefined
@@ -197,12 +204,14 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       const schema = encodeOutputsSchema(call.outputs);
       const mcpConfig = encodeMcpConfig(mcp.url, mcp.token);
       const model = typeof call.agent.model === "string" ? call.agent.model : undefined;
+      const effort = typeof call.agent.effort === "string" ? call.agent.effort : undefined;
       const argv = expandTemplate(cmd, {
         prompt,
         promptFile: await control.write("prompt", prompt),
         system: call.system,
         systemFile: call.system ? await control.write("system", call.system) : undefined,
         model,
+        effort,
         dir: dir.path,
         mcpUrl: mcp.url,
         mcpConfigFile: await control.write("mcpConfig", mcpConfig),
