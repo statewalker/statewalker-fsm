@@ -84,7 +84,8 @@ export function defaultRows(p: Process): Record<string, Row[]> {
 // ---------------------------------------------------------------------------------------------
 // Generated paths
 
-type Slot = { obj: Json; key: string };
+type Slot = { obj: Json; key: string; fn?: string };
+const slotValue = (sl: Slot) => { const v = sl.obj[sl.key]; return sl.fn === "trim" && typeof v === "string" ? v.trim() : sl.fn === "string" ? String(v) : v; };
 export type GenPath = { name: string; why: string; json: Json; rows: Record<string, Record<string, Row[]>> };
 
 function baseAnswer(s: Step, visit: number): Json {
@@ -127,8 +128,8 @@ function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slo
   if (s.form?.kind === "approval" && value.decision === "reject") value.comment ??= "Please change the part named here.";
   for (const r of a.require ?? []) if (value[r] === undefined || value[r] === "") value[r] = `${r} ${visit}`;
   for (const [k, expr] of Object.entries(a.set ?? {})) {
-    const mm = /^\s*answer\.(\w+)\s*$/.exec(expr);
-    if (mm) { env[k] = value[mm[1]]; slot[k] = { obj: value, key: mm[1] }; }
+    const mm = /^\s*(?:(trim|string|int)\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(expr);
+    if (mm) { const v = value[mm[2]]; env[k] = mm[1] === "trim" && typeof v === "string" ? v.trim() : mm[1] === "string" ? String(v) : v; slot[k] = { obj: value, key: mm[2], fn: mm[1] }; }
     else { const lit = /^\s*("(?:[^"\\]|\\.)*"|true|false|-?\d+)\s*$/.exec(expr); env[k] = lit ? JSON.parse(lit[1]) : undefined; delete slot[k]; }
   }
   return { answer: { request: id, value } };
@@ -161,6 +162,8 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
     const answers: Json[] = [];
     const rows: Record<string, Record<string, Row[]>> = { [root.name]: {} };
     const opened: Record<string, number> = {};
+    const lastAnswer: Record<string, { event: string; visit: number }> = {};
+    const shown: { key: string; env: Json; slot?: Slot }[] = [];
     const forms: Json = {};
     const files: Json = {};
     const visits: Record<string, number> = {};
@@ -171,12 +174,12 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
       if (s.kind === "form") {
         const id = askIdOf(s);
         const n = (opened[id] = (opened[id] ?? 0) + 1);
-        for (const mm of s.form!.message.matchAll(/\$\{\s*vars\.(\w+)\s*\}/g)) {
-          const v = env[mm[1]];
-          if (typeof v === "string" && v.length >= 3 && !v.includes("\n")) (forms[`${id}#${n}`] ??= []).includes(v) || forms[`${id}#${n}`].push(v);
+        for (const mm of s.form!.message.matchAll(/\$\{\s*(?:string\(\s*)?vars\.(\w+)\s*\)?\s*\}/g)) {
+          shown.push({ key: `${id}#${n}`, env: env[mm[1]], slot: slot[mm[1]] ? { ...slot[mm[1]] } : undefined });
         }
-        const { answer } = formAnswers(root, s, h.e, h.visit, env, slot, params);
-        if (answer) answers.push(answer);
+        const repeat = r.repeat && lastAnswer[id] && h.e.how !== "decline" && h.e.event === lastAnswer[id].event;
+        const { answer } = formAnswers(root, s, h.e, repeat ? lastAnswer[id].visit : h.visit, env, slot, params);
+        if (answer) { answers.push(answer); lastAnswer[id] ??= { event: h.e.event, visit: h.visit }; }
       } else if (s.kind === "agent") {
         const list = (rows[root.name][s.id] ??= []);
         let row: Row;
@@ -215,6 +218,13 @@ export function generatePaths(m: Model, root: Process): { paths: GenPath[]; rout
       }
       if (h.e.how === "write" && s.set) for (const k of Object.keys(s.set)) { env[k] = undefined; delete slot[k]; }
     }
+    // what each form showed, read once the decisions' examples have set the values they need
+    for (const x of shown) {
+      const raw = x.slot ? slotValue(x.slot) : x.env;
+      const v = typeof raw === "number" ? String(raw) : raw;
+      if (typeof v === "string" && v.length >= 3 && !v.includes("\n") && !(forms[x.key] ??= []).includes(v)) forms[x.key].push(v);
+    }
+    for (const k of Object.keys(forms)) if (!forms[k].length) delete forms[k];
     const route = r.hops.filter((h) => h.e.how !== "revise").map((h) => `${h.e.step}:${h.e.event}`);
     const json: Json = { process: root.name, expect: r.end };
     if (Object.keys(params).length) json.params = params;

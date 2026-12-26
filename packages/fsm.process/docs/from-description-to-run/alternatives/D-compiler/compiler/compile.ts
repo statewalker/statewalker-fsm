@@ -85,6 +85,10 @@ export function compile(m0: Model, work: string, source: string): { files: Recor
     }
   }
   for (const g of gen.paths) files[`paths/${g.name}.json`] = json(g.json);
+  // a real-agent path (check.sh <work> claude real-…): the first success route, its answers, only its end checked
+  const hasAgents = m.processes.some((p) => p.steps.some((s) => s.kind === "agent"));
+  const happy = gen.paths.find((g) => root.ends.some((e) => e.event === g.json.expect && e.success !== false));
+  if (hasAgents && happy) files[`paths/real-${happy.name}.json`] = json({ process: happy.json.process, expect: happy.json.expect, ...(happy.json.params ? { params: happy.json.params } : {}), answers: happy.json.answers });
   // the rules layer's hand cases: each decision branch's example, which must give that branch
   const cases: Json = {};
   for (const p of m.processes) for (const s of p.steps) for (const b of s.branches ?? []) {

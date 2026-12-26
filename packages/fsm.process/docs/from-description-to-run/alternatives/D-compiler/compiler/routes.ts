@@ -134,7 +134,7 @@ function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, chi
   return undefined;
 }
 
-export type Route = { name: string; why: string; hops: Hop[]; end: string };
+export type Route = { name: string; why: string; hops: Hop[]; end: string; repeat?: boolean };
 
 /** Covering routes of a root process: one per end, one through each loop, one exhausting each bound. */
 export function coveringRoutes(p: Process): Route[] {
@@ -174,7 +174,14 @@ export function coveringRoutes(p: Process): Route[] {
     if ((order.get(t) ?? 0) > (order.get(s.id) ?? 0)) continue;
     if (routes.some((r) => r.hops.some((h) => h.e.step === s.id && h.e.event === e.event))) continue;
     const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
-    if (a) add(`${kebab(s.id)}-${kebab(e.event)}`, `\`${s.id}\` sends \`${e.event}\` back to \`${t}\` once`, concat(a, toEnd(a.node)));
+    if (!a) continue;
+    // a loop a person drives goes round twice, the second round with the same answers (the repeat of a round)
+    const at = a.hops.findIndex((h) => h.e.step === t || entryStep(p, h.e.step) === t);
+    const round = at >= 0 ? a.hops.slice(at) : [];
+    const twice = round.length && !e.loop ? { hops: [...a.hops, ...round.map((h) => ({ e: h.e, visit: h.visit + 1 }))] } : undefined;
+    const node2 = twice ? replay(p, start, twice.hops) : undefined;
+    const r = twice && node2 ? concat({ ...twice, node: node2 }, toEnd(node2)) : concat(a, toEnd(a.node));
+    if (r) { add(`${kebab(s.id)}-${kebab(e.event)}`, `\`${s.id}\` sends \`${e.event}\` back to \`${t}\`${twice && node2 ? " twice, the second round with the same answers" : " once"}`, r); if (twice && node2) routes[routes.length - 1].repeat = true; }
   }
   // every decision branch and form answer not yet taken
   for (const s of p.steps) for (const e of edgesOf(p, s)) {
@@ -185,6 +192,13 @@ export function coveringRoutes(p: Process): Route[] {
     if (a) add(`${kebab(s.id)}-${kebab(e.event)}`, `\`${s.id}\` sends \`${e.event}\``, a.node.step ? concat(a, toEnd(a.node)) : a);
   }
   return routes.slice(0, 14);
+}
+
+/** The node a list of hops leads to, or undefined when a hop is not allowed there (a bound spent). */
+function replay(p: Process, start: Node, hops: Hop[]): Node | undefined {
+  let n: Node | undefined = start;
+  for (const h of hops) { if (!n || n.step !== h.e.step) return undefined; n = stepNext(p, n, h.e); }
+  return n;
 }
 
 /** A child's route to one of the ends its parent joins on, through forms and first outcomes only. */
