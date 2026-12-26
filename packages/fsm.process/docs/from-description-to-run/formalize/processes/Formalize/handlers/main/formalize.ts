@@ -58,7 +58,7 @@ const PARENT = {
     state: "Build",
     description: "Start the Paths child (when this round redoes the paths) and, when this round redoes the code and the residue is not empty and has no stand-in, the Code child beside it; wait for them.",
     outcome:
-      "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; or a child ended on its check's bound, reason naming it; or no child runs this round.",
+      "shared build/paths.json holds this round's path files, fixtures and stand-in rows, and shared build/code.json the residue's code when Code ran beside Paths, each passing its check; or a child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to Chart; or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
   },
   BuildCode: {
     process: "Formalize",
@@ -453,6 +453,31 @@ export async function Record(ctx: Ctx) {
   }
 }
 
+// A rule's computed reads of shared data or files (`shared["s/" + id]`, `files[vars.path]`, `x in shared`): the engine
+// cannot watch such a key, so they belong in a spawn or a write (entry), never in a rule's when, set or reason.
+const LITERAL_INDEX = /^\s*"(?:[^"\\]|\\.)*"\s*$/;
+function computedIndexes(expr: string): string[] {
+  const out: string[] = [];
+  for (const m of expr.matchAll(/\b(shared|files)\s*\[/g)) {
+    let depth = 1;
+    let i = (m.index ?? 0) + m[0].length;
+    const from = i;
+    for (; i < expr.length && depth; i++) {
+      if (expr[i] === '"') { for (i++; i < expr.length && expr[i] !== '"'; i++) if (expr[i] === "\\") i++; continue; }
+      if (expr[i] === "[") depth++;
+      if (expr[i] === "]") depth--;
+    }
+    const index = expr.slice(from, i - 1);
+    if (!LITERAL_INDEX.test(index)) out.push(`${m[1]}[${index}]`);
+  }
+  for (const m of expr.matchAll(/(\S)\s+in\s+shared\b/g)) if (m[1] !== '"') out.push(`… in shared`);
+  return out;
+}
+function computedReadsOf(rule: any): string[] {
+  const exprs = [["when", rule?.when], ["reason", rule?.reason], ...Object.entries(rule?.set ?? {}).map(([k, v]) => [`set.${k}`, v])];
+  return exprs.flatMap(([where, e]) => (typeof e === "string" ? computedIndexes(e).map((c) => `${where}: ${c}`) : []));
+}
+
 // The texts and tables of the charts for the chart's check (ChartTexts' trigger cannot read a file at a computed path):
 // every state key, every leaf's event texts and every state's outcome, the parameters with a default, and per leaf
 // what the table check needs (its table, agent block, outputs, rounds, spawns, asks, prompt), per process of processes;
@@ -513,9 +538,18 @@ export async function ChartTexts(ctx: Ctx) {
         found.push({
           proc,
           state: String(st?.key),
-          table: Array.isArray(st?.events) ? st.events.map((r: any) => ({ event: r?.event, when: r?.when, description: r?.description })) : null,
+          table: Array.isArray(st?.events)
+            ? st.events.map((r: any) => ({
+                event: r?.event,
+                when: r?.when,
+                description: r?.description,
+                ...(r?.message ? { message: String(r.message) } : {}),
+                computed: computedReadsOf(r),
+              }))
+            : null,
           agent: !!st?.agent,
-          outputs: list(st?.outputs?.variables).map((v: any) => ({ name: String(v?.name), schema: v?.schema !== undefined })),
+          outputs: list(st?.outputs?.variables).map((v: any) => ({ name: String(v?.name), schema: v?.schema !== undefined, required: v?.required !== false })),
+          fileOutputs: list(st?.outputs?.files).map((f: any) => ({ path: String(f?.path), required: f?.required !== false })),
           rounds: st?.rounds ?? null,
           spawns: list(st?.spawns).map(String),
           spawn: !!st?.spawn,
@@ -566,6 +600,8 @@ function agentLeaves(chart: any): string[] {
   if (chart) walk(chart, true);
   return out;
 }
+// The library's style (fz6, for the experiment): tables (the default) or code, a trigger per leaf as fz3 wrote them.
+const styleOf = (ctx: Ctx) => (ctx.variables.style === "code" ? "code" : "tables");
 const residueOf = async (ctx: Ctx) => list(parse(await ctx.files.read("out/logs/residue.json"))?.states);
 
 // The Paths child (when this round redoes the paths), and beside it the Code child when the residue is not empty and
@@ -578,14 +614,40 @@ async function spawnCode(ctx: Ctx, key: string, state: "Build" | "BuildCode", si
   ctx.spawn(key, {
     process: "Code",
     parameters: {
-      files: await buildFiles(ctx, [...extra, ...done]), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+      files: await buildFiles(ctx, [...extra, ...done]), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit, style: styleOf(ctx),
       context: contextOf(state, "Code", siblings, ctx.visit, previous),
     },
   });
 }
+// What the paths depend on in the charts: the transitions and, per state, its asks, rules, spawn, write and rounds
+// (not its texts, prompts or output flags). A chart change keeping it keeps the paths (fz5/s3 finding 1); one changing
+// it names the states it changed, so the paths' child reruns only the paths through them.
+async function chartSignature(ctx: Ctx): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const n of list(ctx.variables.processes).map(String)) {
+    const chart = parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`));
+    const walk = (st: any, path: string) => {
+      if (!st) return;
+      const key = `${n}/${path}${st.key}`;
+      out[key] = JSON.stringify([st.transitions ?? null, st.asks ?? null, st.events ?? null, st.spawn ?? null, st.write ?? null, st.rounds ?? null, st.after ?? null]);
+      for (const k of list(st.states)) walk(k, `${path}${st.key}/`);
+    };
+    walk(chart, "");
+  }
+  return out;
+}
 export async function Build(ctx: Ctx) {
-  const redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
-  const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
+  let redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
+  let reason = ctx.previousReason ?? ctx.enteredReason ?? "";
+  const signature = await chartSignature(ctx);
+  const before: Record<string, string> = ctx.variables.chartSignature ?? {};
+  const changed = [...new Set([...Object.keys(signature), ...Object.keys(before)])].filter((k) => signature[k] !== before[k]);
+  // A new chart (redo of both: ChartTexts); Verify sending the paths back alone redoes them whatever the chart.
+  if (ctx.visit > 1 && redo.includes("paths") && redo.includes("code") && Object.keys(before).length && Object.keys(parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {}).length) {
+    if (!changed.length) redo = redo.filter((r) => r !== "paths"); // the paths of the last round stand
+    else reason = `${reason ? `${reason} ` : ""}The chart changed only ${changed.map((k) => k.split("/").pop()).join(", ")}: rerun only the paths through those states, and keep the others.`;
+  }
+  ctx.variables.chartSignature = signature;
   const residue = await residueOf(ctx);
   const early = residue.length > 0 && redo.includes("code") && !residue.some((r) => r?.kind === "standin");
   const all = ["Paths", ...(residue.length ? ["Code"] : [])];
@@ -597,7 +659,7 @@ export async function Build(ctx: Ctx) {
     ctx.spawn(keys[0], {
       process: "Paths",
       parameters: {
-        files: await buildFiles(ctx, written), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+        files: await buildFiles(ctx, written), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit, style: styleOf(ctx),
         context: contextOf("Build", "Paths", all, ctx.visit, previous),
       },
     });
@@ -714,7 +776,7 @@ export async function Measure(ctx: Ctx) {
   const total = Object.values(size).reduce((k: number, s: any) => k + s.triggers + s.handlers + s.scripted, 0);
   await ctx.files.write(
     "out/logs/code-size.json",
-    pretty({ processes: size, codeLines: total, interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
+    pretty({ style: styleOf(ctx), processes: size, codeLines: total, interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
   );
   const paths: Record<string, string[]> = {};
   const real = files

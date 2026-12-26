@@ -18,6 +18,8 @@ A state is what is true of the entity the process is about while the process is 
 - Lifecycle of a document: `Active` holds `{ "label": "active", "facts": [] }`; thirty days after publication it is `Outdated`, `{ "label": "outdated", "facts": [] }`: pure labels, changed by time alone.
 - A person: `Teenager`, then `Adult` at an age of 20. A workflow: `Gather` (outcome "figures.json lists every figure"), then `Write`, holding `{ "label": "gathered", "facts": ["figures.json lists every figure"] }`.
 
+A lifecycle is a process only when a state of the run drives it (moves the entity from label to label). A role's or an item's lifecycle the source's own run already moves, or one that only records how a later run resumes (`needs-info` back to `needs-triage` once the reporter replies), is no process of its own: note it in the states that set the labels.
+
 A working step's `outcome` becomes the facts of the state it leads to. Two states in sequence never have the same `holds` (label and facts): if nothing changes, they are one state.
 
 ## States

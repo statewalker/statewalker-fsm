@@ -1,21 +1,10 @@
-Run the **check** over the work folder `out/` and say which stage is at fault for each failing path. You fix nothing yourself: the stage at fault does.
+Read the **check**'s summary of the work folder `out/` and say which stage is at fault for each failing path. You fix nothing yourself: the stage at fault does.
 
-With `read_data`, read `fsmCli` and `checkScript`. Then, with Bash:
+The previous stage (`Check`) ran the check once this round: never run it again, in full or in part, and never wait for it.
 
-```sh
-rm -f out/logs/check/summary.txt out/logs/check/exit.txt; mkdir -p out/logs/check
-( CHECK_LIMIT=60 FSM_CLI="<fsmCli>" bash "<checkScript>" out > out/logs/check/run.txt 2>&1; echo $? > out/logs/check/exit.txt ) &
-```
+The check validated and built `out/processes`, ran every path of `out/paths/` (or, after a chart-only fix, the paths that fix named, when one still fails), and wrote `out/logs/check/summary.txt`: one line per path (`PASS`, `FAIL`, `REFUSED`, `NOT ENDED`), `AMBIGUOUS` lines, and lint lines about the charts. Lines starting with `MAPPING.md` are expected now: the next stage writes `MAPPING.md`; ignore them.
 
-The check runs in the background and may take longer than one Bash call: never wrap it in `timeout`, and never wait for it in a single call. Poll it, each call well under the Bash tool's limit, until `out/logs/check/exit.txt` exists:
-
-```sh
-for i in $(seq 1 50); do [ -f out/logs/check/exit.txt ] && break; sleep 10; done; tail -3 out/logs/check/run.txt; cat out/logs/check/exit.txt 2>/dev/null
-```
-
-The check validates and builds `out/processes`, runs every path of `out/paths/`, and writes `out/logs/check/summary.txt`: one line per path (`PASS`, `FAIL`, `REFUSED`, `NOT ENDED`), `AMBIGUOUS` lines, and lint lines about the charts. If it stopped before the paths (`VALIDATE FAILED`, `BUILD FAILED`), copy `out/logs/check/run.txt` to `out/logs/check/summary.txt`. Lines starting with `MAPPING.md` are expected now: the next stage writes `MAPPING.md`; ignore them.
-
-Read only what the verdict needs: `out/logs/check/summary.txt`, and for each failing line `out/logs/check/<path>.txt` (the route taken, the mismatches). Open a chart, a trigger or a path file only at the line a trace names, and `node <fsmCli> inspect <run> --home out/.home/<path> --history` (the run id is in that log) only when the trace does not show where the route left the path. When every path prints `PASS` and only lint lines remain (lines about chart texts), stop there: the check sends those back to Chart itself, to reword in place, and keeps the code and the paths. Decide the **earliest** artefact that is wrong:
+Read only what the verdict needs: `out/logs/check/summary.txt`, and for each failing line `out/logs/check/<path>.txt` (the route taken, the mismatches). Open a chart, a trigger or a path file only at the line a trace names, and (with `read_data` for `fsmCli`) `node <fsmCli> inspect <run> --home out/.home/<path> --history` (the run id is in that log) only when the trace does not show where the route left the path. When every path prints `PASS` and only lint lines remain (lines about chart texts), stop there: the check sends those back to Chart itself, to reword in place, and keeps the code and the paths. Decide the **earliest** artefact that is wrong:
 
 - `chart`: a route or an end is wrong or missing (the path ends elsewhere because no transition leads where the source says), an events table's rule fires the wrong event or never holds (a table is the chart's: `events` in `process.fsm.json`), an agent prompt asks for the wrong thing, a lint line names a chart's event (`processes/<Name>/process.fsm.json: …`).
 - `code`: validate or build failed on a file of `triggers/`, `handlers/` or a coded stand-in in `scripted/` (the residue, `out/logs/residue.json`), or such a trigger never fires or returns the wrong event, a handler throws.

@@ -359,7 +359,26 @@ function codeResidueProblem(key: string, reason: string): string | undefined {
     : "kind code is only for what ${}, defaults, spawn and write cannot do";
   return `out/logs/residue.json: ${key} is kind code, but its reason ("${reason.slice(0, 120)}") names nothing a table cannot do: ${feature}; write the table, or name what the code computes that no CEL expression gives (a hash, date arithmetic, a call to an outside system) and why`;
 }
-function tableProblems(texts: any): string[] {
+// In code style (fz6: the experiment against tables) no leaf has a table: every leaf is residue, kind rule (its trigger)
+// or code (a handler and its trigger, for a spawn, a composed file, a computation); every agent state still has a prompt.
+function codeStyleProblems(texts: any): string[] {
+  const problems: string[] = [];
+  const residue = texts?.residue;
+  if (!residue || residue.unreadable) return ["out/logs/residue.json is missing or not JSON: { \"states\": [{ process, state, kind, reason }] }"];
+  const owed = new Map(list(residue.states).map((r) => [`${r?.process}/${r?.state}`, r]));
+  for (const leaf of list(texts.leaves)) {
+    const where = `processes/${leaf.proc}/process.fsm.json: ${leaf.state}`;
+    const r = owed.get(`${leaf.proc}/${leaf.state}`);
+    if (leaf.table) problems.push(`${where} has an events table, but style is code: declare its events as { "<event>": "<fact>" } and list it in out/logs/residue.json (its trigger decides)`);
+    if (leaf.spawn || leaf.writes) problems.push(`${where} declares spawn or write, but style is code: its handler spawns and writes (residue kind code)`);
+    if (!r) problems.push(`${where} is not in out/logs/residue.json: in code style every leaf is (kind rule for a trigger alone, code for a handler and its trigger)`);
+    else if (!RESIDUE_KINDS.includes(String(r?.kind))) problems.push(`out/logs/residue.json: ${leaf.proc}/${leaf.state} has kind "${r?.kind}", not one of ${RESIDUE_KINDS.join(", ")}`);
+    if (leaf.agent && !leaf.prompt) problems.push(`${where}: no prompts/${leaf.state}.md: Chart writes every agent state's prompt`);
+  }
+  return problems;
+}
+function tableProblems(texts: any, style?: unknown): string[] {
+  if (style === "code") return codeStyleProblems(texts);
   const problems: string[] = [];
   const residue = texts?.residue;
   if (!residue || residue.unreadable) return ["out/logs/residue.json is missing or not JSON: { \"states\": [{ process, state, kind, reason }] }"];
@@ -381,12 +400,46 @@ function tableProblems(texts: any): string[] {
     }
     if (leaf && String(r?.kind) === "code" && (leaf.spawn || leaf.writes)) problems.push(`${key} declares spawn or write in its chart and is listed as residue code: a leaf with a handler cannot declare them (E1)`);
   }
+  // A required output another state of the chart also writes (an output of its own, or a rule's set): on the first
+  // visit the engine fails it when the agent leaves the earlier value (fz5/s3: "declared outputs did not change").
+  const writers = new Map<string, Set<string>>();
+  const wrote = (proc: string, name: string, state: string) => {
+    const k = `${proc}/${name}`;
+    if (!writers.has(k)) writers.set(k, new Set());
+    writers.get(k)!.add(state);
+  };
+  for (const l of leaves) {
+    for (const o of list(l.outputs)) wrote(l.proc, String(o.name), String(l.state));
+    for (const f of list(l.fileOutputs)) wrote(l.proc, `file:${f.path}`, String(l.state));
+  }
+  for (const st of list(texts?.sets)) wrote(String(st?.proc), String(st?.target), String(st?.state));
+  for (const leaf of leaves) {
+    if (!leaf.agent) continue;
+    const req = [...list(leaf.outputs).filter((o: any) => o.required && o.name !== "event").map((o: any) => String(o.name)), ...list(leaf.fileOutputs).filter((f: any) => f.required).map((f: any) => `file:${f.path}`)];
+    for (const name of req) {
+      const others = [...(writers.get(`${leaf.proc}/${name}`) ?? [])].filter((s) => s !== leaf.state);
+      if (others.length)
+        problems.push(`processes/${leaf.proc}/process.fsm.json: ${leaf.state} requires output ${name.replace(/^file:/, "")}, which ${others.join(", ")} also writes: on a route through it the agent may keep that value and the visit fails ("declared outputs did not change"); make it "required": false and check its value in the rule`);
+    }
+  }
   for (const leaf of leaves) {
     const key = `${leaf.proc}/${leaf.state}`;
     const where = `processes/${leaf.proc}/process.fsm.json: ${leaf.state}`;
     const r = owed.get(key);
     if (!leaf.table && !r) problems.push(`${where} has no events table: write one, or list it in out/logs/residue.json with the reason a table cannot express it`);
     if (list(leaf.spawns).length && !leaf.spawn && r?.kind !== "code") problems.push(`${where} lists spawns but declares no spawn: give it a spawn (forEach, key, process, parameters) and join its children in the rules`);
+    // A computed shared or files path in a rule: the engine cannot watch it (validate's E1 for shared, fz5/s5 finding 1).
+    for (const [i, rule] of list(leaf.table).entries())
+      for (const c of list(rule?.computed))
+        problems.push(`${where}.events[${i}] (${rule?.event}) reads ${c} by a computed path, which a rule cannot watch: compose it with a write (or pass it in a spawn) on entry and test the written file, or join on children`);
+    // A form leaf's guard on a field's value: the engine asks the form again when no rule holds, and shows the
+    // message of the first rule testing it, so that rule says what a good answer is (no catch-all rule needed).
+    if (!leaf.agent && list(leaf.asks).length)
+      for (const [i, rule] of list(leaf.table).entries()) {
+        const when = String(rule?.when ?? "");
+        if (/\bforms\.\w+\.value\b/.test(when) && /trim\(|size\(|!=\s*""|[<>]=?|matches\(|startsWith\(|endsWith\(|contains/.test(when) && !rule?.message)
+          problems.push(`${where}.events[${i}] (${rule?.event}) tests a field's value with no message: the engine asks the form again when no rule holds and shows that message, so say what a good answer is ("Give a reason that is not blank.")`);
+      }
     if (!leaf.agent || !leaf.table) continue;
     if (!list(leaf.outputs).some((o: any) => o.name === "event")) problems.push(`${where}: an agent state declares an output event, so the agent names its event and the rules check the evidence`);
     const untyped = list(leaf.outputs).filter((o: any) => !o.schema && o.name !== "event").map((o: any) => o.name); // event: the engine makes it the enum of the table's events
@@ -416,10 +469,10 @@ function unreadSets(texts: any): string[] {
   }
   return problems;
 }
-function chartTextProblems(texts: any, model: any, events: any): string[] {
+function chartTextProblems(texts: any, model: any, events: any, style?: unknown): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
-  problems.push(...tableProblems(texts));
+  problems.push(...tableProblems(texts, style));
   problems.push(...unreadSets(texts));
   const names = roleNames(list(model?.cast?.roles));
   const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
@@ -447,10 +500,10 @@ function chartTextProblems(texts: any, model: any, events: any): string[] {
 // After the texts pass: a new chart goes to both build children; a fix of texts only (Verify found nothing but lint
 // lines) keeps the code and the paths and goes back to Verify.
 export const ChartTexts = observe(
-  { watch: ["file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "var:triesChart", "var:textOnly"] },
+  { watch: ["file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "var:triesChart", "var:textOnly", "var:style"] },
   (d) => {
     const r = bounded(
-      chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json"))),
+      chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), d.get("var:style")),
       d.get("var:triesChart"),
       "triesChart",
       "checked",
@@ -466,7 +519,21 @@ export const ChartTexts = observe(
 // on at once.
 const joinOrSkip = (d: { get(k: string): unknown }, keys: unknown, ok: string, none: string) =>
   Array.isArray(keys) && !keys.length ? none : join(d, keys, ok);
-export const Build = observe({ watch: ["job:*", "var:buildPending", "shared:/failures/paths.md", "shared:/failures/code.md"] }, (d) => joinOrSkip(d, d.get("var:buildPending"), "built", "built"));
+// A chart fault the paths' child found and proved goes to Chart with its reason and fix, before Verify (fz5/s3
+// finding 1), at most twice in a run; after that the paths go on to Verify as they are.
+export const Build = observe(
+  { watch: ["job:*", "var:buildPending", "var:chartFaults", "shared:/failures/paths.md", "shared:/failures/code.md", "shared:/build/paths.json"] },
+  (d) => {
+    const r = joinOrSkip(d, d.get("var:buildPending"), "built", "built");
+    if (r !== "built" || !list(d.get("var:buildPending")).some((k) => String(k).startsWith("paths-"))) return r;
+    const fault = json(d.get("shared:/build/paths.json"))?.chartFault;
+    const n = Number(d.get("var:chartFaults") ?? 0);
+    if (!fault || !norm(fault.reason) || n >= 2) return r;
+    const paths = list(fault.paths).map(String).join(", ");
+    const reason = `Paths found a chart fault${paths ? ` (failing: ${paths})` : ""}: ${norm(fault.reason)}${norm(fault.fix) ? ` Fix it proved: ${norm(fault.fix)}` : ""}`;
+    return { event: "chartFault", facts: { reason }, assign: { chartFaults: n + 1 } };
+  },
+);
 export const BuildCode = observe({ watch: ["job:*", "var:codePending", "shared:/failures/code.md"] }, (d) => joinOrSkip(d, d.get("var:codePending"), "built", "skipped"));
 
 export const Assemble = observe({ watch: ["var:codeFiles"] }, (d) => (d.get("var:codeFiles") !== undefined ? "assembled" : undefined));
@@ -491,6 +558,18 @@ function summaryOf(summary: string) {
   return { pass, bad, lint };
 }
 
+// The check ran once this round in its own state (fz6: no agent waits on it, Verify only reads its summary).
+export const Check = observe({ watch: ["file:/out/logs/check/summary.txt", "file:/out/logs/check/exit.txt", "var:triesCheck"] }, (d) =>
+  bounded(
+    [
+      ...(text(d.get("file:/out/logs/check/summary.txt")).trim() ? [] : ["out/logs/check/summary.txt is missing: copy out/logs/check/run.txt there when the check stopped early"]),
+      ...(text(d.get("file:/out/logs/check/exit.txt")).trim() ? [] : ["out/logs/check/exit.txt is missing: write the check's exit status"]),
+    ],
+    d.get("var:triesCheck"),
+    "triesCheck",
+    "checked",
+  ),
+);
 export const Verify = observe(
   { watch: ["file:/out/logs/check/summary.txt", "file:/model/verify.json", "var:verifyRounds", "var:triesVerify"] },
   (d) => {

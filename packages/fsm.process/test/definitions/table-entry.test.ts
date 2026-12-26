@@ -461,6 +461,26 @@ describe("validating declared entries (E1, B2)", () => {
     ]);
   });
 
+  it("refuses a rule reading shared data by a computed path (E1), not a write or a literal", () => {
+    const rule = (when: string, set?: Record<string, string>) =>
+      library({ events: [{ event: "done", when, ...(set ? { set } : {}) }] });
+    expect(errors(rule('shared["sections/" + vars.id + ".md"] != ""'))).toEqual([
+      "E1 Doc/S/events[0].when: reads shared[...] by a computed path, which a rule cannot watch: read it in a write or a spawn (on entry), or name a literal path",
+    ]);
+    expect(errors(rule("true", { all: '("s/" + vars.id) in shared' }))).toEqual([
+      "E1 Doc/S/events[0].set.all: reads shared[...] by a computed path, which a rule cannot watch: read it in a write or a spawn (on entry), or name a literal path",
+    ]);
+    expect(errors(rule('"flags/ready" in shared && shared["flags/ready"] == "yes"'))).toEqual([]);
+    expect(
+      errors(
+        library({
+          outputs: { files: [{ path: "doc.md" }] },
+          write: [{ path: '"doc.md"', content: 'join(["a"].map(i, shared["s/" + i + ".md"]), "")' }],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   it("refuses a declared write or spawn beside a handler", () => {
     const files = library(
       { outputs: { files: [{ path: "doc.md" }] }, write: [{ path: '"doc.md"', content: '"x"' }] },

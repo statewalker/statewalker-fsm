@@ -9,9 +9,13 @@ Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`
 ```
 validate: ok; build: ok
 PASS       cast-bound (checkFailed)
+PASS       chart-fault (formalized)
 PASS       chart-lint (formalized)
 PASS       child-fails (childFailed)
+PASS       code-style (formalized)
+PASS       computed-read (formalized)
 PASS       decline-after-approval (formalized)
+PASS       declines-generated (formalized)
 PASS       dedup-conflict (formalized)
 PASS       dedup (formalized)
 PASS       fan-out (formalized)
@@ -25,6 +29,7 @@ PASS       paths-bound (checkFailed)
 PASS       person-declines (formalized)
 PASS       person (formalized)
 PASS       repeat-cover (formalized)
+PASS       required-output (formalized)
 PASS       rerun-touched (formalized)
 PASS       residue (formalized)
 PASS       rounds-generated (formalized)
@@ -38,7 +43,7 @@ PASS       unverified (unverified)
 PASS       verify-sendback (formalized)
 ```
 
-No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. Last run after the fz5 changes (28 paths); after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
+No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. Last run after the fz6 changes (33 paths): 31.8 s with `CHECK_JOBS` at its default (3 on this 4-CPU machine), 101.9 s with fz5's serial `check.sh`, the same lines; after fz5 28 paths; after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
 
 ## Paths
 
@@ -71,7 +76,12 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `set-unread` | `mood.md` | `formalized` | fz5: Chart's first chart sets `mood`, which nothing reads; `ChartTexts` sends it back, the second drops the set |
 | `untraced` | `untraced.md` | `failed` | fz5: Verify keeps no trace of a passing path; `Measure` `failed`, naming the path (`untraced`), Report not run |
 | `decline-after-approval` | `confirm.md` | `formalized` | fz5: the employee confirms the booked dates last, a decline there ending `closed` as the lead's refusal does; Gaps asks `gap:decline-after-approval:Confirm` (and no such question for the lead's or the head's own steps) |
-| `rounds-generated` | `rounds.md` | `formalized` | fz5: the first end's path passes the agent state `Draft`; `CheckPaths` writes `sendback-draft` and its stand-in row (`when: { path }`, marked generated) and indexes it `generated`; no `bound-draft`, since the stand-in chart has no transition for the rounds' `checkFailed` |
+| `rounds-generated` | `rounds.md` | `formalized` | fz5: the first end's path passes the agent state `Draft`; `CheckPaths` writes `sendback-draft` and its stand-in row (`when: { path }`, marked generated) and indexes it `generated`; no `bound-draft`, since the stand-in chart has no transition for the rounds' `checkFailed`; fz6: no `sendback-book` (Book has Draft's shape), and the source path names Draft only after `Review` with `visits` 2 (an implicit first visit), so the send-back comes first and `Review` is dropped |
+| `declines-generated` | `declines.md` | `formalized` | fz6: the two forms' `declined` rules both end the run: `CheckPaths` writes one `decline-review` (answers before the form, then the decline), none for `HeadApproval`; their value guard (`trim(...) != ""` with a `message`) makes `CheckPaths` send the paths back until each form has a `<State>:reask` path (`reask-review`, `reask-headapproval`) |
+| `computed-read` | `computed.md` | `formalized` | fz6: the first chart's agent rule reads `shared["cover/" + vars.task + ".md"]`; `ChartTexts` `reword`, the second chart drops it |
+| `required-output` | `shared-output.md` | `formalized` | fz6: both agent states require `items`; `ChartTexts` `reword` ("declared outputs did not change"), the second chart makes it `"required": false` |
+| `chart-fault` | `chart-fault.md` | `formalized` | fz6: the Paths child returns `chartFault`; `Build` `chartFault` → Chart; the new chart changes no route, ask or rule, so the second `Build` runs no Paths child (one in all) and keeps the paths |
+| `code-style` | `sample.md`, `style: code` | `formalized` | fz6: the same run in code style: events as `{ name: fact }`, no `rounds` or `when`, every leaf in `residue.json` (kind `rule`), the Code child writes a trigger per leaf, `code-size.json` and `RESULT.md` say `code` (`formalized` says `tables`) |
 | `real-s1`, `real-s3` | the s1 and s3 `source.md` | `formalized` (expected) | for the real agent only; dry runs below |
 
 The sample source (`processes/Formalize/scripted/sources.json`, written to `$FIXTURES/sources/` by `fixtures/setup.sh`) is a leave request: the request's lifecycle (pending, signed by the lead, approved, booked; expired when nobody reviews it within two days) driven by a two-step approval workflow (lead, then head), with one agent step (a coverage note) and one send-back. Each variant adds one line that its stand-ins key on.
@@ -94,7 +104,7 @@ Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). T
 - **Verify leaves the lint lines on `MAPPING.md`** to Report, which writes it and must reach `MAPPING.md: ok`.
 - **The Paths child's check is a code leaf** (`CheckPaths`, handler plus trigger): it reads path files at computed paths, which a trigger cannot watch.
 - **Rewritten outputs of the build children are optional**: the engine wants every required output changed on a state's first visit (src/core/instance.ts `checkOutputs`), and a later round is given the previous files.
-- **Agent timeouts are leaf `timeout`s** (Chart, Code, Verify 45m; the others 20m), so `timedOut` is an end; a child's `timedOut` goes to its `TimedOut` leaf, which fails it.
+- **Agent timeouts are leaf `timeout`s** (Chart, Code, Verify 45m; Check 30m; the others 20m), so `timedOut` is an end; a child's `timedOut` goes to its `TimedOut` leaf, which fails it.
 
 - **After evaluation fz1/s1** (three faults): a loop through a person, or one an answer says has no limit, may have `bound: null` (States check, Gaps, CheckPaths, the prompts; a loop no person can leave keeps its bound, and no question pre-assumes a number); CheckPaths requires a `loop:<item>:repeat` path for each loop through a person; a role a step names but no state has sends States back from Gaps (`redoStates`, a round within the three analysis rounds, `checkFailed` after them), and the idle-role question's default keeps the role.
 - **After evaluation fz2/s1** (iteration fz3): the chart's texts are linted before Build in a code step `ChartTexts` (the skill's event lint, ported, and a lint for a parameter's default named in a text), and a Verify with lint lines alone sends Chart back to reword in place (`textOnly`), the code and the paths kept; WriteCode's check accepts `out/logs/validate.txt` in `written`; a question round reruns only the analyses its answers touch, States always with them; Verify and Report read less (Report the charts' keys from `out/logs/chart-texts.json`, never the code) and Report makes the exported summary current; cheaper models for Intake (Haiku) and for Inventory, Cast, Data, Outside, Events, Verify and Report (Sonnet). Not yet measured on a real run.
@@ -104,7 +114,9 @@ Dry runs (`check.sh . scripted real-s1`, `real-s3`): both PASS (`formalized`). T
 
 - **After the engine's table features** (iteration fz5): no generated code where a table reaches: forms worded with `${}` and `defaults`, fan-outs with `spawn` joined in the rules, files and a child's result with `write`; residue only for a cross-collection rule, a structure built step by step, a whole simulated world, or a computation or call no CEL expression gives; a `set` nothing reads refused; Code beside Paths (no stand-in residue) or skipped (no residue); the rounds paths written by `CheckPaths`' code; Measure fails a passing path with no trace; Gaps asks a decline after the approvals. Hand trial on s1: Chart and WritePaths through `claude -p`, no residue, 0 lines of code, 17 paths all passing, $1.33 for Events, Chart and WritePaths (LOG.md, fz5).
 
+- **After the fz5 evaluations and PERFORMANCE.md** (iteration fz6): Chart and WritePaths on Sonnet; the check run once per round by a Haiku `Check` state (the CLI host has no command job, so a code state cannot run it), `check.sh` running `CHECK_JOBS` paths at a time with the CLI bundled once, and reporting a run stalled on an answered form no rule took; Verify reads only. Fewer paths: declines generated per distinct end, one `bound-*` per process, `sendback-*` per distinct agent-state shape (with `visits`), the repeat being the twice path, a re-ask path required for a guarded form. ChartTexts refuses a computed `shared`/`files` read in a rule (and the engine's validate, E1), a guarded form rule without a `message`, and a required agent output another state also writes. `chartFault` from Paths to Chart before Verify, the paths kept when the chart's routes, asks and rules did not change. Prompts carry the engine facts and `model/brief.md`. Start parameter `style` (`tables`, `code`) for the experiment. Hand trial: LOG.md (fz6).
+
 ## Assumptions and untested
 
 - Every scripted answer is a stand-in's (`Owner` assumes; `person` paths answer by script).
-- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's validator `revise`, a route `toChart` (not texts only) followed by a pass, whether the cheaper models keep the quality (the next real run on s1 and s3 measures it), Gaps' `checkFailed` after three rounds with a role still omitted (seen once, by a stand-in that forgot its fix, before that stand-in kept its previous result), and every real agent state. The real runs on s1 and s3 are the next step. fz4: the player is tried in the engine on a copy of the `Proposal` example only (the s1 trial has no agent state), Formalize's own stand-ins stay code; a `Chart` send-back on an `E1` line is not scripted (the Chart stand-in writes its own validator output). fz5: the generated `bound-*` path is tried only on the `Proposal` copy (the scripted Leave chart has no transition for the rounds' `checkFailed`); Code beside Paths is tried only scripted; the s5 trial (spawn and write by a real Chart) is not run.
+- Untested: `timedOut` (no stand-in runs long; no path shortens a 20-minute leaf), `failed` of every agent but Intake and ListStates, Owner's and Report's and Verify's own check bounds, a `revise` of the analysis children, the chart's validator `revise`, a route `toChart` (not texts only) followed by a pass, whether the cheaper models keep the quality (the next real run on s1 and s3 measures it), Gaps' `checkFailed` after three rounds with a role still omitted (seen once, by a stand-in that forgot its fix, before that stand-in kept its previous result), and every real agent state. The real runs on s1 and s3 are the next step. fz4: the player is tried in the engine on a copy of the `Proposal` example only (the s1 trial has no agent state), Formalize's own stand-ins stay code; a `Chart` send-back on an `E1` line is not scripted (the Chart stand-in writes its own validator output). fz5: the generated `bound-*` path is tried only on the `Proposal` copy (the scripted Leave chart has no transition for the rounds' `checkFailed`); Code beside Paths is tried only scripted; the s5 trial (spawn and write by a real Chart) is not run. fz6: `style: code` is tried only scripted (no real Chart or Code run in that style yet); the `Check` state's real run (Haiku running `check.sh`) and `chartFault` from a real formalizer are untried; the scripted Chart stand-in writes its own validator output, so the engine's new E1 shows only in the unit test; the fz6 trial runs single stages outside the engine, from fz5's models, so no full-run time or score is measured.

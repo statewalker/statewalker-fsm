@@ -138,6 +138,14 @@ const SHOWS = "The lead's form shows the request and its coverage note.";
 const FANOUT = "Each open task gets its own coverage line, written at the same time.";
 // A set nobody reads: the first visit sets mood, which no rule, text, write, spawn, input or outcome reads.
 const MOOD = "The lead's mood is noted.";
+// fz6: a declined review closes the request (the paths' stage generates the decline paths) and a blank reason is asked
+// again (the engine's re-ask, a path through it); a coverage line read back by a computed shared path (the lint).
+const DECLINES = "A declined review closes the request, and a blank reason is asked again.";
+const COMPUTED = "The note reads each task's line back by its name.";
+// fz6: the paths' stage finds the chart at fault once (a chartFault), and Chart's fix keeps every route.
+const FAULT = "The paths' stage finds the chart wrong once.";
+// fz6: two agent states write one list, required in both on the first visit (the lint: "declared outputs did not change").
+const SHARED_OUTPUT = "Both assistants keep the same task list.";
 export async function Chart(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -153,25 +161,41 @@ export async function Chart(call: Call) {
   const hoursEvent = reason ? "The check found the request within hoursLimit." : "The check found the request within 1000 hours.";
   // Every leaf a table (an agent's on its claimed event and output file, a person's on the form's answer), but the
   // overlap rule's leaf, which keeps a trigger (the residue).
+  // Style code (fz6's experiment): the same leaves with events as { name: fact } and every leaf in the residue.
+  const codeStyle = call.inputs.style === "code";
+  const declines = has(DECLINES) && !codeStyle;
+  const computed = has(COMPUTED) && !/by a computed path/.test(reason ?? "");
+  const sharedRequired = has(SHARED_OUTPUT) && !/declared outputs did not change/.test(reason ?? "");
   const leaf = (s: any, i: number) => {
-    const residue = overlap && s.id === "Review";
-    const events = residue
+    const residue = (overlap && s.id === "Review") || codeStyle;
+    const events = codeStyle
+      ? s.kind === "agent"
+        ? { done: "The check found the note naming a taker for each task.", revise: "The check found a task without a taker.", checkFailed: "The check failed three times." }
+        : { done: "The check found the form answered." }
+      : residue
       ? { approved: "The check found no overlapping request." }
       : [
           ...(hours && i === 0 ? [{ event: "withinLimit", when: "vars.hours <= params.hoursLimit", description: hoursEvent }] : []),
-          s.kind === "agent"
-            ? {
+          ...(s.kind === "agent"
+            ? [{
                 event: "done",
                 when: 'outputs.event == "done" && size(outputs.items) > 0',
                 description: "The check found the note naming a taker for each task.",
                 message: "Name a taker for each open task in items.",
                 ...(fanout || mood ? { set: { ...(fanout ? { tasks: "outputs.items" } : {}), ...(mood ? { mood: '"calm"' } : {}) } } : {}),
-              }
-            : { event: "done", when: 'forms.review.status == "answered"', description: "The check found the form answered." },
+              }]
+            : declines
+              ? [
+                  { event: "declined", when: 'forms.review.status == "declined"', description: "The check found the form declined." },
+                  { event: "done", when: 'forms.review.status == "answered" && forms.review.value.reason.trim() != ""', description: "The check found the form answered with a reason.", message: "Give a reason that is not blank." },
+                ]
+              : [{ event: "done", when: 'forms.review.status == "answered"', description: "The check found the form answered." }]),
+          ...(computed && s.kind === "agent" ? [{ event: "done", when: 'shared["cover/" + vars.task + ".md"] != ""', description: "The check found the task's line." }] : []),
         ];
     // A person's form worded from the run's data: ${} in its message and a field's description, a default.
-    const asks =
-      has(SHOWS) && s.kind === "person"
+    const asks = declines && s.kind === "person"
+      ? { asks: { review: { kind: "questions", message: "Review the leave request.", schema: { type: "object", properties: { reason: { type: "string", description: "Why." } } } } } }
+      : has(SHOWS) && s.kind === "person"
         ? {
             asks: {
               review: {
@@ -188,7 +212,7 @@ export async function Chart(call: Call) {
       description: s.description,
       outcome: s.outcome,
       ...(s.kind === "agent"
-        ? { agent: { tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", schema: { type: "array", items: { type: "string" } } }] }, rounds: { max: 3, onExhausted: "checkFailed" } }
+        ? { agent: { tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }] }, ...(codeStyle ? {} : { rounds: { max: 3, onExhausted: "checkFailed" } }) }
         : {}),
       ...asks,
       events,
@@ -254,7 +278,16 @@ export async function Chart(call: Call) {
     description: `Take a request through its states.${reworded ? " (reworded)" : reason ? " (revised)" : ""}`,
     outcome: "The request ends as one of the model's ends.",
     constants: { calendar: "team" },
-    transitions: [["", "*", states[0]?.id ?? "Start"]],
+    transitions: [
+      ["", "*", states[0]?.id ?? "Start"],
+      // With declines, the route itself: each state's done to the next, the last's and each decline out of the run.
+      ...(declines
+        ? states.flatMap((s, i) => [
+            [s.id, "done", states[i + 1]?.id ?? ""],
+            ...(s.kind === "person" ? [[s.id, "declined", ""]] : []),
+          ])
+        : []),
+    ],
     states: [...states.map(leaf), ...fanStates],
   };
   const properties = hours ? { hoursLimit: { type: "number", default: 1000 } } : {};
@@ -272,13 +305,21 @@ export async function Chart(call: Call) {
     ...(overlap && /residue\.json/.test(reason ?? "") ? [{ process: "Leave", state: "Review", kind: "rule", reason: "No two requests of one employee may overlap: every request of the employee is compared with every other, a check across the whole collection." }] : []),
     ...(source.split("\n").includes(WORLD) ? [{ process: "Leave", state: "Book", kind: "standin", reason: "The calendar is a whole service the assistant books through: its stand-in simulates the service's state." }] : []),
     ...(showsAsResidue ? [{ process: "Leave", state: "Review", kind: "code", reason: "Its form shows the request and the coverage note the lead judges: a handler opens it with that message." }] : []),
+    ...(codeStyle ? states.filter((s) => !(overlap && s.id === "Review")).map((s) => ({ process: "Leave", state: s.id, kind: "rule", reason: `Style code: its trigger decides ${s.kind === "agent" ? "done, revise or checkFailed from the note" : "done from the form"}.` })) : []),
   ];
   await put(call, "/out/logs/residue.json", pretty({ states: residue }));
   const code = (await read(call, "/out/processes/Leave/triggers/leave.ts")) !== undefined;
   const names = fanout ? ["Leave", "Task"] : ["Leave"];
-  const validate = code || !overlap ? `valid: ${names.join(", ")}\n` : 'error P1 Leave Leave/Review: leaf "Review" has no trigger in triggers/ and no events table\n';
+  const validate = code || (!overlap && !codeStyle) ? `valid: ${names.join(", ")}\n` : 'error P1 Leave Leave/Review: leaf "Review" has no trigger in triggers/ and no events table\n';
   await put(call, "/out/logs/validate.txt", validate);
   return { outputs: { processes: names }, summary: `Charted ${names.join(", ")}.` };
+}
+
+// The check's run: its exit status and a summary the Verify stand-in replaces with the round's (it plays the outcome).
+export async function Check(call: Call) {
+  await put(call, "/out/logs/check/summary.txt", "validate: ok; build: ok\n");
+  await put(call, "/out/logs/check/exit.txt", "0\n");
+  return { outputs: {}, summary: "Checked." };
 }
 
 // The check's summary, as check.sh prints it. Keyed by a line of the source: "Check the coverage note twice" fails the
@@ -359,6 +400,10 @@ export async function Report(call: Call) {
     "| id | answer | kind | answered by |",
     "| --- | --- | --- | --- |",
     ...answers.map((a) => `| ${a.id} | ${a.answer} | ${a.kind} | ${a.by === "expert" ? "expert" : "owner agent"} |`),
+    "",
+    "## Code",
+    "",
+    `Style: ${(await readJson(call, "/out/logs/code-size.json"))?.style ?? "tables"}`,
     "",
   ].join("\n");
   await put(call, "/out/MAPPING.md", mapping);

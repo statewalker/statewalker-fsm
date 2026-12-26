@@ -615,6 +615,30 @@ export function collectReads(node: ASTNode, reads: ExpressionReads): void {
   walk(node);
 }
 
+/**
+ * Whether `node` reads a shared file by a computed path: `shared[<not a literal>]`, or
+ * `<not a literal> in shared`. A literal path (`shared["a.md"]`, `"a.md" in shared`) is not.
+ */
+export function computedSharedRead(node: ASTNode): boolean {
+  const isShared = (n: unknown) => isNode(n) && n.op === "id" && n.args === "shared";
+  const literal = (n: unknown) => isNode(n) && n.op === "value" && typeof n.args === "string";
+  const walk = (n: unknown): boolean => {
+    if (Array.isArray(n)) return n.some(walk);
+    if (!isNode(n)) return false;
+    if (n.op === "[]" || n.op === "[?]") {
+      const [target, index] = n.args as [ASTNode, ASTNode];
+      if (isShared(target) && !literal(index)) return true;
+    }
+    if (n.op === "in") {
+      const [left, right] = n.args as [ASTNode, ASTNode];
+      if (isShared(right) && !literal(left)) return true;
+    }
+    if (n.op === "value" || n.op === "id") return false;
+    return walk(n.args as unknown);
+  };
+  return walk(node);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Templates: texts with `${<cel>}` interpolations
 
@@ -904,6 +928,15 @@ export function compileTable(source: TableSource): {
       });
     }
     collectReads(parsed.ast, options.into ?? reads);
+    // A rule's expression: the engine watches what it reads, so a shared file named by a
+    // computed path (`shared["sections/" + id + ".md"]`) has no key to watch.
+    if (!options.into && computedSharedRead(parsed.ast)) {
+      problems.push({
+        where,
+        message:
+          "reads shared[...] by a computed path, which a rule cannot watch: read it in a write or a spawn (on entry), or name a literal path",
+      });
+    }
     return parsed;
   };
   const template = (where: string, text: string): CompiledTemplate | undefined => {

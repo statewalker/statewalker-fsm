@@ -27,7 +27,7 @@ Name every file of the work folder as it will be in the export, without the `out
 - `## Questions`: a table `| id | question | answer | kind | answered by |`, one row per answer of `model/answers.json` (its `question`), `kind` `fact` or `assume`, `answered by` `expert` when `by` is `expert`, else `owner agent`; then each question left open. Every `assume` is an assumption of the result: give its reason.
 - Each outside resource and its fake; each ambiguity of the source and the decision taken.
 - `## Coverage`: the pairs `out/logs/coverage.json` lists as `untaken` (a route no path takes), each with why (a failure only a real agent or outside system gives, or a gap to fill).
-- `## Code`: from `out/logs/code-size.json`, per process the table leaves and rules, the `${}`, `spawn` and `write` uses, and the lines of code left (triggers, handlers, coded stand-ins), with the residue's reasons when any.
+- `## Code`: first the line `Style: <style>` (`out/logs/code-size.json`'s `style`: `tables` or `code`), then from `out/logs/code-size.json`, per process the table leaves and rules, the `${}`, `spawn` and `write` uses, and the lines of code left (triggers, handlers, coded stand-ins), with the residue's reasons when any.
 - The next step: only when `coverage.json` lists agent states and a `real-*` path, a run with the real agent (`check.sh <work> claude real-<path>`, naming that path); else none for agents.
 
 ## Export

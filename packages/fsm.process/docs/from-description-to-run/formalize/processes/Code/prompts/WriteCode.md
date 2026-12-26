@@ -10,7 +10,7 @@ Only these: `out/logs/residue.json` (each entry: `process`, `state`, `kind`, `re
 
 A `reason` (a later round) names what failed: fix that, keeping the files that work (they are in `out/processes/` already). A reason about `written` alone (a path outside your folders, a file missing from the list) asks you to change `written` only: rewrite no file.
 
-Do not change `process.fsm.json`, `process.json`, `prompts/`, `lib/`, `scripted/index.ts` or `scripted/standins.json`.
+Do not change `process.fsm.json` (but for style `code`, below), `process.json`, `prompts/`, `lib/`, `scripted/index.ts` or `scripted/standins.json`.
 
 ## By kind
 
@@ -20,6 +20,10 @@ Do not change `process.fsm.json`, `process.json`, `prompts/`, `lib/`, `scripted/
 
 A check in a trigger refuses only **malformed** agent output (a missing file, a value of the wrong shape, a list the source says cannot be empty); a real state of the item (an empty pull request, no open issue, a request with nothing to change) routes to the event the source gives for it, never to `revise` or `checkFailed`.
 
+
+## Style `code`
+
+With `read_data`, read `style`. With `code` (fz6's experiment against tables) the charts have no events tables and the residue lists every leaf: write a trigger for each leaf, from its rules in `model/events.json` (each event's `when`, `set` as the trigger's `assign`, a send-back's reason), and a handler for each leaf of kind `code` (it spawns the children under a fixed key per item and `ctx.visit`, writes a composed or handed-back file, computes). A form's trigger reads `form:<id>`: `declined` first, then the answer; an invalid answer goes back to the same form with its reason. An agent's trigger checks the files and values its outcome names, sends back with `{ event: "revise", facts: { reason: "Check: …" }, assign: { tries<State> } }` and returns `checkFailed` on the third, the counter reset on success. Each assigned variable is an output of its state (`"required": false` when not every event assigns it), so you may add those declarations to `process.fsm.json`, and nothing else in it. The stand-ins stay data (`scripted/standins.json`, played by `lib/standins.ts`), as in tables style.
 ## Validate
 
 Run `node <fsmCli> validate out/processes > out/logs/validate.txt 2>&1` and fix every error and warning until it prints `valid:` with none. Run nothing else: the paths are run by a later stage.

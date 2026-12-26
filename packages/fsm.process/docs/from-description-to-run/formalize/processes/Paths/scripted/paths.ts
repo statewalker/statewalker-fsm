@@ -32,6 +32,8 @@ async function context(call: Call) {
 }
 
 const ROUNDS = "Every draft goes through the assistant's check.";
+const DECLINES = "A declined review closes the request, and a blank reason is asked again.";
+const FAULT = "The paths' stage finds the chart wrong once.";
 export async function WritePaths(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -40,11 +42,18 @@ export async function WritePaths(call: Call) {
   const ends = list(model.states?.ends).map((e) => String(e.name)).filter((e) => !skip.has(e));
   const index: any[] = [];
   const written: string[] = [];
-  const add = async (name: string, expect: string, covers: string[]) => {
+  // fz6: with declines the stage generates the decline paths; the stand-in answers the forms on its first end's path
+  // and writes the re-ask path only once the check asks for it.
+  const declines = source.includes(DECLINES);
+  const reasonNow = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1] ?? "";
+  const add = async (name: string, expect: string, covers: string[], extra: Record<string, unknown> = {}) => {
     const file = `out/paths/${name}.json`;
     // With the rounds marker, the first end's path names the agent state it passes, so the stage writes its rounds paths.
-    const route = source.includes(ROUNDS) && expect === ends[0] ? ["Draft:done"] : [];
-    await put(call, `/${file}`, { process: "Leave", expect, route });
+    // fz6: its route names Draft only after a later state, its visits pinned at 2 (an implicit first visit).
+    const route = source.includes(ROUNDS) && expect === ends[0] ? ["Review", "Draft:done"] : [];
+    if (route.length) extra = { visits: { Draft: 2 }, ...extra };
+    const answers = declines && expect === ends[0] ? [{ request: "review", answer: { reason: "Covered." } }] : undefined;
+    await put(call, `/${file}`, { process: "Leave", expect, route, ...(answers ? { answers } : {}), ...extra });
     index.push({ file, expect, covers });
     written.push(file);
   };
@@ -62,7 +71,10 @@ export async function WritePaths(call: Call) {
     await add(`${l.item}-exit`, to, [`loop:${l.item}:exit`]);
     if (throughPerson(l) && !noRepeat) await add(`${l.item}-repeat`, to, [`loop:${l.item}:repeat`]);
   }
-  for (const s of list(model.states?.states).filter((s) => s.kind === "person")) await add(`decline-${s.id}`, ends[ends.length - 1] ?? "done", [`decline:${s.id}`]);
+  if (!declines) for (const s of list(model.states?.states).filter((s) => s.kind === "person")) await add(`decline-${s.id}`, ends[ends.length - 1] ?? "done", [`decline:${s.id}`]);
+  if (declines)
+    for (const st of new Set([...reasonNow.matchAll(/"(\w+):reask"/g)].map((m) => m[1])))
+      await add(`reask-${st.toLowerCase()}`, ends[0] ?? "done", [], { route: [`${st}:reask`], visits: { [st]: 2 } });
   // The stand-ins' rows for the agent states (the fixed player plays them), and the real-agent path.
   const agents = states.filter((s) => s.kind === "agent");
   if (agents.length) {
@@ -94,5 +106,10 @@ export async function WritePaths(call: Call) {
     written.push("out/fixtures/calendar/team.json");
   }
   await put(call, "/model/paths.json", { paths: index });
-  return { outputs: { written }, summary: `${index.length} paths.` };
+  // fz6: on its first round the stand-in finds the chart at fault and proves the fix (the parent's Chart makes it).
+  const chartFault =
+    source.includes(FAULT) && Number(call.inputs.context?.round ?? 1) === 1
+      ? { paths: [ends[0] ?? "done"], reason: "Leave's Review: the lead's form is never answered on this path.", fix: "Route Review:done to HeadApproval." }
+      : undefined;
+  return { outputs: { written, ...(chartFault ? { chartFault } : {}) }, summary: `${index.length} paths.` };
 }

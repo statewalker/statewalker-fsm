@@ -249,7 +249,10 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
 - **Errors.** A run-time error (a missing output, a bad `parse`) counts as "does not hold", and
   its text joins the reason the agent is sent back with. `fsm-process validate` type-checks every
   expression against the state's declarations and reports it under the chart path (rule E1:
-  `Draft/events[0].when: No such key: amout`).
+  `Draft/events[0].when: No such key: amout`). A rule (`when`, `set`, `reason`) reading `shared[...]`
+  by a computed path (`shared["s/" + vars.id]`, `("s/" + vars.id) in shared`) is refused too
+  (E1): the engine cannot watch it. Read it in a `write` or a `spawn` (on entry), or name a
+  literal path.
 
 ## Jobs and children
 

@@ -22,7 +22,7 @@ An event is what triggers a change, not necessarily a fact of either state's `ho
 
 ## What each kind of state has
 
-- A **person's** state: its answer (one event per choice), its decline (`declined`, or the end's own event, "The editor declined the form."), and any send-back ("The editor sent the draft back.", what to change carried as the reason). Every form can be declined: the decline goes to the source's end that fits, else its non-success end, else on without the answer when the work can do without it.
+- A **person's** state: its answer (one event per choice), its decline (`declined`, or the end's own event, "The editor declined the form."), and any send-back ("The editor sent the draft back.", what to change carried as the reason). Every form can be declined: the decline goes to the source's end that fits, else its non-success end, else on without the answer when the work can do without it. An event ending the run on an end the source names carries that end's name: a cancel and a decline ending on the source's `abandoned` are both the event `abandoned`, so one source end stays one end. No event for an answer no rule takes (a blank field): the engine asks the form again; give the rule testing the field a `message` saying what a good answer is.
 - An **agent's** state: its success ("The writer's draft passed the check."), `revise` ("The check found the draft failing its check.", what failed carried as the reason, back to the same state), and `failed` ("The work failed."). A checked loop with no person in it is bounded: on the third failed check it ends `checkFailed` ("The check found the draft failing a third time."), routed to the source's end for that failure, else out of the run.
 - A **decision**: one event per branch, exhaustively ("The decision read the amount above the limit.").
 - A **wait**: the answer, and the clock's event ("The clock passed the deadline.").
@@ -33,6 +33,7 @@ An event is what triggers a change, not necessarily a fact of either state's `ho
 Chart writes each leaf's events as a table of rules in CEL. Draft each event's rule here, so Chart mostly assembles them:
 
 - `when`: the condition that fires it, over what the state's work leaves: a form's answer (`forms.review.status == "answered" && forms.review.value.decision == "approve"`, a decline `forms.review.status == "declined"`), an agent's claimed event and its evidence (`outputs.event == "drafted" && size(outputs.risks) > 0`), a decision's value (`vars.amount > params.financeThreshold`, its last branch `"true"`), a join (`children.all(c, c.status == "done")`). Name a form by the state in lower camelCase (`review`) and its fields as the source does. No `when` for `revise`, `checkFailed`, `failed`, `childFailed`, `timedOut` and clock events: the engine sends them.
+- A shared file a child publishes is read by a literal path in a `when` (`"sections/a.md" in shared`), never a computed one (`shared["sections/" + s.id + ".md"]`): the engine cannot watch it, so the join tests `children` and a later `write` composes the files.
 - `set` (optional): `{ "<variable>": "<CEL>" }`, only for a variable a later state, form text, write, spawn or outcome reads (`"set": { "request": "forms.fill.value" }`), never a verdict nobody reads.
 
 ## Where it leads

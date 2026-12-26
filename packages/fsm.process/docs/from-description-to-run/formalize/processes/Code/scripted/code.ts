@@ -42,9 +42,15 @@ export async function WriteCode(call: Call) {
   if (residue.some((r) => r.kind === "standin"))
     files["out/processes/Leave/scripted/calendar.json"] = JSON.stringify({ calendar: /does not hold/.test(call.prompt) ? "$FIXTURES/calendar/team.json" : "$FIXTURES/calendar/other.json" });
   const rules = residue.filter((r) => r.kind !== "standin");
+  // Each leaf's first event (style code: every leaf a trigger), the overlap rule's approved when the chart has none.
+  const chart = (await readJson(call, "/out/processes/Leave/process.fsm.json")) ?? {};
+  const first = (state: string) => {
+    const ev = list(chart.states).find((st: any) => st?.key === state)?.events;
+    return ev && !Array.isArray(ev) ? (Object.keys(ev)[0] ?? "approved") : "approved";
+  };
   if (rules.length)
     files["out/processes/Leave/triggers/leave.ts"] = `import { observe } from "@statewalker/fsm.process/triggers";\n${revised ? "// revised\n" : ""}${rules
-      .map((r) => `export const ${r.state} = observe({ watch: ["var:requests"] }, () => "approved"); // ${r.reason}`)
+      .map((r) => `export const ${r.state} = observe({ watch: ["var:requests"] }, () => "${first(String(r.state))}"); // ${r.reason}`)
       .join("\n")}\n`;
   for (const [p, t] of Object.entries(files)) await put(call, `/${p}`, t);
   await put(call, "/out/logs/validate.txt", "valid: Leave\n");
