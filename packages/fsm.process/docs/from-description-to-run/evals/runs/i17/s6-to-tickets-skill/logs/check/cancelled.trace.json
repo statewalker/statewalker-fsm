@@ -1,0 +1,169 @@
+{
+ "end": "cancelled",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "Explored"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "skip",
+   "from": [
+    "ToTickets",
+    "Explored"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "cancelled",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Setup": 1,
+  "Gather": 1,
+  "Explored": 1,
+  "Draft": 1,
+  "Quiz": 1
+ },
+ "children": {},
+ "files": {
+  "context.md": "## Request\n\nBreak the order history spec into tickets.\n\n## Reference\n\nnone\n",
+  "fixtures/.server/gh.mjs": "// A fake of the GitHub CLI for the issues this process reads and writes. State in state.json beside it,\n// every call logged to log.jsonl. Only what the process needs: issue view/list/create/edit/close/comment,\n// label list, and `gh api` for issues, sub-issues and blocking links (dependencies).\nimport { appendFileSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst argv = process.argv.slice(2);\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(entry)}\\n`);\nconst save = () => writeFileSync(stateFile, JSON.stringify(state, null, 1));\nconst die = (msg, code = 1) => { process.stderr.write(`${msg}\\n`); process.exit(code); };\n\n// Flags: --x v, --x=v, -x v; repeated ones collected.\nconst flags = {}; const rest = [];\nconst ALIAS = { R: \"repo\", t: \"title\", b: \"body\", F: \"body-file\", l: \"label\", X: \"method\", c: \"comments\", q: \"jq\", s: \"state\", L: \"limit\" };\nconst BOOL = new Set([\"comments\", \"web\", \"paginate\", \"include\", \"silent\"]);\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  if (a.startsWith(\"-\") && a !== \"-\") {\n    let [k, v] = a.replace(/^--?/, \"\").split(/=(.*)/s);\n    if (!(argv[0] === \"api\" && (k === \"F\" || k === \"f\"))) k = ALIAS[k] ?? k; // gh api: -F/-f are fields\n    if (v === undefined && !BOOL.has(k)) v = argv[++i];\n    (flags[k] ??= []).push(v ?? true);\n  } else rest.push(a);\n}\nconst one = (k) => flags[k]?.[flags[k].length - 1];\nconst repoOf = (name) => state.repos[name] ?? die(`GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`);\nconst url = (repo, n) => `https://github.com/${repo}/issues/${n}`;\nconst numberOf = (ref) => Number(String(ref ?? \"\").replace(/^#/, \"\").replace(/.*\\/issues\\//, \"\").replace(/\\/$/, \"\"));\nconst shape = (i) => ({ id: i.id, number: i.number, title: i.title, body: i.body, state: i.state, labels: i.labels.map((name) => ({ name })), url: undefined });\nfunction jq(value, expr) {\n  if (!expr) return JSON.stringify(value);\n  const m = /^\\.(\\[\\])?\\.?([A-Za-z_]*)$/.exec(expr.trim());\n  if (!m) return JSON.stringify(value);\n  const pick = (v) => (m[2] ? v?.[m[2]] : v);\n  const out = m[1] ? (value ?? []).map(pick) : [pick(value)];\n  return out.map((v) => (typeof v === \"string\" ? v : JSON.stringify(v))).join(\"\\n\");\n}\nconst fields = (obj, list) => (list ? Object.fromEntries(String(list).split(\",\").map((f) => [f, obj[f]])) : obj);\nconst out = (text) => process.stdout.write(`${text}\\n`);\n\nconst [group, cmd, arg] = rest;\nif (group === \"auth\" && cmd === \"status\") { out(\"github.com\\n  ✓ Logged in to github.com account fake (keyring)\"); process.exit(0); }\nif (group === \"issue\" || group === \"label\") {\n  const repoName = one(\"repo\");\n  if (!repoName) die(\"no repository given: run gh in a repository or pass -R owner/name\");\n  const repo = repoOf(repoName);\n  log({ op: `${group}-${cmd}`, repo: repoName, args: argv });\n  if (group === \"label\" && cmd === \"list\") { out(repo.labels.map((l) => `${l}\\t\\t`).join(\"\\n\")); process.exit(0); }\n  if (cmd === \"view\") {\n    const i = repo.issues[numberOf(arg)] ?? die(`GraphQL: Could not resolve to an issue or pull request with the number of ${numberOf(arg)}. (repository.issue)`);\n    if (one(\"json\")) { const o = { ...shape(i), url: url(repoName, i.number), comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })) }; out(jq(fields(o, one(\"json\")), one(\"jq\"))); process.exit(0); }\n    out(`title:\\t${i.title}\\nstate:\\t${i.state}\\nnumber:\\t${i.number}\\nlabels:\\t${i.labels.join(\", \")}\\n--\\n${i.body}\\n`);\n    if (one(\"comments\")) for (const c of i.comments) out(`author:\\t${c.author}\\n--\\n${c.body}\\n--`);\n    process.exit(0);\n  }\n  if (cmd === \"list\") {\n    const list = Object.values(repo.issues).sort((a, b) => b.number - a.number).map((i) => ({ ...shape(i), url: url(repoName, i.number) }));\n    if (one(\"json\")) out(jq(list.map((o) => fields(o, one(\"json\"))), one(\"jq\")));\n    else out(list.map((i) => `${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.map((l) => l.name).join(\", \")}`).join(\"\\n\"));\n    process.exit(0);\n  }\n  if (cmd === \"create\") {\n    const title = one(\"title\") ?? die(\"must provide `--title` and `--body` when not running interactively\");\n    let body = one(\"body\");\n    if (one(\"body-file\")) body = readFileSync(one(\"body-file\") === \"-\" ? 0 : one(\"body-file\"), \"utf8\");\n    if (body === undefined) die(\"must provide `--title` and `--body` when not running interactively\");\n    if (repo.rejectTitle && title.includes(repo.rejectTitle)) die(\"HTTP 422: Validation Failed (https://api.github.com/repos/\" + repoName + \"/issues)\\nIssue title was rejected by a repository rule\");\n    const labels = (flags.label ?? []).flatMap((l) => String(l).split(\",\")).map((l) => l.trim()).filter(Boolean);\n    for (const l of labels) if (!repo.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    const n = repo.next++;\n    repo.issues[n] = { number: n, id: 1000000 + n, title, body, state: \"OPEN\", labels, comments: [] };\n    save(); log({ op: \"create\", repo: repoName, number: n, title, labels });\n    out(url(repoName, n)); process.exit(0);\n  }\n  if (cmd === \"edit\" || cmd === \"close\" || cmd === \"comment\" || cmd === \"reopen\" || cmd === \"delete\") {\n    const n = numberOf(arg); const i = repo.issues[n] ?? die(`no issue ${n}`);\n    if (cmd === \"edit\") { if (one(\"body\") !== undefined) i.body = one(\"body\"); if (one(\"body-file\")) i.body = readFileSync(one(\"body-file\"), \"utf8\"); if (one(\"title\")) i.title = one(\"title\");\n      for (const l of flags[\"add-label\"] ?? []) if (!i.labels.includes(l)) i.labels.push(l); }\n    if (cmd === \"close\") i.state = \"CLOSED\";\n    if (cmd === \"comment\") i.comments.push({ author: \"fake\", body: one(\"body\") ?? \"\" });\n    save(); log({ op: cmd, repo: repoName, number: n });\n    out(url(repoName, n)); process.exit(0);\n  }\n  die(`unknown command \"${cmd}\" for \"gh issue\"`);\n}\nif (group === \"api\") {\n  const endpoint = String(cmd ?? \"\").replace(/^\\//, \"\");\n  const params = {};\n  for (const kv of [...(flags.f ?? []), ...(flags.field ?? []), ...(flags[\"raw-field\"] ?? [])]) { const [k, v] = String(kv).split(/=(.*)/s); params[k] = v; }\n  for (const kv of flags.F ?? []) { const [k, v] = String(kv).split(/=(.*)/s); params[k] = /^\\d+$/.test(v) ? Number(v) : v; }\n  const method = String(one(\"method\") ?? (Object.keys(params).length ? \"POST\" : \"GET\")).toUpperCase();\n  log({ op: \"api\", method, endpoint, params });\n  const m = /^repos\\/([^/]+\\/[^/]+)\\/issues(?:\\/(\\d+))?(?:\\/(sub_issues|dependencies\\/blocked_by|comments))?$/.exec(endpoint);\n  if (!m) die(`gh: Not Found (HTTP 404)`);\n  const [, repoName, num, sub] = m; const repo = repoOf(repoName);\n  const issue = num ? repo.issues[num] ?? die(\"gh: Not Found (HTTP 404)\") : undefined;\n  const byId = (id) => Object.values(repo.issues).find((i) => i.id === Number(id) || i.number === Number(id));\n  if (!num) { out(jq(Object.values(repo.issues).map(shape), one(\"jq\"))); process.exit(0); }\n  if (!sub) {\n    if (method === \"PATCH\") { if (params.body !== undefined) issue.body = params.body; if (params.title) issue.title = params.title; if (params.state) issue.state = params.state.toUpperCase();\n      save(); log({ op: params.state === \"closed\" ? \"close\" : \"edit\", repo: repoName, number: issue.number }); }\n    out(jq(shape(issue), one(\"jq\"))); process.exit(0);\n  }\n  if (sub === \"comments\") { out(jq(issue.comments.map((c) => ({ user: { login: c.author }, body: c.body })), one(\"jq\"))); process.exit(0); }\n  if (sub === \"sub_issues\") {\n    const list = repo.links.sub[num] ??= [];\n    if (method === \"POST\") { const child = byId(params.sub_issue_id) ?? die(\"HTTP 422: Validation Failed: sub_issue_id does not name an issue of this repository\");\n      if (child.id !== Number(params.sub_issue_id)) die(\"HTTP 422: Validation Failed: sub_issue_id must be the issue's id, not its number\");\n      if (!list.includes(child.number)) list.push(child.number); save(); log({ op: \"sub_issue\", repo: repoName, parent: Number(num), child: child.number }); out(jq(shape(issue), one(\"jq\"))); process.exit(0); }\n    out(jq(list.map((n) => shape(repo.issues[n])), one(\"jq\"))); process.exit(0);\n  }\n  if (sub === \"dependencies/blocked_by\") {\n    if (!repo.native) die(\"gh: Not Found (HTTP 404)\");\n    const list = repo.links.blocked[num] ??= [];\n    if (method === \"POST\") { const b = byId(params.issue_id) ?? die(\"HTTP 422: Validation Failed: issue_id does not name an issue of this repository\");\n      if (b.id !== Number(params.issue_id)) die(\"HTTP 422: Validation Failed: issue_id must be the blocking issue's id, not its number\");\n      if (!list.includes(b.number)) list.push(b.number); save(); log({ op: \"blocked_by\", repo: repoName, issue: Number(num), blocker: b.number }); out(jq(shape(issue), one(\"jq\"))); process.exit(0); }\n    out(jq(list.map((n) => shape(repo.issues[n])), one(\"jq\"))); process.exit(0);\n  }\n}\ndie(`unknown command \"${group ?? \"\"}\" for \"gh\"`);\n",
+  "fixtures/.server/log.jsonl": "",
+  "fixtures/.server/state.json": "{\n \"repos\": {\n  \"acme/shop\": {\n   \"native\": true,\n   \"next\": 13,\n   \"labels\": [\n    \"ready-for-agent\",\n    \"needs-triage\",\n    \"bug\"\n   ],\n   \"rejectTitle\": null,\n   \"issues\": {\n    \"12\": {\n     \"number\": 12,\n     \"id\": 1000012,\n     \"title\": \"Order history for customers\",\n     \"body\": \"Customers keep asking support for their past orders. Show the order history on the account page, newest first, with date, status and total. Let them filter it by date range and by status.\",\n     \"state\": \"OPEN\",\n     \"labels\": [],\n     \"comments\": [\n      {\n       \"author\": \"pm-ana\",\n       \"body\": \"Totals must match the invoices exactly.\"\n      },\n      {\n       \"author\": \"dev-li\",\n       \"body\": \"Please do not add another read to the orders repository; it is already used by billing.\"\n      }\n     ]\n    }\n   },\n   \"links\": {\n    \"sub\": {},\n    \"blocked\": {}\n   }\n  },\n  \"acme/legacy\": {\n   \"native\": false,\n   \"next\": 40,\n   \"labels\": [\n    \"ready-for-agent\",\n    \"needs-triage\"\n   ],\n   \"rejectTitle\": null,\n   \"issues\": {},\n   \"links\": {\n    \"sub\": {},\n    \"blocked\": {}\n   }\n  },\n  \"acme/strict\": {\n   \"native\": true,\n   \"next\": 70,\n   \"labels\": [\n    \"ready-for-agent\"\n   ],\n   \"rejectTitle\": \"Contract\",\n   \"issues\": {},\n   \"links\": {\n    \"sub\": {},\n    \"blocked\": {}\n   }\n  }\n }\n}",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repos/shop/CONTEXT.md": "# Shop: domain glossary\n\n- **Customer**: a person with an account who places orders.\n- **Account**: the login a customer holds; its id is `customer_id` today.\n- **Order**: one checkout of a basket; it has a placed date and a status (placed, shipped, delivered, cancelled).\n- **Order history**: the list of a customer's past orders, newest first.\n- **Money**: amounts are integer cents, never floats.\n",
+  "fixtures/repos/shop/docs/adr/0001-money-in-cents.md": "# ADR 0001: Money in integer cents\n\nStatus: accepted\n\nEvery amount is stored and sent as integer cents. Formatting happens in the UI only.\n",
+  "fixtures/repos/shop/docs/adr/0002-read-models-per-screen.md": "# ADR 0002: One read model per screen\n\nStatus: accepted\n\nScreens read from a query built for them, never from the write repository. New lists get a read model of their own.\n",
+  "fixtures/repos/shop/docs/specs/order-history.md": "# Spec: Order history\n\nCustomers want to see their past orders on their account page, newest first, with each order's date, status and total.\nThey also want to filter the list by date range and by status.\nOut of scope: reordering from the history.\n",
+  "fixtures/repos/shop/src/api/orders.ts": "import { findOrders } from '../orders/repository';\nexport const getOrders = (db) => async (req) => findOrders(db, req.user.customer_id);\n",
+  "fixtures/repos/shop/src/billing/invoices.ts": "import { findOrders } from '../orders/repository';\nexport async function invoicesFor(db, customer_id) { return (await findOrders(db, customer_id)).map((o) => ({ order: o.id, cents: o.totalCents })); }\n",
+  "fixtures/repos/shop/src/orders/repository.ts": "// Orders: writes and every read, in one place.\nexport async function saveOrder(db, order) { await db.insert('orders', order); }\nexport async function findOrders(db, customer_id, opts) {\n  // used by checkout, billing and the admin screen alike\n  const rows = await db.select('orders', { customer_id });\n  return opts?.newestFirst ? rows.sort((a, b) => b.placed - a.placed) : rows;\n}\n",
+  "fixtures/repos/shop/src/ui/AccountPage.tsx": "export function AccountPage({ customer }) { return <main><h1>{customer.name}</h1></main>; }\n",
+  "fixtures/repos/shop/tests/orders.test.ts": "import { saveOrder, findOrders } from '../src/orders/repository';\n// one test per repository function\n",
+  "fixtures/setup.sh": "# Builds the fakes from the stand-ins' JSON copy (ToTickets/scripted/world.json): the codebase as a plain git\n# repository (read only), and the tracker's state under .server/ (hidden mechanics).\nset -e\nW=\"$WORK/processes/ToTickets/scripted/world.json\"\nnode -e '\nconst fs=require(\"fs\"),p=require(\"path\");const w=require(process.argv[1]);\nfor(const[f,t]of Object.entries(w.codebase)){const d=p.join(\"repos/shop\",f);fs.mkdirSync(p.dirname(d),{recursive:true});fs.writeFileSync(d,t);}\nconst repos={};for(const[r,c]of Object.entries(w.trackers)){repos[r]={native:c.native,next:c.next,labels:c.labels,rejectTitle:c.rejectTitle??null,issues:{},links:{sub:{},blocked:{}}};\n for(const[n,i]of Object.entries(c.issues))repos[r].issues[n]={number:Number(n),id:1000000+Number(n),title:i.title,body:i.body,state:\"OPEN\",labels:[],comments:i.comments};}\nfs.writeFileSync(\".server/state.json\",JSON.stringify({repos},null,1));fs.writeFileSync(\".server/log.jsonl\",\"\");\n' \"$W\"\ncd repos/shop && git init -q && git add -A && GIT_AUTHOR_DATE=\"2026-01-05T10:00:00Z\" GIT_COMMITTER_DATE=\"2026-01-05T10:00:00Z\" git -c user.name=dev -c user.email=dev@example.com commit -qm \"Shop as it is\" && cd ../..\nchmod +x bin/gh\n"
+ },
+ "vars": {
+  "request": "Break the order history spec into tickets.",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i17/s6-to-tickets-skill/.home/cancelled/world/repos/shop",
+  "tracker": "local",
+  "alreadyExplored": true,
+  "readyLabel": "ready-for-agent",
+  "route": "skip",
+  "sourceIssue": "",
+  "gatherTries": 0,
+  "parentIssue": "",
+  "tickets": "[{\"n\":1,\"title\":\"Give the order history a read model of its own\",\"slug\":\"order-history-read-model\",\"kind\":\"prefactor\",\"layers\":[\"api\",\"tests\"],\"blockedBy\":[],\"delivers\":\"Orders for a customer are read through a query built for the history, while checkout and billing keep working unchanged.\",\"criteria\":[\"Billing's invoices are unchanged\",\"The new query returns a customer's orders newest first\"]},{\"n\":2,\"title\":\"Customer sees their order history\",\"slug\":\"customer-sees-order-history\",\"kind\":\"slice\",\"layers\":[\"api\",\"ui\",\"tests\"],\"blockedBy\":[1],\"delivers\":\"A customer opens their account page and sees their past orders, newest first, with date, status and total in cents formatted by the UI.\",\"criteria\":[\"Orders are listed newest first\",\"Each order shows its date, status and total\",\"Totals match the invoices\"]},{\"n\":3,\"title\":\"Customer filters the order history\",\"slug\":\"customer-filters-order-history\",\"kind\":\"slice\",\"layers\":[\"api\",\"ui\",\"tests\"],\"blockedBy\":[2],\"delivers\":\"A customer narrows the order history by date range and by status.\",\"criteria\":[\"Filtering by a date range shows only orders placed in it\",\"Filtering by status shows only orders with that status\"]}]",
+  "featureSlug": "order-history",
+  "draftTries": 0,
+  "ticketList": [
+   {
+    "n": 1,
+    "title": "Give the order history a read model of its own",
+    "slug": "order-history-read-model",
+    "kind": "prefactor",
+    "layers": [
+     "api",
+     "tests"
+    ],
+    "blockedBy": [],
+    "delivers": "Orders for a customer are read through a query built for the history, while checkout and billing keep working unchanged.",
+    "criteria": [
+     "Billing's invoices are unchanged",
+     "The new query returns a customer's orders newest first"
+    ]
+   },
+   {
+    "n": 2,
+    "title": "Customer sees their order history",
+    "slug": "customer-sees-order-history",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A customer opens their account page and sees their past orders, newest first, with date, status and total in cents formatted by the UI.",
+    "criteria": [
+     "Orders are listed newest first",
+     "Each order shows its date, status and total",
+     "Totals match the invoices"
+    ]
+   },
+   {
+    "n": 3,
+    "title": "Customer filters the order history",
+    "slug": "customer-filters-order-history",
+    "kind": "slice",
+    "layers": [
+     "api",
+     "ui",
+     "tests"
+    ],
+    "blockedBy": [
+     2
+    ],
+    "delivers": "A customer narrows the order history by date range and by status.",
+    "criteria": [
+     "Filtering by a date range shows only orders placed in it",
+     "Filtering by status shows only orders with that status"
+    ]
+   }
+  ],
+  "featureName": "order-history",
+  "status": "cancelled"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Proposed breakdown:\n\n1. Give the order history a read model of its own\n   Blocked by: none\n   What it delivers: Orders for a customer are read through a query built for the history, while checkout and billing keep working unchanged.\n2. Customer sees their order history\n   Blocked by: 1 (Give the order history a read model of its own)\n   What it delivers: A customer opens their account page and sees their past orders, newest first, with date, status and total in cents formatted by the UI.\n3. Customer filters the order history\n   Blocked by: 2 (Customer sees their order history)\n   What it delivers: A customer narrows the order history by date range and by status.\n\nDoes the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or say what to change."
+  }
+ ],
+ "errors": []
+}
