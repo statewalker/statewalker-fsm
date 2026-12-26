@@ -1,0 +1,159 @@
+{
+  "process": "ToTickets",
+  "description": "Break a plan, spec or conversation into tracer-bullet tickets, each declaring the tickets that block it, and publish the approved ones to the configured tracker.",
+  "outcome": "Every approved ticket is published to the configured tracker with its blocking edges, or nothing is published because the user cancelled or the tracker setup is missing.",
+  "roles": ["user", "ticket writer"],
+  "parts": [
+    {
+      "id": "Breakdown",
+      "purpose": "Check that the tracker setup was provided (if not, tell the user to run /setup-matt-pocock-skills and stop), gather the source and explore the codebase, draft the tickets with their blocking edges, and revise them with the user until the user approves or gives up.",
+      "outcome": "On approval, tickets holds at least one ticket, each with a title, what it delivers, acceptance criteria and blockedBy ids that all name other tickets of the list without a cycle, and the user approved exactly that list.",
+      "sourceLines": [[1, 56], [105, 105]],
+      "roles": ["user", "ticket writer"],
+      "inputs": ["conversation", "reference", "codebase", "tracker", "triageLabels"],
+      "outputs": ["tickets", "featureSlug", "sourceIssue"],
+      "exits": [
+        { "event": "approved", "meaning": "the user approved the breakdown", "to": "Publish" },
+        { "event": "cancelled", "meaning": "the user gave up on the breakdown", "to": "" },
+        { "event": "setupMissing", "meaning": "the issue tracker or the triage label vocabulary was not provided", "to": "" }
+      ]
+    },
+    {
+      "id": "Publish",
+      "purpose": "Publish the approved tickets to the configured tracker, blockers first: one file per ticket for local files, or one issue per ticket with its blocking edges, parent and triage label on a real tracker, leaving any parent issue unclosed and unmodified.",
+      "outcome": "publishedTickets has exactly one entry per approved ticket, in dependency order, each with its file path or issue identifier and the published references of all its blockers.",
+      "sourceLines": [[58, 105]],
+      "roles": ["ticket writer"],
+      "inputs": ["tickets", "featureSlug", "sourceIssue", "tracker", "triageLabels", "readyLabel"],
+      "outputs": ["publishedTickets"],
+      "exits": [
+        { "event": "published", "meaning": "every approved ticket is on the tracker", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      {
+        "name": "conversation",
+        "schema": { "type": "string" },
+        "description": "What the conversation already holds: the plan, spec or discussion to break down, and anything already learned about the codebase.",
+        "default": ""
+      },
+      {
+        "name": "reference",
+        "schema": { "type": "string" },
+        "description": "The source the user passed as an argument: a spec path, an issue number or a URL; empty when none was passed.",
+        "default": ""
+      },
+      {
+        "name": "codebase",
+        "schema": { "type": "string" },
+        "description": "The folder of the codebase to explore, with its domain glossary and ADRs.",
+        "default": "."
+      },
+      {
+        "name": "tracker",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "description": "local for one file per ticket, else the name of the real tracker" },
+            "project": { "type": "string", "description": "The repository or project the issues go to; none for local files" },
+            "nativeBlocking": { "type": "boolean", "description": "Whether the tracker has a native blocking relationship" },
+            "operations": { "type": "string", "description": "The tracker doc: how to fetch, create, link, label and nest issues" }
+          },
+          "required": ["kind"]
+        },
+        "description": "The issue tracker configured by /setup-matt-pocock-skills; absent when the setup was not run.",
+        "examples": [
+          { "kind": "local" },
+          { "kind": "github", "project": "acme/shop", "nativeBlocking": true, "operations": "docs/agents/issue-tracker.md" }
+        ]
+      },
+      {
+        "name": "triageLabels",
+        "schema": { "type": "object", "additionalProperties": { "type": "string" } },
+        "description": "The triage label vocabulary configured by /setup-matt-pocock-skills: each triage role with the label the tracker uses for it; absent when the setup was not run.",
+        "examples": [{ "needs-triage": "needs-triage", "ready-for-agent": "ready-for-agent" }]
+      },
+      {
+        "name": "readyLabel",
+        "schema": { "type": "string" },
+        "description": "The triage role whose label the published issues get, unless the user instructed otherwise.",
+        "default": "ready-for-agent"
+      }
+    ],
+    "variables": [
+      {
+        "name": "tickets",
+        "schema": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "delivers": { "type": "string" },
+              "acceptanceCriteria": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+              "blockedBy": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["id", "title", "delivers", "acceptanceCriteria", "blockedBy"]
+          }
+        },
+        "description": "The breakdown the user approved: each ticket's id within the list, title, the end-to-end behaviour it delivers from the user's perspective, acceptance criteria, and the ids of the tickets that block it (empty when it can start immediately).",
+        "producedBy": "Breakdown",
+        "usedBy": ["Publish"]
+      },
+      {
+        "name": "featureSlug",
+        "schema": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "description": "The short kebab-case name of the work broken down, naming the folder of local ticket files.",
+        "producedBy": "Breakdown",
+        "usedBy": ["Publish"]
+      },
+      {
+        "name": "sourceIssue",
+        "schema": { "type": "string" },
+        "description": "The identifier or URL of the existing issue the work came from, the parent of the published tickets; empty when the source was not an issue.",
+        "producedBy": "Breakdown",
+        "usedBy": ["Publish"]
+      },
+      {
+        "name": "publishedTickets",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "reference": { "type": "string" },
+              "blockedBy": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["id", "title", "reference", "blockedBy"]
+          }
+        },
+        "description": "The published tickets in dependency order: each ticket's id, title, file path or issue identifier (reference), and the references of its blockers. Handed to the caller.",
+        "producedBy": "Publish",
+        "usedBy": []
+      }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Breakdown"],
+    ["Breakdown", "approved", "Publish"],
+    ["Breakdown", "cancelled", ""],
+    ["Breakdown", "setupMissing", ""],
+    ["Publish", "published", ""]
+  ],
+  "ends": [
+    { "name": "published", "requires": "Every approved ticket is published to the configured tracker, one file or issue each, with its blocking edges." },
+    { "name": "cancelled", "requires": "The user gave up on the breakdown before approving it, and nothing is published." },
+    { "name": "setupMissing", "requires": "The issue tracker or the triage label vocabulary was not provided, the user was told to run /setup-matt-pocock-skills, and nothing is published." }
+  ],
+  "outputs": {
+    "variables": [{ "name": "publishedTickets", "required": false }],
+    "files": [{ "path": ".scratch/*/issues/*.md", "required": false, "description": "One file per ticket, when the tracker is local files." }]
+  },
+  "agent": { "tier": "normal", "effort": "medium" }
+}

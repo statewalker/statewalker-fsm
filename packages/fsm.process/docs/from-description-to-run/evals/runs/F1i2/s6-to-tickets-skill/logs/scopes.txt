@@ -1,0 +1,47 @@
+process ToTickets
+cell                         scope                         readers                                        writers
+file .scratch/*/issues/*.md  local WriteFile               -                                              WriteFile
+file gathered.md             ToTickets                     DraftTickets,GatherContext                     GatherContext
+var appliedLabel             local CreateIssue             -                                              CreateIssue
+var codebase                 ToTickets (import)            CreateIssue,DraftTickets,GatherContext         -
+var conversation             local GatherContext (import)  GatherContext                                  -
+var current                  ToTickets                     CreateIssue,WriteFile                          PickNext
+var featureSlug              ToTickets                     WriteFile                                      GatherContext
+var feedback                 ToTickets                     DraftTickets                                   CheckSetup,QuizUser
+var label                    ToTickets                     CreateIssue,WriteFile                          Start
+var linkedBlockers           local CreateIssue             -                                              CreateIssue
+var linkedParent             local CreateIssue             -                                              CreateIssue
+var publishedTickets         ToTickets                     CreateIssue,PickNext,WriteFile                 CreateIssue,Start,WriteFile
+var readyLabel               local Start (import)          Start                                          -
+var reference                ToTickets (import)            GatherContext                                  CreateIssue
+var sourceIssue              ToTickets                     CreateIssue                                    GatherContext
+var sourceProblem            ToTickets                     AskSource                                      GatherContext
+var suppliedSource           ToTickets                     GatherContext                                  AskSource,CheckSetup
+var tickets                  ToTickets                     DraftTickets,PickNext,QuizUser                 DraftTickets
+var tracker                  ToTickets (import)            CheckSetup,CreateIssue,GatherContext,PickNext  -
+var triageLabels             ToTickets (import)            CheckSetup,GatherContext,Start                 -
+imports: parameters conversation, reference, codebase, tracker, triageLabels, readyLabel
+exports: ends cancelled, setupMissing, published, checkFailed, failed
+ToTickets: shares gathered.md, codebase, current, featureSlug, feedback, label, publishedTickets, reference, sourceIssue, sourceProblem, suppliedSource, tickets, tracker, triageLabels; reads from outside -; writes up -
+flow GatherContext -> DraftTickets: file gathered.md
+flow PickNext -> CreateIssue: variable current
+flow PickNext -> WriteFile: variable current
+flow GatherContext -> WriteFile: variable featureSlug
+flow CheckSetup -> DraftTickets: variable feedback
+flow QuizUser -> DraftTickets: variable feedback
+flow Start -> CreateIssue: variable label
+flow Start -> WriteFile: variable label
+flow CreateIssue -> PickNext: variable publishedTickets
+flow CreateIssue -> WriteFile: variable publishedTickets
+flow Start -> CreateIssue: variable publishedTickets
+flow Start -> PickNext: variable publishedTickets
+flow Start -> WriteFile: variable publishedTickets
+flow WriteFile -> CreateIssue: variable publishedTickets
+flow WriteFile -> PickNext: variable publishedTickets
+flow CreateIssue -> GatherContext: variable reference
+flow GatherContext -> CreateIssue: variable sourceIssue
+flow GatherContext -> AskSource: variable sourceProblem
+flow AskSource -> GatherContext: variable suppliedSource
+flow CheckSetup -> GatherContext: variable suppliedSource
+flow DraftTickets -> PickNext: variable tickets
+flow DraftTickets -> QuizUser: variable tickets

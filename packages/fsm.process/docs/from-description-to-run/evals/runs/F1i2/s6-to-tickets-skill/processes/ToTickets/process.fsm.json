@@ -1,0 +1,1085 @@
+{
+  "key": "ToTickets",
+  "description": "Break a plan, spec or conversation into tracer-bullet tickets, each declaring the tickets that block it, and publish the approved ones to the configured tracker.",
+  "outcome": "Every approved ticket is published to the configured tracker with its blocking edges, or nothing is published because the user cancelled or the tracker setup is missing.",
+  "roles": [
+    "user",
+    "ticket writer"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "publishedTickets",
+        "required": false
+      }
+    ],
+    "files": [
+      {
+        "path": ".scratch/*/issues/*.md",
+        "required": false,
+        "description": "One file per ticket, when the tracker is local files."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "CheckSetup"
+    ],
+    [
+      "QuizUser",
+      "approved",
+      "Start"
+    ],
+    [
+      "AskSource",
+      "cancelled",
+      ""
+    ],
+    [
+      "QuizUser",
+      "cancelled",
+      ""
+    ],
+    [
+      "TellSetup",
+      "setupMissing",
+      ""
+    ],
+    [
+      "PickNext",
+      "published",
+      ""
+    ],
+    [
+      "GatherContext",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftTickets",
+      "checkFailed",
+      ""
+    ],
+    [
+      "GatherContext",
+      "failed",
+      ""
+    ],
+    [
+      "DraftTickets",
+      "failed",
+      ""
+    ],
+    [
+      "CreateIssue",
+      "checkFailed",
+      ""
+    ],
+    [
+      "CreateIssue",
+      "failed",
+      ""
+    ],
+    [
+      "CheckSetup",
+      "setupPresent",
+      "GatherContext"
+    ],
+    [
+      "CheckSetup",
+      "setupAbsent",
+      "TellSetup"
+    ],
+    [
+      "GatherContext",
+      "gathered",
+      "DraftTickets"
+    ],
+    [
+      "GatherContext",
+      "noSource",
+      "AskSource"
+    ],
+    [
+      "GatherContext",
+      "labelsAbsent",
+      "TellSetup"
+    ],
+    [
+      "GatherContext",
+      "revise",
+      "GatherContext"
+    ],
+    [
+      "AskSource",
+      "supplied",
+      "GatherContext"
+    ],
+    [
+      "DraftTickets",
+      "drafted",
+      "QuizUser"
+    ],
+    [
+      "DraftTickets",
+      "revise",
+      "DraftTickets"
+    ],
+    [
+      "QuizUser",
+      "revisionAsked",
+      "DraftTickets"
+    ],
+    [
+      "Start",
+      "started",
+      "PickNext"
+    ],
+    [
+      "PickNext",
+      "fileDue",
+      "WriteFile"
+    ],
+    [
+      "PickNext",
+      "issueDue",
+      "CreateIssue"
+    ],
+    [
+      "WriteFile",
+      "written",
+      "PickNext"
+    ],
+    [
+      "CreateIssue",
+      "created",
+      "PickNext"
+    ],
+    [
+      "CreateIssue",
+      "revise",
+      "CreateIssue"
+    ]
+  ],
+  "states": [
+    {
+      "key": "CheckSetup",
+      "description": "Check that the issue tracker was provided without an empty label vocabulary.",
+      "outcome": "The setup is known to be missing, or fit to go on with.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tracker",
+            "description": "The configured issue tracker."
+          },
+          {
+            "name": "triageLabels",
+            "description": "The triage label vocabulary."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "suppliedSource",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "feedback",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "setupPresent",
+          "description": "The issue tracker was provided, with no empty label vocabulary.",
+          "when": "has(params.tracker) && (!has(params.triageLabels) || size(params.triageLabels) > 0)",
+          "set": {
+            "suppliedSource": "\"\"",
+            "feedback": "\"\""
+          }
+        },
+        {
+          "event": "setupAbsent",
+          "description": "The issue tracker is missing, or its label vocabulary is empty.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "TellSetup",
+      "description": "Tell the user to run /setup-matt-pocock-skills.",
+      "outcome": "The user was shown the instruction to run /setup-matt-pocock-skills.",
+      "roles": [
+        "user"
+      ],
+      "asks": {
+        "tellSetup": {
+          "kind": "questions",
+          "message": "The issue tracker or the triage label vocabulary was not provided. Run `/setup-matt-pocock-skills`, then start again.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "acknowledged": {
+                "type": "boolean",
+                "title": "Understood"
+              }
+            }
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "setupMissing",
+          "description": "The user closed the setup notice.",
+          "when": "forms.tellSetup.status in [\"answered\", \"declined\", \"expired\"]"
+        }
+      ]
+    },
+    {
+      "key": "GatherContext",
+      "description": "Gather the source to break down, then explore the codebase it touches.",
+      "outcome": "gathered.md holds the source with the codebase findings, or the lack of a source or of the label vocabulary is reported.",
+      "roles": [
+        "ticket writer"
+      ],
+      "agent": {
+        "tier": "normal",
+        "effort": "medium",
+        "tools": [
+          "read_data",
+          "Read",
+          "Glob",
+          "Grep",
+          "Bash",
+          "WebFetch",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "conversation",
+            "description": "What the conversation already holds."
+          },
+          {
+            "name": "reference",
+            "description": "The source the user passed as an argument."
+          },
+          {
+            "name": "codebase",
+            "description": "The folder of the codebase to explore."
+          },
+          {
+            "name": "tracker",
+            "description": "The configured issue tracker, with how to fetch an issue."
+          },
+          {
+            "name": "triageLabels",
+            "required": false,
+            "description": "The triage label vocabulary, when it was given as a variable."
+          },
+          {
+            "name": "suppliedSource",
+            "description": "What the user supplied when asked for the source."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "gathered.md",
+            "required": false,
+            "description": "Sections ## Source and ## Codebase."
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gathered",
+                "noSource",
+                "labelsAbsent"
+              ]
+            }
+          },
+          {
+            "name": "featureSlug",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "description": "The short kebab-case name of the work."
+          },
+          {
+            "name": "sourceIssue",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The identifier or URL of the source issue; empty when the source is not an issue."
+          },
+          {
+            "name": "sourceProblem",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Why there is nothing to break down."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "labelsAbsent",
+          "description": "The agent found no triage label vocabulary anywhere.",
+          "when": "outputs.event == \"labelsAbsent\" && !has(params.triageLabels)",
+          "message": "The triageLabels variable holds the vocabulary: go on to gather the source."
+        },
+        {
+          "event": "gathered",
+          "description": "The source is gathered into gathered.md.",
+          "when": "outputs.event == \"gathered\" && hasHeading(files[\"gathered.md\"], \"Source\") && hasHeading(files[\"gathered.md\"], \"Codebase\") && has(outputs.featureSlug) && has(outputs.sourceIssue)",
+          "message": "Write gathered.md with the sections ## Source and ## Codebase, and return featureSlug and sourceIssue (empty when the source is not an issue)."
+        },
+        {
+          "event": "noSource",
+          "description": "The agent found no source to break down.",
+          "when": "outputs.event == \"noSource\" && has(outputs.sourceProblem) && trim(outputs.sourceProblem) != \"\"",
+          "message": "Say in sourceProblem why there is nothing to break down."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AskSource",
+      "description": "Ask the user for the plan or spec to break down.",
+      "outcome": "The user supplied a source, or gave up.",
+      "roles": [
+        "user"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "sourceProblem",
+            "description": "Why there is nothing to break down."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "suppliedSource",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "askSource": {
+          "kind": "questions",
+          "message": "There is nothing to break down yet: ${vars.sourceProblem}\n\nGive the plan or spec, or say where it is. Decline to give up on the breakdown.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "title": "Source",
+                "description": "The plan or spec itself, or its path, issue number or URL.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "source"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "supplied",
+          "description": "The user supplied a source.",
+          "when": "forms.askSource.status == \"answered\"",
+          "set": {
+            "suppliedSource": "forms.askSource.value.source"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The user declined to supply a source.",
+          "when": "forms.askSource.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "DraftTickets",
+      "description": "Draft the tracer-bullet tickets with their blocking edges, following any change the user asked for.",
+      "outcome": "tickets holds vertical slices, each blocked only by tickets of the list whose ids sort before its own.",
+      "roles": [
+        "ticket writer"
+      ],
+      "agent": {
+        "tier": "big",
+        "effort": "high",
+        "tools": [
+          "read_data",
+          "Read",
+          "Glob",
+          "Grep"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "gathered.md",
+            "description": "The source with the codebase findings."
+          }
+        ],
+        "variables": [
+          {
+            "name": "codebase",
+            "description": "The folder of the codebase."
+          },
+          {
+            "name": "feedback",
+            "description": "What the user asks to change; empty on the first draft."
+          },
+          {
+            "name": "tickets",
+            "required": false,
+            "description": "The breakdown drafted before, when there is one."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "drafted"
+              ]
+            }
+          },
+          {
+            "name": "tickets",
+            "description": "The breakdown, in dependency order.",
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "delivers": {
+                    "type": "string"
+                  },
+                  "acceptanceCriteria": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "delivers",
+                  "acceptanceCriteria",
+                  "blockedBy"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The tickets are drafted with well-formed blocking edges.",
+          "when": "outputs.event == \"drafted\" && size(outputs.tickets) > 0 && outputs.tickets.all(t, trim(t.id) != \"\" && outputs.tickets.exists_one(o, o.id == t.id) && trim(t.title) != \"\" && trim(t.delivers) != \"\" && size(t.acceptanceCriteria) > 0 && (size(t.blockedBy) == 0 || t.blockedBy.all(b, b < t.id && outputs.tickets.exists(o, o.id == b))))",
+          "message": "Each ticket needs a unique two-digit id (\"01\", \"02\", ... in dependency order), a title, what it delivers, at least one acceptance criterion, and blockedBy naming only ids of the list that are lower than its own."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "QuizUser",
+      "description": "Present the proposed breakdown to the user, who approves it, asks for changes or gives up.",
+      "outcome": "The breakdown is approved, sent back with the changes asked, or given up.",
+      "roles": [
+        "user"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The proposed breakdown."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "feedback",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "quizUser": {
+          "kind": "questions",
+          "message": "Proposed breakdown:\n\n${join(vars.tickets.map(t, t.id + \". \" + t.title + \"\\n   Blocked by: \" + (size(t.blockedBy) == 0 ? \"none (can start immediately)\" : join(t.blockedBy, \", \")) + \"\\n   What it delivers: \" + t.delivers + \"\\n   Acceptance criteria: \" + join(t.acceptanceCriteria, \"; \")), \"\\n\\n\")}\n\nDoes the granularity feel right (too coarse / too fine)?\nAre the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?\nShould any tickets be merged or split further?",
+          "addressee": {
+            "kinds": [
+              "person"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "title": "Decision",
+                "enum": [
+                  "approve",
+                  "revise",
+                  "cancel"
+                ]
+              },
+              "comment": {
+                "type": "string",
+                "title": "Changes asked",
+                "description": "What to change, when the decision is revise."
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The user approved the breakdown.",
+          "when": "forms.quizUser.status == \"answered\" && forms.quizUser.value.decision == \"approve\""
+        },
+        {
+          "event": "revisionAsked",
+          "description": "The user asked for changes to the breakdown.",
+          "when": "forms.quizUser.status == \"answered\" && forms.quizUser.value.decision == \"revise\" && has(forms.quizUser.value.comment) && trim(forms.quizUser.value.comment) != \"\"",
+          "message": "Say in the comment what to change.",
+          "reason": "forms.quizUser.value.comment",
+          "set": {
+            "feedback": "forms.quizUser.value.comment"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The user gave up on the breakdown.",
+          "when": "forms.quizUser.status == \"declined\" || (forms.quizUser.status == \"answered\" && forms.quizUser.value.decision == \"cancel\")"
+        }
+      ]
+    },
+    {
+      "key": "Start",
+      "description": "Resolve the label of the ready role, with an empty list of published tickets.",
+      "outcome": "label holds the tracker's label for params.readyLabel, and publishedTickets is empty.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "triageLabels",
+            "description": "The configured triage label vocabulary."
+          },
+          {
+            "name": "readyLabel",
+            "description": "The triage role whose label the published tickets get."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "label",
+            "description": "The label the published tickets get; empty for none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedTickets",
+            "description": "The published tickets in dependency order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string"
+                  },
+                  "blockedBy": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "reference",
+                  "blockedBy"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "started",
+          "description": "The decision resolved the label.",
+          "when": "true",
+          "set": {
+            "label": "has(params.triageLabels) && params.readyLabel in params.triageLabels ? params.triageLabels[params.readyLabel] : params.readyLabel",
+            "publishedTickets": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "PickNext",
+      "description": "Pick the first unpublished ticket whose blockers are all published.",
+      "outcome": "current holds a ticket of the frontier, or every ticket is in publishedTickets.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets",
+            "description": "The breakdown the user approved."
+          },
+          {
+            "name": "publishedTickets",
+            "description": "The tickets published so far."
+          },
+          {
+            "name": "tracker",
+            "description": "The configured issue tracker."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "current",
+            "required": false,
+            "description": "The ticket to publish now.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "delivers": {
+                  "type": "string"
+                },
+                "acceptanceCriteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "delivers",
+                "acceptanceCriteria",
+                "blockedBy"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The decision found every approved ticket published.",
+          "when": "size(vars.publishedTickets) == size(vars.tickets)"
+        },
+        {
+          "event": "fileDue",
+          "description": "The decision picked a ticket for a local file.",
+          "when": "params.tracker.kind == \"local\"",
+          "set": {
+            "current": "vars.tickets.filter(t, !vars.publishedTickets.exists(p, p.id == t.id) && t.blockedBy.all(b, vars.publishedTickets.exists(p, p.id == b)))[0]"
+          }
+        },
+        {
+          "event": "issueDue",
+          "description": "The decision picked a ticket for an issue of the real tracker.",
+          "when": "true",
+          "set": {
+            "current": "vars.tickets.filter(t, !vars.publishedTickets.exists(p, p.id == t.id) && t.blockedBy.all(b, vars.publishedTickets.exists(p, p.id == b)))[0]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "WriteFile",
+      "description": "Write the current ticket to its own file, numbered in dependency order.",
+      "outcome": "The file .scratch/<featureSlug>/issues/<NN>-<slug>.md holds the ticket, and publishedTickets lists its path.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The ticket to publish now."
+          },
+          {
+            "name": "featureSlug",
+            "description": "The kebab-case name of the folder of local ticket files."
+          },
+          {
+            "name": "label",
+            "description": "The status the ticket file gets; empty for none."
+          },
+          {
+            "name": "publishedTickets",
+            "description": "The tickets published so far."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": ".scratch/*/issues/*.md",
+            "required": false,
+            "description": "The ticket's file."
+          }
+        ],
+        "variables": [
+          {
+            "name": "publishedTickets",
+            "required": false,
+            "description": "The published tickets in dependency order."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\".scratch/\" + vars.featureSlug + \"/issues/\" + (size(vars.publishedTickets) < 9 ? \"0\" : \"\") + string(size(vars.publishedTickets) + 1) + \"-\" + slug(vars.current.title) + \".md\"",
+          "content": "\"# \" + (size(vars.publishedTickets) < 9 ? \"0\" : \"\") + string(size(vars.publishedTickets) + 1) + \": \" + vars.current.title + \"\\n\\n**What to build:** \" + vars.current.delivers + \"\\n\\n**Blocked by:** \" + (size(vars.current.blockedBy) == 0 ? \"None (can start immediately)\" : join(vars.publishedTickets.filter(p, p.id in vars.current.blockedBy).map(p, p.reference.split(\"/issues/\")[1].split(\"-\")[0] + \": \" + p.title), \", \")) + (vars.label != \"\" ? \"\\n\\n**Status:** \" + vars.label : \"\") + \"\\n\\n\" + join(vars.current.acceptanceCriteria.map(c, \"- [ ] \" + c), \"\\n\") + \"\\n\""
+        }
+      ],
+      "events": [
+        {
+          "event": "written",
+          "description": "The engine wrote the ticket's file.",
+          "when": "true",
+          "set": {
+            "publishedTickets": "vars.publishedTickets + [{\"id\": vars.current.id, \"title\": vars.current.title, \"reference\": \".scratch/\" + vars.featureSlug + \"/issues/\" + (size(vars.publishedTickets) < 9 ? \"0\" : \"\") + string(size(vars.publishedTickets) + 1) + \"-\" + slug(vars.current.title) + \".md\", \"blockedBy\": vars.publishedTickets.filter(p, p.id in vars.current.blockedBy).map(p, p.reference)}]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CreateIssue",
+      "description": "Create the current ticket's issue on the real tracker, with its blocking edges, parent and label.",
+      "outcome": "The tracker holds one issue for the current ticket, and publishedTickets lists its identifier.",
+      "agent": {
+        "tier": "normal",
+        "effort": "low",
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The ticket to publish now."
+          },
+          {
+            "name": "publishedTickets",
+            "description": "The tickets published so far, with their issue identifiers."
+          },
+          {
+            "name": "sourceIssue",
+            "description": "The parent issue of the tickets; empty when there is none."
+          },
+          {
+            "name": "label",
+            "description": "The label the issue gets; empty for none."
+          },
+          {
+            "name": "tracker",
+            "description": "The configured issue tracker."
+          },
+          {
+            "name": "codebase",
+            "description": "The folder of the codebase, which holds the tracker doc."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "created when the tracker holds the issue as asked.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created"
+              ]
+            }
+          },
+          {
+            "name": "reference",
+            "description": "The issue's identifier or URL, as the tracker gave it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkedBlockers",
+            "description": "The identifiers of the blocking issues recorded on the issue.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "linkedParent",
+            "description": "The parent the issue was made a sub-issue of; empty when there is none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "appliedLabel",
+            "description": "The label on the issue; empty for none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "created",
+          "description": "The ticket writer created the issue.",
+          "when": "outputs.event == \"created\" && trim(outputs.reference) != \"\" && trim(outputs.reference) != trim(vars.sourceIssue) && !vars.publishedTickets.exists(p, p.reference == trim(outputs.reference)) && size(outputs.linkedBlockers) == size(vars.current.blockedBy) && vars.publishedTickets.filter(p, p.id in vars.current.blockedBy).all(p, p.reference in outputs.linkedBlockers) && trim(outputs.linkedParent) == trim(vars.sourceIssue) && trim(outputs.appliedLabel) == vars.label",
+          "message": "Return the new issue's own reference (not the parent's, not an earlier ticket's), in linkedBlockers exactly the references of this ticket's blockers as publishedTickets writes them, in linkedParent the value of sourceIssue, and in appliedLabel the value of label. Fix the existing issue instead of creating a second one.",
+          "set": {
+            "publishedTickets": "vars.publishedTickets + [{\"id\": vars.current.id, \"title\": vars.current.title, \"reference\": trim(outputs.reference), \"blockedBy\": vars.publishedTickets.filter(p, p.id in vars.current.blockedBy).map(p, p.reference)}]"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    }
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "featureSlug",
+        "description": "The short kebab-case name of the work broken down, naming the folder of local ticket files.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        }
+      },
+      {
+        "name": "sourceIssue",
+        "description": "The identifier or URL of the existing issue the work came from, the parent of the published tickets; empty when the source was not an issue.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "tickets",
+        "description": "The breakdown the user approved: each ticket's id within the list, title, the end-to-end behaviour it delivers from the user's perspective, acceptance criteria, and the ids of the tickets that block it (empty when it can start immediately).",
+        "schema": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "delivers": {
+                "type": "string"
+              },
+              "acceptanceCriteria": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "blockedBy": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "delivers",
+              "acceptanceCriteria",
+              "blockedBy"
+            ]
+          }
+        }
+      },
+      {
+        "name": "current",
+        "description": "The ticket to publish now.",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "delivers": {
+              "type": "string"
+            },
+            "acceptanceCriteria": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "blockedBy": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "delivers",
+            "acceptanceCriteria",
+            "blockedBy"
+          ]
+        }
+      },
+      {
+        "name": "feedback",
+        "description": "Shared by CheckSetup, DraftTickets, QuizUser.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "label",
+        "description": "The label the published tickets get; empty for none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "sourceProblem",
+        "description": "Why there is nothing to break down.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "suppliedSource",
+        "description": "Shared by CheckSetup, GatherContext, AskSource.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "files": [
+      {
+        "path": "gathered.md",
+        "description": "Shared by GatherContext, DraftTickets."
+      }
+    ]
+  }
+}
