@@ -1,0 +1,397 @@
+{
+  "key": "Outside",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "Find what the run reads or changes outside itself, what each system can do, and how a test fakes it. Its part of Analyse's outcome is model/outside.json: the outside systems the run reads or changes, their actions, capabilities and fakes. An outside write no state takes is asked by Gaps after the join.",
+  "outcome": "shared model/outside.json holds the systems analysis passing its check; or the check failed three times, shared failures/outside.md naming why; or the work failed.",
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "round",
+        "description": "The round of the spawning state (its visit, 1 first)."
+      },
+      {
+        "name": "previous",
+        "required": false,
+        "description": "On a later round: the last result and why this child runs again (also in previous.json)."
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "model/outside.json",
+        "required": false,
+        "description": "The checked result, also published to the shared data; absent when the agent failed."
+      }
+    ],
+    "variables": [
+      {
+        "name": "published",
+        "required": false,
+        "description": "Set when the result is published."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "ListSystems"
+    ],
+    [
+      "ListSystems",
+      "written",
+      "CheckSystems"
+    ],
+    [
+      "CheckSystems",
+      "listed",
+      "Publish"
+    ],
+    [
+      "CheckSystems",
+      "revise",
+      "ListSystems"
+    ],
+    [
+      "CheckSystems",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "ListSystems",
+      "failed",
+      ""
+    ],
+    [
+      "ListSystems",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's source, inventory and answers into this child's files.",
+      "outcome": "source.md, model/inventory.json and model/answers.json hold the parameters' texts; previous.json holds the previous parameter on a later round.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "sourceText"
+          },
+          {
+            "name": "inventory"
+          },
+          {
+            "name": "answers"
+          },
+          {
+            "name": "previous",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          },
+          {
+            "path": "previous.json",
+            "required": false,
+            "description": "The previous parameter, on a later round."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "prepared",
+          "when": "true",
+          "description": "The handler wrote the child's input files."
+        }
+      ],
+      "write": [
+        {
+          "path": "\"source.md\"",
+          "content": "has(vars.sourceText) ? vars.sourceText : \"\""
+        },
+        {
+          "path": "\"model/inventory.json\"",
+          "content": "has(vars.inventory) ? vars.inventory : \"{}\""
+        },
+        {
+          "path": "\"model/answers.json\"",
+          "content": "has(vars.answers) ? vars.answers : \"[]\""
+        },
+        {
+          "path": "\"previous.json\"",
+          "content": "join([vars.previous], \"\") + \"\\n\"",
+          "when": "has(vars.previous)"
+        }
+      ]
+    },
+    {
+      "key": "ListSystems",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "20m",
+      "description": "Find what the run reads or changes outside itself, what each system can do, and how a test fakes it.",
+      "outcome": "model/outside.json lists systems {name, from, actions [{name, writes, step}], capabilities, fake}, every system item with an entry, every writing action naming its step, and questions.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "model/inventory.json"
+          },
+          {
+            "path": "model/answers.json"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model/outside.json"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "written",
+          "when": "true",
+          "description": "The formalizer wrote model/outside.json."
+        }
+      ]
+    },
+    {
+      "key": "CheckSystems",
+      "description": "Check the outside systems: model/outside.json against the inventory (its problems listed by code, the decision by the table).",
+      "outcome": "model/outside.json passes the check; or it goes back to ListSystems with the problems, the third time failing.",
+      "inputs": {
+        "files": [
+          {
+            "path": "model/outside.json",
+            "required": false
+          },
+          {
+            "path": "model/inventory.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "tries",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "check",
+            "description": "The check's problems and the reason a send-back gives: { problems, reason }.",
+            "schema": {
+              "type": "object",
+              "required": [
+                "problems",
+                "reason"
+              ],
+              "properties": {
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "name": "tries",
+            "required": false,
+            "description": "The failed checks so far (reset when it passes).",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "listed",
+          "when": "has(vars.check) && has(vars.check.problems) && size(vars.check.problems) == 0",
+          "set": {
+            "tries": "0"
+          },
+          "description": "The formalizer's systems passed the check."
+        },
+        {
+          "event": "checkFailed",
+          "when": "(has(vars.tries) ? int(vars.tries) : 0) + 1 >= 3",
+          "reason": "has(vars.check) && has(vars.check.reason) ? vars.check.reason : \"Check: the check left no result.\"",
+          "description": "The check found the systems failing a third time."
+        },
+        {
+          "event": "revise",
+          "when": "true",
+          "reason": "has(vars.check) && has(vars.check.reason) ? vars.check.reason : \"Check: the check left no result.\"",
+          "set": {
+            "tries": "(has(vars.tries) ? int(vars.tries) : 0) + 1"
+          },
+          "description": "The check found the systems failing its check."
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared model/outside.json holds this round's result.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "when": "true",
+          "set": {
+            "published": "\"model/outside.json@\" + string(int(vars.round))"
+          },
+          "description": "The handler copied the result to the shared data."
+        }
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "model/outside.json"
+          },
+          {
+            "path": "model/outside.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "round"
+          },
+          {
+            "name": "round"
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"model/outside.json\"",
+          "content": "files[\"model/outside.json\"]",
+          "shared": true
+        }
+      ]
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/outside.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "checkFailed",
+          "when": "true",
+          "set": {
+            "stopped": "state.reason != \"\" ? state.reason : \"the check failed three times\""
+          },
+          "description": "The handler recorded the check's last reason."
+        }
+      ],
+      "write": [
+        {
+          "path": "\"failures/outside.md\"",
+          "content": "state.reason != \"\" ? state.reason : \"the check failed three times\"",
+          "shared": true
+        }
+      ]
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the child, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": [
+        {
+          "event": "failed",
+          "when": "true",
+          "description": "The work ran out of time."
+        }
+      ]
+    }
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "model/answers.json",
+        "description": "The answers so far, by round, each with its question, kind and by."
+      },
+      {
+        "path": "model/inventory.json",
+        "description": "The checked inventory: every element the source names, with its quote."
+      },
+      {
+        "path": "source.md",
+        "description": "The source, copied unchanged."
+      }
+    ]
+  }
+}
