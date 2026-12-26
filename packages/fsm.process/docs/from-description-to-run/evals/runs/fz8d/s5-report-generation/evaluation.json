@@ -1,0 +1,23 @@
+{
+  "scenario": "s5-report-generation",
+  "iteration": "fz8d",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 2, "C5": 3, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 22,
+  "C9": "pass",
+  "C9_detail": "real-changes PASS (approved) in 77 s; 10 claude calls (sonnet-5-6, normal/medium); outline revised by the comment (cost first); the change to s1 re-spawned only s1 (root.3), which gained a worked example.",
+  "metrics": { "machineSec": 1970, "wallSec": 1993, "expertWaitSec": 23, "costUsd": 5.58, "agentCalls": 24, "reworkCalls": 4, "verifyRounds": 2, "questions": 5, "paths": 16, "pathsPassing": 14, "realPaths": 2, "codeLines": 0, "rules": 17, "grouping": "deep", "writePathsCall1Sec": 1128,
+    "structure": { "rootChildren": 3, "depth": 3, "composites": 7, "childrenPerComposite": "root 3; Planning 2; AgreeOutline 2; Writing 1; Finishing 2; FinishingAssembly 2; SectionWriting/SectionReview 2", "childProcess": "SectionWriting: DraftSection + SectionReview(ReviewSection, JudgeSection), depth 2", "leaves": 10, "agentStates": 4 },
+    "vs": { "fz8-phases": "24/24, 15.0 min, $4.79", "fz7": "23/24, 9.8 min, $2.74", "skill-i17": "24/24, ~11.5 min" } },
+  "fz7PointFixed": "yes for the flat chart and the child's context (subject, audience, heading, bullets reach the writer with values); deep grouping lost a C4 point of its own (a one-child composite, mechanical names, a child process with no declared outputs).",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "Paths/WritePaths call 1 took 1128 s (18.8 of 32.8 machine minutes; its timeout is 20m). The agent ran check.sh on its paths three times, about 5–6 min each (progress: 'The first run passed 7 of 10 paths. The 3 failures look like my stand-in rows not matching on the `brief` object, so I'm testing other ways to key them.'). fz7/s3's first WritePaths shows the same pattern (1117 s; 'The check on 13 paths hit my command time limit with no output').",
+      "fix": "formalize/processes/Paths/prompts/WritePaths.md: run one failing path at a time with CHECK_LIMIT=60, never the whole set. .claude/skills/fsm-process-from-description/scripts/check.sh plus scripts/standins.ts: make a scripted agent state with no matching row end the path at once with 'standins.json has no row for <State>' and the inputs it saw (ancestors' included), not wait out the path's limit." },
+    { "target": "skill", "severity": "medium",
+      "text": "Deep grouping made `Writing` a composite of one state (WriteSections); Validate sent it back for missing outputs (a rework plus a Detail re-run). Its names are mechanical (`FinishingAssembly`, `FinishingCompose`), and `AssembleReport` names the agent that writes only the introduction and conclusion.",
+      "fix": "formalize/processes/Detail/prompts/WritePhase.md (Grouping, deep) and formalize/processes/Formalize/prompts/Plan.md: a phase or group of one state stays a leaf of its parent, and a group is named for its purpose, never '<Parent><Part>'. formalize/processes/Formalize/triggers/formalize.ts (the hierarchy lint near line 402): refuse a composite with one child." },
+    { "target": "skill", "severity": "low",
+      "text": "The child process SectionWriting declares no outputs: its result reaches the parent only by the shared-file convention (sections/<id>.md). In fz8 the child declares section.md. There is also a redundant path pair (bound-propose-outline and outline-never-formed are the same route) and spare answers (bound-propose-outline plays 1 of 3; real-approved).",
+      "fix": "formalize/processes/Formalize/triggers/formalize.ts: apply the 'declares no outputs' lint to a spawned child's root too (its shared writes as outputs). formalize/processes/Paths/handlers/main/paths.ts: skip writing a hand path whose route equals a generated bound-*/sendback-*, and report answers beyond the pinned visits." }
+  ]
+}

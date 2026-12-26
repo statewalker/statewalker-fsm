@@ -1,0 +1,162 @@
+{
+  "key": "SectionWriting",
+  "description": "Give the report one accepted section: draft it, have it reviewed against its bullet points and the audience, and revise it until it is accepted. This is an independent process over one section.",
+  "outcome": "The section's accepted text is in the run's shared data, with the reviewer's remaining notes beside it.",
+  "roles": ["writer", "reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "id", "description": "The section's outline id." },
+      { "name": "heading", "description": "The section's heading." },
+      { "name": "bullets", "description": "The bullet points of what the section says." },
+      { "name": "subject", "description": "The report's subject." },
+      { "name": "audience", "description": "The audience the report is written for." },
+      { "name": "comment", "description": "The change the requester asked for in this section; empty when none was asked." },
+      { "name": "previous", "description": "The section's text accepted earlier; empty on its first writing." },
+      { "name": "maxFixRounds", "description": "The rounds of fixes after which the section is accepted as it is." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "DraftSection"],
+    ["DraftSection", "drafted", "SectionReview"],
+    ["DraftSection", "revise", "DraftSection"],
+    ["DraftSection", "checkFailed", ""],
+    ["DraftSection", "failed", ""],
+    ["DraftSection", "timedOut", ""],
+    ["SectionReview", "sentBack", "DraftSection"],
+    ["SectionReview", "sectionAccepted", ""],
+    ["SectionReview", "checkFailed", ""],
+    ["SectionReview", "failed", ""],
+    ["SectionReview", "timedOut", ""]
+  ],
+  "states": [
+    {
+      "key": "DraftSection",
+      "description": "Write the section's body from its heading and bullet points for the audience; make the requester's change to the earlier text when one was asked, and fix what the reviewer listed.",
+      "outcome": "section.md holds the section's body text.",
+      "roles": ["writer"],
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The draft the reviewer sent back.", "required": false }],
+        "variables": [{ "name": "fixes", "description": "What the reviewer listed to fix.", "required": false }]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "20m",
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section's body in Markdown, without its heading line." }],
+        "variables": [{ "name": "event", "description": "drafted once section.md holds the section." }]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The writer's section passed the check.",
+          "when": "outputs.event == \"drafted\" && trim(files[\"section.md\"]) != \"\" && !lines(files[\"section.md\"]).exists(l, l.startsWith(\"# \") || l.startsWith(\"## \"))",
+          "message": "section.md needs: the section's body text, not empty; no line starting with `# ` or `## ` (the heading is added when the section is published)."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "SectionReview",
+      "description": "Have the reviewer judge the draft, then accept the section or send it back to its writer.",
+      "outcome": "The section is published as accepted, else sent back with the list of fixes.",
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The section's body." }]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "fixes", "description": "What the reviewer listed to fix.", "required": false },
+          { "name": "fixRounds", "description": "The rounds of fixes done.", "required": false }
+        ]
+      },
+      "transitions": [
+        ["", "*", "ReviewSection"],
+        ["ReviewSection", "reviewed", "JudgeSection"],
+        ["ReviewSection", "revise", "ReviewSection"],
+        ["ReviewSection", "checkFailed", ""],
+        ["ReviewSection", "failed", ""],
+        ["ReviewSection", "timedOut", ""],
+        ["JudgeSection", "sentBack", ""],
+        ["JudgeSection", "sectionAccepted", ""]
+      ],
+      "states": [
+        {
+          "key": "ReviewSection",
+          "description": "Check the section against its bullet points, the audience and the requester's change when one was asked; accept it, else list what to fix.",
+          "outcome": "verdict is accept or fix; fixes lists what to fix when it is fix.",
+          "roles": ["reviewer"],
+          "inputs": {
+            "files": [{ "path": "section.md", "description": "The section's body." }]
+          },
+          "agent": { "tools": ["read_data", "Read"] },
+          "timeout": "20m",
+          "outputs": {
+            "variables": [
+              { "name": "event", "description": "reviewed once the verdict is given." },
+              { "name": "verdict", "description": "accept, else fix.", "schema": { "type": "string", "enum": ["accept", "fix"] } },
+              {
+                "name": "fixes",
+                "description": "What to fix, one item each; empty when the verdict is accept.",
+                "schema": { "type": "array", "items": { "type": "string" } }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The reviewer's verdict passed the check.",
+              "when": "outputs.event == \"reviewed\" && ((outputs.verdict == \"accept\" && size(outputs.fixes) == 0) || (outputs.verdict == \"fix\" && size(outputs.fixes) > 0 && outputs.fixes.all(f, trim(f) != \"\")))",
+              "message": "The verdict needs: verdict `accept` with fixes empty; else verdict `fix` with at least one item in fixes, none of them blank."
+            }
+          ],
+          "rounds": { "max": 3, "onExhausted": "checkFailed" }
+        },
+        {
+          "key": "JudgeSection",
+          "description": "Route on the reviewer's verdict and the rounds of fixes done, publishing an accepted section under its heading with the reviewer's remaining notes beside it.",
+          "outcome": "The section is accepted when the verdict is accept or maxFixRounds rounds of fixes are done, with its text in sections/<id>.md and its remaining notes in sections/<id>.notes.md; else it is sent back.",
+          "inputs": {
+            "files": [{ "path": "section.md", "description": "The section's body." }],
+            "variables": [
+              { "name": "verdict", "description": "The reviewer's verdict." },
+              { "name": "fixes", "description": "What the reviewer listed to fix." },
+              { "name": "fixRounds", "description": "The rounds of fixes done.", "required": false }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              { "name": "fixRounds", "description": "The rounds of fixes done.", "required": false, "schema": { "type": "integer", "minimum": 0 } }
+            ]
+          },
+          "write": [
+            {
+              "path": "\"sections/\" + params.id + \".md\"",
+              "content": "\"## \" + params.heading + \"\\n\\n\" + trim(files[\"section.md\"]) + \"\\n\"",
+              "when": "vars.verdict == \"accept\" || (has(vars.fixRounds) ? int(vars.fixRounds) : 0) >= int(params.maxFixRounds)",
+              "shared": true
+            },
+            {
+              "path": "\"sections/\" + params.id + \".notes.md\"",
+              "content": "vars.verdict == \"accept\" ? \"\" : join(vars.fixes.map(f, \"- \" + f), \"\\n\") + \"\\n\"",
+              "when": "vars.verdict == \"accept\" || (has(vars.fixRounds) ? int(vars.fixRounds) : 0) >= int(params.maxFixRounds)",
+              "shared": true
+            }
+          ],
+          "events": [
+            {
+              "event": "sectionAccepted",
+              "description": "The decision read no round of fixes as due.",
+              "when": "vars.verdict == \"accept\" || (has(vars.fixRounds) ? int(vars.fixRounds) : 0) >= int(params.maxFixRounds)"
+            },
+            {
+              "event": "sentBack",
+              "description": "The decision read a round of fixes as due.",
+              "when": "true",
+              "reason": "\"The reviewer lists what to fix:\\n- \" + join(vars.fixes, \"\\n- \")",
+              "set": { "fixRounds": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) + 1" }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

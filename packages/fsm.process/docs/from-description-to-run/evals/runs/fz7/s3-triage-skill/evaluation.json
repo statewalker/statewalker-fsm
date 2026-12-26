@@ -1,0 +1,29 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "fz7",
+  "scoredFrom": "the library left in the run home (instances/root.9/data/out), since the run exported only logs/",
+  "scores": { "C1": 3, "C2": 2, "C3": 2, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 0 },
+  "total": 17,
+  "C9": "fail",
+  "C9_detail": "real-grill FAIL (got failed): fixtures/bin/gh is mode 0644, so the real gh ran ('no git remotes found') and ReadItem left item.json missing. Diagnostic with chmod +x: PASS (readyForAgent), Grill x2, GLOSSARY.md/ADRs changed uncommitted, #20 labelled enhancement + ready-for-agent with a disclaimer-led brief.",
+  "endedBecause": "Paths/CheckPaths demanded a <State>:reask path for ResolveRoles and GiveDirection, whose required enum field makes a blank answer REFUSED, so no re-ask can exist; WritePaths returned chartFault on rounds 2 and 3, but chartFault is read only in Publish, so CheckPaths kept answering revise until rounds.max 3 gave checkFailed, which ended the run before Verify and Report.",
+  "metrics": { "machineSec": 2085, "wallSec": 2148, "expertWaitSec": 63, "costUsd": 6.90, "agentCalls": 18, "reworkCalls": 5, "verifyRounds": 0, "questions": 19, "writePathsCall1Sec": 1117, "paths": 23, "pathsPassing": 20, "realPaths": 2, "codeLines": 0, "composites": 4, "rootChildren": 12,
+    "vs": { "fz6": "20/24, 25.5 min, $7.68", "skill-i17": "22/24, 22.5 min" } },
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "The re-ask lint demands an impossible path. A form rule testing `value.state != \"\"` on a required enum field can never fail, because the schema refuses a blank answer (REFUSED), yet CheckPaths requires a `<State>:reask` path for it. Chart.md:45 teaches that very test ('each rule testing a field's value (`trim(forms.f.value.name) != \"\"`) gets a `message`'). This is what ended the run.",
+      "fix": "formalize/processes/Paths/handlers/main/paths.ts:483-487: demand a re-ask only when some value the form's schema accepts makes no rule hold (skip a test on a required field with an enum, or with minLength 1); formalize/processes/Formalize/prompts/Chart.md:45: test only what the schema does not already refuse, never `!= \"\"` on a required enum field." },
+    { "target": "skill", "severity": "high",
+      "text": "A chartFault from WritePaths is lost when CheckPaths fails. The agent found and stated the cause on rounds 2 and 3 ('no such path can exist … The `forms.resolveRoles.value.state != \"\"` test … is a dead condition'), but `chartFault` is read only by Publish (paths.ts:66). CheckPaths sent it back with the same demand, rounds.max 3 gave checkFailed, and the run ended without Chart ever seeing the fault. The reason also lists each demand twice.",
+      "fix": "formalize/processes/Paths/process.fsm.json: route CheckPaths to Publish (an event `chartFault`) when WritePaths returned a chartFault naming the states of the remaining problems, so that build/paths.json carries it and the root's Make sends Chart back; formalize/processes/Paths/handlers/main/paths.ts: drop problems the fault names, and dedupe the problem list." },
+    { "target": "skill", "severity": "high",
+      "text": "WritePaths call 1 took 1117 s (13:05:44 → 13:24:21) of the 34.8 machine minutes. Its own check runs hit the command time limit ('The check on 13 paths hit my command time limit with no output, so I'll run a single path first'; progress gaps of 609 s and 324 s). fz8d's first WritePaths shows the same, at 1128 s.",
+      "fix": "formalize/processes/Paths/prompts/WritePaths.md ('Running them'): run one or two paths per call with CHECK_LIMIT=60 and CHECK_JOBS=2. .claude/skills/fsm-process-from-description/scripts/check.sh and scripts/standins.ts: end a scripted path at once when an agent state has no stand-in row, rather than after CHECK_LIMIT." },
+    { "target": "skill", "severity": "medium",
+      "text": "The fake tracker is not executable: fixtures/bin/gh is written as 0644, so a real-agent run reaches the real /usr/local/bin/gh and fails C9. Scripted paths never call it.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/check.sh: chmod +x every file of <home>/world/bin after copying the fixtures; or the Paths Publish handler (formalize/processes/Paths/handlers/main/paths.ts) marks out/fixtures/bin/* executable on export." },
+    { "target": "skill", "severity": "medium",
+      "text": "The hierarchy is better than fz6's (4 composites, each with an outcome and outputs), but the root still holds 12 states. The intake chain (CheckSetup, InterpretRequest, RouteRequest, ReadItem, CheckRoles, ResolveRoles, RouteItem) serves one purpose and is no composite.",
+      "fix": "formalize/processes/Formalize/prompts/Chart.md: group a router with the states it routes between, and the steps that establish the request and the item, as a composite with outputs (intent, item, currentRole); the hierarchy lint in formalize/processes/Formalize/triggers/formalize.ts refuses a root holding more than about 7 states." }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "scenario": "s5-report-generation",
+  "iteration": "fz8",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 24,
+  "C9": "pass",
+  "C9_detail": "real-outline-sent-back PASS (approved) in 46 s; 7 claude calls (sonnet-5-6, normal/medium): ProposeOutline x2, DraftSection x2, ReviewSection x2, WriteIntroductionAndConclusion; the revised outline follows the comment; reviewers accepted at once (fix loop not exercised by real agents).",
+  "metrics": { "machineSec": 900, "wallSec": 925, "expertWaitSec": 25, "costUsd": 4.79, "agentCalls": 22, "reworkCalls": 3, "verifyRounds": 2, "questions": 5, "paths": 12, "pathsPassing": 10, "realPaths": 2, "codeLines": 0, "rules": 19, "grouping": "phases",
+    "structure": { "rootChildren": 3, "depth": 3, "composites": 5, "childrenPerComposite": "root 3; Outlining 2; AgreeOutline 2; Drafting 2; Finalising 2; Assemble 2", "childProcess": "SectionWriting: 3 flat leaves", "leaves": 11, "agentStates": 4 },
+    "vs": { "fz7": "23/24, 9.8 min, $2.74", "skill-i17": "24/24, ~11.5 min" } },
+  "fz7PointFixed": "yes: the root has three phases with outcome and outputs (Outlining, Drafting, Finalising, plus nested AgreeOutline and Assemble), and the spawn passes subject, audience, heading and bullets, which the section writer's prompt shows with their values.",
+  "findings": [
+    { "target": "skill", "severity": "medium",
+      "text": "The phases cost time: Plan (96 s) plus four Detail/WritePhase calls (611 s, one of them a revise for a lint line) take 12 of the 15 machine minutes, for a source of 11 leaves. fz7's single Chart did s5 in 9.8 min at $2.74; fz8 cost $4.79.",
+      "fix": "formalize/processes/Formalize/prompts/Plan.md and the Slice handler (formalize/processes/Formalize/handlers/main/formalize.ts): when the model has at most about 12 states, detail every phase in one WritePhase call (one slice), keeping the phase plan; split only larger charts." },
+    { "target": "skill", "severity": "medium",
+      "text": "CheckPaths derived the generated bound-propose-outline and sendback-propose-outline from `approved`, which already sends the outline back. Their malformed stand-in rows then played at the wrong visit, and Verify round 2 was needed (toPaths: 'FAIL bound-propose-outline (route ApproveOutline:sentBack: not found)'). The final bound path still carries 5 answers and plays 1.",
+      "fix": "formalize/processes/Paths/handlers/main/paths.ts (generation of bound-*/sendback-*): base a generated path on the path with the fewest visits that reaches the state; write only the answers the generated route plays; key the malformed rows on the attempt number." },
+    { "target": "skill", "severity": "low",
+      "text": "No scripted plain happy path: `approved` mixes an outline send-back, a fix round and a change request, and only real-straight goes straight through. Real paths carry spare answers (real-outline-sent-back: one spare approveOutline and one spare approveReport).",
+      "fix": "formalize/processes/Paths/prompts/WritePaths.md: require a scripted `straight` path (each form answered once, no loop), and keep each loop in its own path; formalize/processes/Paths/handlers/main/paths.ts: report answers beyond the visits the route pins." }
+  ]
+}

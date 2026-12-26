@@ -1,0 +1,140 @@
+// The fixed stand-in player: copied verbatim to <Name>/lib/standins.ts. It plays the rows of
+// <Name>/scripted/standins.json for each agent state; <Name>/scripted/index.ts names the states
+// (`export const Draft = play("Draft");`, one line each, since stand-ins are found by export name).
+//
+//   { "<State>": [ { "when"?, "attempt"?, "ask"?, "files"?, "outputs", "summary"?, "fail"? } ] }
+//
+// The first row that applies is played:
+// - when: { <input variable>: <matcher>, "reason": <matcher>, "file:<path>": <matcher> }, every entry
+//   holding. An input variable is the state's own or one an ancestor (a composite, the root) declares,
+//   as the prompt's "Where this state sits" shows it to the agent. A matcher is a value (equal as JSON), { "contains": text }, { "matches": regex } or
+//   { "absent": true }; "path" is the path check.sh runs (its file name, $CHECK_PATH). "reason" is how the previous visit ended (a check's send-back, a person's
+//   comment), else why the state was entered; "file:<path>" a file of the run's folder.
+// - attempt: the visit number (1 on the first visit, 2 after one send-back).
+// - ask: questions put to a person through the agent's ask tool, in order ({ message, schema? });
+//   the paths answer them as agent-ask-1, agent-ask-2…
+// - files: { <path>: text } written; outputs: the variables returned (event included); fail: the
+//   agent could not work (a resource missing): the call throws this text.
+// Strings in files, outputs and ask may hold {{inputs.<name>…}}, {{ask.<n>.<field>…}} (the n-th
+// answer, from 0: { action, value }), {{reason}} and {{visit}}; a string that is one {{…}} alone
+// takes the value as it is (a list, a number).
+import rows from "../scripted/standins.json";
+
+type Matcher = unknown;
+type Row = {
+  when?: Record<string, Matcher>;
+  attempt?: number;
+  ask?: Record<string, unknown>[];
+  files?: Record<string, string>;
+  outputs?: Record<string, unknown>;
+  summary?: string;
+  fail?: string;
+};
+type Tool = { name: string; run(input: Record<string, unknown>, o: { signal: AbortSignal }): Promise<unknown> };
+type Call = {
+  prompt?: string;
+  inputs: Record<string, unknown>;
+  previousReason?: string;
+  enteredReason?: string;
+  source?: { visit?: number };
+  tools: Tool[];
+  files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> };
+};
+
+const table = rows as unknown as Record<string, Row[]>;
+
+async function readText(call: Call, path: string): Promise<string | undefined> {
+  const dec = new TextDecoder();
+  let out = "";
+  let any = false;
+  try {
+    for await (const chunk of call.files.read(path.startsWith("/") ? path : `/${path}`)) {
+      out += dec.decode(chunk, { stream: true });
+      any = true;
+    }
+  } catch {
+    return undefined;
+  }
+  return any ? out : undefined;
+}
+
+function holds(matcher: Matcher, value: unknown): boolean {
+  if (matcher && typeof matcher === "object" && !Array.isArray(matcher)) {
+    const m = matcher as Record<string, unknown>;
+    const keys = Object.keys(m);
+    if (keys.length === 1 && keys[0] === "absent") return (value === undefined || value === null || value === "") === Boolean(m.absent);
+    if (keys.length === 1 && keys[0] === "contains") return typeof value === "string" && value.includes(String(m.contains));
+    if (keys.length === 1 && keys[0] === "matches") return typeof value === "string" && new RegExp(String(m.matches)).test(value);
+  }
+  return JSON.stringify(matcher) === JSON.stringify(value);
+}
+
+function lookup(scope: Record<string, unknown>, path: string): unknown {
+  let v: unknown = scope;
+  for (const part of path.split(".")) v = v && typeof v === "object" ? (v as Record<string, unknown>)[part] : undefined;
+  return v;
+}
+
+function fill(v: unknown, scope: Record<string, unknown>): unknown {
+  if (typeof v === "string") {
+    const whole = /^\{\{\s*([\w.]+)\s*\}\}$/.exec(v);
+    if (whole) return lookup(scope, whole[1]);
+    return v.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, p: string) => {
+      const x = lookup(scope, p);
+      return x === undefined ? "" : typeof x === "string" ? x : JSON.stringify(x);
+    });
+  }
+  if (Array.isArray(v)) return v.map((x) => fill(x, scope));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, scope)]));
+  return v;
+}
+
+// The inputs the ancestors declare, with their values, as the prompt's "Where this state sits" lists them
+// ("  - variable `name` = <JSON>[ — description]"); the state's own inputs win.
+function ancestorInputs(prompt: string | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const section = /## Where this state sits\n([\s\S]*?)(?:\n## |$)/.exec(prompt ?? "")?.[1] ?? "";
+  for (const line of section.split("\n")) {
+    const m = /^ {2}- variable `([^`]+)` = (.*)$/.exec(line);
+    if (!m) continue;
+    const rest = m[2];
+    const ends = [...rest.matchAll(/ — /g)].map((x) => x.index as number).concat(rest.length);
+    for (const at of ends)
+      try {
+        out[m[1]] = JSON.parse(rest.slice(0, at));
+        break;
+      } catch {
+        // a " — " inside the value: try the next one
+      }
+  }
+  return out;
+}
+
+export function play(state: string) {
+  return async (call: Call, options: { signal: AbortSignal } = { signal: new AbortController().signal }) => {
+    const reason = call.previousReason ?? call.enteredReason ?? "";
+    const visit = Number(call.source?.visit ?? 1);
+    const inputs = { ...ancestorInputs(call.prompt), ...call.inputs };
+    let row: Row | undefined;
+    for (const r of table[state] ?? []) {
+      if (r.attempt !== undefined && r.attempt !== visit) continue;
+      let ok = true;
+      for (const [key, matcher] of Object.entries(r.when ?? {})) {
+        const value = key === "reason" ? reason : key === "path" ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH : key.startsWith("file:") ? await readText(call, key.slice(5)) : inputs[key];
+        if (!holds(matcher, value)) { ok = false; break; }
+      }
+      if (ok) { row = r; break; }
+    }
+    if (!row) throw new Error(`standins.json has no row for ${state} (visit ${visit}, reason "${reason.slice(0, 80)}")`);
+    const scope: Record<string, unknown> = { inputs, reason, visit, ask: [] };
+    if (row.fail) throw new Error(String(fill(row.fail, scope)));
+    const ask = call.tools.find((t) => t.name === "ask");
+    for (const q of row.ask ?? []) {
+      if (!ask) throw new Error(`${state} has no ask tool`);
+      (scope.ask as unknown[]).push(await ask.run(fill(q, scope) as Record<string, unknown>, options));
+    }
+    for (const [path, text] of Object.entries(row.files ?? {}))
+      await call.files.write(path.startsWith("/") ? path : `/${path}`, [new TextEncoder().encode(String(fill(text, scope)))]);
+    return { outputs: (fill(row.outputs ?? {}, scope) as Record<string, unknown>), summary: row.summary ?? `${state}: standins.json row played.` };
+  };
+}
