@@ -1,0 +1,61 @@
+{
+  "_params": {
+    "Triage": {
+      "request": "Show me anything that needs my attention",
+      "repo": "acme/cart",
+      "repoDir": "/fixtures/repos/cart",
+      "labels": {
+        "bug": "kind: bug",
+        "enhancement": "kind: enhancement",
+        "needs-triage": "triage: new",
+        "needs-info": "triage: waiting on reporter",
+        "ready-for-agent": "triage: agent",
+        "ready-for-human": "triage: human",
+        "wontfix": "wontfix"
+      },
+      "prsInScope": false,
+      "externalRule": "A pull request is external when it comes from a fork (isCrossRepository is true).",
+      "briefGuide": "/fixtures/docs/AGENT-BRIEF.md",
+      "outOfScopeGuide": "/fixtures/docs/OUT-OF-SCOPE.md",
+      "skillsDir": ""
+    }
+  },
+  "CheckMove": [
+    { "name": "an evaluated unlabeled item counts as needs-triage", "vars": { "mode": "triage", "current": "", "outcome": "ready-for-agent", "replied": false }, "expect": "usual" },
+    { "name": "an unlabeled item moved by quick override is flagged", "vars": { "mode": "override", "current": "", "outcome": "ready-for-agent", "replied": false }, "expect": "unusual" },
+    { "name": "an unlabeled item goes to needs-triage", "vars": { "mode": "override", "current": "", "outcome": "needs-triage", "replied": false }, "expect": "usual" },
+    { "name": "needs-info without a reply does not go to an agent", "vars": { "mode": "triage", "current": "needs-info", "outcome": "ready-for-agent", "replied": false }, "expect": "unusual" },
+    { "name": "needs-info with a reply is back in triage", "vars": { "mode": "triage", "current": "needs-info", "outcome": "ready-for-agent", "replied": true }, "expect": "usual" },
+    { "name": "a wontfix is not reopened silently", "vars": { "mode": "triage", "current": "wontfix", "outcome": "ready-for-agent", "replied": false }, "expect": "unusual" },
+    { "name": "the state stays", "vars": { "mode": "triage", "current": "ready-for-human", "outcome": "ready-for-human", "replied": false }, "expect": "usual" }
+  ],
+  "Recommend": [
+    { "name": "already implemented is wontfix", "files": { "recommendation.md": "Already implemented.\n" }, "vars": { "implementedAt": "src/voucher.js", "event": "recommended", "recommendedCategory": "enhancement", "recommendedState": "wontfix" },"expect": "recommended" },
+    { "name": "already implemented is nothing else", "files": { "recommendation.md": "Ready.\n" }, "vars": { "implementedAt": "src/voucher.js", "event": "recommended", "recommendedCategory": "enhancement", "recommendedState": "ready-for-agent" },"expect": "revise" }
+  ],
+  "Pick": [
+    { "name": "a number of the list", "vars": { "items": [{ "number": 42, "kind": "issue", "bucket": "unlabeled", "createdAt": "2026-02-03T09:12:00Z", "summary": "No bulk discount", "external": true, "reporterActivity": false }] }, "files": { "overview.md": "## Unlabeled (1)\n" }, "forms": { "pick": { "status": "answered", "value": { "number": 42 } } }, "expect": "picked" }
+  ],
+  "Grill": [
+    { "name": "a first round of questions", "vars": { "enough": false, "answers": "", "resolved": [], "docs": [],"event": "roundReady", "questions": ["Exactly ten?"], "newResolved": [], "docsChanged": [] }, "expect": "roundReady" },
+    { "name": "no further round once the maintainer said enough", "vars": { "enough": true, "answers": "yes", "resolved": [], "docs": [],"event": "roundReady", "questions": ["Exactly ten?"], "newResolved": [], "docsChanged": [] }, "expect": "revise" },
+    { "name": "shaped after the answers", "vars": { "enough": true, "answers": "yes", "resolved": ["a"], "docs": [],"event": "shaped", "questions": [], "newResolved": ["b"], "docsChanged": ["GLOSSARY.md"] }, "expect": "shaped" },
+    { "name": "shaped without enough", "vars": { "enough": false, "answers": "yes", "resolved": [], "docs": [],"event": "shaped", "questions": [], "newResolved": ["b"], "docsChanged": [] }, "expect": "shaped" }
+  ],
+  "ConfirmPlan": [
+    { "name": "a comment sent back", "vars": { "composed": true }, "files": { "plan.md": "Plan\n", "comment.md": "c\n" }, "forms": { "confirm": { "status": "answered", "value": { "decision": "reject", "comment": "shorter" } } }, "expect": "sentBack" },
+    { "name": "a plan without a comment rejected", "vars": { "composed": false }, "files": { "plan.md": "Plan\n" }, "forms": { "confirm": { "status": "answered", "value": { "decision": "reject" } } }, "expect": "cancelled" }
+  ],
+  "Apply": [
+    { "name": "ready for agent, with a brief", "vars": { "category": "bug", "outcome": "ready-for-agent", "composed": true, "kbPath": "", "why": "","event": "applied", "appliedLabels": ["kind: bug", "triage: agent", "good first issue"], "commentUrl": "u", "closed": false, "kbWritten": false }, "expect": "applied" },
+    { "name": "ready for agent, no brief", "vars": { "category": "bug", "outcome": "ready-for-agent", "composed": false, "why": "","event": "applied", "appliedLabels": ["kind: bug", "triage: agent"], "commentUrl": "", "closed": false, "kbWritten": false }, "expect": "applied" },
+    { "name": "a rejected enhancement", "vars": { "category": "enhancement", "outcome": "wontfix", "composed": true, "kbPath": ".out-of-scope/x.md", "why": "rejected","event": "applied", "appliedLabels": ["kind: enhancement", "wontfix"], "commentUrl": "u", "closed": true, "kbWritten": true }, "expect": "applied" },
+    { "name": "two state roles left", "vars": { "category": "bug", "outcome": "ready-for-agent", "composed": true, "kbPath": "", "why": "","event": "applied", "appliedLabels": ["kind: bug", "triage: agent", "triage: new"], "commentUrl": "u", "closed": false, "kbWritten": false }, "expect": "revise" },
+    { "name": "wontfix left open", "vars": { "category": "bug", "outcome": "wontfix", "composed": true, "kbPath": "", "why": "rejected","event": "applied", "appliedLabels": ["kind: bug", "wontfix"], "commentUrl": "u", "closed": false, "kbWritten": false }, "expect": "revise" }
+  ],
+  "Prepare": [
+    { "name": "needs-triage with progress gets a note", "vars": { "mode": "triage", "outcome": "needs-triage", "why": "", "verification": "confirmed", "resolved": [] }, "expect": "commentDue" },
+    { "name": "needs-triage without progress is silent", "vars": { "mode": "triage", "outcome": "needs-triage", "why": "", "resolved": [] }, "expect": "silent" },
+    { "name": "an evaluated item always gets its brief", "vars": { "mode": "triage", "outcome": "ready-for-agent", "why": "", "resolved": [] }, "expect": "commentDue" }
+  ]
+}

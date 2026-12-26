@@ -19,10 +19,13 @@
   },
   "cells": {
     "files": [
-      { "path": "gathered.md", "description": "What was read about the item and the codebase." },
-      { "path": "verification.md", "description": "What happened when the claim was checked." }
+      { "path": "comment.md", "description": "The comment for the item." },
+      { "path": "plan.md", "description": "The role changes, comment and closing to apply." }
     ],
     "variables": [
+      { "name": "wantsBrief", "description": "Whether the maintainer wants an agent brief on a quick override." },
+      { "name": "composed", "description": "Whether a comment is to be posted." },
+      { "name": "kbPath", "description": "The .out-of-scope/ path of a rejected enhancement; else empty." },
       { "name": "mode", "description": "triage (evaluate the item with the maintainer) or override (apply the state the maintainer named)." },
       { "name": "number", "description": "The number of the issue or pull request." },
       { "name": "question", "description": "What the maintainer wants listed." },
@@ -89,21 +92,42 @@
     ["ResolveConflict", "resolved", "Route"],
     ["ResolveConflict", "cancelled", ""],
     ["Route", "evaluationDue", "Evaluate"],
-    ["Route", "stateGiven", "Finish"],
-    ["Evaluate", "decided", "Finish"],
+    ["Route", "stateGiven", "CheckMove"],
+    ["Evaluate", "decided", "CheckMove"],
     ["Evaluate", "cancelled", ""],
     ["Evaluate", "checkFailed", ""],
     ["Evaluate", "failed", ""],
-    ["Finish", "readyForAgent", ""],
-    ["Finish", "readyForHuman", ""],
-    ["Finish", "needsInfo", ""],
-    ["Finish", "needsTriage", ""],
-    ["Finish", "closedImplemented", ""],
-    ["Finish", "closedRejected", ""],
-    ["Finish", "cancelled", ""],
-    ["Finish", "incomplete", ""],
-    ["Finish", "checkFailed", ""],
-    ["Finish", "failed", ""]
+    ["CheckMove", "usual", "Prepare"],
+    ["CheckMove", "unusual", "ConfirmUnusual"],
+    ["ConfirmUnusual", "confirmed", "Prepare"],
+    ["ConfirmUnusual", "changed", "CheckMove"],
+    ["ConfirmUnusual", "cancelled", ""],
+    ["Prepare", "whyMissing", "AskWhy"],
+    ["Prepare", "briefOpen", "AskBrief"],
+    ["Prepare", "silent", "Plan"],
+    ["Prepare", "commentDue", "Compose"],
+    ["AskWhy", "explained", "Prepare"],
+    ["AskWhy", "cancelled", ""],
+    ["AskBrief", "briefSettled", "Prepare"],
+    ["Compose", "composed", "Plan"],
+    ["Compose", "revise", "Compose"],
+    ["Compose", "checkFailed", ""],
+    ["Compose", "failed", ""],
+    ["Plan", "confirmationDue", "ConfirmPlan"],
+    ["Plan", "cleared", "Apply"],
+    ["ConfirmPlan", "confirmed", "Apply"],
+    ["ConfirmPlan", "sentBack", "Compose"],
+    ["ConfirmPlan", "cancelled", ""],
+    ["Apply", "applied", "Settle"],
+    ["Apply", "revise", "Apply"],
+    ["Apply", "incomplete", ""],
+    ["Apply", "failed", ""],
+    ["Settle", "readyForAgent", ""],
+    ["Settle", "readyForHuman", ""],
+    ["Settle", "needsInfo", ""],
+    ["Settle", "needsTriage", ""],
+    ["Settle", "closedImplemented", ""],
+    ["Settle", "closedRejected", ""]
   ],
   "states": [
     {
@@ -567,8 +591,8 @@
             {
               "event": "gathered",
               "description": "The check found the triage agent's context complete.",
-              "when": "outputs.event == \"gathered\" && hasHeading(files[\"gathered.md\"], \"Item\") && hasHeading(files[\"gathered.md\"], \"Codebase\") && size(outputs.searched) > 0 && outputs.openQuestions.all(q, !q.answered || q.answer != \"\")",
-              "message": "gathered.md needs the sections ## Item and ## Codebase; searched must name where you looked for an existing implementation; each answered question needs its answer.",
+              "when": "outputs.event == \"gathered\" && hasHeading(files[\"gathered.md\"], \"Item\") && hasHeading(files[\"gathered.md\"], \"Codebase\") && size(outputs.searched) > 0 && outputs.established.all(e, trim(e) != \"\") && outputs.openQuestions.all(q, !q.answered || q.answer != \"\")",
+              "message": "No entry of established may be blank; gathered.md needs the sections ## Item and ## Codebase; searched must name where you looked for an existing implementation; each answered question needs its answer.",
               "set": { "resolved": "outputs.established", "docs": "[]" }
             }
           ],
@@ -817,8 +841,8 @@
             {
               "event": "roundReady",
               "description": "The triage agent asked a round of questions.",
-              "when": "outputs.event == \"roundReady\" && size(outputs.questions) > 0 && !vars.enough",
-              "message": "roundReady needs at least one question; when the maintainer said enough, take in the answers without asking again: the event is shaped, with an empty questions list.",
+              "when": "outputs.event == \"roundReady\" && size(outputs.questions) > 0 && !vars.enough && outputs.newResolved.all(r, trim(r) != \"\") && outputs.docsChanged.all(d, trim(d) != \"\")",
+              "message": "No entry of newResolved or docsChanged may be blank; roundReady needs at least one question; when the maintainer said enough, take in the answers without asking again: the event is shaped, with an empty questions list.",
               "set": {
                 "resolved": "vars.resolved + outputs.newResolved.filter(r, !(r in vars.resolved))",
                 "docs": "vars.docs + outputs.docsChanged.filter(d, !(d in vars.docs))"
@@ -827,8 +851,8 @@
             {
               "event": "shaped",
               "description": "The triage agent had nothing left to ask.",
-              "when": "outputs.event == \"shaped\" && size(outputs.questions) == 0",
-              "message": "shaped needs an empty questions list.",
+              "when": "outputs.event == \"shaped\" && size(outputs.questions) == 0 && outputs.newResolved.all(r, trim(r) != \"\") && outputs.docsChanged.all(d, trim(d) != \"\")",
+              "message": "shaped needs an empty questions list, and no blank entry in newResolved or docsChanged.",
               "set": {
                 "resolved": "vars.resolved + outputs.newResolved.filter(r, !(r in vars.resolved))",
                 "docs": "vars.docs + outputs.docsChanged.filter(d, !(d in vars.docs))"
@@ -884,78 +908,6 @@
         }
       ]
     },
-    {
-      "key": "Finish",
-      "description": "Apply the state the maintainer decided: flag an unusual move, write the comment the state calls for, confirm a quick override, change the item on the tracker.",
-      "outcome": "When applied: the item carries exactly one category role and one state role; comment.md, when the state calls for a comment, is posted; the item is closed when the state is wontfix.",
-      "roles": ["maintainer", "triage agent"],
-      "inputs": {
-        "variables": [
-          { "name": "number", "description": "The item's number." },
-          { "name": "title", "description": "The item's title." },
-          { "name": "outcome", "description": "The state role decided." },
-          { "name": "category", "description": "The category role." }
-        ]
-      },
-      "cells": {
-        "files": [
-          { "path": "comment.md", "description": "The comment for the item." },
-          { "path": "rejection.md", "description": "The .out-of-scope/ file of a rejected enhancement." },
-          { "path": "plan.md", "description": "The role changes, comment and closing to apply." }
-        ],
-        "variables": [
-          { "name": "wantsBrief", "description": "Whether the maintainer wants an agent brief on a quick override." },
-          { "name": "composed", "description": "Whether a comment is to be posted." },
-          { "name": "kbPath", "description": "The .out-of-scope/ path of a rejected enhancement; else empty." }
-        ]
-      },
-      "outputs": {
-        "files": [
-          { "path": "comment.md", "required": false, "description": "The comment for the item." },
-          { "path": "rejection.md", "required": false, "description": "The .out-of-scope/ file of a rejected enhancement." },
-          { "path": "plan.md", "required": false, "description": "The role changes, comment and closing." }
-        ],
-        "variables": [
-          { "name": "appliedLabels", "required": false, "description": "The item's labels after the change." },
-          { "name": "commentUrl", "required": false, "description": "The posted comment." },
-          { "name": "closed", "required": false, "description": "Whether the item is closed." }
-        ]
-      },
-      "transitions": [
-        ["", "*", "CheckMove"],
-        ["CheckMove", "usual", "Prepare"],
-        ["CheckMove", "unusual", "ConfirmUnusual"],
-        ["ConfirmUnusual", "confirmed", "Prepare"],
-        ["ConfirmUnusual", "changed", "CheckMove"],
-        ["ConfirmUnusual", "cancelled", ""],
-        ["Prepare", "whyMissing", "AskWhy"],
-        ["Prepare", "briefOpen", "AskBrief"],
-        ["Prepare", "silent", "Plan"],
-        ["Prepare", "commentDue", "Compose"],
-        ["AskWhy", "explained", "Prepare"],
-        ["AskWhy", "cancelled", ""],
-        ["AskBrief", "briefSettled", "Prepare"],
-        ["Compose", "composed", "Plan"],
-        ["Compose", "revise", "Compose"],
-        ["Compose", "checkFailed", ""],
-        ["Compose", "failed", ""],
-        ["Plan", "confirmationDue", "ConfirmPlan"],
-        ["Plan", "cleared", "Apply"],
-        ["ConfirmPlan", "confirmed", "Apply"],
-        ["ConfirmPlan", "sentBack", "Compose"],
-        ["ConfirmPlan", "cancelled", ""],
-        ["Apply", "applied", "Settle"],
-        ["Apply", "revise", "Apply"],
-        ["Apply", "incomplete", ""],
-        ["Apply", "failed", ""],
-        ["Settle", "readyForAgent", ""],
-        ["Settle", "readyForHuman", ""],
-        ["Settle", "needsInfo", ""],
-        ["Settle", "needsTriage", ""],
-        ["Settle", "closedImplemented", ""],
-        ["Settle", "closedRejected", ""]
-      ],
-      "states": [
         {
           "key": "CheckMove",
           "description": "Judge whether the move from the item's state to the decided one is one of the usual transitions.",
@@ -963,6 +915,7 @@
           "inputs": {
             "variables": [
               { "name": "mode", "description": "triage or override." },
+              { "name": "outcome", "description": "The state role decided." },
               { "name": "current", "description": "The state role the item holds now." },
               { "name": "replied", "description": "Whether the reporter wrote since the last triage notes." }
             ]
@@ -985,7 +938,14 @@
           "description": "Flag the unusual move and ask the maintainer before proceeding.",
           "outcome": "When answered, the maintainer confirmed the move, or outcome holds the other state they chose.",
           "roles": ["maintainer"],
-          "inputs": { "variables": [{ "name": "current", "description": "The state role the item holds now." }] },
+          "inputs": {
+            "variables": [
+              { "name": "number", "description": "The item's number." },
+              { "name": "title", "description": "The item's title." },
+              { "name": "outcome", "description": "The state role decided." },
+              { "name": "current", "description": "The state role the item holds now." }
+            ]
+          },
           "outputs": {
             "variables": [
               { "name": "outcome", "required": false, "description": "The state role decided." },
@@ -1036,7 +996,8 @@
           "inputs": {
             "variables": [
               { "name": "mode", "description": "triage or override." },
-              { "name": "why", "description": "For wontfix: implemented or rejected." },
+              { "name": "outcome", "description": "The state role decided." },
+              { "name": "why","description": "For wontfix: implemented or rejected." },
               { "name": "wantsBrief", "required": false, "description": "Whether the maintainer wants a brief." },
               { "name": "resolved", "required": false, "description": "Every point established so far." },
               { "name": "verification", "required": false, "description": "The result of the verification." }
@@ -1072,7 +1033,14 @@
           "description": "Ask the maintainer why the item will not be actioned, since the comment depends on it.",
           "outcome": "When answered, why is implemented or rejected and words holds the maintainer's explanation.",
           "roles": ["maintainer"],
-          "inputs": { "variables": [{ "name": "words", "description": "What the maintainer said so far." }] },
+          "inputs": {
+            "variables": [
+              { "name": "number", "description": "The item's number." },
+              { "name": "title", "description": "The item's title." },
+              { "name": "category", "description": "The category role." },
+              { "name": "words", "description": "What the maintainer said so far." }
+            ]
+          },
           "outputs": {
             "variables": [
               { "name": "why", "required": false, "description": "implemented or rejected." },
@@ -1119,6 +1087,12 @@
           "description": "Ask the maintainer whether they want an agent brief written, the item going to ready-for-agent without a grilling session.",
           "outcome": "wantsBrief is true when the maintainer wants a brief.",
           "roles": ["maintainer"],
+          "inputs": {
+            "variables": [
+              { "name": "number", "description": "The item's number." },
+              { "name": "title", "description": "The item's title." }
+            ]
+          },
           "outputs": { "variables": [{ "name": "wantsBrief", "description": "Whether the maintainer wants a brief." }] },
           "asks": {
             "brief": {
@@ -1159,6 +1133,10 @@
               { "path": "verification.md", "required": false, "description": "What happened when the claim was checked." }
             ],
             "variables": [
+              { "name": "number", "description": "The item's number." },
+              { "name": "title", "description": "The item's title." },
+              { "name": "outcome", "description": "The state role decided." },
+              { "name": "category", "description": "The category role." },
               { "name": "why", "description": "For wontfix: implemented or rejected." },
               { "name": "words", "description": "What the maintainer said about the decision." },
               { "name": "kind", "description": "issue or pr." },
@@ -1205,6 +1183,11 @@
           "inputs": {
             "variables": [
               { "name": "mode", "description": "triage or override." },
+              { "name": "number", "description": "The item's number." },
+              { "name": "title", "description": "The item's title." },
+              { "name": "outcome", "description": "The state role decided." },
+              { "name": "category", "description": "The category role." },
+              { "name": "labels", "description": "The tracker's label for each canonical role." },
               { "name": "current", "description": "The state role the item holds now." },
               { "name": "composed", "description": "Whether a comment is to be posted." },
               { "name": "kbPath", "required": false, "description": "The .out-of-scope/ path of a rejected enhancement." }
@@ -1283,6 +1266,9 @@
               { "path": "rejection.md", "required": false, "description": "The .out-of-scope/ file to write." }
             ],
             "variables": [
+              { "name": "number", "description": "The item's number." },
+              { "name": "outcome", "description": "The state role decided." },
+              { "name": "category", "description": "The category role." },
               { "name": "kind", "description": "issue or pr." },
               { "name": "composed", "description": "Whether a comment is to be posted." },
               { "name": "kbPath", "required": false, "description": "The .out-of-scope/ path to write." },
@@ -1304,7 +1290,7 @@
           "events": [
             {
               "event": "applied",
-              "description": "The check found the item as the plan says.",
+              "description": "The check found the tracker holding what the plan says.",
               "when": "outputs.event == \"applied\" && params.labels[vars.category] in outputs.appliedLabels && params.labels[vars.outcome] in outputs.appliedLabels && constants.states.all(s, s == vars.outcome || !(params.labels[s] in outputs.appliedLabels)) && constants.categories.all(c, c == vars.category || !(params.labels[c] in outputs.appliedLabels)) && (outputs.commentUrl != \"\") == vars.composed && outputs.closed == (vars.outcome == \"wontfix\") && outputs.kbWritten == (vars.composed && has(vars.kbPath) && vars.kbPath != \"\")",
               "message": "The record does not match plan.md. Do not post, label, write or close anything again: read the item and the checkout once more and return exactly what they hold (appliedLabels, commentUrl, closed, kbWritten)."
             }
@@ -1315,7 +1301,12 @@
           "key": "Settle",
           "description": "End on the state the item is left in.",
           "outcome": "outcome, and why for wontfix, name the end.",
-          "inputs": { "variables": [{ "name": "why", "description": "For wontfix: implemented or rejected." }] },
+          "inputs": {
+            "variables": [
+              { "name": "outcome", "description": "The state role decided." },
+              { "name": "why", "description": "For wontfix: implemented or rejected." }
+            ]
+          },
           "events": [
             { "event": "readyForAgent", "description": "The decision read the state as ready-for-agent.", "when": "vars.outcome == \"ready-for-agent\"" },
             { "event": "readyForHuman", "description": "The decision read the state as ready-for-human.", "when": "vars.outcome == \"ready-for-human\"" },
@@ -1325,7 +1316,5 @@
             { "event": "closedRejected", "description": "The decision read a rejected wontfix.", "when": "true" }
           ]
         }
-      ]
-    }
   ]
 }

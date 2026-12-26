@@ -25,6 +25,14 @@ const logs = path.join(work, "logs");
 const sess = lines(path.join(logs, "session.jsonl"));
 const results = sess.filter((e) => e.type === "result");
 for (const r of results) addResult(perStage.session, r);
+// a session's result events (one per turn: a background task's wake-up starts another) carry the session's running
+// total_cost_usd, but per-turn duration and tokens: the cost is the last total, not their sum (A3 s3)
+if (results.length) {
+  perStage.session.costUsd = Math.max(...results.map((r) => r.total_cost_usd ?? 0));
+  const last = results.reduce((a, r) => ((r.total_cost_usd ?? 0) >= (a.total_cost_usd ?? 0) ? r : a));
+  perStage.session.models = Object.fromEntries(Object.entries(last.modelUsage ?? {}).map(([m, v]) => [m, Math.round((v.costUSD ?? 0) * 10000) / 10000]));
+  perStage.session.turns = results.length;
+}
 // a session killed before its result: its cost is unknown, its tokens summed from the assistant messages
 if (!results.length) {
   const seen = new Set();
@@ -50,7 +58,7 @@ for (const e of sess)
         else if (/\bvalidate\b/.test(cmd) && /cli\.mjs|\$FSM/.test(cmd)) validateRuns++;
       }
 for (const f of fs.existsSync(logs) ? fs.readdirSync(logs) : [])
-  if (/^owner-.*\.stream\.jsonl$/.test(f)) for (const r of lines(path.join(logs, f)).filter((e) => e.type === "result")) addResult(perStage.owner, r);
+  if (/^owner-.*\.stream\.jsonl$/.test(f)) { const rs = lines(path.join(logs, f)).filter((e) => e.type === "result"); for (const r of rs) addResult(perStage.owner, r); if (rs.length > 1) perStage.owner.costUsd += Math.max(...rs.map((r) => r.total_cost_usd ?? 0)) - rs.reduce((a, r) => a + (r.total_cost_usd ?? 0), 0); }
 let ownerWait = 0;
 const ol = path.join(logs, "owner.log");
 if (fs.existsSync(ol)) for (const m of fs.readFileSync(ol, "utf8").matchAll(/in (\d+) s/g)) ownerWait += Number(m[1]);
@@ -86,7 +94,8 @@ const m = {
   driverWallSec: driverWall,
   ownerWaitSec: ownerWait,
   machineSec: wall - ownerWait,
-  agentCalls: perStage.session.calls + perStage.owner.calls,
+  agentCalls: 1 + perStage.owner.calls, // one session (its result events are its turns) plus the owner calls
+  sessionResults: perStage.session.calls,
   reworkCalls: 0,
   checkRuns,
   validateRuns,
