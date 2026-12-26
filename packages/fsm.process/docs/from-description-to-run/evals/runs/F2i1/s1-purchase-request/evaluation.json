@@ -1,0 +1,22 @@
+{ "scenario": "s1-purchase-request", "iteration": 1, "session": "F2i1",
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 }, "total": 23, "C9": "n/a",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "No path repeats the send-back loop with the same question and an unchanged resubmission (expectations.md robustness path). testing.md 'Paths to write' asks for 'the repeat of each loop through a person (the same question twice, the work back unchanged)', but neither F2 SKILL.md step 5 nor check.sh's output points at it: paths-needed printed '2 crossings, 2 covered' and the generator takes the loop once (gen-ordered-2). The evaluator's own robust-twice path passes, so the process is right; only the evidence is missing.",
+      "fix": "In .claude/skills/fsm-process-from-description/scripts/static.mjs (the --paths generator) emit, for each loop through a person, a second gen path taking it twice with identical answers; or make paths-needed.mjs print a 'LOOP-REPEAT <State:event>: no path takes it twice with the same answer' line. In F2 SKILL.md step 5 name this path explicitly beside 'write a path only for what the static check cannot prove'." },
+    { "target": "skill", "severity": "medium",
+      "text": "Generated paths carry only a route, so check.sh reports AMBIGUOUS on them (gen-ordered-1 also passes on gen-ordered-5 and question-raises-amount) and exits 1, while base SKILL step 5 requires 'no AMBIGUOUS'. The session cannot fix a file the generator overwrites. FRICTION 3: 'Generated files are replaced on the next --paths, so there is no lasting fix, and check.sh ends non-zero.'",
+      "fix": "In static.mjs, write into each gen-*.json the exact 'visits' of its trace (e.g. {\"FinanceReview\":1,\"ManagerReview\":1}) and the end's output vars, so it pins what makes it distinct; or have trace.mjs skip the AMBIGUOUS check for gen-* paths and say so in testing.md." },
+    { "target": "skill", "severity": "medium",
+      "text": "contract.mjs drops cells whose scope lies inside one part (contract.mjs:95-96, '!inside(cid)'), even a root output: orderNumber, the one fact the source asks Order to record, is absent from contracts.json, so a refinement dropping it would still print 'contracts: unchanged'. Parameter reads (financeLimit by AmountCheck) are not listed either. FRICTION 1: '`$K` leaves out a cell that one state uses, even when it is an output of the root.'",
+      "fix": "In alternatives/F2-fractal-skill/scripts/contract.mjs partContract, add to 'writes' every cell declared in the root's outputs that the part writes, whatever its scope, and add 'param:<name>' to 'reads' for params a part's CEL reads; update reference/contracts.md accordingly." },
+    { "target": "skill", "severity": "low",
+      "text": "stub.md says a stub has no decline rule and a needed decline route is a contract change, yet people.md makes every form declinable; the restarts are predictable for person steps with no fitting outcome (FillIn, Order). Every stub also prints a DECLINE warning that stub.md does not announce. FRICTION 2 and 5.",
+      "fix": "In F2-fractal-skill/SKILL.md step 2 (Contracts) add: 'for each person's step, settle where its decline goes (an existing outcome or a new end) before the freeze'; in reference/stub.md say that check.sh --static prints one DECLINE warning per stub until refined." },
+    { "target": "skill", "severity": "low",
+      "text": "Tables only gives no way to show a notice to a person (people.md uses ctx.show in a handler); the owner asked for the rejection reason to be shown to the requester and the session could only return it as an output. FRICTION 4.",
+      "fix": "In F2 SKILL.md 'Tables only', name the table form for a notice (e.g. an ask of kind notice/acknowledge with the message) or state that notices are out of scope and go to outputs." },
+    { "target": "engine", "severity": "low",
+      "text": "check.sh --static --paths picks sample values from the hand-written paths, so rerunning it after the hand paths exist rewrites 4 of the 10 gen files (gen-ordered-1/2/5, gen-rejected-1 got 'A desk, delivered', 1000.5) though routes are identical.",
+      "fix": "Make the generator's sample values independent of paths/*.json (or document that it reuses them) so the generated set is stable." }
+  ] }
