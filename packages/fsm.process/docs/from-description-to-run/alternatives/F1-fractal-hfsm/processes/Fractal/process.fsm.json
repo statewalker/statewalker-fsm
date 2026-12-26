@@ -1,0 +1,1061 @@
+{
+  "key": "Fractal",
+  "description": "Turn a written process into a process library by the fractal loop: draft the whole process coarsely as parts with contracts, check the contracts with code, refine every part in parallel by the same refinement process, revise the contracts the parts cannot keep and refine again the parts whose contracts changed, until no contract changes; then merge, check statically and report.",
+  "outcome": "out/processes holds the library, out/MAPPING.md and out/RESULT.md its mapping and report, out/logs the checks, the hierarchy and the restarts; the work is copied to the target.",
+  "roles": [
+    "formalizer",
+    "owner"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "tools/final-check.sh",
+        "description": "Shared by Setup, Check."
+      },
+      {
+        "path": "source.md",
+        "description": "The source, copied."
+      },
+      {
+        "path": "questions.json",
+        "description": "The questions for the owner."
+      },
+      {
+        "path": "rough.json",
+        "description": "The rough plan: the parts and their contracts."
+      },
+      {
+        "path": "logs/skeleton/summary.txt",
+        "description": "Shared by Rough, Revise."
+      },
+      {
+        "path": "logs/skeleton/**",
+        "description": "Shared by Rough, Revise."
+      },
+      {
+        "path": "proposals.json",
+        "description": "This round's contract proposals."
+      },
+      {
+        "path": "out/processes/**",
+        "description": "Shared by Merge, Check."
+      },
+      {
+        "path": "out/logs/f1.json",
+        "description": "Shared by Merge, Report."
+      },
+      {
+        "path": "out/logs/restarts.json",
+        "description": "Shared by Merge, Report."
+      },
+      {
+        "path": "out/logs/check/summary.txt",
+        "description": "Shared by Check, Verify, Report."
+      }
+    ],
+    "variables": [
+      {
+        "name": "event",
+        "description": "Shared by Questions, Rough, Revise, Check, Report."
+      },
+      {
+        "name": "questionText",
+        "description": "Shared by Questions, Ask."
+      },
+      {
+        "name": "answers",
+        "description": "The owner's answers."
+      },
+      {
+        "name": "fsmCli",
+        "description": "Shared by Rough, Revise, Check."
+      },
+      {
+        "name": "checkScript",
+        "description": "Shared by Rough, Revise, Check."
+      },
+      {
+        "name": "skillDir",
+        "description": "Shared by Rough, Revise."
+      },
+      {
+        "name": "faultReasons",
+        "description": "The final check's faults by part."
+      },
+      {
+        "name": "round",
+        "description": "The refinement round."
+      },
+      {
+        "name": "restarts",
+        "description": "Every restart: level, who asked, what changed, why."
+      },
+      {
+        "name": "items",
+        "description": "One item per part."
+      },
+      {
+        "name": "verifyRounds",
+        "description": "Final-check rounds."
+      },
+      {
+        "name": "stateToPart",
+        "description": "Each state's part."
+      },
+      {
+        "name": "advisories",
+        "description": "Shared by Verify, Report."
+      },
+      {
+        "name": "residualErrors",
+        "description": "Shared by Verify, Report."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Setup"
+    ],
+    [
+      "Setup",
+      "ready",
+      "Questions"
+    ],
+    [
+      "Questions",
+      "ask",
+      "Ask"
+    ],
+    [
+      "Questions",
+      "clear",
+      "Rough"
+    ],
+    [
+      "Questions",
+      "revise",
+      "Questions"
+    ],
+    [
+      "Questions",
+      "checkFailed",
+      "Rough"
+    ],
+    [
+      "Questions",
+      "failed",
+      "Rough"
+    ],
+    [
+      "Questions",
+      "timedOut",
+      "Rough"
+    ],
+    [
+      "Ask",
+      "answered",
+      "Rough"
+    ],
+    [
+      "Ask",
+      "declined",
+      "Rough"
+    ],
+    [
+      "Rough",
+      "drafted",
+      "Slice"
+    ],
+    [
+      "Rough",
+      "revise",
+      "Rough"
+    ],
+    [
+      "Rough",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Rough",
+      "failed",
+      ""
+    ],
+    [
+      "Rough",
+      "timedOut",
+      ""
+    ],
+    [
+      "Slice",
+      "sliced",
+      "Refine"
+    ],
+    [
+      "Refine",
+      "joined",
+      "Gather"
+    ],
+    [
+      "Refine",
+      "childFailed",
+      "Gather"
+    ],
+    [
+      "Gather",
+      "contractChange",
+      "Revise"
+    ],
+    [
+      "Gather",
+      "converged",
+      "Merge"
+    ],
+    [
+      "Revise",
+      "revised",
+      "Slice"
+    ],
+    [
+      "Revise",
+      "revise",
+      "Revise"
+    ],
+    [
+      "Revise",
+      "checkFailed",
+      "Merge"
+    ],
+    [
+      "Revise",
+      "failed",
+      "Merge"
+    ],
+    [
+      "Revise",
+      "timedOut",
+      "Merge"
+    ],
+    [
+      "Merge",
+      "merged",
+      "Check"
+    ],
+    [
+      "Check",
+      "checked",
+      "Verify"
+    ],
+    [
+      "Check",
+      "revise",
+      "Check"
+    ],
+    [
+      "Check",
+      "checkFailed",
+      "Report"
+    ],
+    [
+      "Check",
+      "failed",
+      "Report"
+    ],
+    [
+      "Check",
+      "timedOut",
+      "Report"
+    ],
+    [
+      "Verify",
+      "fault",
+      "Slice"
+    ],
+    [
+      "Verify",
+      "verified",
+      "Report"
+    ],
+    [
+      "Report",
+      "reported",
+      "Done"
+    ],
+    [
+      "Report",
+      "revise",
+      "Report"
+    ],
+    [
+      "Report",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Report",
+      "failed",
+      ""
+    ],
+    [
+      "Report",
+      "timedOut",
+      ""
+    ],
+    [
+      "Done",
+      "formalized",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Setup",
+      "description": "Write the host tools the agents run into the folder.",
+      "outcome": "tools/ holds the skeleton check, the part harness and the final check; ready is true.",
+      "outputs": {
+        "files": [
+          {
+            "path": "tools/f1.ts"
+          },
+          {
+            "path": "tools/merge.ts"
+          },
+          {
+            "path": "tools/skeleton.mjs"
+          },
+          {
+            "path": "tools/harness.mjs"
+          },
+          {
+            "path": "tools/final-check.sh"
+          }
+        ],
+        "variables": [
+          {
+            "name": "ready"
+          }
+        ]
+      },
+      "events": {
+        "ready": "The handler wrote the tools."
+      }
+    },
+    {
+      "key": "Questions",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "15m",
+      "description": "Copy the source and list the questions only its owner can settle: those whose answer changes a route, an end or a contract.",
+      "outcome": "source.md holds the source; questions.json lists the open questions (none for a clear source), each with a recommended answer; questionText shows them one per line.",
+      "agent": {
+        "tools": [
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "source"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "questions.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "questionText",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "ask": "The check found open questions.",
+        "clear": "The check found no open question.",
+        "revise": "The check found the questions failing its check.",
+        "checkFailed": "The check found the questions failing a third time.",
+        "failed": "The work failed.",
+        "timedOut": "The work ran out of time."
+      }
+    },
+    {
+      "key": "Ask",
+      "roles": [
+        "owner"
+      ],
+      "description": "Ask the process's owner the open questions.",
+      "outcome": "answers holds the owner's answers, or says the owner declined (the recommended answers hold).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "questionText"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "answers",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "ask": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "owner"
+            ]
+          },
+          "message": "Answer the open questions about the process, one line per id (q1: …):\n${vars.questionText}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answers": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One line per question id: `q1: <answer>`; an id left out takes its recommended answer."
+              }
+            },
+            "required": [
+              "answers"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "description": "The owner answered the questions.",
+          "when": "forms.ask.status == \"answered\"",
+          "set": {
+            "answers": "forms.ask.value.answers"
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The owner declined the form.",
+          "when": "forms.ask.status == \"declined\"",
+          "set": {
+            "answers": "\"(declined: take each recommended answer)\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Rough",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "30m",
+      "description": "Draft the whole process at its coarsest level: its parts, each with its contract (inputs, outputs, exits), the routes between them and the ends; check the contracts with code.",
+      "outcome": "rough.json lists the parts with purposes, outcomes, source lines, roles, inputs, outputs and exits, the crossing variables with types, the transitions and the ends; logs/skeleton/summary.txt says skeleton: ok.",
+      "agent": {
+        "tier": "big",
+        "effort": "high",
+        "tools": [
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "questions.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "answers",
+            "required": false
+          },
+          {
+            "name": "fsmCli"
+          },
+          {
+            "name": "checkScript"
+          },
+          {
+            "name": "skillDir"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "rough.json"
+          },
+          {
+            "path": "logs/skeleton/summary.txt"
+          },
+          {
+            "path": "logs/skeleton/**",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event"
+          }
+        ]
+      },
+      "events": {
+        "drafted": "The rough plan passed the contract check.",
+        "revise": "The check found the rough plan failing its check.",
+        "checkFailed": "The check found the rough plan failing a third time.",
+        "failed": "The work failed.",
+        "timedOut": "The work ran out of time."
+      }
+    },
+    {
+      "key": "Slice",
+      "description": "Cut one item per part: its contract as its fixed boundary, its context and the source; mark the parts to refine this round.",
+      "outcome": "items lists every part, those to refine this round marked redo with the reason; round is raised.",
+      "inputs": {
+        "files": [
+          {
+            "path": "rough.json"
+          },
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "revision.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "lastRough",
+            "required": false
+          },
+          {
+            "name": "faultReasons",
+            "required": false
+          },
+          {
+            "name": "round",
+            "required": false
+          },
+          {
+            "name": "maxDepth",
+            "required": false
+          },
+          {
+            "name": "restarts",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "items"
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "lastRough"
+          },
+          {
+            "name": "faultReasons",
+            "required": false
+          },
+          {
+            "name": "restarts",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "sliced": "The handler cut the parts."
+      }
+    },
+    {
+      "key": "Refine",
+      "description": "Refine the parts marked redo in parallel, one Part1 child per part, keyed by part and round; the others keep their last fragment.",
+      "outcome": "Every child of this round is done: parts/<id>.json holds its fragment, proposals/<id>.json its contract proposal when it made one.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "items"
+          },
+          {
+            "name": "round"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "refineKeys",
+            "required": false
+          }
+        ]
+      },
+      "spawns": [
+        "Part1"
+      ],
+      "spawn": {
+        "forEach": "vars.items",
+        "key": "item.id + \"-r\" + string(vars.round)",
+        "process": "Part1",
+        "skipIf": "!item.redo",
+        "into": "refineKeys",
+        "parameters": {
+          "id": "item.id",
+          "contract": "item.contract",
+          "files": "item.files",
+          "reason": "item.reason",
+          "previous": "item.previous",
+          "round": "vars.round",
+          "depth": "1",
+          "maxDepth": "params.maxDepth",
+          "maxRounds": "params.maxRounds",
+          "fsmCli": "params.fsmCli",
+          "checkScript": "params.checkScript",
+          "skillDir": "params.skillDir"
+        }
+      },
+      "events": [
+        {
+          "event": "joined",
+          "description": "The join found every child of the round ended.",
+          "when": "children.all(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "Gather",
+      "description": "Collect this round's contract proposals; each is a restart request, logged with who asked, what and why.",
+      "outcome": "proposals.json lists the round's proposals; restarts logs them; decision is change (to Revise, within the round limit) or converged.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "items"
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "restarts",
+            "required": false
+          },
+          {
+            "name": "revisions",
+            "required": false
+          },
+          {
+            "name": "maxRounds",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "proposals.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "decision"
+          },
+          {
+            "name": "proposals",
+            "required": false
+          },
+          {
+            "name": "restarts",
+            "required": false
+          },
+          {
+            "name": "revisions",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "contractChange": "The handler found a contract proposal within the round limit.",
+        "converged": "The handler found no contract to change."
+      }
+    },
+    {
+      "key": "Revise",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "30m",
+      "description": "Decide each part's contract proposal: accept it, changing every contract it touches, or reject it with the reason; check the contracts with code.",
+      "outcome": "rough.json holds the revised contracts; revision.json each decision with the parts it changed; logs/skeleton/summary.txt says skeleton: ok.",
+      "agent": {
+        "tier": "big",
+        "effort": "high",
+        "tools": [
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "rough.json"
+          },
+          {
+            "path": "proposals.json"
+          },
+          {
+            "path": "source.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "fsmCli"
+          },
+          {
+            "name": "checkScript"
+          },
+          {
+            "name": "skillDir"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "rough.json"
+          },
+          {
+            "path": "revision.json"
+          },
+          {
+            "path": "logs/skeleton/summary.txt"
+          },
+          {
+            "path": "logs/skeleton/**",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event"
+          }
+        ]
+      },
+      "events": {
+        "revised": "The revised contracts passed the contract check.",
+        "revise": "The check found the revision failing its check.",
+        "checkFailed": "The check found the revision failing a third time.",
+        "failed": "The work failed.",
+        "timedOut": "The work ran out of time."
+      }
+    },
+    {
+      "key": "Merge",
+      "description": "Merge the parts' fragments into the library (merge.ts), stub any part left unrefined, flatten the composites that hide no data, and log the hierarchy and the restarts.",
+      "outcome": "out/processes holds the library; out/logs/merge.json the seams, declared cells and flattened composites; out/logs/f1.json the levels; out/logs/restarts.json every restart.",
+      "inputs": {
+        "files": [
+          {
+            "path": "rough.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "restarts",
+            "required": false
+          },
+          {
+            "name": "round",
+            "required": false
+          },
+          {
+            "name": "verifyRounds",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/processes/*/process.fsm.json"
+          },
+          {
+            "path": "out/processes/*/process.json"
+          },
+          {
+            "path": "out/processes/**",
+            "required": false
+          },
+          {
+            "path": "out/logs/merge.json"
+          },
+          {
+            "path": "out/logs/f1.json"
+          },
+          {
+            "path": "out/logs/restarts.json"
+          },
+          {
+            "path": "out/logs/residue.json",
+            "required": false
+          },
+          {
+            "path": "model/events.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "processes"
+          },
+          {
+            "name": "stateToPart"
+          },
+          {
+            "name": "merged"
+          }
+        ]
+      },
+      "events": {
+        "merged": "The handler merged the library."
+      }
+    },
+    {
+      "key": "Check",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "15m",
+      "description": "Run the final check script once: validate --strict, check.sh --static --paths, scopes --flows and sequence.",
+      "outcome": "out/logs/check/summary.txt holds the static check's output with its static: and paths: lines; out/logs/validate.txt, scopes.txt and sequence.md are written.",
+      "agent": {
+        "tier": "small",
+        "effort": "low",
+        "tools": [
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "tools/final-check.sh"
+          }
+        ],
+        "variables": [
+          {
+            "name": "fsmCli"
+          },
+          {
+            "name": "checkScript"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt"
+          },
+          {
+            "path": "out/logs/**",
+            "required": false
+          },
+          {
+            "path": "out/paths/**",
+            "required": false
+          },
+          {
+            "path": "out/processes/**",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event"
+          }
+        ]
+      },
+      "events": {
+        "checked": "The check found the summary written.",
+        "revise": "The check found no summary.",
+        "checkFailed": "The check found no summary a third time.",
+        "failed": "The work failed.",
+        "timedOut": "The work ran out of time."
+      }
+    },
+    {
+      "key": "Verify",
+      "description": "Route the final check's errors to the parts owning the states they name, at most twice; record warnings as advisories.",
+      "outcome": "verdict is fault (faultReasons names the parts to refine again) or clean or unresolved (residualErrors lists what stays).",
+      "inputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt"
+          }
+        ],
+        "variables": [
+          {
+            "name": "stateToPart"
+          },
+          {
+            "name": "verifyRounds",
+            "required": false
+          },
+          {
+            "name": "advisories",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "verdict"
+          },
+          {
+            "name": "faultReasons",
+            "required": false
+          },
+          {
+            "name": "verifyRounds",
+            "required": false
+          },
+          {
+            "name": "advisories",
+            "required": false
+          },
+          {
+            "name": "residualErrors",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "fault": "The handler found errors a part owns.",
+        "verified": "The handler found no error left to send back."
+      }
+    },
+    {
+      "key": "Report",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "20m",
+      "description": "Write MAPPING.md and RESULT.md (verification, hierarchy, restarts, ambiguities, departures, sequence) and copy the work to the target.",
+      "outcome": "out/MAPPING.md maps the source to the chart; out/RESULT.md quotes the final check and lists the hierarchy and every restart; exportedTo names the target.",
+      "agent": {
+        "tools": [
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "rough.json"
+          },
+          {
+            "path": "questions.json"
+          },
+          {
+            "path": "out/logs/check/summary.txt"
+          },
+          {
+            "path": "out/logs/f1.json"
+          },
+          {
+            "path": "out/logs/restarts.json"
+          }
+        ],
+        "variables": [
+          {
+            "name": "target"
+          },
+          {
+            "name": "answers",
+            "required": false
+          },
+          {
+            "name": "advisories",
+            "required": false
+          },
+          {
+            "name": "residualErrors",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/MAPPING.md"
+          },
+          {
+            "path": "out/RESULT.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "exportedTo"
+          }
+        ]
+      },
+      "events": {
+        "reported": "The report passed its check.",
+        "revise": "The check found the report failing its check.",
+        "checkFailed": "The check found the report failing a third time.",
+        "failed": "The work failed.",
+        "timedOut": "The work ran out of time."
+      }
+    },
+    {
+      "key": "Done",
+      "description": "End the run.",
+      "outcome": "The library is exported.",
+      "events": [
+        {
+          "event": "formalized",
+          "description": "The decision read the export done.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

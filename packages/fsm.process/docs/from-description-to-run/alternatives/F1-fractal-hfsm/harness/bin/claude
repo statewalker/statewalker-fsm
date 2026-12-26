@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# claude shim: at most F1_CLAUDE_SLOTS (3) `claude` processes at once across every run on this machine (the brief's
+# limit). Takes a free slot lock under F1_SLOT_DIR, waits when none is free, logs each wait to F1_WAIT_LOG, then
+# runs the real claude holding the lock until it exits.
+real=${F1_REAL_CLAUDE:-/opt/node22/bin/claude}; dir=${F1_SLOT_DIR:-/tmp/claude-0/s/064936123472/scratchpad/slots}; n=${F1_CLAUDE_SLOTS:-3}
+mkdir -p "$dir"; t0=$(date +%s)
+while :; do
+  for i in $(seq 1 "$n"); do
+    exec 9>"$dir/slot$i"
+    if flock -n 9; then
+      w=$(( $(date +%s) - t0 )); [ -n "${F1_WAIT_LOG:-}" ] && [ "$w" -gt 0 ] && echo "$(date +%H:%M:%S) waited ${w}s for slot $i" >> "$F1_WAIT_LOG"
+      exec "$real" "$@"
+    fi
+    exec 9>&-
+  done
+  sleep 2
+done

@@ -1,0 +1,272 @@
+// F1 (fractal): the pure functions of the fractal loop. Contracts, stubs, the coarse skeleton, a part's check against
+// its contract, inlining refined sub-parts, flattening composites that hide no data, and contract diffs.
+// No I/O: handlers, triggers and the host tools (tools/*.mjs, run by node, which strips the types) all import it.
+import { declareSharedCells, exitsOf, contractOf, routeSeams, wouldFailD5, leafAccess } from "./merge.ts";
+
+export type Contract = {
+  id: string;
+  purpose?: string;
+  outcome?: string;
+  sourceLines?: any[];
+  roles?: string[];
+  inputs?: string[];
+  outputs?: string[];
+  exits?: { event: string; meaning?: string; to?: string }[];
+};
+export const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+export const norm = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+export const parse = (t: unknown): any => {
+  if (t && typeof t === "object" && !("content" in (t as any))) return t;
+  const s = t && typeof t === "object" ? String((t as any).content ?? "") : String(t ?? "");
+  if (!s.trim()) return undefined;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return undefined;
+  }
+};
+export const ENGINE = ["failed", "checkFailed", "timedOut", "childFailed", "revise"];
+const PASCAL = /^[A-Z][A-Za-z0-9]*$/;
+const CAMEL = /^[a-z][A-Za-z0-9]*$/;
+
+/** The rough plan as merge.ts reads it (its parts are merge's phases). */
+export const asPlan = (rough: any) => ({ ...(rough ?? {}), phases: list(rough?.parts ?? rough?.phases) });
+export const partsOf = (rough: any): Contract[] => list(rough?.parts ?? rough?.phases).map((p) => ({ ...p, id: String(p?.id ?? p?.key ?? "") }));
+const varsOf = (rough: any): any[] => list(rough?.contracts?.variables ?? rough?.variables);
+const paramsOf = (rough: any): any[] => list(rough?.contracts?.parameters ?? rough?.parameters);
+
+/** The contract as a stable string: what a change of it is measured by. */
+export function contractKey(c: any): string {
+  const s = (v: unknown) => list(v).map(String).sort();
+  return JSON.stringify({ i: s(c?.inputs), o: s(c?.outputs), x: list(c?.exits).map((e) => String(e?.event)).sort() });
+}
+/** Which parts' contracts differ between two plans (added and removed parts too). */
+export function changedParts(before: any, after: any): string[] {
+  const a = new Map(partsOf(before).map((p) => [p.id, contractKey(p)]));
+  const b = new Map(partsOf(after).map((p) => [p.id, contractKey(p)]));
+  return [...new Set([...a.keys(), ...b.keys()])].filter((id) => a.get(id) !== b.get(id));
+}
+
+/** A part as one coarse leaf: an agent stub with the part's contract (inputs, outputs, one event per exit). */
+export function stubOf(c: Contract, variables: any[] = []): any {
+  const schemaOf = (n: string) => variables.find((v) => String(v?.name) === n)?.schema;
+  const exits = list(c.exits).map((e) => String(e?.event)).filter((e) => e && !ENGINE.includes(e));
+  return {
+    key: c.id,
+    description: norm(c.purpose) || `Do the part ${c.id}.`,
+    outcome: norm(c.outcome) || `The part ${c.id} is done.`,
+    ...(list(c.roles).length ? { roles: list(c.roles).map(String) } : {}),
+    agent: { tier: "small", effort: "low", tools: ["Read", "Write"] },
+    ...(list(c.inputs).length ? { inputs: { variables: list(c.inputs).map((n) => ({ name: String(n) })) } } : {}),
+    outputs: {
+      variables: [
+        { name: "event", schema: { type: "string", enum: exits.length ? exits : ["done"] } },
+        ...list(c.outputs).map((n) => ({ name: String(n), required: false, ...(schemaOf(String(n)) ? { schema: schemaOf(String(n)) } : {}) })),
+      ],
+    },
+    events: (exits.length ? exits : ["done"]).map((e) => ({ event: e, description: `The stub of ${c.id} claimed ${e}.`, when: `outputs.event == "${e}"` })),
+  };
+}
+
+const allStates = (s: any, out: any[] = []): any[] => {
+  if (!s || typeof s !== "object") return out;
+  out.push(s);
+  for (const x of list(s.states)) allStates(x, out);
+  return out;
+};
+/** The keys of the placeholders (`{ key, part: true }`) a fragment leaves for its sub-parts. */
+export const placeholdersOf = (s: any): string[] => allStates(s).filter((x) => x?.part === true).map((x) => String(x.key));
+
+/** The state with every placeholder replaced: by `by[key]` when given, else by its stub. */
+export function replacePlaceholders(s: any, subparts: any, by: Record<string, any> = {}): any {
+  const contracts = new Map(partsOf(subparts).map((p) => [p.id, p]));
+  const vars = varsOf(subparts);
+  const walk = (x: any): any => {
+    if (!x || typeof x !== "object") return x;
+    if (x.part === true) {
+      const k = String(x.key);
+      if (by[k]) return by[k];
+      return stubOf(contracts.get(k) ?? { id: k }, vars);
+    }
+    return list(x.states).length ? { ...x, states: list(x.states).map(walk) } : x;
+  };
+  return walk(s);
+}
+/** One-line prompts for the stubs (so a harness validates). */
+export const stubPrompts = (subparts: any): Record<string, string> =>
+  Object.fromEntries(partsOf(subparts).map((p) => [`prompts/${p.id}.md`, `Stub of the sub-part ${p.id}: ${norm(p.purpose)}\n`]));
+
+/**
+ * A part's fragment against its contract (code, no agent): a composite keyed by the part, entered, leaving on exactly
+ * the contract's exits; reading from outside only its inputs and the parameters; writing every output. Its
+ * sub-parts: each placeholder has a contract, routed out on its exits, reading only what the part reads or a sibling
+ * writes; none at the depth limit. Lines starting "advisory:" may be contested.
+ */
+export function partProblems(frag: any, contract: Contract, subparts: any, o: { depth: number; maxDepth: number; params: string[] }): string[] {
+  const c = frag?.state;
+  if (!c || typeof c !== "object") return ['phase.json has no state: write { "state": <the part as one composite> }'];
+  const out: string[] = [];
+  if (c.key !== contract.id) out.push(`phase.json's state is keyed ${c.key}, not the part's id ${contract.id}`);
+  if (!list(c.states).length) out.push(`${c.key} has no states: the part is a composite of its steps`);
+  if (!list(c.transitions).some((t) => t?.[0] === "")) out.push(`${c.key} has no entry ["", "*", "<first>"]`);
+  const exits = exitsOf(c);
+  const planned = list(contract.exits).map((e) => String(e?.event));
+  for (const e of planned) if (!exits.includes(e)) out.push(`the contract's exit ${e} leaves no state of ${c.key}: add [<leaf>, "${e}", ""], or propose the change`);
+  for (const e of exits) if (!planned.includes(e) && !ENGINE.includes(e)) out.push(`${c.key} leaves on ${e}, not one of its contract's exits (${planned.join(", ") || "none"}): keep to them, or propose the change in proposal.json`);
+  // Expand the placeholders to their stubs: their contracts are what the part's own leaves see of them.
+  const whole = replacePlaceholders(c, subparts);
+  const params = new Set(o.params);
+  const { reads, writes } = contractOf(whole);
+  const inputs = list(contract.inputs).map(String);
+  for (const v of reads) if (!params.has(v) && !inputs.includes(v)) out.push(`${c.key} reads ${v}, which is not among its contract's inputs (${inputs.join(", ") || "none"}): read only those, or propose the input in proposal.json`);
+  for (const v of list(contract.outputs).map(String)) if (!writes.includes(v)) out.push(`${c.key} hands on ${v} (its contract's output), which no state of it writes`);
+  // Sub-parts.
+  const holes = placeholdersOf(c);
+  const subs = partsOf(subparts);
+  if (holes.length && o.depth >= o.maxDepth) out.push(`depth ${o.depth} is the limit: detail ${holes.join(", ")} yourself, as leaves (no placeholders, no subparts.json)`);
+  for (const h of holes) {
+    const sc = subs.find((p) => p.id === h);
+    if (!sc) { out.push(`placeholder ${h} has no contract in subparts.json`); continue; }
+    if (!PASCAL.test(h)) out.push(`sub-part id ${h} is not PascalCase`);
+    if (!norm(sc.purpose) || !norm(sc.outcome)) out.push(`sub-part ${h} needs a purpose and an outcome`);
+    if (!list(sc.exits).length) out.push(`sub-part ${h} has no exits`);
+    const parent = allStates(c).find((x) => list(x?.states).some((k: any) => String(k?.key) === h));
+    const routed = list(parent?.transitions).filter((t) => t?.[0] === h).map((t) => String(t[1]));
+    for (const e of list(sc.exits).map((x) => String(x?.event))) if (!routed.includes(e) && !routed.includes("*")) out.push(`sub-part ${h}'s exit ${e} is routed nowhere in ${parent?.key ?? c.key}`);
+    for (const e of list(sc.exits).map((x) => String(x?.event))) if (!CAMEL.test(e)) out.push(`sub-part ${h}'s exit ${e} is not camelCase`);
+  }
+  for (const s of subs) if (!holes.includes(s.id)) out.push(`subparts.json lists ${s.id}, which no placeholder { "key": "${s.id}", "part": true } holds`);
+  if (holes.length) {
+    // Each sub-part's inputs: the part's inputs, a parameter, or written by a sibling leaf or sub-part.
+    const leaves = allStates(whole).filter((x) => !list(x?.states).length);
+    for (const s of subs) for (const v of list(s.inputs).map(String)) {
+      if (params.has(v) || inputs.includes(v)) continue;
+      if (!leaves.some((l) => String(l.key) !== s.id && leafAccess(l).writes.has(v))) out.push(`sub-part ${s.id} reads ${v}, which neither the part's inputs nor any state of it writes`);
+    }
+  }
+  return out;
+}
+
+/** The rough plan's own problems (code): ids, purposes, exits routed, each input produced on every route. */
+export function roughProblems(rough: any): string[] {
+  if (!rough || typeof rough !== "object") return ["rough.json is missing or not JSON"];
+  const out: string[] = [];
+  if (!PASCAL.test(String(rough.process ?? ""))) out.push(`process "${rough.process ?? ""}" is not a PascalCase name`);
+  for (const k of ["description", "outcome"]) if (!norm(rough[k])) out.push(`rough.json has no ${k}`);
+  const parts = partsOf(rough);
+  if (!parts.length) out.push("parts is empty");
+  const ids = new Set<string>();
+  const vars = new Set(varsOf(rough).map((v) => String(v?.name)));
+  const params = new Set(paramsOf(rough).map((v) => String(v?.name)));
+  for (const p of parts) {
+    if (!PASCAL.test(p.id)) out.push(`part id "${p.id}" is not PascalCase`);
+    if (ids.has(p.id)) out.push(`part ${p.id} is listed twice`);
+    ids.add(p.id);
+    if (!norm(p.purpose) || !norm(p.outcome)) out.push(`part ${p.id} needs a purpose and an outcome`);
+    if (!list(p.exits).length) out.push(`part ${p.id} has no exits`);
+    for (const e of list(p.exits)) if (!CAMEL.test(String(e?.event))) out.push(`part ${p.id}'s exit ${e?.event} is not camelCase`);
+    for (const n of [...list(p.inputs), ...list(p.outputs)].map(String)) if (!vars.has(n) && !params.has(n)) out.push(`part ${p.id} names ${n}, which contracts.variables and contracts.parameters lack`);
+    for (const e of list(p.exits).map((x) => String(x?.event)))
+      if (!list(rough.transitions).some((t) => t?.[0] === p.id && (t?.[1] === e || t?.[1] === "*"))) out.push(`part ${p.id}'s exit ${e} has no transition in rough.json's transitions`);
+  }
+  if (!list(rough.transitions).some((t) => t?.[0] === "")) out.push('transitions has no entry ["", "*", "<first part>"]');
+  for (const t of list(rough.transitions)) {
+    if (t?.[0] && !ids.has(String(t[0]))) out.push(`transition ${JSON.stringify(t)} leaves ${t[0]}, not a part`);
+    if (t?.[2] && !ids.has(String(t[2]))) out.push(`transition ${JSON.stringify(t)} enters ${t[2]}, not a part`);
+  }
+  // Each output one writer; each input written on every route reaching its reader (merge.ts's route seams).
+  const writers = new Map<string, string[]>();
+  for (const p of parts) for (const o of list(p.outputs).map(String)) writers.set(o, [...(writers.get(o) ?? []), p.id]);
+  for (const v of vars) if (!writers.has(v)) out.push(`advisory: contract variable ${v} is written by no part`);
+  const writes = Object.fromEntries(parts.map((p) => [p.id, new Set(list(p.outputs).map(String))]));
+  for (const s of routeSeams(asPlan(rough), writes, params)) out.push(`${s.phase} ${s.detail}`);
+  return out;
+}
+
+/** The coarse library of a rough plan: the root composite, one stub per part, with its manifest and prompts. */
+export function skeletonFiles(rough: any): Record<string, string> {
+  const name = String(rough?.process ?? "Process");
+  const vars = varsOf(rough);
+  const parts = partsOf(rough);
+  const params: Record<string, any> = {};
+  for (const x of paramsOf(rough)) params[String(x.name)] = { ...(x.schema ?? {}), description: x.description ?? String(x.name), ...(x.default !== undefined ? { default: x.default } : {}) };
+  const transitions = list(rough?.transitions).map((t) => [...t]);
+  for (const p of parts) if (!transitions.some((t) => t[0] === p.id && t[1] === "failed")) transitions.push([p.id, "failed", ""]);
+  const root: any = { key: name, description: norm(rough?.description) || "Run the process.", outcome: norm(rough?.outcome) || "The process ended.", ...(list(rough?.roles).length ? { roles: list(rough.roles) } : {}), transitions, states: parts.map((p) => stubOf(p, vars)) };
+  declareSharedCells(root, new Set(Object.keys(params)), new Map(vars.map((v) => [String(v?.name), v])));
+  const files: Record<string, string> = {
+    [`processes/${name}/process.fsm.json`]: `${JSON.stringify(root, null, 2)}\n`,
+    [`processes/${name}/process.json`]: `${JSON.stringify({ name, version: 1, description: root.description, parameters: { type: "object", properties: params } }, null, 2)}\n`,
+  };
+  for (const p of parts) files[`processes/${name}/prompts/${p.id}.md`] = `Stub of the part ${p.id}: ${norm(p.purpose)}\n`;
+  return files;
+}
+
+/** Replaces each placeholder of a fragment's state by its refined sub-part's composite. */
+export function inline(state: any, subStates: Record<string, any>): any {
+  const walk = (x: any): any => {
+    if (!x || typeof x !== "object") return x;
+    if (x.part === true && subStates[String(x.key)]) return subStates[String(x.key)];
+    return list(x.states).length ? { ...x, states: list(x.states).map(walk) } : x;
+  };
+  return walk(state);
+}
+
+/**
+ * Lifts the states of every composite (below the root) that hides no data (the validator's D5, merge.ts's
+ * wouldFailD5) into its parent, bottom-up, rewriting the transitions: an entry into it goes to its first state, an
+ * exit from it leaves from each inner state that sent that event out. A composite with a wildcard inner source or
+ * entry events other than "*" is kept. Returns the lifted keys; changes `root` in place.
+ */
+export function flattenD5(root: any, params: Set<string>): string[] {
+  const lifted: string[] = [];
+  const leavesOf = (s: any, path: string[] = []): any[] => {
+    const here = [...path, String(s?.key)];
+    return list(s?.states).length ? list(s.states).flatMap((c: any) => leavesOf(c, here)) : [{ path: here, ...leafAccess(s) }];
+  };
+  const visit = (parent: any) => {
+    for (const c of list(parent?.states)) if (list(c?.states).length) visit(c);
+    const all = leavesOf(root);
+    for (const c of [...list(parent?.states)]) {
+      if (!list(c?.states).length) continue;
+      const ts = list(c.transitions);
+      if (ts.some((t) => t?.[0] === "*")) continue;
+      const entries = ts.filter((t) => t?.[0] === "");
+      if (entries.length !== 1 || entries[0][1] !== "*") continue;
+      const inside = all.filter((l) => l.path.includes(String(c.key)));
+      if (!wouldFailD5(inside, all, params).fails) continue;
+      const first = String(entries[0][2]);
+      const exits = ts.filter((t) => t?.[0] !== "" && t?.[2] === "");
+      const inner = ts.filter((t) => t?.[0] !== "" && t?.[2] !== "");
+      const pts: any[] = [];
+      for (const t of list(parent.transitions)) {
+        if (t?.[0] === c.key) {
+          const ev = String(t[1]);
+          const from = exits.filter((x) => ev === "*" || String(x[1]) === ev);
+          for (const x of from) pts.push([x[0], x[1], t[2] === c.key ? first : t[2]]);
+          continue;
+        }
+        pts.push(t?.[2] === c.key ? [t[0], t[1], first] : t);
+      }
+      // An inner exit the parent routes nowhere bubbles further up: keep it leaving the parent.
+      for (const x of exits) if (!pts.some((t) => t[0] === x[0] && t[1] === x[1])) pts.push([x[0], x[1], ""]);
+      parent.transitions = [...pts, ...inner];
+      const at = list(parent.states).indexOf(c);
+      parent.states.splice(at, 1, ...list(c.states));
+      lifted.push(String(c.key));
+    }
+  };
+  visit(root);
+  // Cells declared at a lifted composite are gone with it: declare again where the users now meet.
+  declareSharedCells(root, params);
+  return lifted;
+}
+
+/** The static check's findings, by kind: errors (validate, reach, rule, data, failing generated paths) and the rest. */
+export function staticFindings(summary: string): { errors: string[]; advisories: string[] } {
+  const lines = String(summary ?? "").split("\n");
+  const errors = lines.filter((l) => /^\s*ERROR\s/.test(l) && !/\bD\d\b|\bX\d\b|\(strict\)/.test(l)).map((l) => l.trim());
+  for (const l of lines) if (/^\s+FAIL\s+paths\//.test(l) || /^error\s/.test(l)) errors.push(l.trim());
+  const advisories = lines.filter((l) => (/^\s*(warn|WARN|ERROR)\b/.test(l) && !errors.includes(l.trim())) || /not generated|^warning\s/.test(l)).map((l) => l.trim());
+  return { errors: [...new Set(errors)], advisories: [...new Set(advisories)] };
+}
