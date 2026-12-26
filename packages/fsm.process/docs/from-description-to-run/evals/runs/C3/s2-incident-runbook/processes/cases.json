@@ -1,0 +1,338 @@
+{
+  "_params": {
+    "IncidentRunbook": {
+      "alert": "checkout: 38% of requests answered 5xx over the last 5 minutes (threshold 2%), p99 latency 14 s, region eu-west"
+    }
+  },
+  "_shortParams": {
+    "IncidentRunbook": {
+      "ackWindowMs": 2000
+    }
+  },
+  "PageOnCall": [
+    {
+      "name": "acknowledges",
+      "forms": {
+        "pageOnCall": {
+          "status": "answered",
+          "value": {
+            "decision": "approve"
+          }
+        }
+      },
+      "expect": "acknowledged"
+    },
+    {
+      "name": "rejects the page",
+      "forms": {
+        "pageOnCall": {
+          "status": "answered",
+          "value": {
+            "decision": "reject",
+            "comment": "I am on a flight."
+          }
+        }
+      },
+      "expect": "declined"
+    }
+  ],
+  "PageBackup": [
+    {
+      "name": "acknowledges",
+      "forms": {
+        "pageBackup": {
+          "status": "answered",
+          "value": {
+            "decision": "approve"
+          }
+        }
+      },
+      "expect": "acknowledged"
+    },
+    {
+      "name": "rejects the page",
+      "forms": {
+        "pageBackup": {
+          "status": "answered",
+          "value": {
+            "decision": "reject",
+            "comment": "I have no laptop with me."
+          }
+        }
+      },
+      "expect": "declined"
+    }
+  ],
+  "Decide": [
+    {
+      "name": "mitigates",
+      "forms": {
+        "decide": {
+          "status": "answered",
+          "value": {
+            "choice": "mitigate"
+          }
+        }
+      },
+      "expect": "mitigate",
+      "vars": {
+        "rediagnoses": 0
+      }
+    },
+    {
+      "name": "false alarm",
+      "forms": {
+        "decide": {
+          "status": "answered",
+          "value": {
+            "choice": "falseAlarm"
+          }
+        }
+      },
+      "expect": "falseAlarm",
+      "vars": {
+        "rediagnoses": 0
+      }
+    },
+    {
+      "name": "first rediagnosis",
+      "forms": {
+        "decide": {
+          "status": "answered",
+          "value": {
+            "choice": "rediagnose",
+            "reason": "The pool is healthy: every customer fails at the card processor, whose certificate expired this morning."
+          }
+        }
+      },
+      "expect": "rediagnose",
+      "vars": {
+        "rediagnoses": 0
+      }
+    },
+    {
+      "name": "second rediagnosis",
+      "vars": {
+        "rediagnoses": 1
+      },
+      "forms": {
+        "decide": {
+          "status": "answered",
+          "value": {
+            "choice": "rediagnose",
+            "reason": "Customers can pay: only the internal dashboard shows stale timings."
+          }
+        }
+      },
+      "expect": "rediagnose"
+    },
+    {
+      "name": "rediagnose without a reason",
+      "forms": {
+        "decide": {
+          "status": "answered",
+          "value": {
+            "choice": "rediagnose"
+          }
+        }
+      },
+      "expect": "reask",
+      "vars": {
+        "rediagnoses": 0
+      }
+    }
+  ],
+  "Mitigate": [
+    {
+      "name": "SEV1, the engineer sees it back too",
+      "vars": {
+        "severity": "SEV1"
+      },
+      "forms": {
+        "mitigation": {
+          "status": "answered",
+          "value": {
+            "notes": "Renewed the card processor's certificate and restarted the payments workers at 14:20.",
+            "serviceBack": true
+          }
+        }
+      },
+      "expect": "recorded"
+    },
+    {
+      "name": "SEV1, no own confirmation",
+      "vars": {
+        "severity": "SEV1"
+      },
+      "forms": {
+        "mitigation": {
+          "status": "answered",
+          "value": {
+            "notes": "Renewed the card processor's certificate and restarted the payments workers at 14:20."
+          }
+        }
+      },
+      "expect": "recorded"
+    },
+    {
+      "name": "SEV2, confirmed",
+      "vars": {
+        "severity": "SEV2"
+      },
+      "forms": {
+        "mitigation": {
+          "status": "answered",
+          "value": {
+            "notes": "Raised the checkout database pool from 50 to 200 connections and restarted two stuck workers; 5xx rate back under 1%.",
+            "serviceBack": true
+          }
+        }
+      },
+      "expect": "recorded"
+    },
+    {
+      "name": "SEV2, not back yet",
+      "vars": {
+        "severity": "SEV2"
+      },
+      "forms": {
+        "mitigation": {
+          "status": "answered",
+          "value": {
+            "notes": "Restarted the checkout workers; errors are still at 10%.",
+            "serviceBack": false
+          }
+        }
+      },
+      "expect": "notYetBack"
+    },
+    {
+      "name": "SEV3, confirmation left out",
+      "vars": {
+        "severity": "SEV3"
+      },
+      "forms": {
+        "mitigation": {
+          "status": "answered",
+          "value": {
+            "notes": "Restarted the metrics exporter."
+          }
+        }
+      },
+      "expect": "notYetBack"
+    },
+    {
+      "name": "blank notes",
+      "vars": {
+        "severity": "SEV2"
+      },
+      "forms": {
+        "mitigation": {
+          "status": "answered",
+          "value": {
+            "notes": "  ",
+            "serviceBack": true
+          }
+        }
+      },
+      "expect": "reask"
+    }
+  ],
+  "ConfirmService": [
+    {
+      "name": "back",
+      "forms": {
+        "confirmService": {
+          "status": "answered",
+          "value": {
+            "service": "back"
+          }
+        }
+      },
+      "expect": "confirmed"
+    },
+    {
+      "name": "still down",
+      "forms": {
+        "confirmService": {
+          "status": "answered",
+          "value": {
+            "service": "notBack",
+            "stillWrong": "Card payments pass again, but refunds still time out in eu-west."
+          }
+        }
+      },
+      "expect": "notBack"
+    },
+    {
+      "name": "not back, no detail",
+      "forms": {
+        "confirmService": {
+          "status": "answered",
+          "value": {
+            "service": "notBack"
+          }
+        }
+      },
+      "expect": "reask"
+    }
+  ],
+  "CheckRediagnoses": [
+    {
+      "name": "0 asked",
+      "vars": {
+        "rediagnoses": 0
+      },
+      "expect": "rediagnosisLeft"
+    },
+    {
+      "name": "1 asked",
+      "vars": {
+        "rediagnoses": 1
+      },
+      "expect": "rediagnosisLeft"
+    },
+    {
+      "name": "2 asked",
+      "vars": {
+        "rediagnoses": 2
+      },
+      "expect": "noRediagnosisLeft"
+    }
+  ],
+  "DecideLast": [
+    {
+      "name": "mitigates by their own judgement",
+      "forms": {
+        "decideLast": {
+          "status": "answered",
+          "value": {
+            "choice": "mitigate"
+          }
+        }
+      },
+      "expect": "mitigate"
+    },
+    {
+      "name": "false alarm",
+      "forms": {
+        "decideLast": {
+          "status": "answered",
+          "value": {
+            "choice": "falseAlarm"
+          }
+        }
+      },
+      "expect": "falseAlarm"
+    },
+    {
+      "name": "dismissed",
+      "forms": {
+        "decideLast": {
+          "status": "declined"
+        }
+      },
+      "expect": "dismissed"
+    }
+  ]
+}

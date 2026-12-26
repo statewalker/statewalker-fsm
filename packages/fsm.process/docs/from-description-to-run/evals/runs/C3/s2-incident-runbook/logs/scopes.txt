@@ -1,0 +1,20 @@
+process IncidentRunbook
+cell                 scope                              readers                                                             writers
+file diagnosis.md    IncidentRunbook                    ConfirmService,Decide,DecideLast,Diagnose,DraftPostmortem,Mitigate  Diagnose
+file postmortem.md   local DraftPostmortem              DraftPostmortem                                                     DraftPostmortem
+var ackDeadline      IncidentRunbook › Paging           PageBackup,PageOnCall                                               StartBackupWindow,StartOnCallWindow
+var ackWindowMs      IncidentRunbook › Paging (import)  StartBackupWindow,StartOnCallWindow                                 -
+var alert            IncidentRunbook (import)           Decide,DecideLast,Diagnose,DraftPostmortem,PageBackup,PageOnCall    -
+var correction       IncidentRunbook › Diagnosis        Diagnose                                                            Decide
+var engineer         IncidentRunbook                    Decide,DecideLast,Mitigate                                          PageBackup,PageOnCall
+var mitigationNotes  IncidentRunbook › Resolution       ConfirmService,DraftPostmortem,Mitigate                             Mitigate
+var rediagnoses      IncidentRunbook › Diagnosis        CheckRediagnoses,Decide,Diagnose                                    Decide,Diagnose
+var services         local Diagnose                     -                                                                   Diagnose
+var severity         IncidentRunbook                    CheckSeverity,Decide,DecideLast,DraftPostmortem,Mitigate            Diagnose
+var stillWrong       IncidentRunbook › Resolution       Mitigate                                                            ConfirmService
+imports: parameters alert, ackWindowMs
+exports: ends escalated, falseAlarm, failed, resolved
+IncidentRunbook: shares diagnosis.md, alert, engineer, severity; reads from outside -; writes up -
+IncidentRunbook › Paging: shares ackDeadline, ackWindowMs; reads from outside alert; writes up engineer
+IncidentRunbook › Diagnosis: shares correction, rediagnoses; reads from outside diagnosis.md, alert, engineer, severity; writes up diagnosis.md, severity
+IncidentRunbook › Resolution: shares mitigationNotes, stillWrong; reads from outside diagnosis.md, alert, engineer, severity; writes up -

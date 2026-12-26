@@ -1,0 +1,53 @@
+validate --strict: 0 error(s), 0 warning(s)
+build: ok
+routes: ok (PurchaseRequest 18 pairs, 8 covering routes)
+cases: ok (6 table leaves, 1019 cases, 20 from cases.json)
+paths-needed: 2 crossings, 2 no path checks
+dataflow: ok (6 required reads checked on every route)
+covering routes of PurchaseRequest (8; 9 smoke paths):
+  FillRequest:submitted → Review/ReviewRequest:approved → CheckAmount:aboveLimit → ApproveFinance:approved → OrderRequest:ordered
+  FillRequest:submitted → Review/ReviewRequest:sentBack → Review/EditRequest:resubmitted → Review/ReviewRequest:rejected
+  FillRequest:reask → FillRequest:rejected
+  FillRequest:submitted → Review/ReviewRequest:sentBack → Review/EditRequest:reask → Review/EditRequest:rejected
+  FillRequest:submitted → Review/ReviewRequest:approved → CheckAmount:aboveLimit → ApproveFinance:reask → ApproveFinance:rejected
+  FillRequest:submitted → Review/ReviewRequest:approved → CheckAmount:withinLimit → OrderRequest:rejected
+  FillRequest:submitted → Review/ReviewRequest:reask → Review/ReviewRequest:rejected
+  FillRequest:submitted → Review/ReviewRequest:approved → CheckAmount:withinLimit → OrderRequest:reask → OrderRequest:ordered
+rule cases (one per leaf and event):
+  PurchaseRequest/FillRequest:submitted ← fill answered {"item":"Two standing desks","reason":"Two new colleagues start in March and have no desk.","amount":1450}
+  PurchaseRequest/FillRequest:rejected ← fill declined
+  PurchaseRequest/FillRequest:reask ← fill answered {"item":"A 27-inch monitor","reason":"   ","amount":320.5}
+  PurchaseRequest/ReviewRequest:approved ← review answered {"decision":"approve"}
+  PurchaseRequest/ReviewRequest:rejected ← review answered {"decision":"reject"}
+  PurchaseRequest/ReviewRequest:reask ← review answered {"decision":"sendBack"}
+  PurchaseRequest/ReviewRequest:sentBack ← review answered {"decision":"sendBack","question":"Can we reuse the desks from the old office?"}
+  PurchaseRequest/EditRequest:resubmitted ← edit answered {"item":"One standing desk, with delivery","reason":"Two new colleagues start in March; one of them takes a desk from the old office.","amount":760}
+  PurchaseRequest/EditRequest:rejected ← edit declined
+  PurchaseRequest/EditRequest:reask ← edit answered {"item":"  ","reason":"x","amount":1}
+  PurchaseRequest/CheckAmount:aboveLimit ← {"financeThreshold":1000,"request":{"item":"One standing desk, with delivery","reason":"Two new colleagues start in March; one of them takes a desk from the old office."},"question":"Can we reuse the 
+  PurchaseRequest/CheckAmount:withinLimit ← {"financeThreshold":1000,"request":{"item":"One standing desk, with delivery","reason":"Two new colleagues start in March; one of them takes a desk from the old office.","amount":999},"question":"Can 
+  PurchaseRequest/ApproveFinance:reask ← finance answered {"decision":""}
+  PurchaseRequest/ApproveFinance:rejected ← finance answered {"decision":"reject","comment":"Over this quarter's budget."}
+  PurchaseRequest/ApproveFinance:approved ← finance answered {"decision":"approve"}
+  PurchaseRequest/OrderRequest:ordered ← order answered {"orderNumber":"PO-2025-0147"}
+  PurchaseRequest/OrderRequest:rejected ← order declined
+  PurchaseRequest/OrderRequest:reask ← order answered {"orderNumber":"  "}
+smoke: 9 path(s) generated: smoke-PurchaseRequest-ordered, smoke-PurchaseRequest-rejected, smoke-PurchaseRequest-rejected-2, smoke-PurchaseRequest-rejected-3, smoke-PurchaseRequest-rejected-4, smoke-PurchaseRequest-rejected-5, smoke-PurchaseRequest-rejected-6, smoke-PurchaseRequest-ordered-2, smoke-PurchaseRequest-ordered-3
+  NEEDED      PurchaseRequest: var request (FillRequest, EditRequest → ReviewRequest, EditRequest, CheckAmount, ApproveFinance, OrderRequest): no path checks it where it is used
+  NEEDED      PurchaseRequest: var question (ReviewRequest → EditRequest): no path checks it where it is used
+NOT ENDED  smoke-PurchaseRequest-ordered-2 (expected ordered; waits on nothing: PurchaseRequest/ApproveFinance)
+PASS       smoke-PurchaseRequest-ordered-3 (ordered)
+PASS       smoke-PurchaseRequest-ordered (ordered)
+PASS       smoke-PurchaseRequest-rejected-2 (rejected)
+PASS       smoke-PurchaseRequest-rejected-3 (rejected)
+REFUSED    smoke-PurchaseRequest-rejected-4 (refused: invalid: value.decision must be one of "approve", "reject": an answer breaks the form's schema)
+NOT ENDED  smoke-PurchaseRequest-rejected-5 (expected rejected; waits on nothing: PurchaseRequest/ApproveFinance)
+PASS       smoke-PurchaseRequest-rejected-6 (rejected)
+PASS       smoke-PurchaseRequest-rejected (rejected)
+smoke kept: 6 path(s); unreproduced: 3 (logs/check/unreproduced/)
+mapping: ok
+hard: 0
+advisory: 3
+  smoke: NOT ENDED  smoke-PurchaseRequest-ordered-2 (expected ordered; waits on nothing: PurchaseRequest/ApproveFinance) (logs/check/smoke-PurchaseRequest-ordered-2.txt)
+  smoke: REFUSED    smoke-PurchaseRequest-rejected-4 (refused: invalid: value.decision must be one of "approve", "reject": an answer breaks the form's schema) (logs/check/smoke-PurchaseRequest-rejected-4.txt)
+  smoke: NOT ENDED  smoke-PurchaseRequest-rejected-5 (expected rejected; waits on nothing: PurchaseRequest/ApproveFinance) (logs/check/smoke-PurchaseRequest-rejected-5.txt)

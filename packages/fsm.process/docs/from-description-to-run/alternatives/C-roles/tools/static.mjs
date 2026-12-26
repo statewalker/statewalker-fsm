@@ -140,6 +140,9 @@ try {
   handParams = cj._params ?? {};
   shortParams = cj._shortParams ?? {};
 } catch {}
+try {
+  shortParams = { ...shortParams, ...JSON.parse(readFileSync(join(work, "processes", "smoke-params.json"), "utf8")) };
+} catch {}
 const FAIL = new Set(["failed", "timedOut", "childFailed"]);
 const pdir = join(work, "paths");
 mkdirSync(pdir, { recursive: true });

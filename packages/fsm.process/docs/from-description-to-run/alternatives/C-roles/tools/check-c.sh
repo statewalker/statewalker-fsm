@@ -22,6 +22,17 @@ for f in $(find "$work/processes" "$work/paths" "$work/fixtures" -name '*.json' 
   node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$f" 2>/dev/null || hard "does not parse: ${f#$work/}"
 done
 for f in "$work"/processes/*/process.fsm.json; do [ -f "$f" ] || continue; d=$(dirname "$f"); [ -f "$d/process.json" ] || hard "missing output: ${d#$work/}/process.json"; done
+# C3: the short timer values live in processes/smoke-params.json; the skill's cases.mjs refuses any other key in
+# cases.json, so a _shortParams the Designer put there is moved out first
+[ -f "$work/processes/cases.json" ] && python3 - "$work/processes" <<'PY'
+import json,os,sys
+d=sys.argv[1]; f=os.path.join(d,"cases.json")
+try: c=json.load(open(f))
+except Exception: sys.exit(0)
+if "_shortParams" in c:
+  sp=os.path.join(d,"smoke-params.json"); old=json.load(open(sp)) if os.path.exists(sp) else {}
+  old.update(c.pop("_shortParams")); json.dump(old,open(sp,"w"),indent=1); json.dump(c,open(f,"w"),indent=1)
+PY
 # 2. validate --strict: errors hard, warnings advisory
 if ls "$work"/processes/*/process.fsm.json >/dev/null 2>&1; then
   node "$cli" validate "$work/processes" --strict > "$logs/validate-strict.txt" 2>&1
