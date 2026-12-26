@@ -1,0 +1,352 @@
+{
+  "key": "Lane",
+  "description": "Work one repository's issues strictly in sequence, each through the gate, until the batch is done or a pull request stays open.",
+  "outcome": "lanes/<id>.json holds each issue handled (merged and closed, or waiting on human with its steps), the issues that remain, the problems found on the way and, when the lane is blocked, why.",
+  "roles": ["lane"],
+  "agent": { "tier": "big", "effort": "high" },
+  "inputs": {
+    "variables": [
+      { "name": "id", "description": "The lane's id." },
+      { "name": "repo", "description": "The repository, owner/name." },
+      { "name": "checkout", "description": "The lane's checkout of the repository." },
+      { "name": "branch", "description": "The one branch the lane works on." },
+      { "name": "issues", "description": "The lane's issues, in order." },
+      { "name": "deferredBugs", "description": "The repository's deferred bugs." },
+      { "name": "laneBrief", "description": "The lane brief." },
+      { "name": "docs", "description": "The folder holding docs/process/ and docs/agents/." },
+      { "name": "reviewerBrief", "description": "The path of the reviewer brief." },
+      { "name": "batchSize", "description": "How many issues one batch works at most." },
+      { "name": "maxPasses", "description": "How many review passes a pull request gets at most." }
+    ]
+  },
+  "cells": {
+    "files": [{ "path": "gate.json", "description": "The gate's verdict on the current pull request." }],
+    "variables": [
+      { "name": "remaining", "description": "The issues not handled yet, in order." },
+      { "name": "handled", "description": "The issues handled: { ref, title, state, pull, fixes, steps }." },
+      { "name": "current", "description": "The issue being worked." },
+      { "name": "handback", "description": "The pull request handed back: { id, pull, headSha, risk }." },
+      { "name": "problems", "description": "Problems outside the issues' scope, flakes included: { repo, title, body }." },
+      { "name": "gateOutcome", "description": "How the gate ended: cleared, or leftOpen." },
+      { "name": "stop", "description": "Why the lane stops; empty when nothing blocks it." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Start"],
+    ["Start", "started", "Next"],
+    ["Next", "issueDue", "Work"],
+    ["Next", "batchDone", "Hand"],
+    ["Work", "handedBack", "Gate"],
+    ["Work", "needsHuman", "Next"],
+    ["Work", "revise", "Work"],
+    ["Work", "checkFailed", "Hand"],
+    ["Work", "failed", "Hand"],
+    ["Gate", "cleared", "Verdict"],
+    ["Gate", "leftOpen", "Verdict"],
+    ["Gate", "childFailed", "Hand"],
+    ["Verdict", "mergeable", "Merge"],
+    ["Verdict", "pullLeftOpen", "Hand"],
+    ["Merge", "merged", "Next"],
+    ["Merge", "mergeRefused", "Hand"],
+    ["Merge", "revise", "Merge"],
+    ["Merge", "checkFailed", "Hand"],
+    ["Merge", "failed", "Hand"],
+    ["Hand", "blocked", ""],
+    ["Hand", "finished", ""]
+  ],
+  "states": [
+    {
+      "key": "Start",
+      "description": "Line up the lane's issues.",
+      "outcome": "remaining holds the lane's issues in order; nothing is handled yet.",
+      "outputs": {
+        "variables": [
+          { "name": "remaining", "creates": true, "description": "The issues not handled yet." },
+          { "name": "handled", "creates": true, "description": "The issues handled." },
+          { "name": "problems", "creates": true, "description": "Problems outside the scope." }
+        ]
+      },
+      "events": [
+        {
+          "event": "started",
+          "description": "The lane's issues are lined up.",
+          "when": "true",
+          "set": { "remaining": "params.issues", "handled": "[]", "problems": "[]" }
+        }
+      ]
+    },
+    {
+      "key": "Next",
+      "description": "Take the next issue of the batch.",
+      "outcome": "current is the first remaining issue while the batch has room (fewer than batchSize handled); otherwise the batch is done.",
+      "inputs": {
+        "variables": [
+          { "name": "remaining", "description": "The issues not handled yet." },
+          { "name": "handled", "description": "The issues handled." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "current", "required": false, "description": "The issue being worked." },
+          { "name": "stop", "description": "Why the lane would stop." }
+        ]
+      },
+      "events": [
+        {
+          "event": "issueDue",
+          "description": "The batch has room for a remaining issue.",
+          "when": "size(vars.remaining) > 0 && size(vars.handled) < params.batchSize",
+          "set": {
+            "current": "vars.remaining[0]",
+            "stop": "\"The work on \" + vars.remaining[0].ref + \" stopped before its pull request was handed back.\""
+          }
+        },
+        {
+          "event": "batchDone",
+          "description": "The batch has no issue left to take.",
+          "when": "true",
+          "set": { "stop": "\"\"" }
+        }
+      ]
+    },
+    {
+      "key": "Work",
+      "description": "Claim the current issue, fix it tests first on the lane's branch, and hand back a pull request with green checks.",
+      "outcome": "worked is the current issue's reference; pull and headSha name the pull request and its head, checksGreen is true, tests names the tests written first, risk the risk the change carries, foundProblems the flakes and problems outside the issue's scope; or, when only a human can go on, workSteps gives the exact steps posted on the issue.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"] },
+      "inputs": {
+        "variables": [{ "name": "current", "description": "The issue to work: { ref, title, note }." }]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "handedBack, or needsHuman." },
+          { "name": "worked", "description": "The current issue's reference, owner/name#n.", "schema": { "type": "string" } },
+          { "name": "pull", "required": false, "description": "The pull request's number, digits only.", "schema": { "type": "string" } },
+          { "name": "headSha", "required": false, "description": "Its head commit, 40 hexadecimal characters.", "schema": { "type": "string" } },
+          { "name": "checksGreen", "required": false, "description": "Whether the checks on that head are green.", "schema": { "type": "boolean" } },
+          { "name": "tests", "required": false, "description": "The tests written before the fix.", "schema": { "type": "array", "items": { "type": "string" } } },
+          { "name": "risk", "required": false, "description": "The risk the change carries, one sentence.", "schema": { "type": "string" } },
+          {
+            "name": "foundProblems",
+            "description": "Flakes and problems outside the issue's scope.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "repo": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" } },
+                "required": ["repo", "title", "body"]
+              }
+            }
+          },
+          { "name": "workSteps", "required": false, "description": "The comment posted for the human, for needsHuman.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "handedBack",
+          "description": "The lane's pull request for the current issue passed the check.",
+          "when": "outputs.event == \"handedBack\" && outputs.worked == vars.current.ref && has(outputs.pull) && outputs.pull.matches(\"^[0-9]+$\") && has(outputs.headSha) && outputs.headSha.matches(\"^[0-9a-f]{40}$\") && has(outputs.checksGreen) && outputs.checksGreen && has(outputs.tests) && size(outputs.tests) > 0 && has(outputs.risk) && trim(outputs.risk) != \"\"",
+          "message": "handedBack needs: worked the current issue's ref; pull its number (digits only); headSha its head (40 hexadecimal characters); checksGreen true, once the checks on that head are green; tests naming at least one test; risk in one sentence.",
+          "set": {
+            "handback": "{\"id\": slug(params.repo + \"-\" + outputs.pull), \"pull\": outputs.pull, \"headSha\": outputs.headSha, \"risk\": outputs.risk}",
+            "problems": "vars.problems + (has(outputs.foundProblems) ? outputs.foundProblems : [])",
+            "stop": "\"The gate on pull request #\" + outputs.pull + \" did not finish.\""
+          }
+        },
+        {
+          "event": "needsHuman",
+          "description": "The lane found that only a human can go on with the issue.",
+          "when": "outputs.event == \"needsHuman\" && outputs.worked == vars.current.ref && has(outputs.workSteps) && outputs.workSteps.startsWith(\"Waiting on human\")",
+          "message": "needsHuman needs: worked the current issue's ref, and workSteps the comment posted on the issue, starting with Waiting on human.",
+          "set": {
+            "handled": "vars.handled + [{\"ref\": vars.current.ref, \"title\": vars.current.title, \"state\": \"waiting\", \"pull\": \"\", \"fixes\": [], \"steps\": outputs.workSteps}]",
+            "remaining": "vars.remaining.filter(i, i.ref != vars.current.ref)",
+            "problems": "vars.problems + (has(outputs.foundProblems) ? outputs.foundProblems : [])"
+          }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Gate",
+      "description": "Run the merge gate on the pull request the lane handed back.",
+      "outcome": "The gate cleared the pull request for merging, or left it open.",
+      "inputs": {
+        "variables": [
+          { "name": "handback", "description": "The pull request handed back." },
+          { "name": "current", "description": "The issue it resolves." }
+        ]
+      },
+      "outputs": {
+        "variables": [{ "name": "gateOutcome", "description": "How the gate ended." }]
+      },
+      "spawns": ["Gate"],
+      "spawn": {
+        "forEach": "[vars.handback]",
+        "key": "\"gate-\" + item.id",
+        "process": "Gate",
+        "parameters": {
+          "id": "item.id",
+          "repo": "params.repo",
+          "pull": "item.pull",
+          "headSha": "item.headSha",
+          "ticket": "vars.current.ref",
+          "title": "vars.current.title",
+          "risk": "item.risk",
+          "checkout": "params.checkout",
+          "docs": "params.docs",
+          "reviewerBrief": "params.reviewerBrief",
+          "heldPublishes": "[]",
+          "maxPasses": "params.maxPasses"
+        }
+      },
+      "events": [
+        {
+          "event": "cleared",
+          "description": "The gate ended with the pull request cleared.",
+          "when": "children.all(c, c.status == \"done\" && c.end == \"cleared\")",
+          "set": { "gateOutcome": "\"cleared\"" }
+        },
+        {
+          "event": "leftOpen",
+          "description": "The gate ended without clearing the pull request.",
+          "when": "children.all(c, c.status == \"done\") && children.exists(c, c.end != \"cleared\")",
+          "set": { "gateOutcome": "\"leftOpen\"" }
+        }
+      ]
+    },
+    {
+      "key": "Verdict",
+      "description": "Take the gate's verdict over into the lane.",
+      "outcome": "gate.json holds the verdict; a pull request left open puts its issue among the handled ones as waiting on human and stops the lane.",
+      "inputs": {
+        "variables": [
+          { "name": "gateOutcome", "description": "How the gate ended." },
+          { "name": "handback", "description": "The pull request handed back." },
+          { "name": "current", "description": "The issue it resolves." },
+          { "name": "remaining", "description": "The issues not handled yet." },
+          { "name": "handled", "description": "The issues handled." },
+          { "name": "problems", "description": "Problems outside the scope." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "gate.json", "creates": true, "description": "The gate's verdict." }],
+        "variables": [
+          { "name": "problems", "required": false, "description": "Problems outside the scope." },
+          { "name": "stop", "required": false, "description": "Why the lane would stop." },
+          { "name": "handled", "required": false, "description": "The issues handled." },
+          { "name": "remaining", "required": false, "description": "The issues not handled yet." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gate.json\"",
+          "content": "(\"gates/\" + vars.handback.id + \".json\") in shared ? shared[\"gates/\" + vars.handback.id + \".json\"] : join([{\"pull\": vars.handback.pull, \"verdict\": \"leftOpen\", \"head\": vars.handback.headSha, \"records\": [], \"gateLine\": \"\", \"problems\": [], \"steps\": \"Waiting on human: the gate did not finish; review pull request #\" + vars.handback.pull + \" by hand.\"}], \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "mergeable",
+          "description": "The gate's verdict is to merge.",
+          "when": "vars.gateOutcome == \"cleared\"",
+          "set": {
+            "problems": "vars.problems + parse(files[\"gate.json\"]).problems",
+            "stop": "\"The merge of pull request #\" + vars.handback.pull + \" did not finish.\""
+          }
+        },
+        {
+          "event": "pullLeftOpen",
+          "description": "The gate's verdict leaves the pull request open.",
+          "when": "true",
+          "set": {
+            "problems": "vars.problems + parse(files[\"gate.json\"]).problems",
+            "stop": "\"Pull request #\" + vars.handback.pull + \" stays open: it waits on a human.\"",
+            "handled": "vars.handled + [{\"ref\": vars.current.ref, \"title\": vars.current.title, \"state\": \"waiting\", \"pull\": vars.handback.pull, \"fixes\": [], \"steps\": parse(files[\"gate.json\"]).steps}]",
+            "remaining": "vars.remaining.filter(i, i.ref != vars.current.ref)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Merge",
+      "description": "Post the gate's record on the pull request, merge it at the reviewed head, close the issue.",
+      "outcome": "mergedPull is the pull request merged and mergeCommit its squashed commit, with the record posted and the issue closed; or refusal says why it could not be merged at that head.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "small", "effort": "low" },
+      "inputs": {
+        "files": [{ "path": "gate.json", "description": "The verdict: head, records, gateLine." }],
+        "variables": [
+          { "name": "handback", "description": "The pull request." },
+          { "name": "current", "description": "The issue it resolves." },
+          { "name": "remaining", "description": "The issues not handled yet." },
+          { "name": "handled", "description": "The issues handled." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "merged, or mergeRefused." },
+          { "name": "mergedPull", "required": false, "description": "The number of the pull request merged, digits only.", "schema": { "type": "string" } },
+          { "name": "mergeCommit", "required": false, "description": "The merge commit, 40 hexadecimal characters.", "schema": { "type": "string" } },
+          { "name": "refusal", "required": false, "description": "Why the merge was refused, for mergeRefused.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "merged",
+          "description": "The lane's merge of the pull request passed the check.",
+          "when": "outputs.event == \"merged\" && has(outputs.mergedPull) && outputs.mergedPull == vars.handback.pull && has(outputs.mergeCommit) && outputs.mergeCommit.matches(\"^[0-9a-f]{40}$\")",
+          "message": "merged needs mergedPull (the pull request's number, digits only) and mergeCommit (40 hexadecimal characters). Do not merge again: read both from the pull request.",
+          "set": {
+            "handled": "vars.handled + [{\"ref\": vars.current.ref, \"title\": vars.current.title, \"state\": \"merged\", \"pull\": vars.handback.pull, \"fixes\": parse(files[\"gate.json\"]).records, \"steps\": \"\"}]",
+            "remaining": "vars.remaining.filter(i, i.ref != vars.current.ref)"
+          }
+        },
+        {
+          "event": "mergeRefused",
+          "description": "The repository refused the merge at the reviewed head.",
+          "when": "outputs.event == \"mergeRefused\" && has(outputs.refusal) && trim(outputs.refusal) != \"\"",
+          "message": "mergeRefused needs refusal: why the merge was refused.",
+          "set": {
+            "handled": "vars.handled + [{\"ref\": vars.current.ref, \"title\": vars.current.title, \"state\": \"waiting\", \"pull\": vars.handback.pull, \"fixes\": [], \"steps\": \"Waiting on human: the merge was refused. \" + outputs.refusal}]",
+            "remaining": "vars.remaining.filter(i, i.ref != vars.current.ref)"
+          }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Hand",
+      "description": "Hand the lane's result back.",
+      "outcome": "lanes/<id>.json holds the issues handled, those remaining, the problems found and why the lane stopped, if it did.",
+      "inputs": {
+        "variables": [
+          { "name": "handled", "description": "The issues handled." },
+          { "name": "remaining", "description": "The issues not handled yet." },
+          { "name": "problems", "description": "Problems outside the scope." },
+          { "name": "stop", "description": "Why the lane stops; empty when nothing blocks it." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lanes/\" + params.id + \".json\"",
+          "content": "join([{\"id\": params.id, \"repo\": params.repo, \"handled\": vars.handled, \"remaining\": vars.remaining, \"problems\": vars.problems, \"stop\": vars.stop}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "blocked",
+          "description": "The lane's branch is blocked.",
+          "when": "vars.stop != \"\""
+        },
+        {
+          "event": "finished",
+          "description": "The lane's batch is done.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
