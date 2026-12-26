@@ -1,0 +1,34 @@
+{
+  "scenario": "s6-to-tickets-skill",
+  "iteration": "F1i1",
+  "formalizer": "F1 (fractal HFSM), export judged as it stands",
+  "scores": { "C1": 2, "C2": 0, "C3": 2, "C4": 2, "C5": 2, "C6": 3, "C7": 0, "C8": 1 },
+  "total": 12,
+  "C9": "not runnable as exported (check.sh stops at VALIDATE FAILED on D1); evaluator experiment: pass (D1-fixed copy, evaluator-written path real-approve ended published)",
+  "experiment": {
+    "d1_fixed_only": "validate clean; check.sh --static --paths generates 1 path (gen-setupMissing, PASS), 18 not generated: every other target stops at CheckSetup ('the simulated data takes missing, not configured'). Full check.sh stops at LAYERS FAILED (RULE NO CASE on Draft, PublishIssue).",
+    "d1_fixed_plus_seed_params": "with a seed path giving params tracker {kind: local} and triageLabels: 2 more generated and passing in the static copy (gen-cancelled via the AskSource loop, gen-checkFailed via Draft revise x3); published, Quiz loop, both tracker branches still not generated ('ToTickets/Draft: no schema-minimal output of its agent takes drafted').",
+    "d1_fixed_plus_examples": "adding schema examples to tracker/triageLabels changes nothing: smoke.mjs does not read examples.",
+    "real_agent": "PASS real-approve (published): Gather, Explore, Draft, WriteFiles by claude; 2 ticket files .scratch/report-csv-export/issues/01-..., 02-... in dependency order; codebase untouched; PublishIssue not run."
+  },
+  "findings": [
+    { "target": "engine", "severity": "high",
+      "text": "F1's merge declared only shared variables in the root's cells (logs/merge.json declaredCells), not the three shared files (source-context.md, exploration.md, breakdown.md). validate prints 'warning D1', static --strict makes it an ERROR, check.sh treats it as VALIDATE FAILED, so no path was generated or run. Verify sent the fault back to the single part once (Part1/Draft 2 calls); the part redraft did not fix a merge-level cell, and after the bound F1 ended 'formalized' with verdict 'unresolved'.",
+      "fix": "alternatives/F1-fractal-hfsm/src/lib/merge.ts + src/lib/f1.ts: declare shared files too (declareSharedFiles, in 405f84d1 after this run; re-run s6 to confirm). src/fractal/handlers.ts Verify: findings on the process root that the merge owns (D1 on the root) go to Merge or a mechanical fix, not to the parts. src/fractal/triggers.ts + the Fractal chart: verdict 'unresolved' ends with its own end, not 'formalized'." },
+    { "target": "skill", "severity": "high",
+      "text": "Even with D1 fixed, the path generator cannot pass CheckSetup: CheckSetup reads vars.trackerKind/labelCount, set by ReadSetup from params.tracker/params.triageLabels (no defaults). smoke.mjs paramsMatter() only tries other parameter values when the failing leaf's own 'when' mentions params., and paramVariants()/candidates() ignore schema 'examples' (tested: adding examples generated nothing more). Only setupMissing was generated (1/3 ends, 1/13 branches).",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/smoke.mjs: in paramsMatter, follow the failing leaf's input variables back to the 'set' expressions that wrote them and count params read there; in paramVariants, try each parameter's schema 'examples' (and object properties' enums/hints) before schema-minimal values; name the deciding parameter in the 'not generated' reason." },
+    { "target": "skill", "severity": "medium",
+      "text": "Agent rules that read several outputs together (Draft: tickets + featureSlug + breakdown.md titles; PublishIssue: issue + issues + tickets) have no case: RULE NO CASE makes the default check.sh stop at LAYERS FAILED and the generator stop at Draft ('no schema-minimal output of its agent takes drafted'). The rules are satisfiable: the real agent passed Draft's rule on its first round.",
+      "fix": "F1 src/prompts/part/Draft.md already asks for cases.json (405f84d1); add a check in src/tools/harness.mjs that fails a part whose agent rule reads several inputs and has no case. In smoke.mjs, build an agent output from the processes/cases.json case when one exists." },
+    { "target": "engine", "severity": "medium",
+      "text": "Hierarchy: Rough made one part ('Ticketing') for a source that became 11 states with three phases sharing data (gather/explore/draft share source-context.md and exploration.md; draft/quiz share breakdown.md and feedback; publish shares tickets/issues). The fractal refinement did nothing (depth 1, one part, no composites), and the root declares no outputs although its outcome is about published tickets.",
+      "fix": "alternatives/F1-fractal-hfsm/src/prompts/fractal/Rough.md: judge 'simple source' by the states the steps will need (a person loop, a branch and an outside system each add states), split by the source's numbered sections when more than ~8 states result; require root/part outputs for what the outcome names (tickets, localFiles/issues)." },
+    { "target": "engine", "severity": "medium",
+      "text": "Prompts name data the state does not get: Explore.md:2 decides 'If the conversation already shows that this area was explored' but conversation is local to Gather (logs/scopes.txt); Draft.md tells the agent on redraft to start from 'your previous breakdown (breakdown.md, tickets)' but Draft declares neither as input. The job's Inputs section lists only source-context.md, exploration.md and feedback.",
+      "fix": "alternatives/F1-fractal-hfsm/src/tools/harness.mjs: fail a part whose prompt names, in backticks, a variable or file that is neither an input nor an output of its state; src/prompts/part/Draft.md: 'every variable or file a prompt names is a declared input'." },
+    { "target": "skill", "severity": "low",
+      "text": "The MAPPING lint (check.sh) reports 'MAPPING.md lacks: ToTickets/setupRead ToTickets/missing ToTickets/gathered ToTickets/drafted ToTickets/localFiles ToTickets/issueTracker'; F1's Report wrote MAPPING.md without these events. No FRICTION: lines exist in the run (formalize-history.txt has none), so no session log supports any skill finding directly.",
+      "fix": "F1 src/prompts/fractal/Report.md: run check.sh --mapping and fix its lines before reporting (the mapping lint in Report, 405f84d1)." }
+  ]
+}

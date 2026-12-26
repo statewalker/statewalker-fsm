@@ -6,6 +6,8 @@ Read `source.md` whole, `questions.json` and the owner's `answers` (follow them;
 
 **Contracts.** `contracts.parameters`: outside resources and the settings the source says may vary (`{ name, schema, description, default?, examples? }`; an object parameter gets `examples`). A duration or limit the source fixes is no parameter: the part keeps it. `contracts.variables`: only what crosses parts (`{ name, schema, description, producedBy, usedBy }`, `schema` with a `type`). One writer per variable; each input is a parameter or written by a part on every route reaching the reader.
 
+A part that would hold more than about 8 states splits where the source's sections or steps change what they share. List the root's `outputs` (`{ "variables": [{ "name" }], "files": [{ "path" }] }`): what the run hands its caller.
+
 **Routes.** `transitions` `[from, event, to]`: `["", "*", "<first>"]`, then every exit of every part to a part or `""` (an end of the run). `ends`: `[{ "name", "requires" }]`, one per end the source names.
 
 Write `rough.json`:
