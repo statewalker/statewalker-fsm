@@ -1,0 +1,666 @@
+{
+  "key": "TeamSetup",
+  "description": "Do one team's part of the preparation, named by owner: IT orders the laptop and creates the accounts, Facilities prepares the badge and the desk, Payroll registers the contract.",
+  "outcome": "confirmations/<owner>.txt in the run's shared data holds the team's confirmation, or the team did not confirm.",
+  "roles": [
+    "IT",
+    "Facilities",
+    "Payroll",
+    "hiring manager",
+    "People Ops"
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "chosenLaptop",
+        "description": "The laptop IT orders, Mac or Linux.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "signedContract",
+        "description": "The path or link of the signed contract file.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "confirmation",
+        "description": "What the team confirms with: the laptop's asset tag, the desk number, or the registered contract.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PickTeam"
+    ],
+    [
+      "PickTeam",
+      "it",
+      "OrderLaptop"
+    ],
+    [
+      "PickTeam",
+      "facilities",
+      "PrepareDesk"
+    ],
+    [
+      "PickTeam",
+      "payroll",
+      "CheckContract"
+    ],
+    [
+      "OrderLaptop",
+      "ready",
+      "Confirm"
+    ],
+    [
+      "OrderLaptop",
+      "outOfStock",
+      "ChooseLaptop"
+    ],
+    [
+      "OrderLaptop",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "ChooseLaptop",
+      "otherModel",
+      "OrderLaptop"
+    ],
+    [
+      "ChooseLaptop",
+      "waiting",
+      "AwaitWorkingDay"
+    ],
+    [
+      "AwaitWorkingDay",
+      "nextDay",
+      "OrderLaptop"
+    ],
+    [
+      "PrepareDesk",
+      "ready",
+      "Confirm"
+    ],
+    [
+      "PrepareDesk",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "CheckContract",
+      "attached",
+      "RegisterContract"
+    ],
+    [
+      "CheckContract",
+      "notAttached",
+      "RequestContract"
+    ],
+    [
+      "RequestContract",
+      "attached",
+      "RegisterContract"
+    ],
+    [
+      "RequestContract",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "RegisterContract",
+      "ready",
+      "Confirm"
+    ],
+    [
+      "RegisterContract",
+      "notConfirmed",
+      ""
+    ],
+    [
+      "Confirm",
+      "confirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "PickTeam",
+      "roles": [
+        "People Ops"
+      ],
+      "description": "Take the steps of the team owner names.",
+      "outcome": "owner is it, facilities or payroll.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "chosenLaptop",
+            "description": "The laptop IT orders, Mac or Linux.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true
+          },
+          {
+            "name": "signedContract",
+            "description": "The path or link of the signed contract file.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true,
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "it",
+          "description": "The decision found IT the owner.",
+          "when": "params.owner == \"it\"",
+          "set": {
+            "chosenLaptop": "params.laptop",
+            "signedContract": "params.contractFile"
+          }
+        },
+        {
+          "event": "facilities",
+          "description": "The decision found Facilities the owner.",
+          "when": "params.owner == \"facilities\"",
+          "set": {
+            "chosenLaptop": "params.laptop",
+            "signedContract": "params.contractFile"
+          }
+        },
+        {
+          "event": "payroll",
+          "description": "The decision found Payroll the owner.",
+          "when": "true",
+          "set": {
+            "chosenLaptop": "params.laptop",
+            "signedContract": "params.contractFile"
+          }
+        }
+      ]
+    },
+    {
+      "key": "OrderLaptop",
+      "roles": [
+        "IT"
+      ],
+      "description": "Order the chosen laptop and create the accounts: email, chat and code hosting.",
+      "outcome": "confirmation holds the laptop's asset tag and the three accounts exist, or the laptop is out of stock.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "chosenLaptop",
+            "description": "The laptop IT orders, Mac or Linux.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirms with: the laptop's asset tag, the desk number, or the registered contract.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"laptop/\" + params.owner + \".txt\"",
+          "content": "vars.chosenLaptop",
+          "shared": true
+        }
+      ],
+      "asks": {
+        "laptop": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "IT"
+            ]
+          },
+          "message": "Order a ${vars.chosenLaptop} laptop for ${params.newHire} (${params.role}, ${params.team}), starting ${params.startDate}, and create their accounts: email, chat and code hosting.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "stock": {
+                "type": "string",
+                "title": "Laptop",
+                "enum": [
+                  "ordered",
+                  "outOfStock"
+                ]
+              },
+              "assetTag": {
+                "type": "string",
+                "title": "Asset tag",
+                "description": "Of the laptop you ordered."
+              },
+              "accountsCreated": {
+                "type": "boolean",
+                "title": "The email, chat and code hosting accounts are created"
+              }
+            },
+            "required": [
+              "stock"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "outOfStock",
+          "description": "IT found the laptop out of stock.",
+          "when": "forms.laptop.status == \"answered\" && forms.laptop.value.stock == \"outOfStock\""
+        },
+        {
+          "event": "ready",
+          "description": "IT confirmed with the laptop's asset tag.",
+          "when": "forms.laptop.status == \"answered\" && forms.laptop.value.stock == \"ordered\" && has(forms.laptop.value.assetTag) && trim(forms.laptop.value.assetTag) != \"\" && has(forms.laptop.value.accountsCreated) && forms.laptop.value.accountsCreated == true",
+          "message": "Confirm with the laptop's asset tag, once the three accounts are created.",
+          "set": {
+            "confirmation": "trim(forms.laptop.value.assetTag)"
+          }
+        },
+        {
+          "event": "notConfirmed",
+          "description": "IT declined.",
+          "when": "forms.laptop.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ChooseLaptop",
+      "roles": [
+        "hiring manager"
+      ],
+      "description": "Pick the other laptop model, or wait for the chosen one.",
+      "outcome": "chosenLaptop names the model to order, or IT waits for the one chosen.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "chosenLaptop",
+            "description": "The laptop IT orders, Mac or Linux.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "chosenLaptop",
+            "description": "The laptop IT orders, Mac or Linux.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "model": {
+          "kind": "choice",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "hiring manager"
+            ]
+          },
+          "message": "The ${vars.chosenLaptop} laptop for ${params.newHire} is out of stock. Take the ${vars.chosenLaptop == \"Mac\" ? \"Linux\" : \"Mac\"} model, or wait? If you wait, IT tries again the next working day.",
+          "options": [
+            {
+              "value": "other",
+              "label": "Take the other model"
+            },
+            {
+              "value": "wait",
+              "label": "Wait"
+            }
+          ]
+        }
+      },
+      "events": [
+        {
+          "event": "otherModel",
+          "description": "The hiring manager picked the other model.",
+          "when": "forms.model.status == \"answered\" && forms.model.value.choice == \"other\"",
+          "set": {
+            "chosenLaptop": "vars.chosenLaptop == \"Mac\" ? \"Linux\" : \"Mac\""
+          }
+        },
+        {
+          "event": "waiting",
+          "description": "The hiring manager kept the chosen model.",
+          "when": "forms.model.status == \"declined\" || (forms.model.status == \"answered\" && forms.model.value.choice == \"wait\")"
+        }
+      ]
+    },
+    {
+      "key": "AwaitWorkingDay",
+      "roles": [
+        "IT"
+      ],
+      "description": "Wait for the next working day.",
+      "outcome": "The next working day has begun.",
+      "spawns": [
+        "DateWait"
+      ],
+      "spawn": {
+        "forEach": "[(state.enteredAt / 86400000 + ((state.enteredAt / 86400000 + 3) % 7 >= 4 ? 7 - (state.enteredAt / 86400000 + 3) % 7 : 1)) * 86400000 + 9 * 3600000]",
+        "key": "\"wait-v\" + string(state.visit)",
+        "process": "DateWait",
+        "parameters": {
+          "dueAt": "item"
+        }
+      },
+      "events": [
+        {
+          "event": "nextDay",
+          "description": "The clock reached the next working day.",
+          "when": "children.all(c, c.status == \"done\")"
+        }
+      ]
+    },
+    {
+      "key": "PrepareDesk",
+      "roles": [
+        "Facilities"
+      ],
+      "description": "Prepare the badge and the desk.",
+      "outcome": "confirmation holds the desk number, and the badge is ready.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirms with: the laptop's asset tag, the desk number, or the registered contract.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "desk": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "Facilities"
+            ]
+          },
+          "message": "Prepare the badge and the desk for ${params.newHire} (${params.role}, ${params.team}), starting ${params.startDate}.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deskNumber": {
+                "type": "string",
+                "title": "Desk number",
+                "minLength": 1
+              },
+              "badgeReady": {
+                "type": "boolean",
+                "title": "The badge is ready"
+              }
+            },
+            "required": [
+              "deskNumber",
+              "badgeReady"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "ready",
+          "description": "Facilities confirmed with the desk number.",
+          "when": "forms.desk.status == \"answered\" && trim(forms.desk.value.deskNumber) != \"\" && forms.desk.value.badgeReady == true",
+          "message": "Confirm with the desk number, once the badge is ready.",
+          "set": {
+            "confirmation": "trim(forms.desk.value.deskNumber)"
+          }
+        },
+        {
+          "event": "notConfirmed",
+          "description": "Facilities declined.",
+          "when": "forms.desk.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "CheckContract",
+      "roles": [
+        "Payroll"
+      ],
+      "description": "Check whether the signed contract file is attached.",
+      "outcome": "signedContract names the file, or is empty.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "signedContract",
+            "description": "The path or link of the signed contract file.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "attached",
+          "description": "The decision found the signed contract attached.",
+          "when": "vars.signedContract != \"\""
+        },
+        {
+          "event": "notAttached",
+          "description": "The decision found no signed contract.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "RequestContract",
+      "roles": [
+        "People Ops"
+      ],
+      "description": "Give Payroll the signed contract file it asks for.",
+      "outcome": "signedContract names the file.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "signedContract",
+            "description": "The path or link of the signed contract file.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "contract": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "People Ops"
+            ]
+          },
+          "message": "Payroll needs ${params.newHire}'s signed contract to register it, and it is not attached to the request. Give its path or link.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "contractFile": {
+                "type": "string",
+                "title": "Signed contract",
+                "description": "The path or link of the file.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "contractFile"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "attached",
+          "description": "People Ops gave the signed contract.",
+          "when": "forms.contract.status == \"answered\" && trim(forms.contract.value.contractFile) != \"\"",
+          "message": "Give the path or link of the signed contract.",
+          "set": {
+            "signedContract": "trim(forms.contract.value.contractFile)"
+          }
+        },
+        {
+          "event": "notConfirmed",
+          "description": "People Ops declined.",
+          "when": "forms.contract.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "RegisterContract",
+      "roles": [
+        "Payroll"
+      ],
+      "description": "Register the signed contract.",
+      "outcome": "The contract is registered, and confirmation says so.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "signedContract",
+            "description": "The path or link of the signed contract file.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirms with: the laptop's asset tag, the desk number, or the registered contract.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"contract/\" + params.owner + \".txt\"",
+          "content": "vars.signedContract",
+          "shared": true
+        }
+      ],
+      "asks": {
+        "register": {
+          "kind": "questions",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "Payroll"
+            ]
+          },
+          "message": "Register ${params.newHire}'s contract, starting ${params.startDate}. The signed contract: ${vars.signedContract}.${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "registered": {
+                "type": "boolean",
+                "title": "The contract is registered"
+              }
+            },
+            "required": [
+              "registered"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "ready",
+          "description": "Payroll registered the contract.",
+          "when": "forms.register.status == \"answered\" && forms.register.value.registered == true",
+          "message": "Answer once the contract is registered.",
+          "set": {
+            "confirmation": "\"registered: \" + vars.signedContract"
+          }
+        },
+        {
+          "event": "notConfirmed",
+          "description": "Payroll declined.",
+          "when": "forms.register.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Confirm",
+      "roles": [
+        "IT",
+        "Facilities",
+        "Payroll"
+      ],
+      "description": "Hand the team's confirmation to the onboarding.",
+      "outcome": "confirmations/<owner>.txt holds it.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "What the team confirms with: the laptop's asset tag, the desk number, or the registered contract.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"confirmations/\" + params.owner + \".txt\"",
+          "content": "vars.confirmation",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote the team's confirmation.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
