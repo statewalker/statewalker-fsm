@@ -1,0 +1,53 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": 3,
+  "tag": "A3",
+  "skill": "alternative A, v22",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The static prover and the shared path generator (scripts/static.mjs, scripts/shared/smoke.mjs) walk only the shortest covering route to each end. When that route breaks on a choice that an earlier agent output already settled (here Interpret:named followed by Route:stateGiven, which `mode` rules out), they stop. They then report the end as 'no route to it walks with the data' and suggest a rule case, which cannot help. As a result, 7 of 15 ends are not proved (logs/check/proof.md), and no generated path reaches any of the six ends the source names, or `incomplete`. The session had to hand-write 7 own-* paths and take over smoke.json, against SKILL.md step 5 ('Write no path files from scratch'). LOG.md: 'FRICTION: no generator reaches any of the six ends the source names … the shortest ones pair Interpret:named with Route:stateGiven, which the variable mode forbids; a rule case cannot help, though the message suggests one. testing.md also says \"Write no path files by hand\".'",
+      "fix": "In static.mjs and shared/smoke.mjs, when a route breaks at a table decision, try the next covering routes (k-shortest, or a BFS over state plus the values the stand-in rows set) before giving up. For this chart, Interpret:override followed by Route:stateGiven walks. When the break comes from a variable an earlier agent output set, name that variable and stand-in row instead of suggesting a case in cases.json. In SKILL.md step 5 and testing.md, allow a hand-written path for an end the generator lists as 'not generated', with the reason in RESULT.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The two case evaluators and the stand-in walk do not read the same inputs. scripts/cases.mjs:538 merges a hand case's `outputs` into its vars. scripts/shared/cases.mjs:533 ignores `outputs`, so the full check printed seven false CASE FAILS for cases written the way testing.md shows them first. The static walk also plays stand-in rows without filling `{{inputs.x}}`, which tables.md offers, so an end behind a templated row is reported unreachable. LOG.md: 'FRICTION: a rule case's \"outputs\" key, which testing.md gives first, is read by the skill's cases.mjs and ignored by its shared/cases.mjs: the full check printed seven false CASE FAILS.' and 'FRICTION: the static walk plays stand-in rows without filling {{inputs.x}} …'",
+      "fix": "In scripts/shared/cases.mjs, build data.vars as { ...params, ...c.vars, ...c.outputs }, the way scripts/cases.mjs does. Fill `{{inputs.x}}` in the static walk (reuse the substitution at shared/cases.mjs:515). If that cannot be done, state the limit in tables.md beside the templates."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "chart.md tells a session to group a root of more than about eight states into composites, and cites 'A1 s3: an 18-state root showed every agent only the root'. Here D5 refused the closing-phase composite ('6 cells shared, 19 crossing'), and chart.md's fallback ('keep the states flat') produced the same 18-state root. As a result, Compose, Apply, CheckMove, Prepare and Plan get only the root's description as context. The 'Where this state sits' section of agent.Compose.1.json has the single line '- Process Triage — …'. LOG.md: 'FRICTION: chart.md says to group a root of more than about eight states into composites; D5 then refused Finish (6 cells shared, 19 crossing). Ungrouped it, as chart.md says; the root has 18 direct states.'",
+      "fix": "Add a worked recipe to chart.md for a closing phase that reads most of the earlier record: declare the phase's reads as the composite's `inputs` and move the cells only it uses (comment.md, plan.md, wantsBrief, composed, kbPath) into its `cells`, then re-run validate --strict. Also make D5's message list the crossing cells, so the session can see which to move rather than give up the group."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The shared generator inside the full check.sh rewrites the session's own processes/Triage/scripted/standins.json: it reformats the file and puts gen-… rows first. It also runs for more than 2 minutes without printing anything, while testing.md calls the static layers a matter of seconds. LOG.md: 'FRICTION: that generator rewrites processes/Triage/scripted/standins.json, my source file' and 'FRICTION: … the shared path generator inside the full check.sh runs for minutes on this library and prints nothing meanwhile.'",
+      "fix": "In shared/smoke.mjs:756, write the generated rows to a separate file (scripted/standins.gen.json) that the player merges in, or document the rewrite in testing.md. Print a progress line for each route generated."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "D2 scope analysis is asymmetric. An optional variable input of a leaf counts as a read (src/definitions/scopes.ts:452-453: `v.required !== false || node.isLeaf`), but an optional file input does not (:455-456). So gathered.md, verification.md and rejection.md, which Compose and Apply declare as optional inputs, were reported as used by one state. The session removed them from the root's cells to silence D2.",
+      "fix": "Treat a leaf's optional file inputs as reads, the same as its variables (`f.required !== false || node.isLeaf`). Otherwise, say in data-scopes.md and chart.md that optional file inputs do not count."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "While a check.sh run with a real agent is in progress, logs/check/<path>.txt still holds the previous scripted run, end line included, so a session can misread it. The session did: 'read logs/check/real-reject-7.txt as the real run's; it was the scripted dry run's, not yet replaced.'",
+      "fix": "In check.sh, truncate or rename logs/check/<name>.txt for every named path before the first path starts, not when that path starts."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md lists 'the reporter's answers (needs-info loop)' among the people, and also accepts 'needs-info (waiting/closed)' as an end. A chart that ends on needsInfo and resumes in a later run (bucket 3, openQuestions, `replied` in CheckMove) meets the second line but has no reporter ask. It is unclear which reading is wanted.",
+      "fix": "Say in expectations.md whether the reporter's reply must be an in-run ask, or a wait with a timeout, or whether a cross-run resume via bucket 3 is enough."
+    }
+  ]
+}
