@@ -1,0 +1,59 @@
+{
+  "scenario": "s6-to-tickets-skill",
+  "iteration": "A4",
+  "skill": "alternative A, v23 (frozen scripts: skill-v23b)",
+  "scores": { "C1": 3, "C2": 1, "C3": 3, "C4": 2, "C5": 3, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 21,
+  "C9": "pass",
+  "C9_note": "PASS real-issue (published), five claude agent calls, with check.sh's own real-agent limit (rerun with CHECK_LIMIT=600). The first rerun with CHECK_LIMIT=60 ended NOT ENDED at Breakdown/Draft after 60 s: the limit was too short for a real agent, not a fault of the library.",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Two of the five expected ends and loops are never run by a path: an agent failing (Fetch/Explore/Draft/PublishIssues:failed) and a draft sent back by its check (Draft:revise, then checkFailed, which is what catches a blocking cycle). check.sh lists them as 'unproved 13 of 40 pairs' and the session left them to the route layer ('routes only: engine events; no path makes an agent or a child crash', RESULT.md). The stand-in player already supports `fail` and `attempt` rows (scripts/standins.ts:5-17), but neither reference/testing.md nor the path generator asks for a path through them.",
+      "fix": "In scripts/shared/smoke.mjs (path generator), generate one gen-* path per engine-sent event family: a `fail` row gated to that path for `failed`, and an `attempt: 1` row returning an output the table refuses for `revise` (and `attempt` 1..max for `checkFailed`). Or, in reference/testing.md step 'Ends and loops', require an own-* path for each `failed`/`checkFailed` end the expectations name, with the stand-in row shapes to use."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The proof layer reports `published` and `childFailed` as 'no route to it walks with the data: the shortest breaks at ChooseTracker:toFiles … else the end is unreachable with real data' while marking every step of that route ✓ (logs/check/proof.md:15-16), and 9 paths end `published`, 6 through ChooseTracker:toFiles. The session lost time on it: 'FRICTION: proof.md says no route to published walks with the data … A case for every step on that route did not help, and testing.md gives no way to see which data the walk used.' (LOG.md:27).",
+      "fix": "In the proof walker (scripts/static.mjs, which writes proof.md), print the data (vars) the walk held at the breaking step and why the rule did not take it; and do not call an end unreachable when a passing path in the same run ends there (mark it 'reached by a path, not by the walk'). Likely cause: the walk carries `tracker` from a CheckSetup case (github) into ChooseTracker, where the toFiles case needs `local`; let the walk branch over every case value of a start parameter."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The fakes were never exercised before the real run, and their defects leaked into the real agent's output: the fake shop's `npm test` fails on Node 22, so the real Draft spent ticket 1 on 'Make the test command run on Node 22' (fake state.json issue 43, both in the session's run and in this rerun), and the fake gh refuses `--jq … join(\",\")` (12 'refused' lines in .server/log.jsonl of the rerun), so PublishIssues could not read back labels or edges. 'FRICTION: outside.md asks to run each check the fake offers (the shop test suite) and the fake CLI itself; this session may run neither node <file> nor sh.' (LOG.md:17).",
+      "fix": "In scripts/check.sh, add a `--fixtures` step that runs fixtures/setup.sh into a scratch home and runs each command the fake offers (a fixtures/checks.sh the session writes: e.g. `npm test` in each repo, `gh issue view 1 --json labels --jq …`), so the session can verify the fakes through check.sh even when it may not call node or sh directly; in reference/outside.md, say the fake CLI must accept (or clearly reject with a usable message) the flags the tracker document shows, jq included."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Outputs do not flow up on the local-files branch: the ticket files, the main deliverable of that branch, are written by TicketFile/WriteFile into shared data but declared as outputs nowhere (WriteFile, TicketFile, WriteTicketFiles and the root ToTickets have no `outputs`; the root only has `cells`). The root's outcome names setup-needed.md and publish-report.md without declaring them.",
+      "fix": "In reference/children.md and reference/chart.md, require a spawning state to declare the files its children write as its `outputs` (with the path pattern) and the root to declare every file its outcome names, and have dataflow (scripts/shared/dataflow.mjs) warn when an outcome names a file no ancestor declares."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "D2 ignores optional file inputs of leaves across composites: packages/fsm.process/src/definitions/scopes.ts:454-459 counts a leaf's `required: false` input variables (`|| node.isLeaf`) but adds input files only when required. Draft (in Breakdown) reads reference.md and codebase.md optionally, yet D2 said they were used only by Context (LOG.md:15 FRICTION), and the sequence diagram shows no read by Draft.",
+      "fix": "In scopes.ts, treat files like variables: `if (f.required !== false || node.isLeaf) declaredReads.add(fileCellOf(f.path, patterns));`."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The generated smoke path took FindSource:inContext without writing the `plan` value the walk used (a defaulted parameter), so it ended NOT ENDED and the session took it over (LOG.md:20 FRICTION). Rules on start parameters alone got NO CASE until cases.json gave the values (LOG.md:21 FRICTION).",
+      "fix": "In scripts/shared/smoke.mjs, write into the path's `params` every parameter value the walk read, defaulted or not; in reference/testing.md, say that a rule reading only parameters needs a cases.json row per event."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The terminal form card does not show a field's `description`, so the quiz's three questions would have been invisible; the session found it in a run (LOG.md:23-24 FRICTION: 'people.md does not say that a field's description may not be shown').",
+      "fix": "In reference/people.md, say that a question the source asks goes in the form's `message` (or `title`), not only in a field's `description`."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The evaluation instruction to run the real path with CHECK_LIMIT=60 overrides check.sh's own real-agent limit (600 + 300 per agent state, scripts/check.sh:60); with five agent calls the run needs about two minutes and ends NOT ENDED at 60 s.",
+      "fix": "Run C9 without CHECK_LIMIT (or with at least 600), or have check.sh keep a separate CHECK_LIMIT_REAL for agent paths."
+    }
+  ]
+}
