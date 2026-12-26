@@ -1,0 +1,102 @@
+{
+  "key": "Grill",
+  "description": "Grill the request into shape with the maintainer, a round of questions at a time, updating the glossary and ADRs as decisions land.",
+  "outcome": "grilling.md holds everything the grilling established and the glossary and ADR files it updated.",
+  "cells": {
+    "variables": [
+      { "name": "questions", "description": "This round's questions." },
+      { "name": "answer", "description": "The maintainer's answers to this round's questions." }
+    ]
+  },
+  "outputs": { "files": [{ "path": "grilling.md", "description": "What the grilling established." }] },
+  "transitions": [
+    ["", "*", "Question"],
+    ["Question", "asked", "Answer"],
+    ["Question", "revise", "Question"],
+    ["Question", "settled", ""],
+    ["Question", "checkFailed", ""],
+    ["Question", "failed", ""],
+    ["Answer", "answered", "Question"],
+    ["Answer", "stopped", ""]
+  ],
+  "states": [
+    {
+      "key": "Question",
+      "roles": ["triage agent"],
+      "description": "Record what the last answers settled, then ask the next round of questions, or none when the request is in shape.",
+      "outcome": "grilling.md has the sections Established so far (every decision of every round) and Documents updated (the glossary and ADR files changed); questions holds the next round, empty when settled.",
+      "agent": { "tools": ["read_data", "Skill", "Bash", "Read", "Write", "Edit", "Glob", "Grep"], "tier": "big", "effort": "high" },
+      "inputs": {
+        "files": [
+          { "path": "context.md", "description": "The item's context." },
+          { "path": "verification.md", "required": false, "description": "What the verification found." },
+          { "path": "grilling.md", "required": false, "description": "What earlier rounds established." }
+        ],
+        "variables": [
+          { "name": "note", "description": "What the maintainer wants settled, may be empty." },
+          { "name": "questions", "required": false, "description": "The last round's questions." },
+          { "name": "answer", "required": false, "description": "The maintainer's answers to them, empty when a grilling starts." },
+          { "name": "repo", "description": "The path of the codebase checkout." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "grilling.md", "required": false, "description": "What the grilling established." }],
+        "variables": [
+          { "name": "event", "description": "asked with a round of questions; settled when nothing is left to ask." },
+          { "name": "questions", "required": false, "description": "This round's questions, one sentence each.", "schema": { "type": "array", "items": { "type": "string" } } }
+        ]
+      },
+      "events": [
+        {
+          "event": "asked",
+          "description": "The agent asked a round of questions.",
+          "when": "outputs.event == \"asked\" && size(outputs.questions) > 0 && \"grilling.md\" in files && hasHeading(files[\"grilling.md\"], \"Established so far\") && hasHeading(files[\"grilling.md\"], \"Documents updated\")",
+          "message": "questions must hold at least one question, and grilling.md the headings ## Established so far and ## Documents updated."
+        },
+        {
+          "event": "settled",
+          "description": "The agent has no question left.",
+          "when": "outputs.event == \"settled\" && \"grilling.md\" in files && hasHeading(files[\"grilling.md\"], \"Established so far\") && hasHeading(files[\"grilling.md\"], \"Documents updated\")",
+          "message": "grilling.md needs the headings ## Established so far and ## Documents updated.",
+          "set": { "answer": "\"\"" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Answer",
+      "roles": ["maintainer"],
+      "description": "Put the round of questions to the maintainer.",
+      "outcome": "answer holds the maintainer's answers, or the maintainer ended the grilling.",
+      "inputs": { "variables": [{ "name": "questions", "description": "This round's questions." }] },
+      "outputs": { "variables": [{ "name": "answer", "required": false, "description": "The maintainer's answers." }] },
+      "asks": {
+        "answers": {
+          "kind": "questions",
+          "addressee": { "kinds": ["person"], "roles": ["maintainer"] },
+          "message": "- ${join(vars.questions, \"\\n- \")}\n\nDecline to end the grilling with what is established.",
+          "schema": {
+            "type": "object",
+            "required": ["answer"],
+            "properties": { "answer": { "type": "string", "title": "Your answers", "minLength": 1 } }
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "description": "The maintainer answered the round.",
+          "when": "forms.answers.status == \"answered\" && trim(forms.answers.value.answer) != \"\"",
+          "message": "Answer at least one of the questions.",
+          "set": { "answer": "trim(forms.answers.value.answer)" }
+        },
+        {
+          "event": "stopped",
+          "description": "The maintainer ended the grilling.",
+          "when": "forms.answers.status == \"declined\"",
+          "set": { "answer": "\"\"" }
+        }
+      ]
+    }
+  ]
+}

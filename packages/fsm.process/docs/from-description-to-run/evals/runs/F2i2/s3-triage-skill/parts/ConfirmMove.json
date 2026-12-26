@@ -1,0 +1,71 @@
+{
+  "key": "ConfirmMove",
+  "roles": ["maintainer"],
+  "description": "Confirm the move the maintainer asked for, saying what is about to be done: the roles, the comment, the close.",
+  "outcome": "The maintainer confirmed the move, with its category and the reason or questions its comment needs; or stopped it.",
+  "inputs": {
+    "variables": [
+      { "name": "itemRef", "description": "The issue or PR." },
+      { "name": "title", "description": "The item's title." },
+      { "name": "currentCategory", "description": "bug, enhancement or none." },
+      { "name": "fromState", "description": "The state role the item is in." },
+      { "name": "target", "description": "The state role to apply." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "category", "required": false, "description": "The category role to apply." },
+      { "name": "why", "required": false, "description": "implemented or rejected for a wontfix, else empty." },
+      { "name": "note", "required": false, "description": "The maintainer's reason, questions or pointer." },
+      { "name": "withBrief", "required": false, "description": "Whether a brief is written." },
+      { "name": "message", "required": false, "description": "What the maintainer is told." }
+    ]
+  },
+  "asks": {
+    "move": {
+      "kind": "questions",
+      "addressee": { "kinds": ["person"], "roles": ["maintainer"] },
+      "message": "About to move ${vars.itemRef} ${vars.title} from ${vars.fromState} to ${vars.target} (category now: ${vars.currentCategory}).${vars.target != vars.fromState && vars.fromState != \"needs-triage\" && !(vars.fromState == \"none\" && vars.target == \"needs-triage\") ? \"\\n\\nThis transition is unusual: \" + (vars.fromState == \"none\" ? \"the item was never evaluated.\" : \"the item already is in \" + vars.fromState + \".\") : \"\"}\n\n${vars.target == \"wontfix\" ? \"A closing comment is posted and the item is closed; a rejected enhancement is also recorded in .out-of-scope/. Say why, and the reason (or where it is implemented) in the note.\" : vars.target == \"needs-info\" ? \"Triage notes are posted. Put the questions for the reporter in the note.\" : vars.target == \"ready-for-human\" ? \"A brief is posted. Say in the note why it cannot be delegated to an agent.\" : vars.target == \"ready-for-agent\" ? \"You are asked next whether an agent brief is posted.\" : \"No comment is posted unless you write a note.\"}",
+      "schema": {
+        "type": "object",
+        "required": ["decision", "category"],
+        "properties": {
+          "decision": { "type": "string", "title": "Go ahead?", "enum": ["go", "stop"] },
+          "category": { "type": "string", "title": "Category", "enum": ["bug", "enhancement"] },
+          "why": { "type": "string", "title": "Why wontfix", "enum": ["implemented", "rejected"] },
+          "note": { "type": "string", "title": "Note" }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "confirmed",
+      "description": "The maintainer confirmed the move.",
+      "when": "forms.move.status == \"answered\" && forms.move.value.decision == \"go\" && vars.target != \"ready-for-agent\" && (vars.target == \"needs-triage\" || (has(forms.move.value.note) && trim(forms.move.value.note) != \"\")) && (vars.target != \"wontfix\" || has(forms.move.value.why))",
+      "message": "The note is needed: the questions for needs-info, the reason for ready-for-human, the reason or the place for wontfix, whose why is needed too.",
+      "set": {
+        "category": "forms.move.value.category",
+        "why": "vars.target == \"wontfix\" ? forms.move.value.why : \"\"",
+        "note": "has(forms.move.value.note) ? trim(forms.move.value.note) : \"\"",
+        "withBrief": "vars.target == \"ready-for-human\""
+      }
+    },
+    {
+      "event": "askBrief",
+      "description": "The maintainer agreed to a move to ready-for-agent.",
+      "when": "forms.move.status == \"answered\" && forms.move.value.decision == \"go\" && vars.target == \"ready-for-agent\"",
+      "set": {
+        "category": "forms.move.value.category",
+        "why": "\"\"",
+        "note": "has(forms.move.value.note) ? trim(forms.move.value.note) : \"\""
+      }
+    },
+    {
+      "event": "cancelled",
+      "description": "The maintainer stopped the move.",
+      "when": "forms.move.status == \"declined\" || (forms.move.status == \"answered\" && forms.move.value.decision == \"stop\")",
+      "set": { "message": "\"The move of \" + vars.itemRef + \" was not confirmed. Nothing was changed.\"" }
+    }
+  ]
+}

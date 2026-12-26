@@ -1,0 +1,35 @@
+{
+  "key": "Verify",
+  "roles": ["triage agent"],
+  "description": "Verify the claim: reproduce a bug from the reporter's steps; check that a PR's diff does what it claims.",
+  "outcome": "verdict is confirmed, failed or insufficient; verification.md says under What happened what was done and seen, naming codePath when confirmed.",
+  "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Glob", "Grep"], "tier": "normal", "effort": "high" },
+  "inputs": {
+    "files": [{ "path": "context.md", "description": "The item's context." }],
+    "variables": [
+      { "name": "itemRef", "description": "The issue or PR." },
+      { "name": "itemType", "description": "issue or pr." },
+      { "name": "note", "description": "What the maintainer asks of the verification, may be empty." },
+      { "name": "tracker", "description": "The tracker's repository, owner/name." },
+      { "name": "repo", "description": "The path of the codebase checkout." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "verification.md", "required": false, "description": "What happened when the claim was checked." }],
+    "variables": [
+      { "name": "event", "description": "verified when the claim was checked, whatever the verdict." },
+      { "name": "verdict", "description": "confirmed: the claim holds; failed: it does not; insufficient: the item gives too little detail to check it.", "schema": { "type": "string", "enum": ["confirmed", "failed", "insufficient"] } },
+      { "name": "codePath", "description": "The code path that shows a confirmed claim (file and function), else empty.", "schema": { "type": "string" } }
+    ]
+  },
+  "events": [
+    {
+      "event": "verified",
+      "description": "The agent's report on the claim passed the check.",
+      "when": "outputs.event == \"verified\" && \"verification.md\" in files && hasHeading(files[\"verification.md\"], \"What happened\") && (outputs.verdict != \"confirmed\" || (outputs.codePath != \"\" && containsLoose(files[\"verification.md\"], outputs.codePath)))",
+      "message": "verification.md needs the heading ## What happened, and for a confirmed claim the code path returned in codePath, word for word.",
+      "set": { "verification": "outputs.verdict" }
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

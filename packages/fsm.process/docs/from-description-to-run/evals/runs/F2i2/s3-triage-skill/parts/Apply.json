@@ -1,0 +1,46 @@
+{
+  "key": "Apply",
+  "roles": ["triage agent"],
+  "description": "Apply the outcome in the tracker: the out-of-scope entry, the comment, the roles and the close.",
+  "outcome": "rolesNow, read back from the tracker, is exactly category and target; commentUrl is the posted comment when withComment; closed is true exactly for a wontfix; kbStored is the .out-of-scope/ file exactly for a rejected enhancement.",
+  "agent": { "tools": ["read_data", "Bash", "Read", "Write"], "tier": "small", "effort": "medium" },
+  "inputs": {
+    "files": [
+      { "path": "comment.md", "required": false, "description": "The comment to post, as it is." },
+      { "path": "out-of-scope.md", "required": false, "description": "The .out-of-scope/ entry, to store at the path the comment links." }
+    ],
+    "variables": [
+      { "name": "itemRef", "description": "The issue or PR." },
+      { "name": "itemType", "description": "issue or pr." },
+      { "name": "category", "description": "The category role to apply." },
+      { "name": "target", "description": "The state role to apply." },
+      { "name": "why", "description": "implemented or rejected for a wontfix, else empty." },
+      { "name": "withComment", "description": "Whether comment.md is posted." },
+      { "name": "tracker", "description": "The tracker's repository, owner/name." },
+      { "name": "trackerConfig", "description": "How the tracker is reached." },
+      { "name": "labels", "description": "The tracker's label for each canonical role." },
+      { "name": "repo", "description": "The path of the codebase checkout." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "applied when the outcome is on the tracker." },
+      { "name": "rolesNow", "description": "The canonical category and state roles the item carries now, read back from the tracker.", "schema": { "type": "array", "minItems": 2, "items": { "type": "string", "enum": ["bug", "enhancement", "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] } } },
+      { "name": "commentUrl", "description": "The URL of the posted comment, empty when none was posted.", "schema": { "type": "string" } },
+      { "name": "closed", "description": "Whether the item is closed now.", "schema": { "type": "boolean" } },
+      { "name": "kbStored", "description": "The path of the stored .out-of-scope/ file in the repository, empty when none was.", "schema": { "type": "string" } }
+    ]
+  },
+  "events": [
+    {
+      "event": "applied",
+      "description": "The agent's record of the change passed the check.",
+      "when": "outputs.event == \"applied\" && size(outputs.rolesNow) == 2 && vars.category in outputs.rolesNow && vars.target in outputs.rolesNow && (outputs.commentUrl != \"\") == vars.withComment && outputs.closed == (vars.target == \"wontfix\") && (outputs.kbStored != \"\") == (vars.target == \"wontfix\" && vars.why == \"rejected\" && vars.category == \"enhancement\")",
+      "message": "Read the item again and correct the record only; post nothing twice. It must show exactly the category and the target role, a comment URL exactly when a comment is due, closed exactly for a wontfix, and kbStored exactly for a rejected enhancement.",
+      "set": {
+        "message": "vars.itemRef + \" is now \" + vars.category + \", \" + vars.target + (outputs.closed ? \", closed\" : \"\") + \".\" + (outputs.commentUrl != \"\" ? \" Comment: \" + outputs.commentUrl : \"\") + (outputs.kbStored != \"\" ? \" Recorded in \" + outputs.kbStored : \"\")"
+      }
+    }
+  ],
+  "rounds": { "max": 2, "onExhausted": "checkFailed" }
+}

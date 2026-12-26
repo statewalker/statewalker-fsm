@@ -1,0 +1,123 @@
+{
+  "key": "Attention",
+  "description": "Show the maintainer the items that need attention in three buckets, and let the maintainer pick one.",
+  "outcome": "itemRef is the picked item; else message holds the list.",
+  "cells": {
+    "variables": [{ "name": "items", "description": "The items that need attention: { ref, type, external, bucket, since, summary }." }]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "itemRef", "required": false, "description": "The picked issue or PR, as #<number>." },
+      { "name": "message", "required": false, "description": "What the maintainer is told." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Discover"],
+    ["Discover", "found", "Pick"],
+    ["Discover", "revise", "Discover"],
+    ["Discover", "listed", ""],
+    ["Discover", "checkFailed", ""],
+    ["Discover", "failed", ""],
+    ["Pick", "picked", ""],
+    ["Pick", "listed", ""]
+  ],
+  "states": [
+    {
+      "key": "Discover",
+      "roles": ["triage agent"],
+      "description": "Find the items that need attention: unlabeled ones, those in needs-triage, and those in needs-info with reporter activity since the last triage notes.",
+      "outcome": "items holds each of them once, with its bucket, its date and a one-line summary; pull requests only when they are in scope, and only external ones.",
+      "agent": { "tools": ["read_data", "Bash"], "tier": "small", "effort": "medium" },
+      "inputs": {
+        "variables": [
+          { "name": "tracker", "description": "The tracker's repository, owner/name." },
+          { "name": "trackerConfig", "description": "How the tracker is reached; who counts as external." },
+          { "name": "pullRequests", "description": "Whether external PRs are in scope." },
+          { "name": "labels", "description": "The tracker's label for each canonical role." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "found when at least one item needs attention, listed when none does." },
+          {
+            "name": "items",
+            "description": "The items that need attention.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["ref", "type", "external", "bucket", "since", "summary"],
+                "properties": {
+                  "ref": { "type": "string", "description": "#<number>" },
+                  "type": { "type": "string", "enum": ["issue", "pr"] },
+                  "external": { "type": "boolean", "description": "Whether its author is external." },
+                  "bucket": { "type": "string", "enum": ["unlabeled", "needs-triage", "needs-info"] },
+                  "since": { "type": "string", "description": "Its creation date, YYYY-MM-DD." },
+                  "summary": { "type": "string", "description": "One line." }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "found",
+          "description": "The agent's list of items passed the check.",
+          "when": "outputs.event == \"found\" && size(outputs.items) > 0 && outputs.items.all(i, i.type == \"issue\" || (params.pullRequests && i.external))",
+          "message": "items must hold at least one item, and a pull request only when pullRequests is true and its author is external.",
+          "set": {
+            "message": "\"Unlabeled, never triaged (\" + string(size(outputs.items.filter(i, i.bucket == \"unlabeled\"))) + \"):\\n\" + join(outputs.items.filter(i, i.bucket == \"unlabeled\").sortBy(\"since\").map(i, \"- \" + i.ref + (i.type == \"pr\" ? \" [PR] \" : \" [issue] \") + i.summary + \" (\" + i.since + \")\"), \"\\n\") + \"\\n\\nneeds-triage, evaluation in progress (\" + string(size(outputs.items.filter(i, i.bucket == \"needs-triage\"))) + \"):\\n\" + join(outputs.items.filter(i, i.bucket == \"needs-triage\").sortBy(\"since\").map(i, \"- \" + i.ref + (i.type == \"pr\" ? \" [PR] \" : \" [issue] \") + i.summary + \" (\" + i.since + \")\"), \"\\n\") + \"\\n\\nneeds-info, the reporter was active (\" + string(size(outputs.items.filter(i, i.bucket == \"needs-info\"))) + \"):\\n\" + join(outputs.items.filter(i, i.bucket == \"needs-info\").sortBy(\"since\").map(i, \"- \" + i.ref + (i.type == \"pr\" ? \" [PR] \" : \" [issue] \") + i.summary + \" (\" + i.since + \")\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "listed",
+          "description": "The tracker holds nothing that needs attention.",
+          "when": "outputs.event == \"listed\" && size(outputs.items) == 0",
+          "message": "Return listed only with an empty items list.",
+          "set": { "message": "\"Nothing needs attention.\"" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Pick",
+      "roles": ["maintainer"],
+      "description": "Show the maintainer the three buckets and let the maintainer pick an item.",
+      "outcome": "itemRef is an item of the list, or the maintainer picked none.",
+      "inputs": {
+        "variables": [
+          { "name": "items", "description": "The items that need attention." },
+          { "name": "message", "description": "The three buckets as text." }
+        ]
+      },
+      "outputs": { "variables": [{ "name": "itemRef", "required": false, "description": "The picked issue or PR, as #<number>." }] },
+      "asks": {
+        "pick": {
+          "kind": "questions",
+          "addressee": { "kinds": ["person"], "roles": ["maintainer"] },
+          "message": "${vars.message}\n\nWhich one do you want to look at? Decline to pick none.",
+          "schema": {
+            "type": "object",
+            "required": ["item"],
+            "properties": { "item": { "type": "string", "title": "Item", "description": "One of ${join(vars.items.map(i, i.ref), \", \")}.", "minLength": 1 } }
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "picked",
+          "description": "The maintainer picked an item.",
+          "when": "forms.pick.status == \"answered\" && vars.items.exists(i, i.ref == trim(forms.pick.value.item) || i.ref == \"#\" + trim(forms.pick.value.item))",
+          "message": "Pick an item of the list.",
+          "set": { "itemRef": "trim(forms.pick.value.item).startsWith(\"#\") ? trim(forms.pick.value.item) : \"#\" + trim(forms.pick.value.item)" }
+        },
+        {
+          "event": "listed",
+          "description": "The maintainer picked nothing.",
+          "when": "forms.pick.status == \"declined\""
+        }
+      ]
+    }
+  ]
+}

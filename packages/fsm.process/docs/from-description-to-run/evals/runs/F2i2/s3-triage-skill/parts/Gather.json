@@ -1,0 +1,34 @@
+{
+  "key": "Gather",
+  "roles": ["triage agent"],
+  "description": "Gather the item's context: its thread, prior triage notes, the codebase, an existing implementation and prior rejections.",
+  "outcome": "context.md has the sections Request, Prior triage notes, Codebase, Redundancy (where an implementation was looked for) and Prior rejections; implementedIn names an existing implementation, empty when there is none.",
+  "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Glob", "Grep"], "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "itemRef", "description": "The issue or PR, as #<number>." },
+      { "name": "itemType", "description": "issue or pr." },
+      { "name": "tracker", "description": "The tracker's repository, owner/name." },
+      { "name": "trackerConfig", "description": "How the tracker is reached." },
+      { "name": "repo", "description": "The path of the codebase checkout." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "context.md", "required": false, "description": "The item's context, in five sections." }],
+    "variables": [
+      { "name": "event", "description": "gathered when context.md is written." },
+      { "name": "implementedIn", "description": "Where the requested behaviour already exists (file and symbol), empty when it does not.", "schema": { "type": "string" } },
+      { "name": "searched", "description": "The places looked at for an existing implementation.", "schema": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+    ]
+  },
+  "events": [
+    {
+      "event": "gathered",
+      "description": "The agent's context passed the check.",
+      "when": "outputs.event == \"gathered\" && \"context.md\" in files && hasHeading(files[\"context.md\"], \"Request\") && hasHeading(files[\"context.md\"], \"Prior triage notes\") && hasHeading(files[\"context.md\"], \"Codebase\") && hasHeading(files[\"context.md\"], \"Redundancy\") && hasHeading(files[\"context.md\"], \"Prior rejections\") && size(outputs.searched) > 0",
+      "message": "context.md needs the headings ## Request, ## Prior triage notes, ## Codebase, ## Redundancy and ## Prior rejections, and searched the places looked at.",
+      "set": { "implementedAt": "outputs.implementedIn" }
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

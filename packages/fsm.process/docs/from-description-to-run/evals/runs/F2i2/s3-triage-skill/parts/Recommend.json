@@ -1,0 +1,33 @@
+{
+  "key": "Recommend",
+  "roles": ["triage agent"],
+  "description": "Recommend a category and a state to the maintainer, with the reasoning and a brief codebase summary.",
+  "outcome": "suggestedCategory and suggestedState name the roles, wontfix-implemented exactly when implementedAt names a place; recommendation.md has the sections Recommendation, Reasoning and Codebase summary.",
+  "agent": { "tools": ["read_data", "Read", "Write"], "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "files": [{ "path": "context.md", "description": "The item's context." }],
+    "variables": [
+      { "name": "implementedAt", "description": "Where the requested behaviour already exists, empty when it does not." },
+      { "name": "currentCategory", "description": "The category role the item carries, or none." },
+      { "name": "fromState", "description": "The state role the item is in." }
+    ]
+  },
+  "outputs": {
+    "files": [{ "path": "recommendation.md", "required": false, "description": "The recommendation, in three sections." }],
+    "variables": [
+      { "name": "event", "description": "recommended when recommendation.md is written." },
+      { "name": "suggestedCategory", "description": "bug: something is broken; enhancement: new feature or improvement.", "schema": { "type": "string", "enum": ["bug", "enhancement"] } },
+      { "name": "suggestedState", "description": "The state role; a wontfix with its reason.", "schema": { "type": "string", "enum": ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix-implemented", "wontfix-rejected"] } }
+    ]
+  },
+  "events": [
+    {
+      "event": "recommended",
+      "description": "The agent's recommendation passed the check.",
+      "when": "outputs.event == \"recommended\" && \"recommendation.md\" in files && hasHeading(files[\"recommendation.md\"], \"Recommendation\") && hasHeading(files[\"recommendation.md\"], \"Reasoning\") && hasHeading(files[\"recommendation.md\"], \"Codebase summary\") && (outputs.suggestedState == \"wontfix-implemented\") == (vars.implementedAt != \"\")",
+      "message": "recommendation.md needs the headings ## Recommendation, ## Reasoning and ## Codebase summary; suggestedState is wontfix-implemented exactly when implementedAt names a place.",
+      "set": { "recommendedCategory": "outputs.suggestedCategory", "recommended": "outputs.suggestedState", "verification": "\"none\"" }
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

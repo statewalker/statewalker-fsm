@@ -1,0 +1,101 @@
+{
+  "key": "Direct",
+  "roles": ["maintainer"],
+  "description": "Wait for the maintainer's direction: verify the claim, grill the request, or decide the outcome.",
+  "outcome": "note holds the maintainer's words; for a decided outcome category, target, why and withBrief hold the roles and what goes with them.",
+  "inputs": {
+    "files": [
+      { "path": "recommendation.md", "description": "The recommendation." },
+      { "path": "verification.md", "required": false, "description": "What the verification found." },
+      { "path": "grilling.md", "required": false, "description": "What the grilling established." }
+    ],
+    "variables": [
+      { "name": "itemRef", "description": "The issue or PR." },
+      { "name": "title", "description": "The item's title." },
+      { "name": "implementedAt", "description": "Where the requested behaviour already exists." },
+      { "name": "recommendedCategory", "description": "The recommended category role." },
+      { "name": "recommended", "description": "The recommended direction." },
+      { "name": "verification", "description": "none, confirmed, failed or insufficient." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "category", "required": false, "description": "The category role to apply." },
+      { "name": "target", "required": false, "description": "The state role to apply." },
+      { "name": "why", "required": false, "description": "implemented or rejected for a wontfix, else empty." },
+      { "name": "note", "required": false, "description": "The maintainer's note." },
+      { "name": "withBrief", "required": false, "description": "Whether a brief is written." },
+      { "name": "message", "required": false, "description": "What the maintainer is told." }
+    ]
+  },
+  "asks": {
+    "direction": {
+      "kind": "questions",
+      "addressee": { "kinds": ["person"], "roles": ["maintainer"] },
+      "message": "${vars.itemRef} ${vars.title}: what next?\n\n${files[\"recommendation.md\"]}${vars.implementedAt != \"\" ? \"\\n\\nAlready implemented: \" + vars.implementedAt : \"\"}\n\nVerification of the claim: ${vars.verification}${\"verification.md\" in files ? \"\\n\\n\" + files[\"verification.md\"] : \"\"}${\"grilling.md\" in files ? \"\\n\\n\" + files[\"grilling.md\"] : \"\"}",
+      "schema": {
+        "type": "object",
+        "required": ["direction", "category"],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "title": "Direction",
+            "description": "verify the claim, grill the request (once the claim is confirmed), or the outcome to apply.",
+            "enum": ["verify", "grill", "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix-implemented", "wontfix-rejected"]
+          },
+          "category": { "type": "string", "title": "Category", "enum": ["bug", "enhancement"] },
+          "note": { "type": "string", "title": "Note", "description": "What the next step must know: a correction, a reason, where it is implemented." }
+        }
+      },
+      "defaults": {
+        "direction": "vars.implementedAt != \"\" ? \"wontfix-implemented\" : vars.verification == \"none\" ? \"verify\" : vars.verification == \"insufficient\" ? \"needs-info\" : vars.recommended",
+        "category": "vars.recommendedCategory"
+      }
+    }
+  },
+  "events": [
+    {
+      "event": "verify",
+      "description": "The maintainer asked for the claim to be verified.",
+      "when": "forms.direction.status == \"answered\" && forms.direction.value.direction == \"verify\"",
+      "message": "Grilling needs a confirmed verification first, and wontfix-implemented a note saying where it is implemented.",
+      "set": { "note": "has(forms.direction.value.note) ? trim(forms.direction.value.note) : \"\"" }
+    },
+    {
+      "event": "grill",
+      "description": "The maintainer asked for a grilling.",
+      "when": "forms.direction.status == \"answered\" && forms.direction.value.direction == \"grill\" && vars.verification == \"confirmed\"",
+      "set": { "note": "has(forms.direction.value.note) ? trim(forms.direction.value.note) : \"\"" }
+    },
+    {
+      "event": "decided",
+      "description": "The maintainer decided the outcome.",
+      "when": "forms.direction.status == \"answered\" && forms.direction.value.direction in [\"needs-triage\", \"needs-info\", \"ready-for-agent\", \"ready-for-human\", \"wontfix-rejected\"]",
+      "set": {
+        "category": "forms.direction.value.category",
+        "target": "forms.direction.value.direction == \"wontfix-rejected\" ? \"wontfix\" : forms.direction.value.direction",
+        "why": "forms.direction.value.direction == \"wontfix-rejected\" ? \"rejected\" : \"\"",
+        "note": "has(forms.direction.value.note) ? trim(forms.direction.value.note) : \"\"",
+        "withBrief": "forms.direction.value.direction in [\"ready-for-agent\", \"ready-for-human\"]"
+      }
+    },
+    {
+      "event": "decided",
+      "description": "The maintainer decided the outcome.",
+      "when": "forms.direction.status == \"answered\" && forms.direction.value.direction == \"wontfix-implemented\" && (vars.implementedAt != \"\" || (has(forms.direction.value.note) && trim(forms.direction.value.note) != \"\"))",
+      "set": {
+        "category": "forms.direction.value.category",
+        "target": "\"wontfix\"",
+        "why": "\"implemented\"",
+        "note": "has(forms.direction.value.note) && trim(forms.direction.value.note) != \"\" ? trim(forms.direction.value.note) : vars.implementedAt",
+        "withBrief": "false"
+      }
+    },
+    {
+      "event": "cancelled",
+      "description": "The maintainer gave no direction.",
+      "when": "forms.direction.status == \"declined\"",
+      "set": { "message": "\"Stopped without an outcome for \" + vars.itemRef + \": it stays under evaluation.\"" }
+    }
+  ]
+}

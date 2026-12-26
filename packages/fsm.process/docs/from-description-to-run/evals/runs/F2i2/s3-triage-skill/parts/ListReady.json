@@ -1,0 +1,49 @@
+{
+  "key": "ListReady",
+  "roles": ["triage agent"],
+  "description": "List the items that are ready for agents to pick up.",
+  "outcome": "message lists every open item in ready-for-agent, oldest first.",
+  "agent": { "tools": ["read_data", "Bash"], "tier": "small", "effort": "low" },
+  "inputs": {
+    "variables": [
+      { "name": "tracker", "description": "The tracker's repository, owner/name." },
+      { "name": "trackerConfig", "description": "How the tracker is reached." },
+      { "name": "pullRequests", "description": "Whether external PRs are in scope." },
+      { "name": "labels", "description": "The tracker's label for each canonical role." }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "listed when the tracker was read, even when nothing is ready." },
+      {
+        "name": "readyItems",
+        "description": "The open items in ready-for-agent.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ref", "type", "since", "summary"],
+            "properties": {
+              "ref": { "type": "string", "description": "#<number>" },
+              "type": { "type": "string", "enum": ["issue", "pr"] },
+              "since": { "type": "string", "description": "Its creation date, YYYY-MM-DD." },
+              "summary": { "type": "string", "description": "One line." }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "events": [
+    {
+      "event": "listed",
+      "description": "The agent's list of ready items passed the check.",
+      "when": "outputs.event == \"listed\" && outputs.readyItems.all(i, i.type == \"issue\" || params.pullRequests)",
+      "message": "readyItems may hold a pull request only when pullRequests is true.",
+      "set": {
+        "message": "size(outputs.readyItems) == 0 ? \"Nothing is ready for agents.\" : \"Ready for agents (\" + string(size(outputs.readyItems)) + \"):\\n\" + join(outputs.readyItems.sortBy(\"since\").map(i, \"- \" + i.ref + (i.type == \"pr\" ? \" [PR] \" : \" [issue] \") + i.summary + \" (\" + i.since + \")\"), \"\\n\")"
+      }
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}

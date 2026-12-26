@@ -1,0 +1,55 @@
+{
+  "key": "Interpret",
+  "roles": ["triage agent"],
+  "description": "Interpret what the maintainer asks for.",
+  "outcome": "event names the kind of request; requestedItem and requestedState hold the item and the state role it names.",
+  "agent": { "tools": ["read_data"], "tier": "small", "effort": "low" },
+  "inputs": { "variables": [{ "name": "request", "description": "What the maintainer wants, in natural language." }] },
+  "outputs": {
+    "variables": [
+      { "name": "event", "description": "attention: show what needs attention; ready: list what is ready for agents; item: look at one named issue or PR; override: move one named issue or PR to a named state; unmatched: anything else." },
+      { "name": "requestedItem", "required": false, "description": "The named issue or PR as #<number>, empty when none is named.", "schema": { "type": "string" } },
+      { "name": "requestedState", "required": false, "description": "The state role an override names, empty otherwise.", "schema": { "type": "string", "enum": ["", "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"] } }
+    ]
+  },
+  "events": [
+    {
+      "event": "attention",
+      "description": "The maintainer asked what needs attention.",
+      "when": "outputs.event == \"attention\"",
+      "set": { "mode": "\"triage\"", "itemRef": "\"\"", "target": "\"\"" }
+    },
+    {
+      "event": "ready",
+      "description": "The maintainer asked what is ready for agents.",
+      "when": "outputs.event == \"ready\"",
+      "set": { "mode": "\"triage\"", "itemRef": "\"\"", "target": "\"\"" }
+    },
+    {
+      "event": "item",
+      "description": "The maintainer named an item to look at.",
+      "when": "outputs.event == \"item\" && outputs.requestedItem.matches(\"^#[0-9]+$\")",
+      "message": "requestedItem must be the item as #<number>, such as #42.",
+      "set": { "mode": "\"triage\"", "itemRef": "outputs.requestedItem", "target": "\"\"" }
+    },
+    {
+      "event": "override",
+      "description": "The maintainer named an item to move to a state.",
+      "when": "outputs.event == \"override\" && outputs.requestedItem.matches(\"^#[0-9]+$\") && outputs.requestedState != \"\"",
+      "message": "requestedItem must be the item as #<number>, such as #42, and requestedState the canonical state role it moves to.",
+      "set": { "mode": "\"override\"", "itemRef": "outputs.requestedItem", "target": "outputs.requestedState" }
+    },
+    {
+      "event": "unmatched",
+      "description": "The request matched nothing triage does.",
+      "when": "outputs.event == \"unmatched\"",
+      "set": {
+        "mode": "\"triage\"",
+        "itemRef": "\"\"",
+        "target": "\"\"",
+        "message": "\"Triage can show what needs attention, list what is ready for agents, look at one issue or PR (#42), or move one to a state. It could not read the request as any of these: \" + params.request"
+      }
+    }
+  ],
+  "rounds": { "max": 3, "onExhausted": "checkFailed" }
+}
