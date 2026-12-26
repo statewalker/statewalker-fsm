@@ -1,0 +1,66 @@
+{
+  "key": "Payroll",
+  "roles": ["payroll", "peopleOps"],
+  "description": "Register the new hire's signed contract with payroll.",
+  "outcome": "shared teams/payroll.json says the contract file it names is registered; or Payroll or People Ops declined (status).",
+  "transitions": [
+    ["", "*", "Contract"],
+    ["Contract", "attached", "Register"],
+    ["Contract", "missing", "AskContract"],
+    ["AskContract", "received", "Register"],
+    ["AskContract", "unusable", "AskContract"],
+    ["AskContract", "notConfirmed", ""],
+    ["Register", "registered", "Publish"],
+    ["Register", "notConfirmed", ""],
+    ["Publish", "confirmed", ""]
+  ],
+  "states": [
+    {
+      "key": "Contract",
+      "description": "Route by the signed contract file: to People Ops when none is attached.",
+      "outcome": "contractFile names the attached file, or none is attached.",
+      "inputs": {"variables": [{"name": "contractFile", "required": false}]},
+      "events": {"attached": "The request has a contract file attached.", "missing": "The request has no contract file attached."},
+      "outputs": {"variables": [{"name": "route", "required": false}]}
+    },
+    {
+      "key": "AskContract",
+      "roles": ["peopleOps"],
+      "description": "Ask People Ops for the signed contract file.",
+      "outcome": "contractFile names the signed contract file People Ops gave.",
+      "inputs": {"variables": [{"name": "name"}]},
+      "events": {
+        "received": "People Ops gave the signed contract file.",
+        "unusable": "People Ops gave a file name of spaces only.",
+        "notConfirmed": "People Ops declined to give the contract file."
+      },
+      "outputs": {"variables": [{"name": "contractFile", "required": false}, {"name": "note", "required": false}, {"name": "status", "required": false}]},
+      "asks": {
+        "contract": {
+          "kind": "questions",
+          "addressee": {"roles": ["peopleOps"]},
+          "message": "Payroll needs the signed contract file for the new hire: attach it.",
+          "schema": {"type": "object", "properties": {"contractFile": {"type": "string", "minLength": 1, "title": "Signed contract file"}}, "required": ["contractFile"]}
+        }
+      }
+    },
+    {
+      "key": "Register",
+      "roles": ["payroll"],
+      "description": "Ask Payroll to register the contract and confirm it.",
+      "outcome": "registered is true for contractFile.",
+      "inputs": {"variables": [{"name": "contractFile"}, {"name": "name"}]},
+      "events": {"registered": "Payroll confirmed the contract registered.", "notConfirmed": "Payroll did not confirm the registration."},
+      "outputs": {"variables": [{"name": "registered", "required": false}, {"name": "status", "required": false}]},
+      "asks": {"register": {"kind": "approval", "addressee": {"roles": ["payroll"]}, "message": "Register the signed contract and confirm."}}
+    },
+    {
+      "key": "Publish",
+      "description": "Write Payroll's confirmation to the run's shared data for the parent.",
+      "outcome": "shared teams/payroll.json names the registered contract file.",
+      "inputs": {"variables": [{"name": "contractFile"}, {"name": "registered"}]},
+      "events": {"confirmed": "The handler wrote Payroll's confirmation to the shared data."},
+      "outputs": {"variables": [{"name": "published"}]}
+    }
+  ]
+}
