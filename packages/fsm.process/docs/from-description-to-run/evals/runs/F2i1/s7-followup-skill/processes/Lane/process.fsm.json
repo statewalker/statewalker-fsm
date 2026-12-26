@@ -1,0 +1,610 @@
+{
+  "key": "Lane",
+  "description": "Work one repository's issues strictly in sequence, each pull request through the merge gate, then release the repository.",
+  "outcome": "Every issue of the lane is merged and closed or waiting on human with its steps, the merged work is released or its release waits on human, and lanes/<key>.json says so.",
+  "roles": ["lane", "session", "reviewer", "human"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": { "variables": [
+    { "name": "queue", "description": "The issues to work, in order." },
+    { "name": "position", "description": "The place in queue of the current issue, from 0." },
+    { "name": "workBranch", "description": "The branch the lane works on." },
+    { "name": "unreleased", "description": "Whether something merged is not released yet." },
+    { "name": "results", "description": "Per issue: { issue, pr, status }." },
+    { "name": "handled", "description": "The issues that have a result." },
+    { "name": "waiting", "description": "What waits on human, one text per entry." },
+    { "name": "fixed", "description": "The gate findings fixed before merging." },
+    { "name": "filed", "description": "The issues filed along the way." },
+    { "name": "outside", "description": "The reviewers' problems outside the issue, not filed yet." },
+    { "name": "release", "description": "The repository's release: its versions, or why there is none." },
+    { "name": "stopped", "description": "Why the lane broke off; empty when it did not." },
+    { "name": "current", "description": "The issue being worked." },
+    { "name": "kind", "description": "What the pull request at the gate is: issue or version." },
+    { "name": "pr", "description": "The pull request's URL; empty when none was opened." },
+    { "name": "headSha", "description": "Its head commit, CI green." },
+    { "name": "riskNote", "description": "The risk the change carries." },
+    { "name": "passes", "description": "The re-verification passes taken after critical fixes." },
+    { "name": "records", "description": "The gate records of the pull request, one per pass." },
+    { "name": "verdict", "description": "merge or verify: what follows the fixes." },
+    { "name": "fixes", "description": "The fixes the verdict asks for: { title, severity, fix }." },
+    { "name": "findings", "description": "The reviewer's findings of this pass." },
+    { "name": "evidence", "description": "How the reviewer reproduced the fix through the shipped dependencies." },
+    { "name": "evidenceFor", "description": "The head commit the session asked production-path evidence for." },
+    { "name": "evidenceRequest", "description": "What the reviewer is asked to reproduce." },
+    { "name": "waitFor", "description": "What kind of human step is needed: issue, review, firstPublish, lower, trust, publish or npm." },
+    { "name": "waitSteps", "description": "What is needed of the human, as the step that found it says it." },
+    { "name": "releasing", "description": "The package versions the version pull request releases, as name@version." },
+    { "name": "newPackages", "description": "Its packages npm does not know yet." },
+    { "name": "waitsFor", "description": "The lower-layer packages it depends on that are not released yet." },
+    { "name": "versionMergeSha", "description": "The merge commit of the version pull request." }
+  ] },
+  "transitions": [
+    ["", "*", "Start"],
+    ["Start", "begun", "NextStep"],
+    ["NextStep", "issueReady", "WorkIssue"],
+    ["NextStep", "releaseDue", "HandVersion"],
+    ["NextStep", "outsideToFile", "FileOutside"],
+    ["NextStep", "laneDone", "LaneResult"],
+    ["WorkIssue", "handedBack", "Review"],
+    ["WorkIssue", "waitingOnHuman", "Park"],
+    ["WorkIssue", "revise", "WorkIssue"],
+    ["WorkIssue", "checkFailed", "LaneStopped"],
+    ["WorkIssue", "failed", "LaneStopped"],
+    ["Review", "reviewed", "Judge"],
+    ["Review", "revise", "Review"],
+    ["Review", "checkFailed", "LaneStopped"],
+    ["Review", "failed", "LaneStopped"],
+    ["Judge", "accepted", "Accepted"],
+    ["Judge", "fixThenMerge", "Fix"],
+    ["Judge", "fixThenVerify", "Fix"],
+    ["Judge", "evidenceNeeded", "Review"],
+    ["Judge", "waitingOnHuman", "Park"],
+    ["Judge", "revise", "Judge"],
+    ["Judge", "checkFailed", "LaneStopped"],
+    ["Judge", "failed", "LaneStopped"],
+    ["Fix", "fixedForMerge", "Accepted"],
+    ["Fix", "fixedForVerify", "Review"],
+    ["Fix", "revise", "Fix"],
+    ["Fix", "checkFailed", "LaneStopped"],
+    ["Fix", "failed", "LaneStopped"],
+    ["Accepted", "issueAccepted", "Merge"],
+    ["Accepted", "firstPublish", "Park"],
+    ["Accepted", "versionAccepted", "LowerLayers"],
+    ["Merge", "merged", "NextStep"],
+    ["Merge", "revise", "Merge"],
+    ["Merge", "checkFailed", "LaneStopped"],
+    ["Merge", "failed", "LaneStopped"],
+    ["HandVersion", "versionReady", "Review"],
+    ["HandVersion", "noVersion", "NextStep"],
+    ["HandVersion", "revise", "HandVersion"],
+    ["HandVersion", "checkFailed", "LaneStopped"],
+    ["HandVersion", "failed", "LaneStopped"],
+    ["LowerLayers", "lowerFirst", "AwaitLower"],
+    ["LowerLayers", "independent", "MergeVersion"],
+    ["AwaitLower", "lowerServed", "MergeVersion"],
+    ["AwaitLower", "lowerStuck", "Park"],
+    ["AwaitLower", "revise", "AwaitLower"],
+    ["AwaitLower", "checkFailed", "LaneStopped"],
+    ["AwaitLower", "failed", "LaneStopped"],
+    ["MergeVersion", "versionMerged", "WatchPublish"],
+    ["MergeVersion", "revise", "MergeVersion"],
+    ["MergeVersion", "checkFailed", "LaneStopped"],
+    ["MergeVersion", "failed", "LaneStopped"],
+    ["WatchPublish", "jobGreen", "ConfirmNpm"],
+    ["WatchPublish", "trustMissing", "Park"],
+    ["WatchPublish", "defectFiled", "NextStep"],
+    ["WatchPublish", "jobFailed", "Park"],
+    ["WatchPublish", "revise", "WatchPublish"],
+    ["WatchPublish", "checkFailed", "LaneStopped"],
+    ["WatchPublish", "failed", "LaneStopped"],
+    ["ConfirmNpm", "served", "NextStep"],
+    ["ConfirmNpm", "notServed", "Park"],
+    ["ConfirmNpm", "revise", "ConfirmNpm"],
+    ["ConfirmNpm", "checkFailed", "LaneStopped"],
+    ["ConfirmNpm", "failed", "LaneStopped"],
+    ["Park", "issueParked", "BranchLeft"],
+    ["Park", "versionParked", "NextStep"],
+    ["Park", "revise", "Park"],
+    ["Park", "checkFailed", "LaneStopped"],
+    ["Park", "failed", "LaneStopped"],
+    ["BranchLeft", "branchBlocked", "AskBranch"],
+    ["BranchLeft", "branchFree", "NextStep"],
+    ["AskBranch", "named", "NextStep"],
+    ["AskBranch", "noBranch", "NextStep"],
+    ["FileOutside", "outsideFiled", "NextStep"],
+    ["FileOutside", "revise", "FileOutside"],
+    ["FileOutside", "checkFailed", "LaneStopped"],
+    ["FileOutside", "failed", "LaneStopped"],
+    ["LaneStopped", "brokenOff", "LaneResult"],
+    ["LaneResult", "finished", ""],
+    ["LaneResult", "stopped", ""]
+  ],
+  "states": [
+    {
+      "key": "Start",
+      "description": "Open the lane's books.",
+      "outcome": "queue holds the lane's issues in order, position is 0, and every list is empty.",
+      "roles": ["lane"],
+      "outputs": { "variables": [
+        { "name": "queue", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "position", "creates": true, "schema": { "type": "integer" } },
+        { "name": "workBranch", "creates": true }, { "name": "unreleased", "creates": true, "schema": { "type": "boolean" } },
+        { "name": "results", "creates": true, "schema": { "type": "array", "items": { "type": "object", "properties": { "issue": { "type": "string" }, "pr": { "type": "string" }, "status": { "type": "string" } } } } },
+        { "name": "handled", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "waiting", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "fixed", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "filed", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "outside", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "release", "creates": true }, { "name": "stopped", "creates": true }, { "name": "current", "creates": true },
+        { "name": "releasing", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "newPackages", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "waitsFor", "creates": true, "schema": { "type": "array", "items": { "type": "string" } } }
+      ] },
+      "events": [
+        { "event": "begun", "description": "The handler opened the lane's books.", "when": "true",
+          "set": { "queue": "params.issues", "position": "0", "workBranch": "params.branch", "unreleased": "false", "results": "[]", "handled": "[]", "waiting": "[]", "fixed": "[]", "filed": "[]", "outside": "[]", "release": "\"none\"", "stopped": "\"\"", "current": "\"\"", "releasing": "[]", "newPackages": "[]", "waitsFor": "[]" } }
+      ]
+    },
+    {
+      "key": "NextStep",
+      "description": "Decide the lane's next step: the next issue, else the release of what merged, else the filing of outside problems, else the end.",
+      "outcome": "current is the issue at position of queue; without one, unreleased true means a release is due, and a non-empty outside means problems to file.",
+      "roles": ["lane"],
+      "inputs": { "variables": [{ "name": "queue" }, { "name": "position" }, { "name": "unreleased" }, { "name": "outside" }] },
+      "outputs": { "variables": [{ "name": "current", "required": false }] },
+      "events": [
+        { "event": "issueReady", "description": "The queue holds another issue.", "when": "vars.position < size(vars.queue)", "set": { "current": "vars.queue[vars.position]" } },
+        { "event": "releaseDue", "description": "The merged work is not released yet.", "when": "vars.unreleased == true" },
+        { "event": "outsideToFile", "description": "The reviewers' outside problems are not filed yet.", "when": "size(vars.outside) > 0" },
+        { "event": "laneDone", "description": "The queue and the books hold nothing left to do.", "when": "true" }
+      ]
+    },
+    {
+      "key": "WorkIssue",
+      "description": "Claim the current issue, resolve it with tests first, and hand back its pull request once CI on its head is green.",
+      "outcome": "issue is the current issue; prUrl, sha and ci give its pull request with green CI, tests the tests written first, risk the risk the change carries; or blockedSteps gives the exact steps a human must take.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Edit", "WebFetch"], "tier": "big", "effort": "high" },
+      "inputs": { "variables": [
+        { "name": "current", "description": "The issue to work." },
+        { "name": "repo", "description": "The repository." },
+        { "name": "checkout", "description": "The lane's checkout." },
+        { "name": "workBranch", "description": "The branch to work on." },
+        { "name": "brief", "description": "The lane brief." },
+        { "name": "notes", "description": "The per-issue notes." },
+        { "name": "lowerRepos", "description": "This run's repositories on lower layers." },
+        { "name": "waiting", "description": "What already waits on human in this lane." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "required": false, "description": "handedBack, or waitingOnHuman when a human must act first." },
+        { "name": "issue", "description": "The issue worked, as owner/repo#n.", "schema": { "type": "string", "minLength": 5 } },
+        { "name": "prUrl", "description": "The pull request's URL; empty when none was opened.", "schema": { "type": "string" } },
+        { "name": "sha", "description": "The pull request's head commit; empty when there is none.", "schema": { "type": "string" } },
+        { "name": "ci", "description": "CI on that head.", "schema": { "type": "string", "enum": ["green", "red", "none"] } },
+        { "name": "tests", "description": "The tests written before the change, and that they failed without it.", "schema": { "type": "string" } },
+        { "name": "risk", "description": "The risk the change carries.", "schema": { "type": "string" } },
+        { "name": "blockedSteps", "description": "The exact steps the human must take; empty with handedBack.", "schema": { "type": "string" } },
+        { "name": "laneFiled", "description": "The issues the lane filed while working.", "schema": { "type": "array", "items": { "type": "string" } } }
+      ] },
+      "events": [
+        { "event": "handedBack", "description": "The lane handed back a pull request with green CI.",
+          "when": "outputs.event == \"handedBack\" && outputs.issue == vars.current && outputs.ci == \"green\" && outputs.prUrl.startsWith(\"http\") && trim(outputs.sha) != \"\" && trim(outputs.tests) != \"\" && trim(outputs.risk) != \"\" && outputs.laneFiled.all(f, f.contains(\"#\")) && vars.filed.all(f, f != \"\")",
+          "message": "A handback names the current issue, the pull request's URL, its head SHA, ci green on that head, the tests written first and the risk; laneFiled holds references as owner/repo#n.",
+          "set": { "kind": "\"issue\"", "pr": "outputs.prUrl", "headSha": "outputs.sha", "riskNote": "outputs.risk", "passes": "0", "records": "\"\"", "fixes": "[]", "filed": "vars.filed + outputs.laneFiled" } },
+        { "event": "waitingOnHuman", "description": "The lane found a step only a human can take.",
+          "when": "outputs.event == \"waitingOnHuman\" && outputs.issue == vars.current && trim(outputs.blockedSteps) != \"\" && (outputs.prUrl == \"\" || outputs.prUrl.startsWith(\"http\")) && outputs.laneFiled.all(f, f.contains(\"#\")) && vars.filed.all(f, f != \"\")",
+          "message": "waitingOnHuman names the current issue and, in blockedSteps, the exact steps the human must take; prUrl is a full URL or empty, laneFiled holds references as owner/repo#n.",
+          "set": { "kind": "\"issue\"", "pr": "outputs.prUrl", "waitFor": "\"issue\"", "waitSteps": "outputs.blockedSteps", "filed": "vars.filed + outputs.laneFiled" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Review",
+      "description": "Review the pull request at its head commit as a fresh reviewer, and try to break it.",
+      "outcome": "reviewedSha is the head commit; findings lists each finding with its severity, rubric class, whether it fails open and whether it newly grants authority; evidence tells how the fix was reproduced through the shipped dependencies; outsideFound the problems outside the change's scope.",
+      "roles": ["reviewer"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"], "tier": "big", "effort": "high" },
+      "inputs": { "variables": [
+        { "name": "repo", "description": "The repository." },
+        { "name": "pr", "description": "The pull request." },
+        { "name": "headSha", "description": "The head commit to review." },
+        { "name": "kind", "description": "issue, or version for a version pull request." },
+        { "name": "riskNote", "description": "The risk the change carries." },
+        { "name": "passes", "description": "0 for a first review, else the re-verification pass.", "schema": { "type": "integer" } },
+        { "name": "lastReviewed", "required": false, "description": "On a re-verification, the last reviewed commit." },
+        { "name": "records", "description": "The gate records of the earlier passes." },
+        { "name": "evidenceFor", "required": false, "description": "The head commit evidence was asked for." },
+        { "name": "evidenceRequest", "required": false, "description": "What to reproduce, when evidenceFor is the head commit." },
+        { "name": "reviewerBrief", "description": "The path or URL of REVIEWER-BRIEF.md." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "reviewedSha", "description": "The commit reviewed.", "schema": { "type": "string" } },
+        { "name": "findings", "description": "The findings; empty when none.", "schema": { "type": "array", "items": { "type": "object", "required": ["title", "severity", "class", "detail", "failOpen", "grantsAuthority"], "properties": { "title": { "type": "string" }, "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] }, "class": { "type": "string" }, "detail": { "type": "string" }, "failOpen": { "type": "boolean" }, "grantsAuthority": { "type": "boolean" } } } } },
+        { "name": "evidence", "description": "How the change was shown to work through the production path; empty when it was not.", "schema": { "type": "string" } },
+        { "name": "outsideFound", "description": "Problems outside the change's scope, one text each.", "schema": { "type": "array", "items": { "type": "string" } } }
+      ] },
+      "events": [
+        { "event": "reviewed", "description": "The reviewer reviewed the head commit.",
+          "when": "outputs.reviewedSha == vars.headSha && (!has(vars.evidenceFor) || vars.evidenceFor != vars.headSha || trim(outputs.evidence) != \"\") && outputs.outsideFound.all(o, trim(o) != \"\") && vars.outside.all(o, o != \"\")",
+          "message": "reviewedSha is the head commit in headSha; when evidence was asked for it, evidence says what came of reproducing the fix through the shipped dependencies.",
+          "set": { "lastReviewed": "outputs.reviewedSha", "outside": "vars.outside + outputs.outsideFound" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric and give the lane the verdict.",
+      "outcome": "judged holds each finding with its judged severity, class, reason and fix; record is the exact record row with its gate line; the decision is merge, merge after a fix, re-verify after a critical fix, or waiting on human.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"], "effort": "high" },
+      "inputs": { "variables": [
+        { "name": "pr", "description": "The pull request." },
+        { "name": "headSha", "description": "The head commit reviewed." },
+        { "name": "kind", "description": "issue, or version for a version pull request." },
+        { "name": "riskNote", "description": "The risk the change carries." },
+        { "name": "findings", "description": "The reviewer's findings." },
+        { "name": "evidence", "description": "How the reviewer reproduced the fix through the production path." },
+        { "name": "evidenceFor", "required": false, "description": "The head commit evidence was already asked for." },
+        { "name": "records", "description": "The gate records of the earlier passes." },
+        { "name": "passes", "description": "The re-verification passes taken.", "schema": { "type": "integer" } },
+        { "name": "maxPasses", "description": "The re-verification passes allowed." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "required": false, "description": "accepted, fixThenMerge, fixThenVerify, evidenceNeeded or waitingOnHuman." },
+        { "name": "judgedSha", "description": "The head commit judged.", "schema": { "type": "string" } },
+        { "name": "judged", "description": "Every finding, judged; fix is empty when none is asked.", "schema": { "type": "array", "items": { "type": "object", "required": ["title", "severity", "class", "reason", "fix", "failOpen", "grantsAuthority"], "properties": { "title": { "type": "string" }, "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] }, "class": { "type": "string" }, "reason": { "type": "string" }, "fix": { "type": "string" }, "failOpen": { "type": "boolean" }, "grantsAuthority": { "type": "boolean" } } } } },
+        { "name": "record", "description": "The record row for this pass, with its <!-- gate: ... --> line.", "schema": { "type": "string" } },
+        { "name": "reproduce", "description": "With evidenceNeeded, what the reviewer must reproduce; else empty.", "schema": { "type": "string" } },
+        { "name": "humanSteps", "description": "With waitingOnHuman, the exact steps the human must take; else empty.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "accepted", "description": "The session accepted the pull request as it is.",
+          "when": "outputs.event == \"accepted\" && outputs.judgedSha == vars.headSha && outputs.record.contains(\"<!-- gate:\") && size(outputs.judged) >= size(vars.findings) && outputs.judged.all(j, trim(j.reason) != \"\" && trim(j.fix) == \"\" && j.severity != \"critical\" && !j.failOpen && (!j.grantsAuthority || j.class == \"d\"))",
+          "message": "Judge every finding with a reason; accepted allows no fix, no critical finding and no fail-open one; a change granting new authority is class d; record holds its <!-- gate: ... --> line.",
+          "set": { "verdict": "\"merge\"", "fixes": "[]", "records": "vars.records + outputs.record + \"\\n\"" } },
+        { "event": "fixThenMerge", "description": "The session asked for fixes before the merge.",
+          "when": "outputs.event == \"fixThenMerge\" && outputs.judgedSha == vars.headSha && outputs.record.contains(\"<!-- gate:\") && size(outputs.judged) >= size(vars.findings) && outputs.judged.exists(j, trim(j.fix) != \"\") && outputs.judged.all(j, trim(j.reason) != \"\" && j.severity != \"critical\" && (!j.failOpen || (j.severity == \"high\" && trim(j.fix) != \"\")) && (!j.grantsAuthority || j.class == \"d\"))",
+          "message": "fixThenMerge needs a fix, no critical finding, high severity and a fix for a finding that fails open, class d for one granting new authority, a reason for each, and the <!-- gate: ... --> line in record.",
+          "set": { "verdict": "\"merge\"", "fixes": "outputs.judged.filter(j, trim(j.fix) != \"\").map(j, {\"title\": j.title, \"severity\": j.severity, \"fix\": j.fix})", "records": "vars.records + outputs.record + \"\\n\"" } },
+        { "event": "fixThenVerify", "description": "The session asked for critical fixes and another pass.",
+          "when": "outputs.event == \"fixThenVerify\" && vars.passes < params.maxPasses && outputs.judgedSha == vars.headSha && outputs.record.contains(\"<!-- gate:\") && size(outputs.judged) >= size(vars.findings) && outputs.judged.exists(j, j.severity == \"critical\") && outputs.judged.all(j, trim(j.reason) != \"\" && (j.severity != \"critical\" || trim(j.fix) != \"\") && (!j.failOpen || j.severity in [\"high\", \"critical\"]) && (!j.grantsAuthority || j.class == \"d\"))",
+          "message": "fixThenVerify needs a critical finding with its fix, at least high severity for a finding that fails open, class d for one granting new authority, a reason for each, and the <!-- gate: ... --> line in record.",
+          "set": { "verdict": "\"verify\"", "fixes": "outputs.judged.filter(j, trim(j.fix) != \"\").map(j, {\"title\": j.title, \"severity\": j.severity, \"fix\": j.fix})", "records": "vars.records + outputs.record + \"\\n\"" } },
+        { "event": "evidenceNeeded", "description": "The session found the fix not shown through the production path.",
+          "when": "outputs.event == \"evidenceNeeded\" && outputs.judgedSha == vars.headSha && trim(outputs.reproduce) != \"\" && (!has(vars.evidenceFor) || vars.evidenceFor != vars.headSha)",
+          "message": "evidenceNeeded is asked once per head commit and says in reproduce what to reproduce; after that, judge an unproven fix as a finding.",
+          "set": { "evidenceFor": "vars.headSha", "evidenceRequest": "outputs.reproduce" } },
+        { "event": "waitingOnHuman", "description": "The session left the pull request open for a human.",
+          "when": "outputs.event == \"waitingOnHuman\" && outputs.judgedSha == vars.headSha && trim(outputs.humanSteps) != \"\" && outputs.record.contains(\"<!-- gate:\")",
+          "message": "waitingOnHuman gives in humanSteps the exact steps the human must take, and in record the row with its <!-- gate: ... --> line.",
+          "set": { "waitFor": "\"review\"", "waitSteps": "outputs.humanSteps", "records": "vars.records + outputs.record + \"\\n\"" } },
+        { "event": "waitingOnHuman", "description": "The session left the pull request open for a human.",
+          "when": "outputs.event == \"fixThenVerify\" && vars.passes >= params.maxPasses && outputs.judgedSha == vars.headSha && outputs.record.contains(\"<!-- gate:\") && outputs.judged.exists(j, j.severity == \"critical\")",
+          "set": { "waitFor": "\"review\"", "waitSteps": "\"a critical finding is still open after \" + string(params.maxPasses) + \" re-verification passes (\" + join(outputs.judged.filter(j, j.severity == \"critical\").map(j, j.title), \"; \") + \"): decide how \" + vars.pr + \" goes on\"", "records": "vars.records + outputs.record + \"\\n\"" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Fix",
+      "description": "Make the fixes the verdict asks for in the same pull request, and hand it back once CI on the new head is green.",
+      "outcome": "fixedSha is a new head commit holding every fix in fixes, each with its test, and fixCi is green on it.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write", "Edit"], "tier": "big", "effort": "high" },
+      "inputs": { "variables": [
+        { "name": "fixes", "description": "The fixes to make." },
+        { "name": "verdict", "description": "merge, or verify when another review pass follows." },
+        { "name": "pr", "description": "The pull request." },
+        { "name": "headSha", "description": "Its head commit." },
+        { "name": "kind", "description": "issue, or version for a version pull request." },
+        { "name": "repo", "description": "The repository." },
+        { "name": "checkout", "description": "The lane's checkout." },
+        { "name": "workBranch", "description": "The lane's branch." },
+        { "name": "brief", "description": "The lane brief." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "fixedSha", "description": "The new head commit.", "schema": { "type": "string" } },
+        { "name": "fixCi", "description": "CI on it.", "schema": { "type": "string", "enum": ["green", "red"] } },
+        { "name": "fixTests", "description": "Per fix, the test that shows it through the production path.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "fixedForMerge", "description": "The lane made the fixes the merge waited for.",
+          "when": "vars.verdict == \"merge\" && outputs.fixCi == \"green\" && trim(outputs.fixedSha) != \"\" && outputs.fixedSha != vars.headSha && trim(outputs.fixTests) != \"\" && vars.fixes.all(f, f.title != \"\")",
+          "message": "fixedSha is a new head commit, not the one reviewed, with fixCi green and the tests in fixTests.",
+          "set": { "headSha": "outputs.fixedSha", "fixed": "vars.fixed + vars.fixes.map(f, vars.pr + \": \" + f.title + \" (\" + f.severity + \")\")" } },
+        { "event": "fixedForVerify", "description": "The lane made the critical fixes the next pass reviews.",
+          "when": "vars.verdict == \"verify\" && outputs.fixCi == \"green\" && trim(outputs.fixedSha) != \"\" && outputs.fixedSha != vars.headSha && trim(outputs.fixTests) != \"\" && vars.fixes.all(f, f.title != \"\")",
+          "set": { "headSha": "outputs.fixedSha", "passes": "int(vars.passes) + 1", "fixed": "vars.fixed + vars.fixes.map(f, vars.pr + \": \" + f.title + \" (\" + f.severity + \")\")" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Accepted",
+      "description": "Decide what the accepted pull request goes to: an issue's to its merge, a version's to its release, one releasing a brand-new package to the human.",
+      "outcome": "kind issue goes to the merge; for kind version, a non-empty newPackages waits for the human's first publish, else the release goes on.",
+      "roles": ["session"],
+      "inputs": { "variables": [{ "name": "kind" }, { "name": "newPackages" }, { "name": "pr" }] },
+      "events": [
+        { "event": "issueAccepted", "description": "The accepted pull request resolves an issue.", "when": "vars.kind == \"issue\"" },
+        { "event": "firstPublish", "description": "The version pull request releases a package npm does not know.", "when": "size(vars.newPackages) > 0",
+          "set": { "waitFor": "\"firstPublish\"", "waitSteps": "\"first publish of \" + join(vars.newPackages, \", \") + \": publish the first version, add its npm trusted publisher, then merge \" + vars.pr" } },
+        { "event": "versionAccepted", "description": "The version pull request releases only packages npm knows.", "when": "true" }
+      ]
+    },
+    {
+      "key": "Merge",
+      "description": "Post the gate record, merge the issue's pull request at its reviewed head, and close the issue.",
+      "outcome": "recordUrl links the record posted on the pull request, mergeSha is the merge commit made with expectedHeadSha, and closed says the issue is closed.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Bash", "Read"], "tier": "small", "effort": "low" },
+      "inputs": { "variables": [
+        { "name": "pr", "description": "The pull request." },
+        { "name": "headSha", "description": "The head commit to merge, no other." },
+        { "name": "records", "description": "The gate records to post, exactly." },
+        { "name": "current", "description": "The issue it resolves." },
+        { "name": "repo", "description": "The repository." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "mergedPr", "description": "The pull request merged.", "schema": { "type": "string" } },
+        { "name": "recordUrl", "description": "The URL of the record comment.", "schema": { "type": "string" } },
+        { "name": "mergeSha", "description": "The merge commit.", "schema": { "type": "string" } },
+        { "name": "closed", "description": "Whether the issue is closed.", "schema": { "type": "boolean" } }
+      ] },
+      "events": [
+        { "event": "merged", "description": "The lane landed the issue's pull request.",
+          "when": "outputs.mergedPr.startsWith(\"http\") && outputs.mergedPr == vars.pr &&outputs.recordUrl.startsWith(\"http\") && trim(outputs.mergeSha) != \"\" && outputs.closed == true",
+          "message": "Read the pull request again and correct the record only: mergedPr is the pull request, recordUrl the posted record, mergeSha the merge commit, closed true once the issue is closed.",
+          "set": { "results": "vars.results + [{\"issue\": vars.current, \"pr\": vars.pr, \"status\": \"merged\"}]", "handled": "vars.handled + [vars.current]", "position": "int(vars.position) + 1", "unreleased": "true" } }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "HandVersion",
+      "description": "Hand back the repository's version pull request (\"version packages\") once CI on its head is green.",
+      "outcome": "versionPr, versionSha and versionCi give it with green CI; packages the versions it releases, brandNew those npm does not know, dependsOnLower the lower-layer packages it needs that are not released yet; or noVersionReason says why there is none.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"], "tier": "small", "effort": "medium" },
+      "inputs": { "variables": [
+        { "name": "repo", "description": "The repository." },
+        { "name": "checkout", "description": "The lane's checkout." },
+        { "name": "mechanics", "description": "The repository's release mechanics." },
+        { "name": "lowerRepos", "description": "This run's repositories on lower layers." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "required": false, "description": "versionReady, or noVersion when nothing merged asks for a release." },
+        { "name": "versionPr", "description": "The version pull request's URL; empty when none.", "schema": { "type": "string" } },
+        { "name": "versionSha", "description": "Its head commit; empty when none.", "schema": { "type": "string" } },
+        { "name": "versionCi", "description": "CI on that head.", "schema": { "type": "string", "enum": ["green", "red", "none"] } },
+        { "name": "packages", "description": "The versions it releases, as name@version.", "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "brandNew", "description": "The names of its packages npm does not know.", "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "dependsOnLower", "description": "The lower-layer packages it depends on that are not released yet, as name@version.", "schema": { "type": "array", "items": { "type": "string" } } },
+        { "name": "noVersionReason", "description": "Why there is no version pull request; empty when there is one.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "versionReady", "description": "The lane handed back the version pull request.",
+          "when": "outputs.event == \"versionReady\" && outputs.versionPr.startsWith(\"http\") && trim(outputs.versionSha) != \"\" && outputs.versionCi == \"green\" && size(outputs.packages) > 0",
+          "message": "versionReady needs the version pull request's URL, its head SHA, versionCi green and the packages it releases.",
+          "set": { "unreleased": "false", "kind": "\"version\"", "pr": "outputs.versionPr", "headSha": "outputs.versionSha", "riskNote": "\"the release path (rubric class e)\"", "passes": "0", "records": "\"\"", "fixes": "[]", "releasing": "outputs.packages", "newPackages": "outputs.brandNew", "waitsFor": "outputs.dependsOnLower" } },
+        { "event": "noVersion", "description": "The lane found no version pull request to release.",
+          "when": "outputs.event == \"noVersion\" && trim(outputs.noVersionReason) != \"\"",
+          "message": "noVersion says in noVersionReason why there is none.",
+          "set": { "unreleased": "false", "release": "\"none: \" + outputs.noVersionReason" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "LowerLayers",
+      "description": "Decide whether the release waits for a lower layer's.",
+      "outcome": "A non-empty waitsFor waits for those packages; an empty one releases at once.",
+      "roles": ["session"],
+      "inputs": { "variables": [{ "name": "waitsFor" }] },
+      "events": [
+        { "event": "lowerFirst", "description": "The release depends on lower-layer packages not released yet.", "when": "size(vars.waitsFor) > 0" },
+        { "event": "independent", "description": "The release depends on no unreleased package.", "when": "true" }
+      ]
+    },
+    {
+      "key": "AwaitLower",
+      "description": "Wait until npm serves the lower-layer packages this release depends on.",
+      "outcome": "lowerSeen says what npm view shows for each package of waitsFor: all served, or which one is stuck and why.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read"], "tier": "small", "effort": "low" },
+      "inputs": { "variables": [
+        { "name": "waitsFor", "description": "The packages to wait for, as name@version." },
+        { "name": "lowerRepos", "description": "The repositories that release them." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "required": false, "description": "lowerServed, or lowerStuck when a lower release waits on a human." },
+        { "name": "lowerSeen", "description": "What npm view shows, and what holds a stuck one.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "lowerServed", "description": "The session saw npm serve every lower package.", "when": "outputs.event == \"lowerServed\" && trim(outputs.lowerSeen) != \"\"", "message": "Say in lowerSeen what npm view shows for each package." },
+        { "event": "lowerStuck", "description": "The session found a lower release held up.", "when": "outputs.event == \"lowerStuck\" && trim(outputs.lowerSeen) != \"\"", "message": "Say in lowerSeen which release is stuck and why.",
+          "set": { "waitFor": "\"lower\"", "waitSteps": "\"this release depends on \" + join(vars.waitsFor, \", \") + \", not on npm yet: \" + outputs.lowerSeen" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "MergeVersion",
+      "description": "Post the gate record on the version pull request and merge it at its reviewed head.",
+      "outcome": "versionRecordUrl links the record posted and versionMergeSha is the merge commit made with expectedHeadSha.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read"], "tier": "small", "effort": "low" },
+      "inputs": { "variables": [
+        { "name": "pr", "description": "The version pull request." },
+        { "name": "headSha", "description": "The head commit to merge, no other." },
+        { "name": "records", "description": "The gate records to post, exactly." },
+        { "name": "repo", "description": "The repository." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "mergedVersionPr", "description": "The pull request merged.", "schema": { "type": "string" } },
+        { "name": "versionRecordUrl", "description": "The URL of the record comment.", "schema": { "type": "string" } },
+        { "name": "versionMergeSha", "description": "The merge commit.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "versionMerged", "description": "The session merged the version pull request.",
+          "when": "outputs.mergedVersionPr.startsWith(\"http\") && outputs.mergedVersionPr == vars.pr &&outputs.versionRecordUrl.startsWith(\"http\") && trim(outputs.versionMergeSha) != \"\"",
+          "message": "Read the pull request again and correct the record only: mergedVersionPr is the pull request, versionRecordUrl the posted record, versionMergeSha the merge commit." }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "WatchPublish",
+      "description": "Wait for the publish job on the merge commit, and sort out why it failed when it did.",
+      "outcome": "jobUrl links the publish job of the merge commit; jobSeen says how it ended; trustCommands holds the npm trust commands for a 404 of an existing package; defectIssue the issue filed for a defect of the release path.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"] },
+      "inputs": { "variables": [
+        { "name": "repo", "description": "The repository." },
+        { "name": "versionMergeSha", "description": "The merge commit." },
+        { "name": "releasing", "description": "The versions being published." },
+        { "name": "mechanics", "description": "The repository's release mechanics." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "required": false, "description": "jobGreen, trustMissing, defectFiled or jobFailed." },
+        { "name": "jobUrl", "description": "The publish job's URL.", "schema": { "type": "string" } },
+        { "name": "jobSeen", "description": "How the job ended, with the error when it failed.", "schema": { "type": "string" } },
+        { "name": "trustCommands", "description": "With trustMissing, the npm trust github commands; else empty.", "schema": { "type": "string" } },
+        { "name": "defectIssue", "description": "With defectFiled, the issue filed in this repository, as owner/repo#n; else empty.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "jobGreen", "description": "The session saw the publish job end green.", "when": "outputs.event == \"jobGreen\" && outputs.jobUrl.startsWith(\"http\")", "message": "jobUrl is the URL of the publish job on the merge commit." },
+        { "event": "trustMissing", "description": "The session saw npm answer 404 for a package it knows.", "when": "outputs.event == \"trustMissing\" && outputs.trustCommands.contains(\"npm trust github\")", "message": "trustCommands holds the npm trust github commands, one per package.",
+          "set": { "waitFor": "\"trust\"", "waitSteps": "\"run \" + outputs.trustCommands + \", then re-run the failed publish job \" + outputs.jobUrl" } },
+        { "event": "defectFiled", "description": "The session filed a defect of the release path.", "when": "outputs.event == \"defectFiled\" && outputs.defectIssue.contains(\"#\") && size(vars.queue) < size(params.issues) + 2", "message": "defectIssue is the issue filed in this repository, as owner/repo#n.",
+          "set": { "queue": "vars.queue + [outputs.defectIssue]", "filed": "vars.filed + [outputs.defectIssue]", "release": "\"publish failed, being fixed in \" + outputs.defectIssue" } },
+        { "event": "jobFailed", "description": "The session saw the publish job fail for a cause it cannot fix.", "when": "outputs.event in [\"jobFailed\", \"defectFiled\"] && trim(outputs.jobSeen) != \"\" && outputs.jobUrl.startsWith(\"http\")", "message": "jobSeen says how the job failed, with its error, and jobUrl is its URL.",
+          "set": { "waitFor": "\"publish\"", "waitSteps": "\"the publish job \" + outputs.jobUrl + \" failed: \" + outputs.jobSeen" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ConfirmNpm",
+      "description": "Confirm with npm view that npm serves the new versions.",
+      "outcome": "npmSeen says, for every version of releasing, whether npm view shows it.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash"], "tier": "small", "effort": "low" },
+      "inputs": { "variables": [{ "name": "releasing", "description": "The versions to confirm, as name@version." }] },
+      "outputs": { "variables": [
+        { "name": "npmSeen", "description": "Per version of releasing: whether npm serves it, and what npm view printed.", "schema": { "type": "array", "items": { "type": "object", "required": ["version", "served", "output"], "properties": { "version": { "type": "string" }, "served": { "type": "boolean" }, "output": { "type": "string" } } } } }
+      ] },
+      "events": [
+        { "event": "served", "description": "The session saw npm serve every new version.", "when": "size(vars.releasing) > 0 && vars.releasing.all(r, outputs.npmSeen.exists(n, n.version == r && n.served == true))", "message": "npmSeen has one entry per version of releasing, named exactly as there.",
+          "set": { "release": "join(vars.releasing, \", \")" } },
+        { "event": "notServed", "description": "The session saw npm miss a new version.", "when": "outputs.npmSeen.exists(n, n.served == false)",
+          "set": { "waitFor": "\"npm\"", "waitSteps": "\"the publish job is green, but npm does not serve \" + join(outputs.npmSeen.filter(n, n.served == false).map(n, n.version + \" (\" + n.output + \")\"), \", \") + \": check the registry, then publish again\"" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Park",
+      "description": "Comment Waiting on human, with the exact steps, where the human will look.",
+      "outcome": "waitingUrl links a comment Waiting on human on the issue, or on the version pull request; steps holds its exact steps on one line; without a root ticket the issue is marked for the human (parkMark).",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"] },
+      "inputs": { "variables": [
+        { "name": "kind", "description": "issue, or version for a version pull request." },
+        { "name": "current", "description": "The issue, when kind is issue." },
+        { "name": "pr", "description": "The pull request left open; empty when none was opened." },
+        { "name": "waitFor", "description": "The kind of step needed." },
+        { "name": "waitSteps", "description": "What is needed." },
+        { "name": "repo", "description": "The repository." },
+        { "name": "mechanics", "description": "The repository's release mechanics, its first-publish steps among them." },
+        { "name": "rootTicket", "description": "The root ticket, empty when none." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "waitingUrl", "description": "The URL of the comment.", "schema": { "type": "string" } },
+        { "name": "steps", "description": "The exact steps, on one line, as the comment gives them after \"Waiting on human: \".", "schema": { "type": "string" } },
+        { "name": "parkMark", "description": "label when the issue was labelled ready-for-human, comment for a Wayfinder ticket, none when a root ticket carries the mark.", "schema": { "type": "string", "enum": ["none", "label", "comment"] } }
+      ] },
+      "events": [
+        { "event": "issueParked", "description": "The session put the issue on the human.",
+          "when": "vars.kind == \"issue\" && outputs.waitingUrl.startsWith(\"http\") && trim(outputs.steps) != \"\" && !outputs.steps.contains(\"\\n\") && (params.rootTicket != \"\" || outputs.parkMark != \"none\")",
+          "message": "Read the thread again and correct the record only, never comment twice: waitingUrl is the comment's URL, steps its steps on one line, parkMark label or comment when there is no root ticket.",
+          "set": { "results": "vars.results + [{\"issue\": vars.current, \"pr\": vars.pr, \"status\": \"waiting on human\"}]", "handled": "vars.handled + [vars.current]", "waiting": "vars.waiting + [vars.current + \": \" + outputs.steps]", "position": "int(vars.position) + 1" } },
+        { "event": "versionParked", "description": "The session put the release on the human.",
+          "when": "vars.kind == \"version\" && outputs.waitingUrl.startsWith(\"http\") && trim(outputs.steps) != \"\" && !outputs.steps.contains(\"\\n\") && (vars.waitFor != \"firstPublish\" || outputs.steps.contains(\"first publish of \")) && (vars.waitFor != \"trust\" || (outputs.steps.contains(\"npm trust github\") && outputs.steps.contains(\"re-run the failed publish job\")))",
+          "set": { "waiting": "vars.waiting + [\"release of \" + params.repo + \" (\" + vars.pr + \"): \" + outputs.steps]", "release": "\"waiting on human\"" } }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "BranchLeft",
+      "description": "Decide whether an open pull request blocks the branch for the rest of the lane.",
+      "outcome": "Blocked when pr is not empty and position is below the length of queue.",
+      "roles": ["lane"],
+      "inputs": { "variables": [{ "name": "pr" }, { "name": "position" }, { "name": "queue" }] },
+      "events": [
+        { "event": "branchBlocked", "description": "The open pull request blocks the branch for the rest.", "when": "vars.pr != \"\" && vars.position < size(vars.queue)" },
+        { "event": "branchFree", "description": "The branch blocks nothing left to do.", "when": "true" }
+      ]
+    },
+    {
+      "key": "AskBranch",
+      "description": "Ask the human for another branch name before the rest of the lane starts.",
+      "outcome": "workBranch is a branch name other than the blocked one, or the rest of the lane waits on human.",
+      "roles": ["human"],
+      "inputs": { "variables": [{ "name": "pr" }, { "name": "queue" }, { "name": "results" }, { "name": "handled" }, { "name": "workBranch" }, { "name": "waiting" }] },
+      "outputs": { "variables": [{ "name": "workBranch", "required": false }, { "name": "results", "required": false }, { "name": "waiting", "required": false }, { "name": "position", "required": false }] },
+      "asks": { "branch": {
+        "kind": "questions",
+        "message": "The pull request ${vars.pr} stays open in ${params.repo} and blocks the branch ${vars.workBranch}. On which other branch may the lane go on with ${join(vars.queue.filter(i, !(i in vars.handled)), \", \")}?${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
+        "addressee": { "kinds": ["person"] },
+        "schema": { "type": "object", "required": ["branch"], "properties": { "branch": { "type": "string", "title": "Branch", "description": "Another branch name than ${vars.workBranch}. Decline to leave the rest waiting.", "minLength": 1 } } }
+      } },
+      "events": [
+        { "event": "named", "description": "The human gave another branch name.", "when": "forms.branch.status == \"answered\" && trim(forms.branch.value.branch) != \"\" && trim(forms.branch.value.branch) != vars.workBranch", "message": "Give another branch name than the blocked one.",
+          "set": { "workBranch": "trim(forms.branch.value.branch)" } },
+        { "event": "noBranch", "description": "The human gave no branch name.", "when": "forms.branch.status == \"declined\"",
+          "set": { "waiting": "vars.waiting + [\"the rest of \" + params.repo + \" (\" + join(vars.queue.filter(i, !(i in vars.handled)), \", \") + \"): give another branch name, or resolve \" + vars.pr]", "results": "vars.results + vars.queue.filter(i, !(i in vars.handled)).map(i, {\"issue\": i, \"pr\": \"\", \"status\": \"waiting on human\"})", "position": "size(vars.queue)" } }
+      ]
+    },
+    {
+      "key": "FileOutside",
+      "description": "File the problems reviewers found outside an issue's scope as new issues in the project's tracker, after a duplicate check.",
+      "outcome": "outsideFiledRefs holds, for each problem of outside, the new issue or the one it duplicates.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read"], "effort": "low" },
+      "inputs": { "variables": [
+        { "name": "outside", "description": "The problems, one text each." },
+        { "name": "repo", "description": "The repository." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "outsideFiledRefs", "description": "One reference per problem, in order, as owner/repo#n.", "schema": { "type": "array", "items": { "type": "string" } } }
+      ] },
+      "events": [
+        { "event": "outsideFiled", "description": "The session filed every outside problem.", "when": "size(outputs.outsideFiledRefs) == size(vars.outside)", "message": "Read the tracker again and correct the record only: outsideFiledRefs has one reference per problem of outside.",
+          "set": { "filed": "vars.filed + outputs.outsideFiledRefs", "outside": "[]" } }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "LaneStopped",
+      "description": "Record that the lane broke off, and what it leaves to the human.",
+      "outcome": "stopped says why; every issue without a result is in results as waiting on human, and waiting names the lane.",
+      "roles": ["lane"],
+      "inputs": { "variables": [{ "name": "waiting" }, { "name": "results" }, { "name": "handled" }, { "name": "queue" }, { "name": "release" }, { "name": "pr", "required": false }] },
+      "outputs": { "variables": [{ "name": "stopped" }, { "name": "waiting" }, { "name": "results", "required": false }, { "name": "release", "required": false }] },
+      "events": [
+        { "event": "brokenOff", "description": "The handler recorded where the lane broke off.", "when": "true",
+          "set": { "stopped": "\"The lane broke off. \" + join(lines(state.reason), \" \")", "waiting": "vars.waiting + [\"the lane of \" + params.repo + \" broke off: look at \" + (has(vars.pr) && vars.pr != \"\" ? vars.pr : \"its checkout \" + params.checkout) + \", then start the rest again (\" + join(lines(state.reason), \" \") + \")\"]", "results": "vars.results + vars.queue.filter(i, !(i in vars.handled)).map(i, {\"issue\": i, \"pr\": \"\", \"status\": \"waiting on human\"})", "release": "vars.release == \"none\" ? \"not finished\" : vars.release" } }
+      ]
+    },
+    {
+      "key": "LaneResult",
+      "description": "Write the lane's result to the run's shared data.",
+      "outcome": "lanes/<key>.json holds each issue's pull request and status, the release, the findings fixed, the issues filed and what waits on human.",
+      "roles": ["lane"],
+      "inputs": { "variables": [{ "name": "results" }, { "name": "waiting" }, { "name": "fixed" }, { "name": "filed" }, { "name": "outside" }, { "name": "release" }, { "name": "stopped" }] },
+      "write": [{ "path": "\"lanes/\" + params.key + \".json\"", "content": "join([{\"repo\": params.repo, \"release\": vars.release, \"results\": vars.results, \"waiting\": vars.waiting + vars.outside.map(o, \"file this problem a reviewer found in \" + params.repo + \": \" + o), \"fixed\": vars.fixed, \"filed\": vars.filed, \"stopped\": vars.stopped}], \"\")", "shared": true }],
+      "events": [
+        { "event": "stopped", "description": "The books say why the lane broke off.", "when": "vars.stopped != \"\"" },
+        { "event": "finished", "description": "The books show no break.", "when": "true" }
+      ]
+    }
+  ]
+}

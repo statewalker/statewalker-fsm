@@ -1,0 +1,300 @@
+{
+  "key": "Followup",
+  "description": "Resolve the follow-up issues the human names, across their repositories.",
+  "outcome": "Every issue is merged and closed, or waiting on human with the exact steps the human must take; each repository with merged work is released, or its release waits on human; report.md tells the human so.",
+  "roles": ["human", "session", "lane"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": {
+    "variables": [
+      { "name": "lanes", "description": "The lanes, lower layers first: { repo, layer, issues }." },
+      { "name": "aside", "description": "The issues set aside: { issue, reason }." },
+      { "name": "rootTicket", "description": "The root ticket's reference, empty when the human named a list." },
+      { "name": "repos", "description": "Each repository prepared: { repo, checkout, branch, deferredBugs, mechanics }." },
+      { "name": "laneOrders", "description": "What each lane is started with: { key, repo, layer, checkout, branch, issues, notes, mechanics }." },
+      { "name": "commentUrl", "description": "The checkpoint comment's URL on the root ticket, empty when there is no root ticket." },
+      { "name": "leftOver", "description": "What the issues cannot hold and the next session needs." },
+      { "name": "noteUrl", "description": "The URL of the committed handoff note." }
+    ],
+    "files": [
+      { "path": "lane-brief.md", "description": "The lane brief." },
+      { "path": "results.md", "description": "The results of every lane: what waits on human, the table, the findings fixed, the issues filed, the issues set aside." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Collect"],
+    ["Collect", "collected", "Prepare"],
+    ["Collect", "allAside", "Gather"],
+    ["Collect", "revise", "Collect"],
+    ["Collect", "checkFailed", ""],
+    ["Collect", "failed", ""],
+    ["Prepare", "prepared", "Brief"],
+    ["Prepare", "revise", "Prepare"],
+    ["Prepare", "checkFailed", ""],
+    ["Prepare", "failed", ""],
+    ["Brief", "briefed", "Lanes"],
+    ["Brief", "revise", "Brief"],
+    ["Brief", "checkFailed", ""],
+    ["Brief", "failed", ""],
+    ["Lanes", "settled", "Gather"],
+    ["Lanes", "childFailed", ""],
+    ["Gather", "gathered", "Checkpoint"],
+    ["Checkpoint", "issuesHold", "TicketLeft"],
+    ["Checkpoint", "noteNeeded", "Note"],
+    ["Checkpoint", "revise", "Checkpoint"],
+    ["Checkpoint", "checkFailed", "TicketLeft"],
+    ["Checkpoint", "failed", "TicketLeft"],
+    ["Note", "noted", "TicketLeft"],
+    ["Note", "revise", "Note"],
+    ["Note", "checkFailed", "TicketLeft"],
+    ["Note", "failed", "TicketLeft"],
+    ["TicketLeft", "ticketOpen", "MarkTicket"],
+    ["TicketLeft", "nothingToMark", "Report"],
+    ["MarkTicket", "marked", "Report"],
+    ["MarkTicket", "revise", "MarkTicket"],
+    ["MarkTicket", "checkFailed", "Report"],
+    ["MarkTicket", "failed", "Report"],
+    ["Report", "resolved", ""],
+    ["Report", "waitingOnHuman", ""]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the follow-up issues the human names into one ordered lane per repository.",
+      "outcome": "Every issue named is open, unclaimed and no duplicate and sits in exactly one ordered lane of lanes, or is in aside with a stated reason.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"] },
+      "inputs": { "variables": [
+        { "name": "request", "description": "What the human names: a root ticket, or a list of issues." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "event", "description": "collected when at least one issue sits in a lane; allAside when none does." },
+        { "name": "lanes", "creates": true, "description": "The lanes, lower layers first.", "schema": { "type": "array", "items": { "type": "object", "required": ["repo", "layer", "issues"], "properties": { "repo": { "type": "string" }, "layer": { "type": "integer" }, "issues": { "type": "array", "items": { "type": "string", "minLength": 5 } } } } } },
+        { "name": "aside", "creates": true, "description": "The issues set aside.", "schema": { "type": "array", "items": { "type": "object", "required": ["issue", "reason"], "properties": { "issue": { "type": "string" }, "reason": { "type": "string" } } } } },
+        { "name": "rootTicket", "creates": true, "description": "The root ticket as owner/repo#n; empty when the human named a list.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "collected", "description": "The session put the issues into ordered lanes.",
+          "when": "outputs.event == \"collected\" && size(outputs.lanes) > 0 && outputs.lanes.all(l, size(l.issues) > 0 && size(outputs.lanes.filter(m, m.repo == l.repo)) == 1 && l.issues.all(i, size(l.issues.filter(j, j == i)) == 1 && size(outputs.lanes.filter(m, i in m.issues)) == 1)) && outputs.lanes.sortBy(\"layer\").map(l, l.repo) == outputs.lanes.map(l, l.repo) && outputs.aside.all(a, trim(a.reason) != \"\" && !outputs.lanes.exists(l, a.issue in l.issues))",
+          "message": "Each repository has one lane with at least one issue, lanes are ordered by layer (lowest first), every issue is in exactly one lane or in aside, and each issue in aside has a reason." },
+        { "event": "allAside", "description": "The session found no issue to work.",
+          "when": "outputs.event == \"allAside\" && size(outputs.lanes) == 0 && outputs.aside.all(a, trim(a.reason) != \"\")",
+          "message": "allAside needs an empty lanes list and a reason for every issue in aside." }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Prepare",
+      "description": "Prepare every repository the lanes work in.",
+      "outcome": "repos holds, for each lane's repository, its checkout, the session branch, its deferred bugs and its release mechanics (the version pull request, the publish job, how a first publish works).",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"] },
+      "inputs": { "variables": [
+        { "name": "lanes", "description": "The lanes." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": { "variables": [
+        { "name": "repos", "creates": true, "description": "Each repository prepared.", "schema": { "type": "array", "items": { "type": "object", "required": ["repo", "checkout", "branch", "deferredBugs", "mechanics"], "properties": { "repo": { "type": "string" }, "checkout": { "type": "string" }, "branch": { "type": "string" }, "deferredBugs": { "type": "array", "items": { "type": "string" } }, "mechanics": { "type": "string" } } } } }
+      ] },
+      "events": [
+        { "event": "prepared", "description": "The session prepared every repository.",
+          "when": "vars.lanes.all(l, outputs.repos.exists(r, r.repo == l.repo && trim(r.checkout) != \"\" && trim(r.branch) != \"\" && trim(r.mechanics) != \"\"))",
+          "message": "repos needs an entry for every repository in lanes, each with its checkout, branch and mechanics." }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Brief",
+      "description": "Write the lane brief, and the per-issue notes each lane is started with.",
+      "outcome": "lane-brief.md holds the brief under the heading Lane brief; laneOrders names, per lane, its repository, checkout, branch, ordered issues, release mechanics and per-issue notes (the risk to watch, a first publish needed).",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write", "WebFetch"] },
+      "inputs": { "variables": [
+        { "name": "lanes", "description": "The lanes." },
+        { "name": "repos", "description": "The repositories prepared." },
+        { "name": "laneBriefTemplate", "description": "The path or URL of LANE-BRIEF.md." },
+        { "name": "processDocs", "description": "Where the process documents are." }
+      ] },
+      "outputs": {
+        "files": [{ "path": "lane-brief.md", "description": "The lane brief." }],
+        "variables": [
+          { "name": "issueNotes", "description": "The per-issue notes, for the issues that need one.", "schema": { "type": "array", "items": { "type": "object", "required": ["issue", "note"], "properties": { "issue": { "type": "string" }, "note": { "type": "string" } } } } }
+        ]
+      },
+      "events": [
+        { "event": "briefed", "description": "The session wrote the brief.",
+          "when": "hasHeading(files[\"lane-brief.md\"], \"Lane brief\") && vars.lanes.all(l, vars.repos.exists(r, r.repo == l.repo)) && outputs.issueNotes.all(n, vars.lanes.exists(l, n.issue in l.issues))",
+          "message": "lane-brief.md needs the heading \"# Lane brief\", and every note in issueNotes names an issue of a lane.",
+          "set": { "laneOrders": "vars.lanes.map(l, {\"key\": slug(l.repo), \"repo\": l.repo, \"layer\": l.layer, \"checkout\": vars.repos.filter(r, r.repo == l.repo)[0].checkout, \"branch\": vars.repos.filter(r, r.repo == l.repo)[0].branch, \"issues\": l.issues, \"notes\": join(outputs.issueNotes.filter(n, n.issue in l.issues).map(n, \"- \" + n.issue + \": \" + n.note), \"\\n\") + \"\\nDeferred bugs of the repository: \" + join(vars.repos.filter(r, r.repo == l.repo)[0].deferredBugs, \", \"), \"mechanics\": vars.repos.filter(r, r.repo == l.repo)[0].mechanics})" } }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Lanes",
+      "description": "Run one lane per repository, all at once; each works its issues in order, passes every pull request through the gate and releases its repository.",
+      "outcome": "Every lane has left its result in the shared data, lanes/<key>.json.",
+      "roles": ["session", "lane"],
+      "inputs": {
+        "files": [{ "path": "lane-brief.md", "description": "The lane brief." }],
+        "variables": [
+          { "name": "laneOrders", "description": "What each lane is started with." },
+          { "name": "rootTicket", "description": "The root ticket, empty when none." }
+        ]
+      },
+      "spawns": ["Lane"],
+      "spawn": {
+        "forEach": "vars.laneOrders",
+        "key": "\"lane-\" + item.key",
+        "process": "Lane",
+        "parameters": {
+          "key": "item.key", "repo": "item.repo", "checkout": "item.checkout", "branch": "item.branch", "issues": "item.issues", "notes": "item.notes", "mechanics": "item.mechanics",
+          "lowerRepos": "vars.laneOrders.filter(o, o.layer < item.layer).map(o, o.repo)", "rootTicket": "vars.rootTicket",
+          "brief": "files[\"lane-brief.md\"]", "reviewerBrief": "params.reviewerBrief", "processDocs": "params.processDocs", "maxPasses": "params.maxPasses"
+        }
+      },
+      "events": [
+        { "event": "settled", "description": "The join found every lane at its end.", "when": "children.all(c, c.status == \"done\" && c.end in [\"finished\", \"stopped\"])" },
+        { "event": "childFailed", "description": "A child process failed.", "when": "children.exists(c, c.status == \"done\" && !(c.end in [\"finished\", \"stopped\"]))" }
+      ]
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the lanes' results into one document, what waits on human first.",
+      "outcome": "results.md holds the numbered waiting list, the table of issue, pull request and release, the gate findings fixed before merging, the issues filed and the issues set aside.",
+      "roles": ["session"],
+      "inputs": { "variables": [
+        { "name": "laneOrders", "required": false, "description": "The lanes started, absent when every issue was set aside." },
+        { "name": "aside", "description": "The issues set aside." }
+      ] },
+      "outputs": { "files": [{ "path": "results.md", "description": "The results of every lane." }] },
+      "write": [{
+        "path": "\"results.md\"",
+        "content": "\"## Waiting on human\\n\\n\" + (has(vars.laneOrders) ? join(vars.laneOrders.map(o, parse(shared[\"lanes/\" + o.key + \".json\"])).map(l, join(l.waiting.map(w, \"1. Waiting on human: \" + w + \"\\n\"), \"\")), \"\") : \"\") + \"\\n## Issues\\n\\n| issue | pull request | status | release |\\n| --- | --- | --- | --- |\\n\" + (has(vars.laneOrders) ? join(vars.laneOrders.map(o, parse(shared[\"lanes/\" + o.key + \".json\"])).map(l, join(l.results.map(r, \"| \" + r.issue + \" | \" + r.pr + \" | \" + r.status + \" | \" + l.release + \" |\\n\"), \"\")), \"\") : \"\") + \"\\n## Gate findings fixed before merging\\n\\n\" + (has(vars.laneOrders) ? join(vars.laneOrders.map(o, parse(shared[\"lanes/\" + o.key + \".json\"])).map(l, join(l.fixed.map(f, \"- \" + f + \"\\n\"), \"\")), \"\") : \"\") + \"\\n## Issues filed\\n\\n\" + (has(vars.laneOrders) ? join(vars.laneOrders.map(o, parse(shared[\"lanes/\" + o.key + \".json\"])).map(l, join(l.filed.map(f, \"- \" + f + \"\\n\"), \"\")), \"\") : \"\") + \"\\n## Set aside\\n\\n\" + join(vars.aside.map(a, \"- \" + a.issue + \": \" + a.reason + \"\\n\"), \"\")"
+      }],
+      "events": [
+        { "event": "gathered", "description": "The handler wrote results.md.", "when": "files[\"results.md\"] != \"\"" }
+      ]
+    },
+    {
+      "key": "Checkpoint",
+      "description": "Checkpoint the root ticket, and judge whether the issues hold all that is left.",
+      "outcome": "The root ticket carries a Progress comment with the table and the Waiting on human lines (commentUrl; empty without a root ticket); leftOver names what the issues cannot hold.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"] },
+      "inputs": {
+        "files": [{ "path": "results.md", "description": "The results of every lane." }],
+        "variables": [
+          { "name": "rootTicket", "description": "The root ticket, empty when none." },
+          { "name": "processDocs", "description": "Where the process documents are." }
+        ]
+      },
+      "outputs": { "variables": [
+        { "name": "event", "description": "issuesHold when the issues hold all that is left; noteNeeded when they cannot." },
+        { "name": "commentUrl", "creates": true, "description": "The URL of the comment posted; empty when there is no root ticket.", "schema": { "type": "string" } },
+        { "name": "leftOver", "creates": true, "description": "What the issues cannot hold; empty when they hold all.", "schema": { "type": "string" } }
+      ] },
+      "events": [
+        { "event": "issuesHold", "description": "The session found the issues holding all that is left.",
+          "when": "outputs.event == \"issuesHold\" && (vars.rootTicket == \"\" || outputs.commentUrl.startsWith(\"http\"))",
+          "message": "Return commentUrl, the URL of the Progress comment already on the root ticket: read the ticket and correct the record only, never post again." },
+        { "event": "noteNeeded", "description": "The session found something the issues cannot hold.",
+          "when": "outputs.event == \"noteNeeded\" && trim(outputs.leftOver) != \"\" && (vars.rootTicket == \"\" || outputs.commentUrl.startsWith(\"http\"))",
+          "message": "noteNeeded needs leftOver, what the issues cannot hold, and commentUrl, the URL of the Progress comment already on the root ticket: never post again." }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Note",
+      "description": "Write the handoff note for the next session and commit it in the session's root pull request.",
+      "outcome": "handoff-note.md holds the table, the gate findings fixed before merging, the issues filed and the numbered Waiting on human list; noteUrl links the committed note in its subject's handoffs/ folder.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write", "WebFetch"] },
+      "inputs": {
+        "files": [{ "path": "results.md", "description": "The results of every lane." }],
+        "variables": [
+          { "name": "leftOver", "description": "What the issues cannot hold." },
+          { "name": "rootTicket", "description": "The root ticket, empty when none." },
+          { "name": "processDocs", "description": "Where the process documents are." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "handoff-note.md", "description": "The handoff note." }],
+        "variables": [{ "name": "noteUrl", "creates": true, "description": "The URL of the committed note.", "schema": { "type": "string" } }]
+      },
+      "events": [
+        { "event": "noted", "description": "The session committed the handoff note.",
+          "when": "outputs.noteUrl.startsWith(\"http\") && hasHeading(files[\"handoff-note.md\"], \"Issues\") && hasHeading(files[\"handoff-note.md\"], \"Gate findings fixed before merging\") && hasHeading(files[\"handoff-note.md\"], \"Issues filed\") && hasHeading(files[\"handoff-note.md\"], \"Waiting on human\")",
+          "message": "handoff-note.md needs the headings Issues, Gate findings fixed before merging, Issues filed and Waiting on human; noteUrl is the URL of the committed note." }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "TicketLeft",
+      "description": "Decide whether the root ticket still needs the note's link or its mark for the human.",
+      "outcome": "ticketOpen when there is a root ticket and either a note or a Waiting on human line in results.md; nothingToMark otherwise.",
+      "roles": ["session"],
+      "inputs": {
+        "files": [{ "path": "results.md", "description": "The results of every lane." }],
+        "variables": [
+          { "name": "rootTicket", "description": "The root ticket, empty when none." },
+          { "name": "noteUrl", "required": false, "description": "The committed note, when there is one." }
+        ]
+      },
+      "events": [
+        { "event": "ticketOpen", "description": "The root ticket still needs marking.",
+          "when": "vars.rootTicket != \"\" && (has(vars.noteUrl) || files[\"results.md\"].contains(\"1. Waiting on human: \"))" },
+        { "event": "nothingToMark", "description": "The root ticket needs nothing more.", "when": "true" }
+      ]
+    },
+    {
+      "key": "MarkTicket",
+      "description": "Link the note on the root ticket, and mark the ticket for the human when something waits on them.",
+      "outcome": "A one-line comment links the note when there is one (linkUrl); when the waiting list is not empty the ticket is labelled ready-for-human, or, a Wayfinder ticket, carries a Waiting on human comment instead (marking).",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "WebFetch"], "tier": "small", "effort": "low" },
+      "inputs": {
+        "files": [{ "path": "results.md", "description": "The results of every lane." }],
+        "variables": [
+          { "name": "rootTicket", "description": "The root ticket." },
+          { "name": "noteUrl", "required": false, "description": "The committed note, when there is one." },
+          { "name": "processDocs", "description": "Where the process documents are." }
+        ]
+      },
+      "outputs": { "variables": [
+        { "name": "linkUrl", "description": "The URL of the comment linking the note; empty when there is no note.", "schema": { "type": "string" } },
+        { "name": "marking", "description": "label, comment (a Wayfinder ticket) or none (nothing waits).", "schema": { "type": "string", "enum": ["label", "comment", "none"] } }
+      ] },
+      "events": [
+        { "event": "marked", "description": "The session marked the root ticket.",
+          "when": "(!has(vars.noteUrl) || outputs.linkUrl.startsWith(\"http\")) && (files[\"results.md\"].contains(\"1. Waiting on human: \") ? outputs.marking in [\"label\", \"comment\"] : outputs.marking == \"none\")",
+          "message": "Read the ticket and correct the record only, never comment again: linkUrl is the comment linking the note, marking is label or comment when something waits on the human, else none." }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Report",
+      "description": "Report to the human, leading with what is blocked on them.",
+      "outcome": "report.md opens with what waits on the human and holds the table, the findings fixed, the issues filed and set aside, and what reached the root ticket.",
+      "roles": ["session", "human"],
+      "inputs": {
+        "files": [{ "path": "results.md", "description": "The results of every lane." }],
+        "variables": [
+          { "name": "rootTicket", "description": "The root ticket, empty when none." },
+          { "name": "commentUrl", "required": false, "description": "The checkpoint comment." },
+          { "name": "leftOver", "required": false, "description": "What the issues cannot hold." },
+          { "name": "noteUrl", "required": false, "description": "The committed note." }
+        ]
+      },
+      "outputs": { "files": [{ "path": "report.md", "description": "The report to the human." }] },
+      "write": [{
+        "path": "\"report.md\"",
+        "content": "\"# Follow-up report\\n\\n\" + (vars.rootTicket != \"\" && !(has(vars.commentUrl) && vars.commentUrl.startsWith(\"http\")) ? \"The root ticket \" + vars.rootTicket + \" has no checkpoint: post the results below on it.\\n\\n\" : \"\") + (has(vars.leftOver) && trim(vars.leftOver) != \"\" ? \"The issues do not hold: \" + vars.leftOver + (has(vars.noteUrl) ? \" See the note \" + vars.noteUrl + \".\" : \" No note was committed.\") + \"\\n\\n\" : \"\") + files[\"results.md\"]"
+      }],
+      "events": [
+        { "event": "waitingOnHuman", "description": "The report lists work that waits on the human.",
+          "when": "files[\"results.md\"].contains(\"1. Waiting on human: \") || files[\"report.md\"].contains(\" has no checkpoint: \") || files[\"report.md\"].contains(\" No note was committed.\")" },
+        { "event": "resolved", "description": "The report lists nothing for the human to do.", "when": "true" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "WorkIssue": [
+    { "when": { "current": "acme/ops#1" }, "fail": "the checkout /w/ops is missing" },
+    { "when": { "current": "acme/web#7" }, "outputs": { "event": "waitingOnHuman", "issue": "acme/web#7", "prUrl": "", "sha": "", "ci": "none", "tests": "", "risk": "none of these", "blockedSteps": "choose which of the two login texts to keep", "laneFiled": [] } },
+    { "when": { "current": "acme/core#3" }, "outputs": { "event": "handedBack", "issue": "acme/core#3", "prUrl": "https://tracker.example/acme/core#3/pr", "sha": "sha-core-3", "ci": "green", "tests": "limits.test: failed before the change", "risk": "published APIs", "blockedSteps": "", "laneFiled": ["acme/core#90"] } },
+    { "outputs": { "event": "handedBack", "issue": "{{inputs.current}}", "prUrl": "https://tracker.example/{{inputs.current}}/pr", "sha": "sha-{{inputs.current}}", "ci": "green", "tests": "a test that failed before the change", "risk": "identity and credentials", "blockedSteps": "", "laneFiled": [] } }
+  ],
+  "Review": [
+    { "when": { "pr": { "contains": "#5/pr" } }, "outputs": { "reviewedSha": "{{inputs.headSha}}", "findings": [{ "title": "a revoked session still reads", "severity": "critical", "class": "c", "detail": "the cache is read before the check", "failOpen": true, "grantsAuthority": false }], "evidence": "curl through the server still answers 200", "outsideFound": [] } },
+    { "when": { "pr": { "contains": "acme/api#1/pr" }, "passes": 0 }, "outputs": { "reviewedSha": "{{inputs.headSha}}", "findings": [{ "title": "anonymous requests are now accepted", "severity": "medium", "class": "b", "detail": "the responses are unreadable", "failOpen": true, "grantsAuthority": true }], "evidence": "curl through the server answers 200 without a token", "outsideFound": [] } },
+    { "when": { "pr": { "contains": "acme/core#3/pr" }, "evidenceFor": { "absent": true } }, "outputs": { "reviewedSha": "{{inputs.headSha}}", "findings": [{ "title": "an empty limit lets every call through", "severity": "low", "class": "b", "detail": "only a unit test calls the handler", "failOpen": true, "grantsAuthority": false }], "evidence": "", "outsideFound": [] } },
+    { "when": { "pr": { "contains": "acme/core#3/pr" } }, "outputs": { "reviewedSha": "{{inputs.headSha}}", "findings": [{ "title": "an empty limit lets every call through", "severity": "low", "class": "b", "detail": "seen through the shipped server", "failOpen": true, "grantsAuthority": false }], "evidence": "the packed server honours the limit; an empty one is ignored", "outsideFound": [] } },
+    { "when": { "pr": { "contains": "acme/api#2/pr" } }, "outputs": { "reviewedSha": "{{inputs.headSha}}", "findings": [], "evidence": "requests through the server", "outsideFound": ["the health page shows the build host"] } },
+    { "outputs": { "reviewedSha": "{{inputs.headSha}}", "findings": [], "evidence": "requests through the server", "outsideFound": [] } }
+  ],
+  "Judge": [
+    { "when": { "pr": { "contains": "#5/pr" } }, "outputs": { "event": "fixThenVerify", "judgedSha": "{{inputs.headSha}}", "judged": [{ "title": "a revoked session still reads", "severity": "critical", "class": "c", "reason": "revocation does not hold", "fix": "check revocation before the cache", "failOpen": true, "grantsAuthority": false }], "record": "| {{inputs.headSha}} | a revoked session still reads | critical |\n<!-- gate: {{inputs.headSha}} reverify -->", "reproduce": "", "humanSteps": "" } },
+    { "when": { "pr": { "contains": "acme/api#1/pr" }, "passes": 0 }, "outputs": { "event": "fixThenVerify", "judgedSha": "{{inputs.headSha}}", "judged": [{ "title": "anonymous requests are now accepted", "severity": "critical", "class": "d", "reason": "it newly grants authority", "fix": "refuse requests without a token", "failOpen": true, "grantsAuthority": true }], "record": "| {{inputs.headSha}} | anonymous requests are now accepted | critical |\n<!-- gate: {{inputs.headSha}} reverify -->", "reproduce": "", "humanSteps": "" } },
+    { "when": { "pr": { "contains": "acme/core#3/pr" }, "evidence": "" }, "outputs": { "event": "evidenceNeeded", "judgedSha": "{{inputs.headSha}}", "judged": [], "record": "", "reproduce": "the limit through the packed server, not the handler", "humanSteps": "" } },
+    { "when": { "pr": { "contains": "acme/core#3/pr" } }, "outputs": { "event": "fixThenMerge", "judgedSha": "{{inputs.headSha}}", "judged": [{ "title": "an empty limit lets every call through", "severity": "high", "class": "b", "reason": "it fails open", "fix": "treat an empty limit as the default", "failOpen": true, "grantsAuthority": false }], "record": "| {{inputs.headSha}} | an empty limit lets every call through | high |\n<!-- gate: {{inputs.headSha}} merge -->", "reproduce": "", "humanSteps": "" } },
+    { "outputs": { "event": "accepted", "judgedSha": "{{inputs.headSha}}", "judged": [], "record": "| {{inputs.headSha}} | no findings | - |\n<!-- gate: {{inputs.headSha}} merge -->", "reproduce": "", "humanSteps": "" } }
+  ],
+  "Fix": [
+    { "outputs": { "fixedSha": "{{inputs.headSha}}-f", "fixCi": "green", "fixTests": "a request through the server, refused" } }
+  ],
+  "Merge": [
+    { "outputs": { "mergedPr": "{{inputs.pr}}", "recordUrl": "{{inputs.pr}}#record", "mergeSha": "m-{{inputs.headSha}}", "closed": true } }
+  ],
+  "HandVersion": [
+    { "when": { "repo": "acme/core" }, "outputs": { "event": "versionReady", "versionPr": "https://tracker.example/acme/core/version", "versionSha": "v-core", "versionCi": "green", "packages": ["@acme/core@1.1.0"], "brandNew": [], "dependsOnLower": [], "noVersionReason": "" } },
+    { "when": { "repo": "acme/api" }, "outputs": { "event": "versionReady", "versionPr": "https://tracker.example/acme/api/version", "versionSha": "v-api", "versionCi": "green", "packages": ["@acme/api@2.1.0"], "brandNew": [], "dependsOnLower": ["@acme/core@1.1.0"], "noVersionReason": "" } },
+    { "when": { "repo": "acme/web" }, "outputs": { "event": "versionReady", "versionPr": "https://tracker.example/acme/web/version", "versionSha": "v-web", "versionCi": "green", "packages": ["@acme/web@0.1.0"], "brandNew": ["@acme/web"], "dependsOnLower": [], "noVersionReason": "" } },
+    { "when": { "repo": "acme/cli" }, "outputs": { "event": "versionReady", "versionPr": "https://tracker.example/acme/cli/version", "versionSha": "v-cli", "versionCi": "green", "packages": ["@acme/cli@1.0.1"], "brandNew": [], "dependsOnLower": [], "noVersionReason": "" } },
+    { "when": { "repo": "acme/db" }, "attempt": 1, "outputs": { "event": "versionReady", "versionPr": "https://tracker.example/acme/db/version-1", "versionSha": "v-db-1", "versionCi": "green", "packages": ["@acme/db@3.0.1"], "brandNew": [], "dependsOnLower": [], "noVersionReason": "" } },
+    { "when": { "repo": "acme/db" }, "outputs": { "event": "versionReady", "versionPr": "https://tracker.example/acme/db/version-2", "versionSha": "v-db-2", "versionCi": "green", "packages": ["@acme/db@3.0.2"], "brandNew": [], "dependsOnLower": [], "noVersionReason": "" } },
+    { "outputs": { "event": "noVersion", "versionPr": "", "versionSha": "", "versionCi": "none", "packages": [], "brandNew": [], "dependsOnLower": [], "noVersionReason": "the repository publishes no package" } }
+  ],
+  "AwaitLower": [
+    { "outputs": { "event": "lowerServed", "lowerSeen": "npm view @acme/core@1.1.0 version: 1.1.0" } }
+  ],
+  "MergeVersion": [
+    { "outputs": { "mergedVersionPr": "{{inputs.pr}}", "versionRecordUrl": "{{inputs.pr}}#record", "versionMergeSha": "m-{{inputs.headSha}}" } }
+  ],
+  "WatchPublish": [
+    { "when": { "repo": "acme/cli" }, "outputs": { "event": "trustMissing", "jobUrl": "https://ci.example/acme/cli/9", "jobSeen": "404 for @acme/cli", "trustCommands": "npm trust github @acme/cli --repo acme/cli", "defectIssue": "" } },
+    { "when": { "repo": "acme/db" }, "attempt": 1, "outputs": { "event": "defectFiled", "jobUrl": "https://ci.example/acme/db/9", "jobSeen": "the build script drops the types", "trustCommands": "", "defectIssue": "acme/db#9" } },
+    { "outputs": { "event": "jobGreen", "jobUrl": "https://ci.example/publish/9", "jobSeen": "green", "trustCommands": "", "defectIssue": "" } }
+  ],
+  "ConfirmNpm": [
+    { "when": { "releasing": ["@acme/core@1.1.0"] }, "outputs": { "npmSeen": [{ "version": "@acme/core@1.1.0", "served": true, "output": "1.1.0" }] } },
+    { "when": { "releasing": ["@acme/api@2.1.0"] }, "outputs": { "npmSeen": [{ "version": "@acme/api@2.1.0", "served": true, "output": "2.1.0" }] } },
+    { "when": { "releasing": ["@acme/db@3.0.2"] }, "outputs": { "npmSeen": [{ "version": "@acme/db@3.0.2", "served": false, "output": "E404" }] } }
+  ],
+  "Park": [
+    { "when": { "waitFor": "firstPublish" }, "outputs": { "waitingUrl": "{{inputs.pr}}#waiting", "steps": "first publish of @acme/web: run npm publish by hand once, add its trusted publisher, then merge the version pull request", "parkMark": "none" } },
+    { "when": { "waitFor": "trust" }, "outputs": { "waitingUrl": "{{inputs.pr}}#waiting", "steps": "run npm trust github @acme/cli --repo acme/cli, then re-run the failed publish job", "parkMark": "none" } },
+    { "outputs": { "waitingUrl": "https://tracker.example/{{inputs.repo}}/waiting", "steps": "{{inputs.waitSteps}}", "parkMark": "none" } }
+  ],
+  "FileOutside": [
+    { "outputs": { "outsideFiledRefs": ["{{inputs.repo}}#91"] } }
+  ]
+}

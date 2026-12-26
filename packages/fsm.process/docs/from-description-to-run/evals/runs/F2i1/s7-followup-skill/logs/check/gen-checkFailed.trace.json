@@ -1,0 +1,147 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "Followup",
+    "Collect"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Prepare"
+   ],
+   "event": "collected",
+   "from": [
+    "Followup",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Prepare"
+   ],
+   "event": "revise",
+   "from": [
+    "Followup",
+    "Prepare"
+   ]
+  },
+  {
+   "entered": [
+    "Prepare"
+   ],
+   "event": "revise",
+   "from": [
+    "Followup",
+    "Prepare"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "Followup",
+    "Prepare"
+   ]
+  }
+ ],
+ "visits": {
+  "Followup": 1,
+  "Collect": 1,
+  "Prepare": 3
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/gh.mjs": "// Stands in for the tracker's CLI: issues only (view, list, comment, edit --add-label), every call logged.\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst db = JSON.parse(readFileSync(existsSync(stateFile) ? stateFile : join(here, \"issues.json\"), \"utf8\"));\nconst argv = process.argv.slice(2);\nconst log = (op, more) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify({ op, ...more })}\\n`);\nconst fail = (text) => { console.error(text); process.exit(1); };\nconst opts = {};\nconst rest = [];\nconst FLAGS = new Set([\"--comments\", \"-c\"]);\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  if (!a.startsWith(\"-\") || a === \"-\") rest.push(a);\n  else if (FLAGS.has(a)) opts[a] = true;\n  else if (a.includes(\"=\")) opts[a.slice(0, a.indexOf(\"=\"))] = a.slice(a.indexOf(\"=\") + 1);\n  else opts[a] = argv[++i];\n}\nconst opt = (...names) => names.map((n) => opts[n]).find((v) => v !== undefined);\nconst [group, op, ref] = rest;\nif (group === \"auth\") { console.log(\"Logged in to tracker.example\"); process.exit(0); }\nif (group !== \"issue\") { log(\"unsupported\", { argv }); fail(`unknown command \"${rest.join(\" \")}\" for \"gh\": this token gives access to issues only`); }\nconst link = /tracker\\.example\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)/.exec(ref ?? \"\");\nconst repo = opt(\"-R\", \"--repo\") ?? link?.[1];\nif (!repo) fail(\"fatal: not in a repository: name one with -R owner/repo\");\nconst issues = db[repo];\nif (!issues) fail(`GraphQL: Could not resolve to a Repository with the name '${repo}'. (repository)`);\nconst url = (n) => `https://tracker.example/${repo}/issues/${n}`;\nconst shape = (i) => ({ number: i.number, title: i.title, state: i.state, body: i.body, url: url(i.number), author: { login: i.author }, labels: i.labels.map((name) => ({ name })), assignees: [], comments: i.comments.map((c, k) => ({ author: { login: c.author }, body: c.body, createdAt: c.at, url: `${url(i.number)}#issuecomment-${k + 1}` })) });\nconst picked = (o, fields) => Object.fromEntries(fields.split(\",\").map((f) => [f, o[f]]));\nif (op === \"list\") {\n  const state = (opt(\"-s\", \"--state\") ?? \"open\").toUpperCase();\n  const found = issues.filter((i) => state === \"ALL\" || i.state === state);\n  log(\"list\", { repo });\n  if (opt(\"--json\")) console.log(JSON.stringify(found.map((i) => picked(shape(i), opt(\"--json\")))));\n  else for (const i of found) console.log([i.number, i.state, i.title, i.labels.join(\", \")].join(\"\\t\"));\n  process.exit(0);\n}\nconst issue = issues.find((i) => i.number === Number(link?.[2] ?? ref));\nif (!issue) fail(`GraphQL: Could not resolve to an issue or pull request with the number of ${ref}. (repository.issue)`);\nif (op === \"view\") {\n  log(\"view\", { repo, number: issue.number });\n  const s = shape(issue);\n  if (opt(\"--json\")) console.log(JSON.stringify(picked(s, opt(\"--json\"))));\n  else {\n    console.log(`title:\\t${s.title}\\nstate:\\t${s.state}\\nauthor:\\t${issue.author}\\nlabels:\\t${issue.labels.join(\", \")}\\ncomments:\\t${issue.comments.length}\\nnumber:\\t${s.number}\\nurl:\\t${s.url}\\n--\\n${s.body}`);\n    if (opts[\"--comments\"] || opts[\"-c\"]) for (const c of s.comments) console.log(`--\\nauthor:\\t${c.author.login}\\ncreated:\\t${c.createdAt}\\n--\\n${c.body}`);\n  }\n} else if (op === \"comment\") {\n  const file = opt(\"-F\", \"--body-file\");\n  const body = opt(\"-b\", \"--body\") ?? (file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : undefined);\n  if (!body) fail(\"flags required when not running interactively: --body or --body-file\");\n  issue.comments.push({ author: \"session\", at: \"2026-12-26T12:00:00Z\", body });\n  writeFileSync(stateFile, JSON.stringify(db));\n  log(\"comment\", { repo, number: issue.number, body });\n  console.log(`${url(issue.number)}#issuecomment-${issue.comments.length}`);\n} else if (op === \"edit\") {\n  const label = opt(\"--add-label\");\n  if (label) issue.labels.push(...label.split(\",\"));\n  writeFileSync(stateFile, JSON.stringify(db));\n  log(\"label\", { repo, number: issue.number, label });\n  console.log(url(issue.number));\n} else { log(\"unsupported\", { argv }); fail(`unknown command \"issue ${op}\"`); }\n",
+  "fixtures/.server/issues.json": "{\n  \"acme/root\": [\n    { \"number\": 30, \"title\": \"Follow-ups of the token research\", \"state\": \"OPEN\", \"author\": \"mira\", \"labels\": [\"research\"], \"body\": \"The research is done. The follow-ups it filed are linked in the comments.\", \"comments\": [\n      { \"author\": \"mira\", \"at\": \"2026-12-20T09:00:00Z\", \"body\": \"Follow-ups filed: acme/api#41, acme/api#42 and acme/web#7.\" }\n    ] }\n  ],\n  \"acme/api\": [\n    { \"number\": 41, \"title\": \"Refuse a token without an audience\", \"state\": \"CLOSED\", \"author\": \"mira\", \"labels\": [\"bug\"], \"body\": \"A token without an audience is accepted.\", \"comments\": [\n      { \"author\": \"tomas\", \"at\": \"2026-12-21T10:00:00Z\", \"body\": \"Merged and released in 2.0.4.\" }\n    ] },\n    { \"number\": 42, \"title\": \"Log the token id on a refusal\", \"state\": \"OPEN\", \"author\": \"mira\", \"labels\": [\"enhancement\"], \"body\": \"A refusal should log the token's id, never the token.\", \"comments\": [\n      { \"author\": \"tomas\", \"at\": \"2026-12-26T08:00:00Z\", \"body\": \"Claimed by session tomas-7.\" }\n    ] }\n  ],\n  \"acme/web\": [\n    { \"number\": 3, \"title\": \"The login page keeps an expired token\", \"state\": \"OPEN\", \"author\": \"tomas\", \"labels\": [\"bug\"], \"body\": \"After a token expires the login page keeps sending it.\", \"comments\": [\n      { \"author\": \"tomas\", \"at\": \"2026-12-26T08:10:00Z\", \"body\": \"Claimed by session tomas-7.\" }\n    ] },\n    { \"number\": 7, \"title\": \"Expired token is sent again from the login page\", \"state\": \"OPEN\", \"author\": \"mira\", \"labels\": [\"bug\"], \"body\": \"The login page sends an expired token again and again.\", \"comments\": [\n      { \"author\": \"mira\", \"at\": \"2026-12-22T11:00:00Z\", \"body\": \"Duplicate of acme/web#3.\" }\n    ] }\n  ]\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/project/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in the tracker; use `gh issue … -R <owner/repo>`.\n\n## Claims\n\nA session claims an issue with the comment `Claimed by session <name>.`. The claim is live until a comment `Released.` follows it. Never work an issue another session has claimed.\n\n## Checkpoints\n\nA checkpoint is one comment on the root ticket. Its first line starts with `Progress:`. Below it stands the table of issues, pull requests and releases, then one line `Waiting on human: <steps>` per thing a human must do. Name also the issues set aside, with the reason.\n",
+  "fixtures/project/docs/process/README.md": "# Process\n\nLower layers land and release first (`docs/projects.md`). Every change goes through a pull request and the merge gate (`merging.md`), with its tests written first (`prevention.md`). A session claims an issue before it works on it (`docs/agents/issue-tracker.md`).\n",
+  "fixtures/project/docs/process/handoffs.md": "# Handoffs\n\n## When to write a note\n\nOnly when the issues and pull requests cannot hold what is left. Issues set aside with their reason on the root ticket need no note.\n",
+  "fixtures/project/docs/projects.md": "# Projects\n\n| repository | layer |\n| --- | --- |\n| acme/api | 1 |\n| acme/web | 2 |\n| acme/root | 3 |\n"
+ },
+ "vars": {
+  "request": "acme/root#10",
+  "processDocs": ".",
+  "laneBriefTemplate": "LANE-BRIEF.md",
+  "reviewerBrief": "REVIEWER-BRIEF.md",
+  "maxPasses": 3,
+  "event": "collected",
+  "lanes": [
+   {
+    "repo": "x",
+    "layer": 3,
+    "issues": [
+     "xxxxx"
+    ]
+   }
+  ],
+  "aside": [
+   {
+    "issue": "x",
+    "reason": "x"
+   }
+  ],
+  "rootTicket": "x",
+  "repos": [
+   {
+    "repo": "acme/core",
+    "checkout": "/w/core",
+    "branch": "session/followup",
+    "deferredBugs": [],
+    "mechanics": "version packages pull request, job publish"
+   },
+   {
+    "repo": "acme/api",
+    "checkout": "/w/api",
+    "branch": "session/followup",
+    "deferredBugs": [
+     "acme/api#77"
+    ],
+    "mechanics": "version packages pull request, job publish"
+   },
+   {
+    "repo": "acme/web",
+    "checkout": "/w/web",
+    "branch": "session/followup",
+    "deferredBugs": [],
+    "mechanics": "version packages pull request, job publish; @acme/web is not on npm yet: run npm publish by hand once, then add the trusted publisher"
+   },
+   {
+    "repo": "acme/cli",
+    "checkout": "/w/cli",
+    "branch": "session/followup",
+    "deferredBugs": [],
+    "mechanics": "version packages pull request, job publish"
+   },
+   {
+    "repo": "acme/db",
+    "checkout": "/w/db",
+    "branch": "session/followup",
+    "deferredBugs": [],
+    "mechanics": "version packages pull request, job publish"
+   },
+   {
+    "repo": "acme/ops",
+    "checkout": "/w/ops",
+    "branch": "session/followup",
+    "deferredBugs": [],
+    "mechanics": "no packages"
+   },
+   {
+    "repo": "acme/docs",
+    "checkout": "/w/docs",
+    "branch": "session/followup",
+    "deferredBugs": [],
+    "mechanics": "no packages"
+   }
+  ],
+  "Prepare_rounds": 0
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

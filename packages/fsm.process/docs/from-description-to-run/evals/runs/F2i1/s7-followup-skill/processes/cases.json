@@ -1,0 +1,67 @@
+{
+  "_params": {
+    "Lane": { "key": "acme-api", "repo": "acme/api", "checkout": "/w/api", "branch": "session", "issues": ["acme/api#1", "acme/api#2"], "notes": "", "mechanics": "version PR", "lowerRepos": [], "rootTicket": "", "brief": "# Lane brief", "reviewerBrief": "REVIEWER-BRIEF.md", "processDocs": ".", "maxPasses": 3 }
+  },
+  "Lane/Judge": [
+    { "name": "nothing to fix", "vars": { "event": "accepted", "headSha": "abc1234", "judgedSha": "abc1234", "passes": 0, "records": "", "findings": [], "record": "<!-- gate: pass=1 -->", "judged": [] }, "expect": "accepted" },
+    { "name": "a fix below critical goes to the merge", "vars": { "event": "fixThenMerge", "headSha": "abc1234", "judgedSha": "abc1234", "passes": 0, "records": "", "findings": [{ "title": "t" }], "record": "| 1 | t | high | <!-- gate: pass=1 -->", "judged": [{ "title": "t", "severity": "high", "class": "b", "reason": "it fails open", "fix": "refuse it", "failOpen": true, "grantsAuthority": false }] }, "expect": "fixThenMerge" },
+    { "name": "a critical fix goes to another pass", "vars": { "event": "fixThenVerify", "headSha": "abc1234", "judgedSha": "abc1234", "passes": 2, "records": "", "findings": [{ "title": "t" }], "record": "| 1 | t | critical | <!-- gate: pass=1 -->", "judged": [{ "title": "t", "severity": "critical", "class": "d", "reason": "new authority", "fix": "refuse it", "failOpen": false, "grantsAuthority": true }] }, "expect": "fixThenVerify" },
+    { "name": "a critical finding after the last pass goes to a human", "vars": { "event": "fixThenVerify", "headSha": "abc1234", "judgedSha": "abc1234", "passes": 3, "pr": "http://pr/1", "records": "", "findings": [{ "title": "t" }], "record": "| 1 | t | critical | <!-- gate: pass=4 -->", "judged": [{ "title": "t", "severity": "critical", "class": "d", "reason": "new authority", "fix": "refuse it", "failOpen": false, "grantsAuthority": true }] }, "expect": "waitingOnHuman" },
+    { "name": "only a human can decide", "vars": { "event": "waitingOnHuman", "headSha": "abc1234", "judgedSha": "abc1234", "passes": 0, "records": "", "findings": [], "record": "| 1 | t | <!-- gate: waiting -->", "judged": [], "humanSteps": "choose the storage format" }, "expect": "waitingOnHuman" },
+    { "name": "new authority outside class d is sent back", "vars": { "event": "accepted", "headSha": "abc1234", "judgedSha": "abc1234", "passes": 0, "records": "", "findings": [{ "title": "t" }], "record": "<!-- gate: pass=1 -->", "judged": [{ "title": "t", "severity": "low", "class": "b", "reason": "unreadable", "fix": "", "failOpen": false, "grantsAuthority": true }] }, "expect": "revise" },
+    { "name": "a fail-open finding cannot be accepted", "vars": { "event": "accepted", "headSha": "abc1234", "judgedSha": "abc1234", "passes": 0, "records": "", "findings": [{ "title": "t" }], "record": "<!-- gate: pass=1 -->", "judged": [{ "title": "t", "severity": "low", "class": "b", "reason": "below the gate", "fix": "", "failOpen": true, "grantsAuthority": false }] }, "expect": "revise" },
+    { "name": "evidence is asked once per head", "vars": { "event": "evidenceNeeded", "headSha": "abc1234", "judgedSha": "abc1234", "evidenceFor": "abc1234", "passes": 0, "records": "", "findings": [], "record": "", "judged": [], "reproduce": "the fix" }, "expect": "revise" }
+  ],
+  "Lane/Fix": [
+    { "name": "the fixes the merge waited for", "vars": { "verdict": "merge", "pr": "http://pr/1", "headSha": "abc1234", "fixedSha": "def5678", "fixCi": "green", "fixTests": "t", "passes": 0, "fixed": [], "fixes": [{ "title": "t", "severity": "high", "fix": "f" }] }, "expect": "fixedForMerge" },
+    { "name": "a critical fix goes to another pass", "vars": { "verdict": "verify", "pr": "http://pr/1", "headSha": "abc1234", "fixedSha": "def5678", "fixCi": "green", "fixTests": "t", "passes": 0, "fixed": [], "fixes": [{ "title": "t", "severity": "critical", "fix": "f" }] }, "expect": "fixedForVerify" },
+    { "name": "an unchanged head is no fix", "vars": { "verdict": "merge", "pr": "http://pr/1", "headSha": "abc1234", "fixedSha": "abc1234", "fixCi": "green", "fixTests": "t", "passes": 0, "fixed": [], "fixes": [] }, "expect": "revise" }
+  ],
+  "Lane/ConfirmNpm": [
+    { "name": "npm serves every version", "vars": { "releasing": ["a@1.0.0"], "npmSeen": [{ "version": "a@1.0.0", "served": true, "output": "1.0.0" }] }, "expect": "served" },
+    { "name": "npm misses a version", "vars": { "releasing": ["a@1.0.0", "b@1.0.0"], "npmSeen": [{ "version": "a@1.0.0", "served": true, "output": "1.0.0" }, { "version": "b@1.0.0", "served": false, "output": "E404" }] }, "expect": "notServed" }
+  ],
+  "Lane/WorkIssue": [
+    { "name": "red CI is no handback", "vars": { "event": "handedBack", "issue": "acme/api#1", "current": "acme/api#1", "prUrl": "http://pr/1", "sha": "abc1234", "ci": "red", "tests": "t", "risk": "r", "blockedSteps": "", "laneFiled": [], "filed": [] }, "expect": "revise" },
+    { "name": "a handback with green CI", "vars": { "event": "handedBack", "issue": "acme/api#1", "current": "acme/api#1", "prUrl": "http://pr/1", "sha": "abc1234", "ci": "green", "tests": "t", "risk": "r", "blockedSteps": "", "laneFiled": [], "filed": [] }, "expect": "handedBack" },
+    { "name": "a step only a human can take", "vars": { "event": "waitingOnHuman", "issue": "acme/api#1", "current": "acme/api#1", "prUrl": "", "sha": "", "ci": "none", "tests": "", "risk": "", "blockedSteps": "choose", "laneFiled": [], "filed": [] }, "expect": "waitingOnHuman" }
+  ],
+  "Lane/Review": [
+    { "name": "the head commit reviewed", "vars": { "headSha": "abc1234", "reviewedSha": "abc1234", "findings": [], "evidence": "", "outsideFound": [], "outside": [] }, "expect": "reviewed" },
+    { "name": "evidence asked and not given", "vars": { "headSha": "abc1234", "reviewedSha": "abc1234", "evidenceFor": "abc1234", "findings": [], "evidence": "", "outsideFound": [], "outside": [] }, "expect": "revise" },
+    { "name": "another commit reviewed", "vars": { "headSha": "abc1234", "reviewedSha": "def5678", "findings": [], "evidence": "", "outsideFound": [], "outside": [] }, "expect": "revise" }
+  ],
+  "Lane/Merge": [
+    { "name": "merged at the reviewed head", "vars": { "pr": "http://pr/1", "mergedPr": "http://pr/1", "recordUrl": "http://pr/1#c", "mergeSha": "abc1234", "closed": true, "current": "acme/api#1", "results": [], "handled": [], "position": 0 }, "expect": "merged" }
+  ],
+  "Lane/Park": [
+    { "name": "an issue on the human", "vars": { "rootTicket": "acme/root#1", "kind": "issue", "current": "acme/api#1", "pr": "http://pr/1", "waitFor": "review", "waitingUrl": "http://c/1", "steps": "decide", "parkMark": "none", "waiting": [], "results": [], "handled": [], "position": 0 }, "expect": "issueParked" },
+    { "name": "without a root ticket the issue is marked", "vars": { "kind": "issue", "current": "acme/api#1", "pr": "http://pr/1", "waitFor": "review", "waitingUrl": "http://c/1", "steps": "decide", "parkMark": "none", "waiting": [], "results": [], "handled": [], "position": 0 }, "expect": "revise" },
+    { "name": "a first publish names the package", "vars": { "kind": "version", "pr": "http://pr/9", "waitFor": "firstPublish", "waitingUrl": "http://c/1", "steps": "first publish of a: npm publish", "parkMark": "none", "waiting": [], "results": [], "position": 1 }, "expect": "versionParked" },
+    { "name": "a trust step without the re-run is sent back", "vars": { "kind": "version", "pr": "http://pr/9", "waitFor": "trust", "waitingUrl": "http://c/1", "steps": "npm trust github a", "parkMark": "none", "waiting": [], "results": [], "position": 1 }, "expect": "revise" }
+  ],
+  "Lane/LaneStopped": [
+    { "name": "the rest waits on human", "vars": { "waiting": [], "results": [], "handled": [], "queue": ["acme/api#1"], "release": "none", "pr": "" }, "expect": "brokenOff" }
+  ],
+  "Lane/FileOutside": [
+    { "name": "every problem filed", "vars": { "outside": ["p"], "outsideFiledRefs": ["acme/api#8"], "filed": [] }, "expect": "outsideFiled" }
+  ],
+  "Lane/HandVersion": [
+    { "name": "a version pull request", "vars": { "event": "versionReady", "versionPr": "http://pr/9", "versionSha": "abc1234", "versionCi": "green", "packages": ["a@1.0.0"], "brandNew": [], "dependsOnLower": [], "noVersionReason": "" }, "expect": "versionReady" }
+  ],
+  "Lane/AwaitLower": [
+    { "name": "a lower release is stuck", "vars": { "event": "lowerStuck", "lowerSeen": "a@1.0.0 waits on human", "waitsFor": ["a@1.0.0"] }, "expect": "lowerStuck" }
+  ],
+  "Lane/MergeVersion": [
+    { "name": "merged at the reviewed head", "vars": { "pr": "http://pr/9", "mergedVersionPr": "http://pr/9", "versionRecordUrl": "http://pr/9#c1", "versionMergeSha": "abc1234" }, "expect": "versionMerged" }
+  ],
+  "Lane/AskBranch": [
+    { "name": "no branch name: the rest waits", "forms": { "branch": { "status": "declined" } }, "vars": { "queue": ["acme/api#1", "acme/api#2"], "results": [{ "issue": "acme/api#1" }], "handled": ["acme/api#1"], "waiting": [], "workBranch": "session", "pr": "http://pr/1" }, "expect": "noBranch" }
+  ],
+  "Lane/WatchPublish": [
+    { "name": "the job is green", "vars": { "event": "jobGreen", "jobUrl": "http://job/1", "jobSeen": "green", "trustCommands": "", "defectIssue": "", "queue": ["acme/api#1"], "filed": [] }, "expect": "jobGreen" },
+    { "name": "no trusted publisher", "vars": { "event": "trustMissing", "jobUrl": "http://job/1", "jobSeen": "404", "trustCommands": "npm trust github a", "defectIssue": "", "queue": ["acme/api#1"], "filed": [] }, "expect": "trustMissing" },
+    { "name": "a defect is queued", "vars": { "event": "defectFiled", "jobUrl": "http://job/1", "jobSeen": "build broke", "trustCommands": "", "defectIssue": "acme/api#9", "queue": ["acme/api#1", "acme/api#2"], "filed": [] }, "expect": "defectFiled" },
+    { "name": "a third defect goes to a human", "vars": { "event": "defectFiled", "jobUrl": "http://job/1", "jobSeen": "build broke", "trustCommands": "", "defectIssue": "acme/api#9", "queue": ["acme/api#1", "acme/api#2", "acme/api#7", "acme/api#8"], "filed": [] }, "expect": "jobFailed" }
+  ]
+}

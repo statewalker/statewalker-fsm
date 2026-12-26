@@ -1,0 +1,3 @@
+Read your inputs with `read_data`. Each entry of `outside` is a problem a reviewer found outside the scope of the change it reviewed. For each, in order, search the project's own tracker for an issue that already says it, closed ones included, naming the repository in every command (`-R <repo>`). When there is none, file it as a new issue (`docs/agents/issue-tracker.md` under `processDocs`). An issue an earlier visit filed is a duplicate too: never file twice.
+
+Return `outsideFiledRefs`: one reference per entry of `outside`, in the same order, as `owner/repo#n`: the new issue, or the one that already says it.
