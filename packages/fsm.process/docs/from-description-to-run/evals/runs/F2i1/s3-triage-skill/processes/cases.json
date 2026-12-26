@@ -1,0 +1,72 @@
+{
+  "Setup": [
+    {
+      "name": "every role has its label",
+      "vars": { "labels": { "bug": "bug", "enhancement": "enhancement", "needs-triage": "needs-triage", "needs-info": "needs-info", "ready-for-agent": "ready-for-agent", "ready-for-human": "ready-for-human", "wontfix": "wontfix" } },
+      "expect": "configured"
+    },
+    {
+      "name": "one role has no label",
+      "vars": { "labels": { "bug": "bug", "enhancement": "enhancement", "needs-triage": "needs-triage" } },
+      "expect": "unconfigured"
+    }
+  ],
+  "Survey": [
+    {
+      "name": "two buckets with items",
+      "vars": { "event": "waiting", "view": "attention", "prsInScope": false, "items": [{ "bucket": "unlabeled", "ref": "#42", "kind": "issue", "summary": "Export", "created": "2026-11-02" }, { "bucket": "needs-triage", "ref": "#43", "kind": "issue", "summary": "PDF", "created": "2026-11-05" }] },
+      "files": { "listing.md": "## Unlabeled\n\n- #42 [issue] Export\n\n## needs-triage\n\n- #43 [issue] PDF\n\n## needs-info with reporter activity\n" },
+      "expect": "waiting"
+    },
+    {
+      "name": "newest first in a bucket",
+      "vars": { "event": "waiting", "view": "attention", "prsInScope": false, "items": [{ "bucket": "unlabeled", "ref": "#43", "kind": "issue", "summary": "PDF", "created": "2026-11-05" }, { "bucket": "unlabeled", "ref": "#42", "kind": "issue", "summary": "Export", "created": "2026-11-02" }] },
+      "files": { "listing.md": "## Unlabeled\n\n- #43 PDF\n- #42 Export\n\n## needs-triage\n\n## needs-info with reporter activity\n" },
+      "expect": "revise"
+    },
+    {
+      "name": "a pull request without its tag",
+      "vars": { "event": "waiting", "view": "attention", "prsInScope": true, "items": [{ "bucket": "unlabeled", "ref": "#44", "kind": "pr", "summary": "Fix", "created": "2026-11-05" }] },
+      "files": { "listing.md": "## Unlabeled\n\n- #44 Fix\n\n## needs-triage\n\n## needs-info with reporter activity\n" },
+      "expect": "revise"
+    }
+  ],
+  "Pick": [
+    { "name": "a number of the list", "vars": { "items": [{ "bucket": "unlabeled", "ref": "#42" }] }, "files": { "listing.md": "- #42" }, "forms": { "pick": { "status": "answered", "value": { "item": "42" } } }, "expect": "picked" },
+    { "name": "an item not on the list", "vars": { "items": [{ "bucket": "unlabeled", "ref": "#42" }] }, "files": { "listing.md": "- #42" }, "forms": { "pick": { "status": "answered", "value": { "item": "#99" } } }, "expect": "reask" }
+  ],
+  "Roles": [
+    { "name": "a state ordered", "vars": { "override": true, "stateRoles": ["needs-triage"] }, "expect": "overriding" },
+    { "name": "a conflict comes before an order", "vars": { "override": true, "stateRoles": ["needs-info", "wontfix"] }, "expect": "conflicting" }
+  ],
+  "Resolve": [
+    { "name": "one of the conflicting roles", "vars": { "item": "#42", "stateRoles": ["needs-info", "wontfix"] }, "forms": { "conflict": { "status": "answered", "value": { "state": "wontfix" } } }, "expect": "resolved" }
+  ],
+  "Weigh": [
+    { "name": "ready-for-agent ordered", "vars": { "override": true, "targetState": "ready-for-agent", "why": "" }, "expect": "briefOffered" }
+  ],
+  "Gate": [
+    { "name": "an order on an unlabeled item", "vars": { "currentState": "", "targetState": "ready-for-agent", "override": true, "replied": false }, "expect": "ordered" },
+    { "name": "a full triage", "vars": { "currentState": "", "targetState": "ready-for-agent", "override": false, "replied": false }, "expect": "evaluated" }
+  ],
+  "Judge": [
+    { "name": "a full triage of an unlabeled item is usual", "vars": { "currentState": "", "targetState": "ready-for-agent", "replied": false }, "expect": "clear" },
+    { "name": "needs-info without a reply", "vars": { "currentState": "needs-info", "targetState": "ready-for-agent", "replied": false }, "expect": "unusual" },
+    { "name": "needs-info with a reply", "vars": { "currentState": "needs-info", "targetState": "ready-for-agent", "replied": true }, "expect": "clear" },
+    { "name": "reopening a wontfix", "vars": { "currentState": "wontfix", "targetState": "needs-triage", "replied": false }, "expect": "unusual" }
+  ],
+  "Post": [
+    {
+      "name": "a rejected enhancement, closed with its entry",
+      "vars": { "event": "applied", "item": "#43", "category": "enhancement", "targetState": "wontfix", "kbPath": ".out-of-scope/dark-mode.md", "categoryNow": "enhancement", "stateNow": "wontfix", "commentPosted": true, "closedNow": true, "kbWritten": true },
+      "files": { "comment.md": "text", "out-of-scope.md": "text" },
+      "expect": "applied"
+    },
+    {
+      "name": "the old state label left on the item",
+      "vars": { "event": "applied", "item": "#42", "category": "bug", "targetState": "ready-for-agent", "kbPath": "", "categoryNow": "bug", "stateNow": "several", "commentPosted": true, "closedNow": false, "kbWritten": false },
+      "files": { "comment.md": "text" },
+      "expect": "revise"
+    }
+  ]
+}
