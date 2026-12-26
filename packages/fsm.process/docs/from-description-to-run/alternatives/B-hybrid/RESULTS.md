@@ -69,7 +69,16 @@ Each figure is one run per scenario. ANALYSIS.md's rule of thumb is that a diffe
 
 ### Variance (s1, s3, s5 run a second time on B3: tag B3v)
 
-Pending: the three reruns are in progress.
+| scenario | B3 | B3v | machine time (B3 / B3v) | cost | design turns |
+|---|---|---|---|---|---|
+| s1 | 24 | 24 | 4.5 / 3.2 min | $1.66 / $1.06 | 1 / 1 |
+| s3 | 22 | 22 | 52.8 / 55.9 min | $7.17 / $7.44 | 2 / 3 |
+| s5 | 23 | 24 | 15.1 / 14.4 min | $3.94 / $4.07 | 2 / 2 |
+
+- **s1:** the B3v score is **contaminated**. Its design session read `.claude/skills/fsm-process-from-description/scripts/test/purchase/`, a solved library of this very source, and its chart is that fixture's with three names changed (the evaluator diffed the transitions). B1, B2 and B3 s1 did not open it; B's totals use B3's clean s1. Five sessions on other scenarios opened the fixture only as an example of a tables library.
+- **s3** scored 22 both times, but lost different points: B3 lost C4 (a composite with no outputs) and C8; B3v lost C5 (a description not an imperative) and C8. Time and cost were within 6%.
+- **s5** differed by one point (23 → 24), on C8. Both runs had one review send-back; the evaluators judged effort differently (B3: 28 check runs, C8 2; B3v: C8 3).
+- **Spread:** 0–1 point per scenario. Time and cost moved within 6% on s3 and s5, and by about 30% on the short s1. The differences between B2 and B3 per scenario (−3 to +5) are larger than this, but they sum to +1.
 
 ## Size
 
