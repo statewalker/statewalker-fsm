@@ -3,7 +3,7 @@ name: fsm-process-from-description
 description: Turn a written process (a procedure, checklist, runbook or agent skill such as a SKILL.md) into a running @statewalker/fsm.process process library, validated, proved statically and smoke-run. Use when asked to formalize, model or automate a process as an FSM process, or to convert a skill into one.
 ---
 
-# From a process description to a running FSM process (v22)
+# From a process description to a running FSM process (v23)
 
 You turn a **source** into a **process library**: one folder per process (chart with an events table on every leaf, prompts, stand-in rows) that validates strictly, builds, is proved by the static layers and runs once end to end. `example/` is a work folder passing `check.sh` (copy it out to run it: runs write `.home/` and `logs/` into it); children are shown by `packages/fsm.process/examples/processes/Newsletter/` with `NewsSection/`.
 

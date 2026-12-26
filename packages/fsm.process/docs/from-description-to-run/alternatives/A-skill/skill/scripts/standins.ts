@@ -3,6 +3,7 @@
 // (`export const Draft = play("Draft");`, one line each, since stand-ins are found by export name).
 //
 //   { "<State>": [ { "when"?, "attempt"?, "ask"?, "files"?, "outputs", "summary"?, "fail"? } ] }
+// (the same shape in scripted/standins.gen.json, the generated paths' rows, tried before the hand rows)
 //
 // The first row that applies is played:
 // - when: { <input variable>: <matcher>, "reason": <matcher>, "file:<path>": <matcher> }, every entry
@@ -18,6 +19,11 @@
 // Strings in files, outputs and ask may hold {{inputs.<name>…}}, {{ask.<n>.<field>…}} (the n-th
 // answer, from 0: { action, value }), {{reason}} and {{visit}}; a string that is one {{…}} alone
 // takes the value as it is (a list, a number).
+// scripted/standins.gen.json: the rows `check.sh --static --paths` generates, each gated to the generated paths that
+// play it (`"when": { "path": { "matches": "^(gen-…)$" } }`); kept apart so that a session rewriting standins.json
+// never loses them (check.sh writes `{}` when there is none). Read after the hand rows, played first: no hand path
+// matches their gate, and a generated path finds its own rows before a hand row that would also apply.
+import generated from "../scripted/standins.gen.json";
 import rows from "../scripted/standins.json";
 
 type Matcher = unknown;
@@ -41,7 +47,12 @@ type Call = {
   files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> };
 };
 
-const table = rows as unknown as Record<string, Row[]>;
+const hand = rows as unknown as Record<string, Row[]>;
+const gen = (generated ?? {}) as unknown as Record<string, Row[]>;
+const table: Record<string, Row[]> = {};
+for (const state of new Set([...Object.keys(hand), ...Object.keys(gen)])) {
+  table[state] = [...(Array.isArray(gen[state]) ? gen[state] : []), ...(Array.isArray(hand[state]) ? hand[state] : [])];
+}
 
 async function readText(call: Call, path: string): Promise<string | undefined> {
   const dec = new TextDecoder();

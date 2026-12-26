@@ -9,7 +9,7 @@
 // --replay-only: only the replay of logs/check's traces (check.sh's last pass, after the paths wrote them).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { casesOf } from "./cases.mjs";
+import { casesOf, rankCaseFindings } from "./cases.mjs";
 import { branchLine, crossingLine, pathsNeeded } from "./paths-needed.mjs";
 import { findingLine, loadLibrary, routesOf } from "./routes.mjs";
 
@@ -54,11 +54,15 @@ if (want("--routes")) {
 if (want("--cases")) {
   t = performance.now();
   const cases = casesOf(work, loaded, routes);
-  for (const f of cases.findings) console.log(findingLine(f));
-  console.log(`cases: ${cases.findings.length ? `${cases.findings.length} finding(s)` : "ok"} (${cases.totals.leaves} table leaves, ${cases.totals.cases} cases, ${cases.totals.handCases} from cases.json; ${Math.round(performance.now() - t)} ms)`);
-  for (const w of cases.warnings) console.log(`  ${w.kind.padEnd(9)} ${w.where}: ${w.reason}`);
-  save("cases.json", cases);
-  if (cases.findings.length) status = 1;
+  // the severities static.mjs gives (rankCaseFindings): errors stop the check, an unproved NO CASE is a warning
+  const ranked = rankCaseFindings(work, loaded, routes, cases);
+  const errors = ranked.findings.filter((f) => f.severity === "error");
+  for (const f of errors) console.log(findingLine(f));
+  console.log(`cases: ${errors.length ? `${errors.length} finding(s)` : "ok"} (${cases.totals.leaves} table leaves, ${cases.totals.cases} cases, ${cases.totals.handCases} from cases.json${ranked.produced ? `; ${ranked.produced} events produced only with route data` : ""}; ${Math.round(performance.now() - t)} ms)`);
+  for (const f of ranked.findings.filter((f) => f.severity !== "error")) console.log(`  warning   ${f.kind} ${f.where}: ${f.reason}`);
+  for (const w of ranked.warnings) console.log(`  ${w.kind.padEnd(9)} ${w.where}: ${w.reason}`);
+  save("cases.json", { ...cases, findings: ranked.findings, warnings: ranked.warnings });
+  if (errors.length) status = 1;
 }
 if (want("--paths-needed")) {
   const pn = pathsNeeded(work, loaded, routes);

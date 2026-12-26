@@ -1,6 +1,6 @@
 // The static verification of a process library (check.sh --static): no run, no agent, no stand-in. Transitions are
 // deterministic, so what a path would show by running can be proved from the definitions:
-//   0. validate --strict, in process (the engine's validateLibrary): its errors and, strict, its warnings, all errors
+//   0. validate --strict, in process (the engine's validateLibrary): its errors, and its strict warnings as warnings
 //   1. reachability with witnesses (witness.mjs): every state and every end of every process, with a shortest event
 //      sequence reaching it from the start (children: the parent's witness to the spawning state, then the child's)
 //   2. triggers (cases.mjs, as layer 2 runs it, plus the agents' claims below): every event a table leaf's transitions
@@ -9,22 +9,24 @@
 //      claims must be exactly the ones its `event` enum lists. An event no generated case produces is tried once more
 //      with the data its witness route leaves (smoke.mjs's walker: earlier rules' assigns, earlier writes, the
 //      library's stand-in rows and path answers as samples); still none at the leaf: an error, none on the way: a
-//      warning. States and ends reached only through an event no input produces are then unreachable.
+//      warning. Every other layer-2 finding (SET FAILS, GAP, UNGUARDED…) is an error, as check.sh's layers report it
+//      (cases.mjs rankCaseFindings, one rule for both). States and ends reached only through an event no input
+//      produces are then unreachable.
 //   3. data flow along routes (dataflow.mjs): every cell a state reads is written on the way in (must-define over the
 //      configuration graph), every required output is written, and first visits change what they must
 //   4. --smoke (smoke.mjs): one generated path to the main end, run once through check.sh
 //   5. --paths (smoke.mjs generatePaths): a generated path per reachable end of the root (failure ends too, engine
 //      ends not), per decision branch no other path takes and per loop through a person taken once, written to
-//      paths/gen-<end>[-<n>].json with their stand-in rows gated to them in scripted/standins.json, each run once
+//      paths/gen-<end>[-<n>].json with their stand-in rows gated to them in scripted/standins.gen.json, each run once
 //      (CHECK_LIMIT=30, 2 at a time); an end or branch it cannot solve is reported `not generated (<reason>)`
 //   node static.mjs <work> [--witness] [--smoke] [--paths] [--json <file>]
 // Prints the counts, then one line per finding: `ERROR <layer> <kind> <where>: <reason>` or `warn  …`; --witness
-// adds a line per state and end. Exit 1 only on certain errors: validate --strict findings, unreachable required ends, child ends
-// tested and never reached, events no input produces, reads before any write on every route, required outputs a
+// adds a line per state and end. Exit 1 only on certain errors: validate's errors, unreachable required ends, child ends
+// tested and never reached, events no input produces, the rule findings of layer 2, reads before any write on every route, required outputs a
 // table leaf leaves unwritten, and first visits that cannot change their `event`. Everything else is a warning.
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { casesOf } from "./cases.mjs";
+import { casesOf, rankCaseFindings } from "./cases.mjs";
 import { dataflowOf } from "./dataflow.mjs";
 import { loadLibrary, routesOf } from "./routes.mjs";
 import { generatePaths, smoke, Walker } from "./smoke.mjs";
@@ -34,7 +36,6 @@ import { reachLine, witnessesOf, witnessLines } from "./witness.mjs";
 const ENGINE_FAILURES = new Set(["failed", "timedOut", "childFailed"]);
 const SEND_BACKS = new Set(["revise", "reask", "checkFailed"]);
 // the triggers layer's certain errors (cases.mjs's other findings are warnings here)
-const RULE_ERRORS = new Set(["NO CASE", "CHART", "NONDET", "IMPURE"]); // owner: a trigger always gives the same result for the same input
 
 /** An agent state's claims: the `event` values its rules accept, against its `event` enum and its transitions. */
 function agentClaims(loaded) {
@@ -134,8 +135,8 @@ export async function staticCheck(work, { witness = false, smokeRun = false, pat
   // 0. validate --strict
   const files = await engine.readLibrary(resolve(work, "processes"));
   const v = engine.validateLibrary(files);
-  // --strict: a validate warning fails the check, as check.sh's validate stage fails on it
-  for (const i of v.issues) findings.push({ layer: "VALID", severity: "error", kind: `${i.rule}${i.severity === "error" ? "" : " (strict)"}`, where: [i.process, ...(i.path ?? []).slice((i.path ?? [])[0] === i.process ? 1 : 0)].filter(Boolean).join("/") || "library", reason: i.message });
+  // validate's warnings (strict: a D5) are warnings here too, as check.sh prints them: the paths still run
+  for (const i of v.issues) findings.push({ layer: "VALID", severity: i.severity === "error" ? "error" : "warning", kind: `${i.rule}${i.severity === "error" ? "" : " (strict)"}`, where: [i.process, ...(i.path ?? []).slice((i.path ?? [])[0] === i.process ? 1 : 0)].filter(Boolean).join("/") || "library", reason: i.message });
   times.validate = performance.now() - t;
   if (!v.valid) return { findings, times, counts: {}, witnessLines: [] };
   t = performance.now();
@@ -146,41 +147,13 @@ export async function staticCheck(work, { witness = false, smokeRun = false, pat
   t = performance.now();
   const routes = routesOf(work, loaded, { replay: false });
   const cases = casesOf(work, loaded, routes);
-  // a NO CASE from layer 2's cases is tried once more with the data a witness route leaves (the vars earlier rules
-  // assigned, the files earlier states wrote, the spawn's parameters): a cross-field rule often needs exactly that
+  // the severities are cases.mjs's (rankCaseFindings), the same as check.sh's layers: a NO CASE is retried with the
+  // data a witness route leaves, an unproved one is a warning, every other finding an error
   const walker = Walker(loaded, engine, routes, process.env.STATIC_NO_SAMPLES ? undefined : work);
-  const witnessOf = (proc) => {
-    const sp = w.processes[proc]?.spawners?.[0];
-    return sp ? { spawner: { parent: sp.parent, key: sp.key, pairs: (w.processes[sp.parent]?.states[sp.path] ?? []).map((e) => e.pair) } } : undefined;
-  };
-  let produced = 0;
-  const producedAt = new Set();
-  for (const f of cases.findings) {
-    const m = f.kind === "NO CASE" && /^(\S+): no case makes its rule hold/.exec(f.reason);
-    if (m) {
-      const [proc, ...rest] = f.where.split("/");
-      const path = [loaded.lib[proc]?.chart.key ?? proc, ...rest].join("/");
-      const wr = w.processes[proc]?.states[path] ?? w.processes[proc]?.states[f.where];
-      if (wr) {
-        const r = walker.produce(proc, wr.map((e) => e.pair), rest.at(-1), m[1], witnessOf);
-        if (r.ok) {
-          produced++;
-          producedAt.add(`${f.where}|${m[1]}`);
-          continue;
-        }
-        // the leaf itself refused every input: certain; a step before it found no input: unproved, a warning
-        const atLeaf = r.reason.startsWith(`${proc}/${rest.at(-1)}:`);
-        f.reason += atLeaf ? `; nor with the data its witness route leaves (${r.reason})` : `; unproved: the witness route's data could not be built (${r.reason})`;
-        if (!atLeaf) {
-          findings.push({ ...f, layer: "RULE", severity: "warning" });
-          continue;
-        }
-      }
-    }
-    findings.push({ ...f, layer: "RULE", severity: RULE_ERRORS.has(f.kind) ? "error" : "warning" });
-  }
-  // a rule layer 2 found no case for, produced with route data, is no `unreached` rule either
-  for (const x of cases.warnings.filter((x) => ![...producedAt].some((k) => k.startsWith(`${x.where}|`) && x.reason.includes(`(${k.split("|")[1]})`)))) findings.push({ layer: "RULE", severity: "warning", kind: x.kind.toUpperCase(), where: x.where, reason: x.reason });
+  const ranked = rankCaseFindings(work, loaded, routes, cases, { witnesses: w, walker });
+  findings.push(...ranked.findings);
+  const produced = ranked.produced;
+  for (const x of ranked.warnings) findings.push({ layer: "RULE", severity: "warning", kind: x.kind.toUpperCase(), where: x.where, reason: x.reason });
   const claims = agentClaims(loaded);
   findings.push(...claims);
   // reachability again over the events some input produces: a state or end reached only through an event layer 2
@@ -211,14 +184,16 @@ export async function staticCheck(work, { witness = false, smokeRun = false, pat
     producedOnRoute: produced,
   };
   let smokeResult;
-  if (smokeRun && v.issues.length) smokeResult = { status: "NOT GENERATED", reason: "validate --strict fails: check.sh would not run the path" };
+  // the paths are gated on validate's errors only: a strict warning (a D5) is reported, and the paths still run
+  const validateErrors = v.issues.filter((i) => i.severity === "error").length;
+  if (smokeRun && validateErrors) smokeResult = { status: "NOT GENERATED", reason: "validate fails: check.sh would not run the path" };
   else if (smokeRun) {
     t = performance.now();
     smokeResult = smoke(work, loaded, engine, routes);
     times.smoke = performance.now() - t;
   }
   let pathsResult;
-  if (pathsRun && v.issues.length) pathsResult = { reason: "validate --strict fails: check.sh would not run the paths" };
+  if (pathsRun && validateErrors) pathsResult = { reason: "validate fails: check.sh would not run the paths" };
   else if (pathsRun) {
     t = performance.now();
     pathsResult = generatePaths(work, loaded, engine, routes, w);
@@ -254,7 +229,7 @@ async function main() {
     else {
       const pass = p.made.filter((m) => m.status === "PASS").length;
       const cov = new Set(p.covered ?? p.made.flatMap((m) => m.file.route)); // a branch taken two ways (declined, answered) counts each
-      console.log(`paths: ${p.made.length} generated for ${p.root} (${pass} pass, ${p.made.length - pass} fail), ${p.notMade.length} not generated; ends ${p.ends.filter((e) => p.made.some((m) => m.end === e)).length}/${p.ends.length}, decision branches ${p.branches.filter((b) => cov.has(b)).length}/${p.branches.length}${p.standinFiles.length ? `; rows merged into ${p.standinFiles.length} standins.json` : ""}`);
+      console.log(`paths: ${p.made.length} generated for ${p.root} (${pass} pass, ${p.made.length - pass} fail), ${p.notMade.length} not generated; ends ${p.ends.filter((e) => p.made.some((m) => m.end === e)).length}/${p.ends.length}, decision branches ${p.branches.filter((b) => cov.has(b)).length}/${p.branches.length}${p.standinFiles.length ? `; rows written to ${p.standinFiles.length} stand-in file(s)` : ""}`);
       for (const m of p.made) console.log(`  ${(m.status ?? "WRITTEN").padEnd(4)} paths/${m.name}.json  ${m.what} (${m.end}, ${m.file.route.length} steps, ${m.answers.length} answers)${m.status === "FAIL" ? `: ${m.line}` : ""}`);
       for (const n of p.notMade) console.log(`  not generated ${n.what} (${n.reason})`);
     }

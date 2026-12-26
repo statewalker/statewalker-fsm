@@ -60,6 +60,11 @@ logs="$work/logs/check"; mkdir -p "$logs"; status=0; export FSM_LIBRARY="$work/p
 limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo $((600 + 300 * $(ls "$work"/processes/*/prompts/*.md 2>/dev/null | wc -l))))}   # seconds per path: 600 + 300 per agent state
 # Build once: a CLI run from source (scripts/cli.mjs bundles itself on every call) is bundled here, and every call runs the bundle.
 mkdir -p "$work/.home/_cli"; bin=$(CLI="$cli" OUT="$work/.home/_cli/bin.mjs" node --input-type=module -e 'const m=await import(process.env.CLI);if(typeof m.bundleCli==="function")console.log(await m.bundleCli(process.env.OUT))' 2>/dev/null) && [ -f "$bin" ] && cli=$bin
+# v23: lib/standins.ts plays scripted/standins.gen.json (the generated paths' rows) before standins.json: an empty one where none is
+for d in "$work"/processes/*/scripted; do
+  [ -f "$d/standins.json" ] && [ ! -f "$d/standins.gen.json" ] && echo '{}' > "$d/standins.gen.json"
+  [ -f "$d/../lib/standins.ts" ] && ! grep -q "standins.gen.json" "$d/../lib/standins.ts" && echo "STALE PLAYER  ${d%/scripted}/lib/standins.ts does not play scripted/standins.gen.json: copy <skill>/scripts/standins.ts there again"
+done
 node "$cli" validate "$work/processes" --strict > "$logs/validate.txt" 2>&1
 if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^(error|warning)" "$logs/validate.txt"; then
   echo "VALIDATE FAILED (logs/check/validate.txt):"; grep -E "^(error|warning)" "$logs/validate.txt" | head -20; exit 1
