@@ -1,0 +1,89 @@
+{
+  "key": "ItSetup",
+  "roles": ["it", "hiringManager"],
+  "description": "Order the new hire's laptop and create their accounts.",
+  "outcome": "shared teams/it.json holds the laptop's asset tag, its model, and the email, chat and code hosting accounts created; or IT or the manager declined (status).",
+  "transitions": [
+    ["", "*", "Order"],
+    ["Order", "ready", "Publish"],
+    ["Order", "incomplete", "Order"],
+    ["Order", "outOfStock", "LaptopChoice"],
+    ["Order", "notConfirmed", ""],
+    ["LaptopChoice", "switched", "Order"],
+    ["LaptopChoice", "wait", "Retry"],
+    ["LaptopChoice", "notConfirmed", ""],
+    ["Retry", "retry", "Order"],
+    ["Publish", "confirmed", ""]
+  ],
+  "states": [
+    {
+      "key": "Order",
+      "roles": ["it"],
+      "description": "Ask IT to order the laptop and create the email, chat and code hosting accounts, confirming with the asset tag, or to report the laptop out of stock.",
+      "outcome": "itResult holds a non-empty asset tag and the three accounts created; or IT reported the laptop out of stock.",
+      "inputs": {"variables": [{"name": "laptop"}, {"name": "name"}]},
+      "events": {
+        "ready": "IT confirmed the laptop's asset tag and the three accounts.",
+        "incomplete": "IT's check found the asset tag or an account missing and asked again.",
+        "outOfStock": "IT reported the chosen laptop out of stock.",
+        "notConfirmed": "IT declined the order form."
+      },
+      "outputs": {"variables": [{"name": "itResult", "required": false}, {"name": "note", "required": false}, {"name": "status", "required": false}]},
+      "asks": {
+        "order": {
+          "kind": "questions",
+          "addressee": {"roles": ["it"]},
+          "message": "Order the laptop and create the accounts, then confirm with the asset tag.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "result": {"type": "string", "enum": ["ready", "outOfStock"]},
+              "assetTag": {"type": "string", "title": "Laptop asset tag"},
+              "email": {"type": "boolean", "title": "Email account created"},
+              "chat": {"type": "boolean", "title": "Chat account created"},
+              "codeHosting": {"type": "boolean", "title": "Code hosting account created"}
+            },
+            "required": ["result"]
+          }
+        }
+      }
+    },
+    {
+      "key": "LaptopChoice",
+      "roles": ["hiringManager"],
+      "description": "Ask the hiring manager to pick the other laptop model or to wait for the chosen one.",
+      "outcome": "laptop holds the other model, or the manager chose to wait.",
+      "inputs": {"variables": [{"name": "laptop"}, {"name": "name"}]},
+      "events": {
+        "switched": "The hiring manager picked the other model.",
+        "wait": "The hiring manager chose to wait for the chosen model.",
+        "notConfirmed": "The hiring manager declined the laptop choice."
+      },
+      "outputs": {"variables": [{"name": "laptop", "required": false}, {"name": "laptopChoice", "required": false}, {"name": "status", "required": false}]},
+      "asks": {
+        "laptopChoice": {
+          "kind": "choice",
+          "addressee": {"roles": ["hiringManager"]},
+          "message": "The chosen laptop is out of stock. Pick the other model, or wait for IT to try again the next working day?",
+          "options": [{"value": "other", "label": "Pick the other model"}, {"value": "wait", "label": "Wait"}]
+        }
+      }
+    },
+    {
+      "key": "Retry",
+      "roles": ["it"],
+      "description": "Wait until the next working day before IT tries the order again.",
+      "outcome": "The clock passed one working day after the manager chose to wait.",
+      "inputs": {"variables": [{"name": "workingDayMs"}]},
+      "events": {"retry": "The clock passed the next working day."}
+    },
+    {
+      "key": "Publish",
+      "description": "Write IT's confirmation to the run's shared data for the parent.",
+      "outcome": "shared teams/it.json holds itResult and the laptop model.",
+      "inputs": {"variables": [{"name": "itResult"}, {"name": "laptop"}]},
+      "events": {"confirmed": "The handler wrote IT's confirmation to the shared data."},
+      "outputs": {"variables": [{"name": "published"}]}
+    }
+  ]
+}
