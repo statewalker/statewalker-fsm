@@ -12,7 +12,12 @@
       { "key": "team", "label": "the team" },
       { "key": "laptop", "label": "the laptop choice" }
     ],
-    "teams": ["it", "facilities", "payroll"]
+    "teams": ["it", "facilities", "payroll"],
+    "notices": {
+      "changesMade": "the last changes they asked for are made and no review round is left",
+      "due": "its send date came before their review was settled",
+      "reviewDeclined": "they declined to review it"
+    }
   },
   "cells": {
     "variables": [
@@ -42,6 +47,7 @@
     ["Prepare", "late", "Escalate"],
     ["Prepare", "withdrawn", "Cancel"],
     ["Escalate", "moved", "CheckRequest"],
+    ["Escalate", "undated", "Escalate"],
     ["Escalate", "headCancelled", "Cancel"],
     ["Escalate", "withdrawn", "Cancel"],
     ["Welcome", "sent", "CheckBuddy"],
@@ -252,7 +258,7 @@
       "asks": {
         "head": {
           "kind": "questions",
-          "message": "People Ops escalates the onboarding of ${vars.request.newHire} (${vars.request.role}, ${vars.request.team}), who starts on ${vars.startDate}. Not confirmed yet: ${join(constants.teams.filter(t, !((\"teams/\" + string(t) + \".txt\") in shared)), \", \")}. Move the start date, or cancel the onboarding?",
+          "message": "People Ops escalates the onboarding of ${vars.request.newHire} (${vars.request.role}, ${vars.request.team}), who starts on ${vars.startDate}. Not confirmed yet: ${join(constants.teams.filter(t, !((\"teams/\" + string(t) + \".txt\") in shared)), \", \")}. Move the start date, or cancel the onboarding?${state.reason != \"\" ? \"\\n\\n\" + state.reason : \"\"}",
           "addressee": { "kinds": ["person"], "roles": ["Head of People"] },
           "schema": {
             "type": "object",
@@ -281,8 +287,13 @@
           "event": "moved",
           "description": "The Head of People moved the start date.",
           "when": "forms.head.status == \"answered\" && forms.head.value.decision == \"move\" && has(forms.head.value.newDate) && trim(forms.head.value.newDate).matches(constants.datePattern)",
-          "message": "To move the start date, give the new one as YYYY-MM-DD.",
           "set": { "startDate": "trim(forms.head.value.newDate)" }
+        },
+        {
+          "event": "undated",
+          "description": "The check found no usable new date in the decision to move.",
+          "when": "forms.head.status == \"answered\" && forms.head.value.decision == \"move\"",
+          "reason": "\"To move the start date, give the new one as YYYY-MM-DD.\""
         },
         {
           "event": "headCancelled",
@@ -309,10 +320,7 @@
         "variables": [{ "name": "status", "required": false, "description": "offerWithdrawn when the offer was withdrawn." }]
       },
       "cells": {
-        "files": [
-          { "path": "welcome-email.md", "description": "The welcome email, in Markdown." },
-          { "path": "manager-notice.md", "description": "What People Ops tells the manager when the email goes out without approval." }
-        ],
+        "files": [{ "path": "welcome-email.md", "description": "The welcome email, in Markdown." }],
         "variables": [
           { "name": "facts", "description": "What only People Ops knows: startTime, reception, schedule." },
           { "name": "comment", "description": "The changes the manager asked for last; empty before any." },
@@ -332,6 +340,7 @@
         ["CheckRounds", "roundsUsed", "AwaitSendDate"],
         ["ReviewEmail", "approved", "AwaitSendDate"],
         ["ReviewEmail", "changesAsked", "WriteEmail"],
+        ["ReviewEmail", "uncommented", "ReviewEmail"],
         ["ReviewEmail", "reviewDeclined", "AwaitSendDate"],
         ["ReviewEmail", "due", "AwaitSendDate"],
         ["ReviewEmail", "withdrawn", ""],
@@ -473,7 +482,7 @@
           "asks": {
             "review": {
               "kind": "questions",
-              "message": "Review the welcome email to ${vars.request.newHire}. You can ask for changes ${string(params.maxChangeRounds - int(vars.changeRounds))} more time(s); an email still under review on its send date goes out as it stands.\n\n${files[\"welcome-email.md\"]}",
+              "message": "Review the welcome email to ${vars.request.newHire}. You can ask for changes ${string(params.maxChangeRounds - int(vars.changeRounds))} more time(s); an email still under review on its send date goes out as it stands.${state.reason != \"\" ? \"\\n\\nFrom the last round: \" + state.reason : \"\"}\n\n${files[\"welcome-email.md\"]}",
               "addressee": { "kinds": ["person"], "roles": ["hiring manager"] },
               "schema": {
                 "type": "object",
@@ -508,9 +517,14 @@
               "event": "changesAsked",
               "description": "The hiring manager asked for changes.",
               "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"changes\" && has(forms.review.value.comment) && trim(forms.review.value.comment) != \"\"",
-              "message": "Say what to change.",
               "reason": "forms.review.value.comment",
               "set": { "comment": "forms.review.value.comment", "changeRounds": "int(vars.changeRounds) + 1" }
+            },
+            {
+              "event": "uncommented",
+              "description": "The check found no comment in the request for changes.",
+              "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"changes\"",
+              "reason": "\"To ask for changes, say what to change.\""
             },
             {
               "event": "reviewDeclined",
@@ -527,27 +541,18 @@
         },
         {
           "key": "AwaitSendDate",
-          "description": "Hold the email until its send date; when it goes out without the manager's approval, write what to tell the manager.",
-          "outcome": "The send date has come; when emailStatus is not approved, manager-notice.md tells the manager that the email goes out as it stands and why.",
+          "description": "Hold the email until its send date.",
+          "outcome": "The send date has come, or status says the offer is withdrawn.",
           "roles": ["People Ops"],
           "inputs": {
             "variables": [
               { "name": "request", "description": "The onboarding request." },
-              { "name": "emailStatus", "description": "How the review ended." },
               { "name": "sendAt", "description": "When the welcome email goes out." }
             ]
           },
           "outputs": {
-            "files": [{ "path": "manager-notice.md", "required": false, "creates": true, "description": "What to tell the manager." }],
             "variables": [{ "name": "status", "required": false, "description": "offerWithdrawn when the offer is withdrawn." }]
           },
-          "write": [
-            {
-              "path": "\"manager-notice.md\"",
-              "when": "vars.emailStatus != \"approved\"",
-              "content": "\"The welcome email to \" + string(vars.request.newHire) + \" goes out as it stands: \" + (vars.emailStatus == \"changesMade\" ? \"your last changes are made and no review round is left\" : vars.emailStatus == \"reviewDeclined\" ? \"you declined to review it\" : \"its send date came before your review was settled\") + \".\\n\""
-            }
-          ],
           "at": { "sendAt": "sendDay" },
           "asks": {
             "withdrawSend": {
@@ -570,14 +575,14 @@
         {
           "key": "SendEmail",
           "description": "Send the welcome email to the new hire and, when it went without approval, tell the manager.",
-          "outcome": "People Ops confirmed that the email is sent and that the manager has the notice, when there is one; or status says the offer is withdrawn.",
+          "outcome": "People Ops confirmed that the email is sent and, when emailStatus is not approved, that the manager is told; or status says the offer is withdrawn.",
           "roles": ["People Ops"],
           "inputs": {
-            "files": [
-              { "path": "welcome-email.md", "description": "The welcome email." },
-              { "path": "manager-notice.md", "required": false, "description": "What to tell the manager." }
-            ],
-            "variables": [{ "name": "request", "description": "The onboarding request." }]
+            "files": [{ "path": "welcome-email.md", "description": "The welcome email." }],
+            "variables": [
+              { "name": "request", "description": "The onboarding request." },
+              { "name": "emailStatus", "description": "How the review ended: the manager is told unless it is approved." }
+            ]
           },
           "outputs": {
             "variables": [{ "name": "status", "required": false, "description": "offerWithdrawn when the offer is withdrawn." }]
@@ -585,7 +590,7 @@
           "asks": {
             "send": {
               "kind": "approval",
-              "message": "Send this welcome email to ${vars.request.newHire} today, then approve to confirm it is sent. If the offer is withdrawn, reject instead.${\"manager-notice.md\" in files ? \"\\n\\nAlso tell the manager: \" + files[\"manager-notice.md\"] : \"\"}\n\n${files[\"welcome-email.md\"]}",
+              "message": "Send this welcome email to ${vars.request.newHire} today, then approve to confirm it is sent. If the offer is withdrawn, reject instead.${vars.emailStatus != \"approved\" ? \"\\n\\nAlso tell the manager that it goes out as it stands: \" + constants.notices[vars.emailStatus] + \".\" : \"\"}\n\n${files[\"welcome-email.md\"]}",
               "addressee": { "kinds": ["person"], "roles": ["People Ops"] }
             }
           },
