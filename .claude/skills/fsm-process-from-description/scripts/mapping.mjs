@@ -24,9 +24,16 @@ const events = []; // { proc, state, event, text }
 const charts = new Map();
 const walk = (s, n) => {
   keys.add(`${n}/${s.key}`);
-  for (const [e, v] of Object.entries(s.events ?? {})) {
+  // An events table (a list of rules): each rule's event, its text the first description given;
+  // its rounds' send-back and exhaustion events too. Else a map { event: text }.
+  const declared = new Map();
+  if (Array.isArray(s.events)) {
+    for (const r of s.events) if (r?.event && (!declared.has(r.event) || !declared.get(r.event))) declared.set(r.event, r.description ?? "");
+    if (s.rounds) for (const e of [s.rounds.event ?? "revise", s.rounds.onExhausted]) if (e && !declared.has(e)) declared.set(e, "");
+  } else for (const [e, v] of Object.entries(s.events ?? {})) declared.set(e, typeof v === "string" ? v : (v?.description ?? ""));
+  for (const [e, text] of declared) {
     keys.add(`${n}/${e}`);
-    events.push({ proc: n, state: s.key, event: e, text: typeof v === "string" ? v : (v?.description ?? "") });
+    events.push({ proc: n, state: s.key, event: e, text });
   }
   (s.states ?? []).forEach((c) => walk(c, n));
 };

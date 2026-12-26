@@ -120,33 +120,62 @@ export async function Events(call: Call) {
 // Under "A request of more than 1000 hours …" the first visit words an event with the parameter's default (the
 // text check refuses it) and a revise names the parameter. A "texts only" reason rewords the description alone.
 const HOURS = "A request of more than 1000 hours needs a second look.";
+// A cross-collection rule (requests of one employee checked against each other): the one leaf a table cannot express.
+const OVERLAP = "No two requests of one employee may overlap.";
+// An outside world an agent drives (a coded stand-in, residue of kind standin): the player leaves that state out.
+const WORLD = "The calendar is a service the assistant books through.";
 export async function Chart(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
   const states = list(model.states?.states);
   const reason = reasonOf(call);
   const hours = source.split("\n").includes(HOURS);
+  const overlap = source.split("\n").includes(OVERLAP);
   const reworded = /^Check: texts only/.test(reason ?? "");
   const hoursEvent = reason ? "The check found the request within hoursLimit." : "The check found the request within 1000 hours.";
+  // Every leaf a table (an agent's on its claimed event and output file, a person's on the form's answer), but the
+  // overlap rule's leaf, which keeps a trigger (the residue).
+  const leaf = (s: any, i: number) => {
+    const residue = overlap && s.id === "Review";
+    const events = residue
+      ? { approved: "The check found no overlapping request." }
+      : [
+          ...(hours && i === 0 ? [{ event: "withinLimit", when: "vars.hours <= params.hoursLimit", description: hoursEvent }] : []),
+          s.kind === "agent"
+            ? { event: "done", when: 'outputs.event == "done" && size(outputs.items) > 0', description: "The check found the note naming a taker for each task.", message: "Name a taker for each open task in items." }
+            : { event: "done", when: 'forms.review.status == "answered"', description: "The check found the form answered." },
+        ];
+    return {
+      key: s.id,
+      description: s.description,
+      outcome: s.outcome,
+      ...(s.kind === "agent"
+        ? { agent: { tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", schema: { type: "array", items: { type: "string" } } }] }, rounds: { max: 3, onExhausted: "checkFailed" } }
+        : {}),
+      events,
+    };
+  };
   const chart = {
     key: "Leave",
     description: `Take a request through its states.${reworded ? " (reworded)" : reason ? " (revised)" : ""}`,
     outcome: "The request ends as one of the model's ends.",
+    constants: { calendar: "team" },
     transitions: [["", "*", states[0]?.id ?? "Start"]],
-    states: states.map((s, i) => ({ key: s.id, description: s.description, outcome: s.outcome, ...(hours && i === 0 ? { events: { withinLimit: hoursEvent } } : {}) })),
+    states: states.map(leaf),
   };
   const properties = hours ? { hoursLimit: { type: "number", default: 1000 } } : {};
   await put(call, "/out/processes/Leave/process.fsm.json", pretty(chart));
   await put(call, "/out/processes/Leave/process.json", pretty({ name: "Leave", version: 1, description: chart.description, parameters: { type: "object", properties } }));
+  for (const s of states.filter((s) => s.kind === "agent")) await put(call, `/out/processes/Leave/prompts/${s.id}.md`, `${s.description}\n\nDone when ${s.outcome}\n`);
+  // The stand-in's blind spot: on its first visit the overlap rule's leaf is left without a table and unlisted
+  // (the check sends Chart back, the reason naming residue.json).
+  const residue = [
+    ...(overlap && /residue\.json/.test(reason ?? "") ? [{ process: "Leave", state: "Review", kind: "rule", reason: "No two requests of one employee may overlap: every request of the employee is compared with every other, a check across the whole collection." }] : []),
+    ...(source.split("\n").includes(WORLD) ? [{ process: "Leave", state: "Book", kind: "standin", reason: "The calendar is a whole service the assistant books through: its stand-in simulates the service's state." }] : []),
+  ];
+  await put(call, "/out/logs/residue.json", pretty({ states: residue }));
   const code = (await read(call, "/out/processes/Leave/triggers/leave.ts")) !== undefined;
-  const validate = code
-    ? "valid: Leave\n"
-    : states
-        .flatMap((s) => [
-          `error P1 Leave Leave/${s.id}: leaf "${s.id}" has no trigger in triggers/`,
-          ...(s.kind === "agent" ? [`error A3 Leave Leave/${s.id}: leaf "${s.id}" has an agent block but no prompt`] : []),
-        ])
-        .join("\n") + "\n";
+  const validate = code || !overlap ? "valid: Leave\n" : 'error P1 Leave Leave/Review: leaf "Review" has no trigger in triggers/ and no events table\n';
   await put(call, "/out/logs/validate.txt", validate);
   return { outputs: { processes: ["Leave"] }, summary: "Charted Leave." };
 }

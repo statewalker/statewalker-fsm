@@ -28,6 +28,9 @@ function bounded(problems: string[], tries: unknown, ok: string) {
 
 export const Prepare = observe({ watch: ["var:given"] }, (d) => (Array.isArray(d.get("var:given")) ? "prepared" : undefined));
 
+// A problem of written alone (a path outside the code's folders, no file listed) asks for written only: the reason
+// says so, and the agent rewrites no file (fz2/s3: a send-back about written rewrote every file).
+const OTHERS = /^out\/processes\/[^/]+\/(scripted\/(index\.ts|standins\.json)|prompts\/|lib\/)/;
 function codeProblems(validate: string, written: unknown): string[] {
   const problems: string[] = [];
   if (!validate.trim()) problems.push("out/logs/validate.txt is empty: keep the validator's whole output there");
@@ -36,17 +39,28 @@ function codeProblems(validate: string, written: unknown): string[] {
     for (const line of validate.split("\n")) if (/^(error|warning)[ :]/.test(line)) problems.push(line.slice(0, 200));
   }
   const files = list(written);
-  if (!files.length) problems.push("written lists no file");
+  const listing: string[] = [];
+  if (!files.length) listing.push("written lists no file");
   // The validator's log is a declared output the prompt asks for: written may name it beside the code.
   for (const p of files)
-    if (String(p) !== VALIDATE_LOG && !/^out\/processes\/[^/]+\/(triggers|handlers|prompts|scripted)\//.test(String(p)))
-      problems.push(`written names ${p}, outside out/processes/<Name>/{triggers,handlers,prompts,scripted}/ and ${VALIDATE_LOG}`);
-  if (!files.some((p) => String(p) !== VALIDATE_LOG)) problems.push("written names no code file");
-  return problems;
+    if (String(p) !== VALIDATE_LOG && (!/^out\/processes\/[^/]+\/(triggers|handlers|scripted)\//.test(String(p)) || OTHERS.test(String(p))))
+      listing.push(`written names ${p}, outside out/processes/<Name>/{triggers,handlers,scripted}/ (scripted/index.ts and standins.json are not the code's) and ${VALIDATE_LOG}`);
+  if (files.length && !files.some((p) => String(p) !== VALIDATE_LOG)) listing.push("written names no code file");
+  if (!problems.length && listing.length) return [`written only (rewrite no file): ${listing.join("; ")}`];
+  return [...problems, ...listing];
 }
-export const WriteCode = observe({ watch: ["file:/out/logs/validate.txt", "var:written", "var:tries"] }, (d) =>
-  bounded(codeProblems(text(d.get("file:/out/logs/validate.txt")), d.get("var:written")), d.get("var:tries"), "listed"),
-);
+// The counter is reset only once CheckCode passes too (listed keeps it).
+export const WriteCode = observe({ watch: ["file:/out/logs/validate.txt", "var:written", "var:tries"] }, (d) => {
+  const r = bounded(codeProblems(text(d.get("file:/out/logs/validate.txt")), d.get("var:written")), d.get("var:tries"), "listed");
+  return r.event === "listed" ? "listed" : r;
+});
+
+// One counter (tries) with WriteCode's check: a send-back from either half goes to WriteCode.
+export const CheckCode = observe({ watch: ["var:fixtureProblems", "var:tries"] }, (d) => {
+  const problems = d.get("var:fixtureProblems");
+  if (!Array.isArray(problems)) return undefined;
+  return bounded(problems.map(String), d.get("var:tries"), "checked");
+});
 
 export const Publish = observe({ watch: ["var:published"] }, (d) => (d.get("var:published") ? "published" : undefined));
 export const Stopped = observe({ watch: ["var:stopped"] }, (d) => (d.get("var:stopped") !== undefined ? "checkFailed" : undefined));

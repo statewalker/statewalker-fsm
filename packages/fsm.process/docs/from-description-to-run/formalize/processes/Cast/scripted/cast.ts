@@ -47,6 +47,14 @@ export async function ListRoles(call: Call) {
   // A question Gaps also asks (a decline at the head's step, gap:no-decline:HeadApproval): Gaps merges the two.
   if (has("The head may also refuse a request.") && !answered("cast:head-declines"))
     questions.push({ id: "cast:head-declines", about: "I15", question: "What happens when the department head declines the request?", options: ["the request is closed", "it goes back to the lead"] });
+  // A question of who signs first, which States also asks as a conflict (gap:conflict:I11+I15): never merged.
+  if (has("The head may approve before the lead.") && !answered("cast:head-first"))
+    questions.push({ id: "cast:head-first", about: "I15", question: "Does the department head approve before the team lead signs?", options: ["the lead signs first", "either order"] });
+  // Every answer raises another question: one new question per round, past the last analysis round (askLast).
+  if (has("Every answer raises another question.")) {
+    const n = [1, 2, 3, 4].find((k) => !answered(`cast:more-${k}`));
+    if (n && n <= 3) questions.push({ id: `cast:more-${n}`, about: "I1", question: `What else must the employee give, part ${n}?`, options: ["nothing else"] });
+  }
   if (has("Anyone may start a request on the employee's behalf.")) roles.push({ name: "anyone", kind: "person", from: ["I21"], starts: true });
   await put(call, "/model/cast.json", { roles, questions });
   return { outputs: {}, summary: `${roles.length} roles.` };

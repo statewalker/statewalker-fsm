@@ -60,6 +60,36 @@ export async function WritePaths(call: Call) {
     if (throughPerson(l) && !noRepeat) await add(`${l.item}-repeat`, to, [`loop:${l.item}:repeat`]);
   }
   for (const s of list(model.states?.states).filter((s) => s.kind === "person")) await add(`decline-${s.id}`, ends[ends.length - 1] ?? "done", [`decline:${s.id}`]);
+  // The stand-ins' rows for the agent states (the fixed player plays them), and the real-agent path.
+  const agents = states.filter((s) => s.kind === "agent");
+  if (agents.length) {
+    const rows = Object.fromEntries(
+      agents.map((s) => [
+        s.id,
+        [
+          { when: { reason: { contains: "Name a taker" } }, outputs: { event: "done", items: ["Ana takes the release notes."] } },
+          { attempt: 1, outputs: { event: "done", items: [] } },
+          { outputs: { event: "done", items: ["Ana takes the release notes."] } },
+        ],
+      ]),
+    );
+    await put(call, "/out/processes/Leave/scripted/standins.json", rows);
+    written.push("out/processes/Leave/scripted/standins.json");
+    const file = "out/paths/real-leave.json";
+    await put(call, `/${file}`, { process: "Leave", expect: ends[0] ?? "done", route: [] });
+    index.push({ file, expect: ends[0] ?? "done", covers: [], real: true });
+    written.push(file);
+  }
+  // A first round's world a later round drops (Verify sends the paths back): it must leave out/ with it.
+  if (source.includes("The calendar may be offline.") && Number(call.inputs.context?.round ?? 1) === 1) {
+    await put(call, "/out/fixtures/first-world.md", "the first round's fake\n");
+    written.push("out/fixtures/first-world.md");
+  }
+  // A whole outside world (a calendar service): its fake, which the coded stand-in's data must name.
+  if (source.includes("The calendar is a service the assistant books through.")) {
+    await put(call, "/out/fixtures/calendar/team.json", { entries: [] });
+    written.push("out/fixtures/calendar/team.json");
+  }
   await put(call, "/model/paths.json", { paths: index });
   return { outputs: { written }, summary: `${index.length} paths.` };
 }

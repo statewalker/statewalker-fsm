@@ -92,13 +92,13 @@ Every agent stage is followed by its **check**, a code trigger over the stage's 
    - a person's step with no answer for a decline;
    - two sentences deciding one case differently (`rule` items the States child marked `conflicts`).
 
-   Questions already answered in `model/answers.json` are dropped. **Done** when `model/questions.json` lists the open questions, each with the item it concerns.
+   Questions already answered in `model/answers.json` are dropped. A question two stages ask is asked once, except a conflict (`gap:conflict:*`), which is never merged with another stage's question. **Done** when `model/questions.json` lists the open questions, each with the item it concerns.
 
-5. **Clarify**, while questions are open and fewer than two rounds have run:
+5. **Clarify**, while questions are open and fewer than three analysis rounds have run; questions still open after the last analysis round are asked in one more round (`askLast`), whose answers go straight into the model with no analysis after them, never assumed unasked:
    - `answerer` `agent`: an **Owner** agent answers each question from the source and `ownerNotes`. Where neither settles it, it answers `assume: <the choice it recommends>`, with the reason.
    - `answerer` `person`: a form addressed to the owner shows the questions; the owner answers or declines each.
 
-   Answers are appended to `model/answers.json`, and the run goes back to **Analyse** with them. With no question open, or after two rounds, the run goes on. Answers marked `assume` are listed in `RESULT.md`.
+   Answers are appended to `model/answers.json`, and the run goes back to **Analyse** with them. With no question open the run goes on; after the last analysis round, the open questions are asked once more and answered into the model. Answers marked `assume` are listed in `RESULT.md`.
 
 6. **Events.** For each state, its events as **observable facts**: `{ state, event, fact, observedOn, measure?, sender, to }`, in `model/events.json`. The fact is what triggers the change, checked where it is observed, never on how the work went:
    - `observedOn`: `entity` (a signature now on page one), `clock` (30 days since publication), `measure` (an age of 20 or more), `actor` (a person's answer) or `system` (an outside reply);
@@ -111,19 +111,22 @@ Every agent stage is followed by its **check**, a code trigger over the stage's 
    - a `clock` or `measure` event names what it measures and its threshold, and its sender is `(clock)` or `(check)`;
    - every end is reached by some event.
 
-7. **Chart.** Write `out/processes/<Name>/process.fsm.json` and `process.json` from the model: one process per composite (a per-item step, a reused group), transitions in the source's order, loops with their bounds, every end. Run `fsmCli validate out/processes` and keep its output in `out/logs/validate.txt`.
+7. **Chart.** Write `out/processes/<Name>/process.fsm.json` and `process.json` from the model: one process per composite (a per-item step, a reused group), transitions in the source's order, loops with their bounds, every end. Every agent, form and decision leaf gets its events as a **table** (the engine's declarative events: rules in CEL with `when`, `message`, `set`, `reason`), an agent leaf an `event` output, typed outputs and `rounds` for its send-backs; lookup tables go in the root's `constants`. Chart also writes every agent state's prompt. A leaf a table cannot express is the **residue**, listed in `out/logs/residue.json` with its reason and kind: `rule` (a domain rule across collections), `built` (a structure built step by step), `code` (a handler spawns, joins, composes or computes), `standin` (a stand-in simulating a whole outside world). Run `fsmCli validate out/processes` and keep its output in `out/logs/validate.txt`.
 
-   **Check:** the output reports only P1 and A3, the missing triggers and prompts the next stage writes. Then the charts' texts pass the event lint of the skill's `scripts/mapping.mjs`, ported to code (a code step collects the texts, since a trigger cannot read a file at a computed path): one fact per event, an event sent by a check, decision, handler, join or clock never worded as a role's act, an engine failure with no domain wording; and no event or outcome text names a parameter's default value ("above 1000 euros" while `financeThreshold` defaults to 1000): texts name the parameter. A failing text goes back to Chart on the same counter.
+   **Check:** the output reports only the residue's missing triggers (P1); an E1 (an expression that does not type-check) is sent back. Then every leaf has a table or a residue entry, every spawning leaf is residue of kind `code`, every agent table has an `event` output, schemas on its other outputs, `rounds` and its prompt. Then the charts' texts pass the event lint of the skill's `scripts/mapping.mjs`, ported to code (a code step collects the texts, since a trigger cannot read a file at a computed path): one fact per event, an event sent by a check, decision, handler, join or clock never worded as a role's act, an engine failure with no domain wording; and no event or outcome text names a parameter's default value ("above 1000 euros" while `financeThreshold` defaults to 1000): texts name the parameter. A failing text goes back to Chart on the same counter.
 
-8. **Build**, two children in parallel:
-   - **Code**: triggers, handlers, prompts and scripted stand-ins for every state, under `out/processes/`. Done when `fsmCli validate` prints `valid:` with no warnings; its output goes to `out/logs/validate.txt`, which the files written may name beside the code.
-   - **Paths**: `out/paths/*.json` and `out/fixtures/`, giving every end a path; every loop a path that loops twice, one reaching its bound (when it has one) and one leaving normally after a round; every loop through a person a repeat path (the same question twice, the work back unchanged, the reviewer's next form checked); and every person's decline on some path. Done when each end and loop of the model has a path naming it.
+8. **Build**, two children one after the other, so the code is built from the paths' fixtures:
+   - **Paths** first: `out/paths/*.json` and `out/fixtures/`, giving every end a path; every loop a path that loops twice, one reaching its bound (when it has one) and one leaving normally after a round; every loop through a person a repeat path (the same question twice, the work back unchanged, the reviewer's next form checked); every person's decline on some path; for a library with agent states, `real-*` paths (one straight, one through an agent loop) whose answers allow an extra round. It also writes the **stand-ins as data**: `out/processes/<Name>/scripted/standins.json`, rows per agent state (`when` on inputs, the reason or a file, `attempt`, `files`, `outputs` with `event`, `ask`, `fail`). Stub skills an agent uses go where its Skill tool looks (`.claude/skills/<name>/SKILL.md` in its folder). Done when each end, loop and decline has a path, each agent state its rows, and a library with agent states a `real-*` path.
+   - Then Formalize copies the paths' files into `out/` (removing what the previous round wrote and this one no longer names) and writes the **fixed player**, the skill's `scripts/standins.ts` verbatim as `lib/standins.ts`, with `scripted/index.ts` naming each agent state (`export const Draft = play("Draft")`).
+   - **Code**, only when the residue is not empty and the round redoes the code: triggers, handlers and coded stand-ins for the residue alone, from the files given (never the engine's sources); stand-ins' data names only what `out/fixtures/` holds. Done when `fsmCli validate` prints `valid:` with no warnings (its output in `out/logs/validate.txt`). A send-back about the list of files written changes only that list. With no residue, no code is generated at all.
 
-9. **Verify.** Run `checkScript out` and keep its summary in `out/logs/check/summary.txt`; read only the summary and the failing paths' traces. A failing path goes back to the stage at fault: a wrong route or end to **Chart**, a code error to **Build**'s Code child, a wrong check to its Paths child. When every path passed and only lint lines remain (texts), the work goes back to Chart to reword them in place, and the code and the paths are kept: the run comes back to Verify without Build. At most three rounds.
+9. **Verify.** Run `checkScript out` (in the background, polled, `CHECK_LIMIT=60`; a path waiting on a form whose scripted answers were all played stops at once) and keep its summary in `out/logs/check/summary.txt`; read only the summary and the failing paths' traces. A failing path goes back to the stage at fault: a wrong route or end to **Chart**, a code error to **Build**'s Code child, a wrong check to its Paths child. When every path passed and only lint lines remain (texts), the work goes back to Chart to reword them in place, and the code and the paths are kept: the run comes back to Verify without Build. At most three rounds.
 
    **Check:** every path prints PASS, with no `AMBIGUOUS` line and no lint line. After the third round the run goes on to Report and ends `unverified`.
 
-10. **Report.** Write `out/MAPPING.md` (stage rows with the source's quotes, `Cast`, `Goals`) and `out/RESULT.md` from the model, the events, the answers (each with its question's text), the charts' keys and texts collected for Chart's check, and the check's summary, never the code; lint `MAPPING.md` and put the lint's line in the summary in place of the check's `MAPPING.md` lines (written before `MAPPING.md` existed); then copy `out/` to `target`.
+10. **Measure** (code). `out/logs/code-size.json`: per process the TypeScript lines in `triggers/`, `handlers/`, `scripted/` and the player, the table leaves and rules, the stand-in rows. `out/logs/coverage.json`: the `state:event` pairs each path took (from `logs/check/<path>.trace.json`), those no path took, the agent states and the `real-*` paths.
+
+11. **Report.** Write `out/MAPPING.md` (stage rows with the source's quotes, `Cast`, `Goals`) and `out/RESULT.md` from the model, the events, the answers (each with its question's text), the charts' keys and texts collected for Chart's check, and the check's summary, never the code; a coverage and a code section from step 10's files, a real-agent run suggested only when the library has agent states and a `real-*` path, the work folder's files named without `out/`; lint `MAPPING.md` and put the lint's line in the summary in place of the check's `MAPPING.md` lines (written before `MAPPING.md` existed); then copy `out/` to `target`.
 
     **Check:** both files exist, every end and loop of the model is named in `MAPPING.md`, the lint printed `MAPPING.md: ok`, and the summary holds it, none of its earlier `MAPPING.md` lines.
 
@@ -143,9 +146,9 @@ Each agent stage's prompt holds only the rules that stage needs, taken from the 
 | Cast | SKILL step 1's Cast; people.md roles |
 | States | SKILL step 2; chart.md outcomes and ends; agents.md's agent-skill paragraph |
 | Events | chart.md events, "an event is one fact"; people.md declines; agents.md bounded checks |
-| Chart | the engine rules; chart.md; children.md; waits.md; shapes.md |
-| Code | code.md; agents.md stand-ins and prompts; outside.md fakes |
-| Paths | testing.md; each branch file's Paths section |
+| Chart | the engine rules; tables.md (events tables, the residue); chart.md; children.md; waits.md; shapes.md; agents.md prompts |
+| Code | code.md (the residue only); outside.md fakes |
+| Paths | testing.md; each branch file's Paths section; the player's rows |
 
 Agent stages declare `Read`, `Write` and `read_data`, and `Bash` where they run `fsmCli` or `checkScript`.
 

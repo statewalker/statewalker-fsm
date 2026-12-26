@@ -1,6 +1,6 @@
 Write the work folder's **report**, lint it, and **export** the work folder.
 
-Read only these: `model/model.json` (inventory with the source's quotes, Cast, data, outside systems, states, ends, loops), `model/events.json`, `model/answers.json` (the answers, by round, each with its `question`, `kind` and `by`), `out/logs/chart-texts.json` (every state key, event key and text, and outcome of the charts), `out/logs/check/summary.txt` and, when `verified` is not true, `model/verify.json`. Do not open the code, the charts or the paths: these files hold all the report needs, and the lint below names any key you missed. With `read_data`, read `target`, `checkScript`, `skillDir` and `verified`. Your model, read with `cat`: `<skillDir>/example/MAPPING.md`.
+Read only these: `model/model.json` (inventory with the source's quotes, Cast, data, outside systems, states, ends, loops), `model/events.json`, `model/answers.json` (the answers, by round, each with its `question`, `kind` and `by`), `out/logs/chart-texts.json` (every state key, event key and text, and outcome of the charts), `out/logs/check/summary.txt`, `out/logs/coverage.json` (the `state:event` pairs each path took, those no path took, the agent states, the `real-*` paths), `out/logs/code-size.json` (the code lines and table rules per process) and, when `verified` is not true, `model/verify.json`. Do not run the check again: its summary is current. Do not open the code, the charts or the paths: these files hold all the report needs, and the lint below names any key you missed. With `read_data`, read `target`, `checkScript`, `skillDir` and `verified`. Your model, read with `cat`: `<skillDir>/example/MAPPING.md`.
 
 ## `out/MAPPING.md`
 
@@ -20,11 +20,15 @@ Then make the summary current: the check ran before `MAPPING.md` existed, so its
 
 ## `out/RESULT.md`
 
+Name every file of the work folder as it will be in the export, without the `out/` prefix (`logs/check/summary.txt`, `fixtures/bin/gh`): the export copies `out/`'s content to `target`.
+
 - The check's summary (`out/logs/check/summary.txt` as rewritten above, quoted), and whether every path passed (`verified`); when not, the failing paths and their causes from `model/verify.json`.
 - Each path and the end it reaches.
 - `## Questions`: a table `| id | question | answer | kind | answered by |`, one row per answer of `model/answers.json` (its `question`), `kind` `fact` or `assume`, `answered by` `expert` when `by` is `expert`, else `owner agent`; then each question left open. Every `assume` is an assumption of the result: give its reason.
 - Each outside resource and its fake; each ambiguity of the source and the decision taken.
-- What is untested (a route no path takes, a state no real agent ran), and the next step: a run with the real agent (`check.sh <work> claude real-<path>`).
+- `## Coverage`: the pairs `out/logs/coverage.json` lists as `untaken` (a route no path takes), each with why (a failure only a real agent or outside system gives, or a gap to fill).
+- `## Code`: from `out/logs/code-size.json`, per process the table leaves and rules, and the lines of code left (triggers, handlers, coded stand-ins), with the residue's reasons when any.
+- The next step: only when `coverage.json` lists agent states and a `real-*` path, a run with the real agent (`check.sh <work> claude real-<path>`, naming that path); else none for agents.
 
 ## Export
 

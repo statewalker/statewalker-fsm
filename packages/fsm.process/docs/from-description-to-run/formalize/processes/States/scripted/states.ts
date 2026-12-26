@@ -67,6 +67,8 @@ export async function ListStates(call: Call) {
     review.next[0].to = states[at].next[0].to;
     states.splice(at, 1);
   }
-  await put(call, "/model/states.json", { states, ends, loops, conflicts: [], questions: [] });
+  // Two sentences at odds (the lead signs first; the head may approve before): a conflict until the owner picks one.
+  const conflicts = has("The head may approve before the lead.") && !answered("gap:conflict:I11+I15") ? [{ items: ["I11", "I15"], note: "the department head approving before the team lead, or the lead signing first" }] : [];
+  await put(call, "/model/states.json", { states, ends, loops, conflicts, questions: [] });
   return { outputs: {}, summary: `${states.length} states.` };
 }

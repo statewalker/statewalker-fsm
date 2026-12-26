@@ -1,11 +1,14 @@
 // Formalize's handlers. Handlers run on every visit and after a reload: set values, never increment; write only through ctx.
+// The fixed stand-in player (the skill's scripts/standins.ts, copied here as text: a handler cannot read host files;
+// fixtures/setup.sh compares the copy with the skill's file before every path).
+import player from "../../lib/player.json";
 type Shared = { content: string; version: string };
 type Ctx = {
   variables: Record<string, any>;
   visit: number;
   previousReason?: string;
   enteredReason?: string;
-  files: { read(p: string): Promise<string | undefined>; write(p: string, c: string): Promise<void>; exists(p: string): Promise<boolean> };
+  files: { read(p: string): Promise<string | undefined>; write(p: string, c: string): Promise<void>; exists(p: string): Promise<boolean>; remove(p: string): Promise<boolean> };
   shared: { read(p: string): Promise<Shared | undefined>; write(p: string, c: string, o?: { version?: string }): Promise<string> };
   form(id: string, o?: { message?: string; default?: Record<string, unknown> }): unknown;
   spawn(key: string, r: { process: string; parameters?: Record<string, unknown> }): unknown;
@@ -53,9 +56,16 @@ const PARENT = {
   Build: {
     process: "Formalize",
     state: "Build",
-    description: "Start the Code and Paths children at once (only those Verify sent back to, on a later round) and wait for them.",
+    description: "Start the Paths child first (when this round redoes the paths) and wait for it: the Code child, when it runs, is built from its fixtures.",
     outcome:
-      "shared build/code.json and build/paths.json hold this round's files of the children redone, each passing its check; or one ended on its check's bound, reason naming it.",
+      "shared build/paths.json holds this round's path files, fixtures and stand-in rows, passing their check; or the Paths child ended on its check's bound, reason naming it; or no Paths child runs this round.",
+  },
+  BuildCode: {
+    process: "Formalize",
+    state: "BuildCode",
+    description: "Copy the paths' files into out/ with the stand-in player, then start the Code child for the residue (only when the residue or the code states are not empty and this round redoes the code) and wait for it.",
+    outcome:
+      "out/ holds the paths' files, lib/standins.ts and scripted/index.ts for every process with agent states, pathFiles listing them; shared build/code.json holds this round's code files of the residue, passing its check; or no Code child runs (no residue, no code state, or the code kept); or the Code child ended on its check's bound, reason naming it.",
   },
 };
 // What each child owns. What Gaps detects after the join is named, so no child asks it too.
@@ -64,8 +74,8 @@ const PARTS: Record<string, string> = {
   Data: "model/data.json: the start parameters, variables and files, each with the steps producing and using it. Something used and never produced is asked by Gaps after the join.",
   Outside: "model/outside.json: the outside systems the run reads or changes, their actions, capabilities and fakes. An outside write no state takes is asked by Gaps after the join.",
   States: "model/states.json: the states, ends, loops and conflicting rules, each state's role a name of the Cast part. A state with no role, a decision with one way out, a loop no person can leave without a bound or an unreached end is asked by Gaps after the join; a role a step names but no state has is sent back to you.",
-  Code: "out/processes/<Name>/triggers/, handlers/, prompts/ and scripted/, and out/logs/validate.txt; never the charts, the paths or the fixtures.",
-  Paths: "out/paths/*.json, out/fixtures/ and model/paths.json: a path for every end, loop round and person's decline; never the charts or the code.",
+  Code: "out/processes/<Name>/triggers/, handlers/ and scripted/ for the residue only (out/logs/residue.json: the leaves a table cannot express, the code states, the stand-ins of a simulated world), and out/logs/validate.txt; never the charts, the tables, the prompts, the paths, the fixtures or scripted/standins.json.",
+  Paths: "out/paths/*.json, out/fixtures/, out/processes/<Name>/scripted/standins.json (the stand-ins' rows) and model/paths.json: a path for every end, loop round and person's decline, a real-* path when the library has agent states; never the charts, the prompts or the code.",
 };
 type Previous = { result: unknown; reason: string };
 function contextOf(state: keyof typeof PARENT, process: string, all: string[], round: number, previous?: Previous) {
@@ -260,6 +270,9 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any; invent
 // concern a common item (an about naming a state, role or system stands for its items) and share a
 // role named in both, or at least two subject words. The kept question lists the others in
 // merged; Record gives their ids the same answer, and an answer to any of them closes all.
+// A conflict (gap:conflict:*) asks which of two sentences wins: it is never merged into another
+// stage's question, nor another into it (fz2/s3: an override's brief merged into who writes it).
+const CONFLICT = /^gap:conflict:/;
 const STOP = new Set(
   "what which who whom whose when where why how does did done the and for with that this these those has have had are was were from into onto than then there their them they its not nor but any all each every some one two may can could should would will shall happens happen otherwise else step steps state states work run source say says said only also both other".split(" "),
 );
@@ -294,6 +307,7 @@ function dedupe(qs: (Q & { stage: string })[], m: Record<string, any>) {
     const a = sub(q);
     const same = kept.find((k) => {
       if (k.stage === q.stage) return false;
+      if (CONFLICT.test(k.id) || CONFLICT.test(q.id)) return false;
       const b = sub(k);
       return shares(a.items, b.items) > 0 && (shares(a.roles, b.roles) > 0 || shares(a.words, b.words) >= 2);
     });
@@ -391,65 +405,122 @@ export async function Record(ctx: Ctx) {
     for (const id of list(q?.merged)) if (!added.some((x) => x.id === String(id))) added.push({ ...a, id: String(id), mergedWith: a.id });
   }
   const old = list(parse(await ctx.files.read("model/answers.json"))).filter((a) => a?.round !== ctx.visit); // a reload re-runs the visit
-  await ctx.files.write("model/answers.json", pretty([...old, ...added]));
+  const all = [...old, ...added];
+  await ctx.files.write("model/answers.json", pretty(all));
   ctx.variables.rounds = ctx.visit;
+  // The last round (new questions of the third analysis round): no analysis runs again, so the answers go into the
+  // model Events and Chart read, and no question stays open.
+  if (ctx.variables.lastRound === true) {
+    const model = parse(await ctx.files.read("model/model.json")) ?? {};
+    await ctx.files.write("model/model.json", pretty({ ...model, answers: all, questions: [] }));
+    ctx.variables.lastAsked = true;
+  }
 }
 
-// The texts of the charts for the chart's text check (ChartTexts' trigger cannot read a file at a computed path):
-// every state key, every leaf's event texts and every state's outcome, and the parameters with a default, per process
-// of processes. Report reads it too: the charts' keys without the charts.
+// The texts and tables of the charts for the chart's check (ChartTexts' trigger cannot read a file at a computed path):
+// every state key, every leaf's event texts and every state's outcome, the parameters with a default, and per leaf
+// what the table check needs (its table, agent block, outputs, rounds, spawns, asks, prompt), per process of processes;
+// and out/logs/residue.json as read. Report reads it too: the charts' keys without the charts.
 export async function ChartTexts(ctx: Ctx) {
   const states: { proc: string; state: string }[] = [];
   const events: { proc: string; state: string; event: string; text: string }[] = [];
   const outcomes: { proc: string; state: string; text: string }[] = [];
   const parameters: { proc: string; name: string; default: unknown }[] = [];
+  const leaves: any[] = [];
   const unreadable: string[] = [];
   for (const proc of list(ctx.variables.processes).map(String)) {
     const chart = parse(await ctx.files.read(`out/processes/${proc}/process.fsm.json`));
     if (!chart) { unreadable.push(`out/processes/${proc}/process.fsm.json`); continue; }
-    const walk = (st: any) => {
+    const found: any[] = [];
+    const walk = (st: any, top: boolean) => {
       states.push({ proc, state: String(st?.key) });
       if (st?.outcome) outcomes.push({ proc, state: String(st.key), text: String(st.outcome) });
-      for (const [event, v] of Object.entries(st?.events ?? {}))
-        events.push({ proc, state: String(st.key), event, text: typeof v === "string" ? v : String((v as any)?.description ?? "") });
-      list(st?.states).forEach(walk);
+      // An events table is a list of rules (the event's text: its first rule's description); else a map { event: text }.
+      if (Array.isArray(st?.events)) {
+        const seen = new Set<string>();
+        for (const r of st.events) {
+          const event = String(r?.event ?? "");
+          if (!event || seen.has(event)) continue;
+          seen.add(event);
+          const text = st.events.find((x: any) => x?.event === event && x?.description)?.description;
+          events.push({ proc, state: String(st.key), event, text: String(text ?? "") });
+        }
+      } else
+        for (const [event, v] of Object.entries(st?.events ?? {}))
+          events.push({ proc, state: String(st.key), event, text: typeof v === "string" ? v : String((v as any)?.description ?? "") });
+      const children = list(st?.states);
+      if (!top && !children.length)
+        found.push({
+          proc,
+          state: String(st?.key),
+          table: Array.isArray(st?.events) ? st.events.map((r: any) => ({ event: r?.event, when: r?.when, description: r?.description })) : null,
+          agent: !!st?.agent,
+          outputs: list(st?.outputs?.variables).map((v: any) => ({ name: String(v?.name), schema: v?.schema !== undefined })),
+          rounds: st?.rounds ?? null,
+          spawns: list(st?.spawns).map(String),
+          asks: Object.keys(st?.asks ?? {}),
+        });
+      children.forEach((c) => walk(c, false));
     };
-    walk(chart);
+    walk(chart, true);
+    for (const leaf of found) {
+      if (leaf.agent) leaf.prompt = await ctx.files.exists(`out/processes/${proc}/prompts/${leaf.state}.md`);
+      leaves.push(leaf);
+    }
     const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
     for (const [name, schema] of Object.entries(manifest?.parameters?.properties ?? {}))
       if ((schema as any)?.default !== undefined) parameters.push({ proc, name, default: (schema as any).default });
   }
-  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, unreadable }));
+  const residueText = await ctx.files.read("out/logs/residue.json");
+  const residue = residueText === undefined ? null : (parse(residueText) ?? { unreadable: true });
+  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, residue, unreadable }));
 }
 
-// The Code and Paths children at once (only those Verify sent back to): each gets the files it works from as a map.
-export async function Build(ctx: Ctx) {
-  const redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
+// The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
+// and what earlier rounds wrote (no out/logs/ file but the residue: a child writes its logs afresh).
+async function buildFiles(ctx: Ctx, extra: string[]) {
   const files: Record<string, string> = {};
   const add = async (p: string) => {
     const t = await ctx.files.read(p);
     if (t !== undefined) files[p] = t;
   };
-  for (const p of ["source.md", "model/model.json", "model/events.json", "out/logs/check/summary.txt"]) await add(p);
+  for (const p of ["source.md", "model/model.json", "model/events.json", "out/logs/check/summary.txt", "out/logs/residue.json"]) await add(p);
   for (const n of list(ctx.variables.processes)) {
     await add(`out/processes/${n}/process.fsm.json`);
     await add(`out/processes/${n}/process.json`);
+    const chart = parse(files[`out/processes/${n}/process.fsm.json`]);
+    for (const leaf of agentLeaves(chart)) await add(`out/processes/${n}/prompts/${leaf}.md`);
   }
-  // Logs stay behind: the Code child writes out/logs/validate.txt afresh (a first visit must change every required output).
-  for (const p of [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)]) if (!String(p).startsWith("out/logs/")) await add(String(p));
+  for (const p of extra) if (!String(p).startsWith("out/logs/")) await add(String(p));
+  return files;
+}
+function agentLeaves(chart: any): string[] {
+  const out: string[] = [];
+  const walk = (st: any, top: boolean) => {
+    const children = list(st?.states);
+    if (!top && !children.length && st?.agent) out.push(String(st.key));
+    children.forEach((c) => walk(c, false));
+  };
+  if (chart) walk(chart, true);
+  return out;
+}
+const residueOf = async (ctx: Ctx) => list(parse(await ctx.files.read("out/logs/residue.json"))?.states);
+
+// The Paths child first (when this round redoes the paths): the Code child is built from what it writes.
+export async function Build(ctx: Ctx) {
+  const redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
   const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
-  const processOf = (kind: string) => (kind === "code" ? "Code" : "Paths");
-  const all = redo.map(processOf);
+  const all = ["Paths", ...((await residueOf(ctx)).length ? ["Code"] : [])];
   const keys: string[] = [];
-  for (const kind of redo) {
-    const written = list(ctx.variables[kind === "code" ? "codeFiles" : "pathFiles"]).map(String);
+  if (redo.includes("paths")) {
+    const written = list(ctx.variables.pathFiles).map(String);
     const previous = ctx.visit > 1 && written.length ? { result: written, reason } : undefined;
-    keys.push(`${kind}-r${ctx.visit}`);
-    ctx.spawn(keys[keys.length - 1], {
-      process: processOf(kind),
+    keys.push(`paths-r${ctx.visit}`);
+    ctx.spawn(keys[0], {
+      process: "Paths",
       parameters: {
-        files, reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
-        context: contextOf("Build", processOf(kind), all, ctx.visit, previous),
+        files: await buildFiles(ctx, written), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+        context: contextOf("Build", "Paths", all, ctx.visit, previous),
       },
     });
   }
@@ -457,18 +528,121 @@ export async function Build(ctx: Ctx) {
   ctx.variables.buildParent = PARENT.Build;
 }
 
-// The children's files into out/: only paths under out/ are taken.
-export async function Assemble(ctx: Ctx) {
-  const names: Record<string, string[]> = {};
-  for (const kind of ["code", "paths"]) {
-    const files = parse((await ctx.shared.read(`build/${kind}.json`))?.content)?.files ?? {};
-    names[kind] = [];
-    for (const [p, t] of Object.entries(files)) {
-      if (!/^out\/(?!\.home\/|logs\/check\/)/.test(p) || p.includes("..")) continue;
-      await ctx.files.write(p, String(t));
-      names[kind].push(p);
+// The paths' files into out/, then the stand-in player for every process with agent states: lib/standins.ts (the
+// skill's player, verbatim) and scripted/index.ts (one export per agent state the residue gives no coded stand-in).
+// Then the Code child, only for a residue (or code states) and a round that redoes the code.
+export async function BuildCode(ctx: Ctx) {
+  const before = list(ctx.variables.pathFiles).map(String);
+  const written: string[] = [];
+  const files = parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {};
+  for (const [p, t] of Object.entries(files)) {
+    if (!/^out\/(?!\.home\/|logs\/)/.test(p) || p.includes("..")) continue;
+    await ctx.files.write(p, String(t));
+    written.push(p);
+  }
+  const residue = await residueOf(ctx);
+  for (const n of list(ctx.variables.processes).map(String)) {
+    const coded = new Set(residue.filter((r) => String(r?.process) === n && r?.kind === "standin").map((r) => String(r?.state)));
+    const played = agentLeaves(parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`))).filter((s) => !coded.has(s));
+    if (!played.length) continue;
+    const index = [
+      "// The agent states' stand-ins: the fixed player (lib/standins.ts) plays scripted/standins.json. Written by Formalize.",
+      'import { play } from "../lib/standins.ts";',
+      ...played.map((s) => `export const ${s} = play(${JSON.stringify(s)});`),
+      "",
+    ].join("\n");
+    for (const [p, t] of [[`out/processes/${n}/lib/standins.ts`, String((player as any).text)], [`out/processes/${n}/scripted/index.ts`, index]]) {
+      await ctx.files.write(p, t);
+      written.push(p);
     }
   }
-  ctx.variables.codeFiles = names.code;
-  ctx.variables.pathFiles = names.paths;
+  // What the previous round wrote and this one no longer names goes (a first world's fixtures, fz3/s3 finding 1).
+  await removeStale(ctx, before, written);
+  ctx.variables.pathFiles = written;
+  const redo: string[] = list(ctx.variables.redo).length ? ctx.variables.redo : ["code", "paths"];
+  const keys: string[] = [];
+  if (residue.length && redo.includes("code")) {
+    const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
+    const done = list(ctx.variables.codeFiles).map(String);
+    const previous = done.length ? { result: done, reason } : undefined;
+    keys.push(`code-r${ctx.visit}`);
+    ctx.spawn(keys[0], {
+      process: "Code",
+      parameters: {
+        files: await buildFiles(ctx, [...written, ...done]), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+        context: contextOf("BuildCode", "Code", ["Paths", "Code"], ctx.visit, previous),
+      },
+    });
+  }
+  ctx.variables.codePending = keys;
+  ctx.variables.codeParent = PARENT.BuildCode;
+}
+
+// The Code child's files into out/ (the last round's when this one kept the code): only paths under out/ are taken.
+async function removeStale(ctx: Ctx, before: string[], now: string[]) {
+  const kept = new Set(now);
+  for (const p of before) if (!kept.has(p) && /^out\/(?!logs\/)/.test(p) && !p.includes("..")) await ctx.files.remove(p);
+}
+export async function Assemble(ctx: Ctx) {
+  const before = list(ctx.variables.codeFiles).map(String);
+  const names: string[] = [];
+  const files = parse((await ctx.shared.read("build/code.json"))?.content)?.files ?? {};
+  for (const [p, t] of Object.entries(files)) {
+    if (!/^out\/(?!\.home\/|logs\/check\/)/.test(p) || p.includes("..")) continue;
+    await ctx.files.write(p, String(t));
+    names.push(p);
+  }
+  await removeStale(ctx, before, names);
+  ctx.variables.codeFiles = names;
+}
+
+// What the library holds and what its paths take, for Report: code lines and table rules per process, and the
+// state:event pairs of every path's trace (written by the check beside each path's log).
+export async function Measure(ctx: Ctx) {
+  const tsLines = (t: string) => t.split("\n").filter((l) => l.trim() && !/^\s*\/\//.test(l)).length;
+  const size: Record<string, any> = {};
+  const declared = new Set<string>();
+  const agents: string[] = [];
+  const files = [...list(ctx.variables.codeFiles), ...list(ctx.variables.pathFiles)].map(String);
+  for (const n of list(ctx.variables.processes).map(String)) {
+    // Code lines (no blank or comment line) by folder; scripted/index.ts and lib/ (the player) are Formalize's own copy.
+    const s = { triggers: 0, handlers: 0, scripted: 0, player: 0, tableLeaves: 0, triggerLeaves: 0, rules: 0, standinRows: 0 };
+    for (const p of files.filter((f) => f.startsWith(`out/processes/${n}/`) && f.endsWith(".ts"))) {
+      const folder = p.endsWith("/scripted/index.ts") || p.split("/")[3] === "lib" ? "player" : p.split("/")[3];
+      if (folder in s) (s as any)[folder] += tsLines((await ctx.files.read(p)) ?? "");
+    }
+    const chart = parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`));
+    const walk = (st: any, top: boolean) => {
+      const children = list(st?.states);
+      if (!top && !children.length) {
+        if (Array.isArray(st?.events)) { s.tableLeaves++; s.rules += st.events.length; } else s.triggerLeaves++;
+        if (st?.agent) agents.push(`${n}/${st.key}`);
+        const evs = Array.isArray(st?.events) ? st.events.map((r: any) => r?.event) : Object.keys(st?.events ?? {});
+        for (const e of evs) declared.add(`${n}/${st.key}:${e}`);
+      }
+      children.forEach((c) => walk(c, false));
+    };
+    if (chart) walk(chart, true);
+    const rows = parse(await ctx.files.read(`out/processes/${n}/scripted/standins.json`)) ?? {};
+    s.standinRows = Object.values(rows).reduce((k: number, r) => k + list(r).length, 0);
+    size[n] = s;
+  }
+  const total = Object.values(size).reduce((k: number, s: any) => k + s.triggers + s.handlers + s.scripted, 0);
+  await ctx.files.write("out/logs/code-size.json", pretty({ processes: size, codeLines: total }));
+  const paths: Record<string, string[]> = {};
+  const real: string[] = [];
+  for (const p of files.filter((f) => /^out\/paths\/[^/]+\.json$/.test(f))) {
+    const name = p.slice("out/paths/".length, -".json".length);
+    if (name.startsWith("real-")) { if (!name.endsWith(".params")) real.push(name); continue; }
+    const trace = parse(await ctx.files.read(`out/logs/check/${name}.trace.json`));
+    if (!trace) continue;
+    const pairs = new Set<string>();
+    for (const steps of [list(trace.steps), ...Object.values(trace.instances ?? {}).map(list)])
+      for (const st of steps) if (list(st?.from).length && st?.event) pairs.add(`${st.from[0]}/${st.from[st.from.length - 1]}:${st.event}`);
+    paths[name] = [...pairs];
+  }
+  const taken = new Set(Object.values(paths).flat());
+  const untaken = [...declared].filter((p) => !taken.has(p));
+  await ctx.files.write("out/logs/coverage.json", pretty({ paths, untaken, agentStates: agents, realPaths: real }));
+  ctx.variables.measured = true;
 }

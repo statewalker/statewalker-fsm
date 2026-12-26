@@ -130,7 +130,9 @@ export const Analyse = observe(
 // A role a step names but no state has is States' omission: States runs again with the reason (redoStates), before
 // any question is asked; when the rounds are spent with the omission still there, the stage's check failed.
 const ANALYSE_ROUNDS = 3;
-export const Gaps = observe({ watch: ["var:openQuestions", "var:omissions", "var:analyseRounds"] }, (d) => {
+// Questions still open after the last analysis round are asked once more (askLast), never assumed unasked: their
+// answers go straight into the model (Record), with no analysis round after them (fz2/s3, fz3/s1).
+export const Gaps = observe({ watch: ["var:openQuestions", "var:omissions", "var:analyseRounds", "var:lastAsked"] }, (d) => {
   const open = Number(d.get("var:openQuestions") ?? 0);
   const omissions = list(d.get("var:omissions")).map(String);
   const round = Number(d.get("var:analyseRounds") ?? 1);
@@ -139,7 +141,9 @@ export const Gaps = observe({ watch: ["var:openQuestions", "var:omissions", "var
     if (round < ANALYSE_ROUNDS) return { event: "redoStates", facts: { reason }, assign: { statesRedo: reason } };
     return { event: CHECK_FAILED, facts: { reason: `Check: states: ${brief(omissions).join("; ")}, after ${round} rounds.` } };
   }
-  return open > 0 && round < ANALYSE_ROUNDS ? "ask" : "settled";
+  if (open > 0 && round < ANALYSE_ROUNDS) return "ask";
+  if (open > 0 && d.get("var:lastAsked") !== true) return { event: "askLast", assign: { lastRound: true } };
+  return "settled";
 });
 
 export const Answerer = observe({ watch: ["var:answerer"] }, (d) => (d.get("var:answerer") === "person" ? "byPerson" : "byAgent"));
@@ -194,7 +198,11 @@ export const OwnerForm = observe({ watch: ["form:answers", "file:/model/question
 });
 
 // A round of answers runs every analysis again: no redo of States alone is pending.
-export const Record = observe({ watch: ["var:rounds"] }, (d) => (d.get("var:rounds") !== undefined ? { event: "recorded", assign: { statesRedo: "" } } : undefined));
+export const Record = observe({ watch: ["var:rounds", "var:lastRound", "var:lastAsked"] }, (d) => {
+  if (d.get("var:rounds") === undefined) return undefined;
+  if (d.get("var:lastRound") === true) return d.get("var:lastAsked") === true ? { event: "recordedLast", assign: { statesRedo: "", lastRound: false } } : undefined;
+  return { event: "recorded", assign: { statesRedo: "" } };
+});
 
 // --- Events: one fact per event (the skill's event lint, ported from scripts/mapping.mjs), senders, ways out, ends.
 
@@ -267,7 +275,11 @@ export const Events = observe({ watch: ["file:/model/model.json", "file:/model/e
 
 // --- Chart, Build (join), Assemble
 
-function chartProblems(validate: string, processes: unknown, codeExists: boolean): string[] {
+// Before any code exists the validator may report only the triggers the residue still lacks (P1 on a state that
+// out/logs/residue.json lists): a table leaf is complete, and an E1 (an expression that does not type-check) is the
+// chart's own error, sent back with the rest.
+const residueStates = (residue: any) => new Set(list(residue?.states).map((r) => `${r?.process}/${r?.state}`));
+function chartProblems(validate: string, processes: unknown, codeExists: boolean, residue: any): string[] {
   const problems: string[] = [];
   if (!validate.trim()) return ["out/logs/validate.txt is empty: keep the validator's whole output there"];
   const names = list(processes).map(String);
@@ -276,11 +288,16 @@ function chartProblems(validate: string, processes: unknown, codeExists: boolean
     if (!/^[A-Z][A-Za-z0-9]*$/.test(n)) problems.push(`process name ${n} is not PascalCase`);
     else if (!new RegExp(`(^| |, )${n}([ ,/:]|$)`, "m").test(validate)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
   }
-  const allowed = codeExists ? CODE_OWNED : ["P1", "A3"];
+  if (!residue) problems.push("out/logs/residue.json is missing or not JSON: write { \"states\": [] } when every leaf has a table");
+  const owed = residueStates(residue);
   for (const line of validate.split("\n")) {
     if (/^error:/.test(line)) problems.push(`the validator stopped: ${line.slice(0, 160)}`);
-    const m = /^(error|warning) (\S+)/.exec(line);
-    if (m && !allowed.includes(m[2])) problems.push(`${line.slice(0, 200)}`);
+    const m = /^(error|warning) (\S+) (\S+) (\S+?):/.exec(line) ?? /^(error|warning) (\S+)/.exec(line);
+    if (!m) continue;
+    if (codeExists && CODE_OWNED.includes(m[2])) continue;
+    const leaf = m[4] ? `${m[3]}/${m[4].split("/").at(-1)}` : "";
+    if (m[2] === "P1" && owed.has(leaf)) continue;
+    problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table, or list it in out/logs/residue.json with the reason a table cannot express it` : line.slice(0, 200));
   }
   return problems;
 }
@@ -288,9 +305,9 @@ function chartProblems(validate: string, processes: unknown, codeExists: boolean
 // The chart's check has two halves: the validator's output here, its texts in ChartTexts (a trigger cannot read a
 // file at a computed path, so a handler collects the charts' texts first). One counter (triesChart) for both, reset
 // only once the texts pass too.
-export const Chart = observe({ watch: ["file:/out/logs/validate.txt", "var:processes", "var:codeFiles", "var:triesChart"] }, (d) => {
+export const Chart = observe({ watch: ["file:/out/logs/validate.txt", "file:/out/logs/residue.json", "var:processes", "var:codeFiles", "var:triesChart"] }, (d) => {
   const r = bounded(
-    chartProblems(text(d.get("file:/out/logs/validate.txt")), d.get("var:processes"), list(d.get("var:codeFiles")).length > 0),
+    chartProblems(text(d.get("file:/out/logs/validate.txt")), d.get("var:processes"), list(d.get("var:codeFiles")).length > 0, json(d.get("file:/out/logs/residue.json"))),
     d.get("var:triesChart"),
     "triesChart",
     "drawn",
@@ -317,9 +334,43 @@ function namesDefault(t: string, param: { name: string; default: unknown }): str
   if (new RegExp(`\\b${escapeRe(param.name)}\\b`).test(t)) return undefined; // the parameter is named: its value may stand beside it
   return defaultSpellings(param.default).find((v) => new RegExp(`(^|[^A-Za-z0-9.,])${escapeRe(v)}(?![A-Za-z0-9]|[.,]\\d)`, "i").test(t));
 }
+// The tables as Formalize writes them: every leaf a table unless the residue names it (with a reason) and only then a
+// trigger; a spawning leaf is residue (a code state: its handler spawns); an agent leaf has an event output, typed
+// outputs (a schema each: E1 type-checks the rules against them), rounds for its send-backs, and its prompt.
+const RESIDUE_KINDS = ["rule", "built", "code", "standin"];
+function tableProblems(texts: any): string[] {
+  const problems: string[] = [];
+  const residue = texts?.residue;
+  if (!residue || residue.unreadable) return ["out/logs/residue.json is missing or not JSON: { \"states\": [{ process, state, kind, reason }] }"];
+  const leaves = list(texts.leaves);
+  const byKey = new Map(leaves.map((l) => [`${l.proc}/${l.state}`, l]));
+  const owed = new Map(list(residue.states).map((r) => [`${r?.process}/${r?.state}`, r]));
+  for (const [key, r] of owed) {
+    const leaf = byKey.get(key);
+    if (!leaf) problems.push(`out/logs/residue.json names ${key}, which is no leaf of the charts`);
+    if (!RESIDUE_KINDS.includes(String(r?.kind))) problems.push(`out/logs/residue.json: ${key} has kind "${r?.kind}", not one of ${RESIDUE_KINDS.join(", ")}`);
+    if (norm(r?.reason).length < 12) problems.push(`out/logs/residue.json: ${key} gives no reason a table cannot express it`);
+    if (leaf && ["rule", "built"].includes(String(r?.kind)) && leaf.table) problems.push(`${key} has an events table and is listed as residue: a leaf has one or the other`);
+  }
+  for (const leaf of leaves) {
+    const key = `${leaf.proc}/${leaf.state}`;
+    const where = `processes/${leaf.proc}/process.fsm.json: ${leaf.state}`;
+    const r = owed.get(key);
+    if (!leaf.table && !r) problems.push(`${where} has no events table: write one, or list it in out/logs/residue.json with the reason a table cannot express it`);
+    if (list(leaf.spawns).length && r?.kind !== "code") problems.push(`${where} spawns children: list it in out/logs/residue.json as kind code (its handler spawns)`);
+    if (!leaf.agent || !leaf.table) continue;
+    if (!list(leaf.outputs).some((o: any) => o.name === "event")) problems.push(`${where}: an agent state declares an output event, so the agent names its event and the rules check the evidence`);
+    const untyped = list(leaf.outputs).filter((o: any) => !o.schema && o.name !== "event").map((o: any) => o.name); // event: the engine makes it the enum of the table's events
+    if (untyped.length) problems.push(`${where}: outputs ${untyped.join(", ")} have no schema: give each a JSON Schema so the validator type-checks the rules`);
+    if (!leaf.rounds) problems.push(`${where}: an agent table needs rounds ({ max, onExhausted }) for its send-backs`);
+    if (!leaf.prompt) problems.push(`${where}: no prompts/${leaf.state}.md: Chart writes every agent state's prompt`);
+  }
+  return problems;
+}
 function chartTextProblems(texts: any, model: any, events: any): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
+  problems.push(...tableProblems(texts));
   const names = roleNames(list(model?.cast?.roles));
   const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
   const params = [
@@ -361,11 +412,15 @@ export const ChartTexts = observe(
   },
 );
 
-export const Build = observe({ watch: ["job:*", "var:buildPending", "shared:/failures/code.md", "shared:/failures/paths.md"] }, (d) =>
-  join(d, d.get("var:buildPending"), "built"),
-);
+// A round with no Paths child (Verify found the code at fault) or no Code child (no residue, or the code kept) goes
+// on at once.
+const joinOrSkip = (d: { get(k: string): unknown }, keys: unknown, ok: string, none: string) =>
+  Array.isArray(keys) && !keys.length ? none : join(d, keys, ok);
+export const Build = observe({ watch: ["job:*", "var:buildPending", "shared:/failures/paths.md"] }, (d) => joinOrSkip(d, d.get("var:buildPending"), "built", "built"));
+export const BuildCode = observe({ watch: ["job:*", "var:codePending", "shared:/failures/code.md"] }, (d) => joinOrSkip(d, d.get("var:codePending"), "built", "skipped"));
 
-export const Assemble = observe({ watch: ["var:codeFiles", "var:pathFiles"] }, (d) => (d.get("var:codeFiles") !== undefined && d.get("var:pathFiles") !== undefined ? "assembled" : undefined));
+export const Assemble = observe({ watch: ["var:codeFiles"] }, (d) => (d.get("var:codeFiles") !== undefined ? "assembled" : undefined));
+export const Measure = observe({ watch: ["var:measured"] }, (d) => (d.get("var:measured") === true ? "measured" : undefined));
 
 // --- Verify, Report, Outcome
 

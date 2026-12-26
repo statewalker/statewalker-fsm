@@ -31,16 +31,21 @@ async function context(call: Call) {
   return { has: (line: string) => source.split("\n").includes(line), answered: (id: string) => answers.some((a) => a?.id === id) };
 }
 
+// Only the residue: a trigger per leaf out/logs/residue.json lists (the overlap rule's Review), and the validator's verdict.
 export async function WriteCode(call: Call) {
-  const model = (await readJson(call, "/model/model.json")) ?? {};
-  const states = list(model.states?.states);
+  const residue = list((await readJson(call, "/out/logs/residue.json"))?.states);
   const revised = /## How the previous visit ended/.test(call.prompt);
-  const files: Record<string, string> = {
-    "out/processes/Leave/triggers/leave.ts": `import { observe } from "@statewalker/fsm.process/triggers";\n${revised ? "// revised\n" : ""}${states.map((s) => `export const ${s.id} = observe({ watch: ["state:visit"] }, () => undefined);`).join("\n")}\n`,
-    "out/processes/Leave/handlers/main/leave.ts": "export async function Review() {}\n",
-    "out/processes/Leave/scripted/leave.ts": `${states.filter((s) => s.kind === "agent").map((s) => `export async function ${s.id}() { return { outputs: {} }; }`).join("\n")}\n`,
-  };
-  for (const s of states.filter((s) => s.kind === "agent")) files[`out/processes/Leave/prompts/${s.id}.md`] = `${s.outcome}\n`;
+  const files: Record<string, string> = {};
+  for (const r of residue.filter((r) => r.kind === "standin"))
+    files[`out/processes/Leave/scripted/${String(r.state).toLowerCase()}.ts`] = `// ${r.reason}\nexport async function ${r.state}() {\n  return { outputs: { event: "done", items: ["booked"] }, summary: "Booked." };\n}\n`;
+  // Its data names the calendar's fake: on the first visit a file the fixtures lack (the check sends it back).
+  if (residue.some((r) => r.kind === "standin"))
+    files["out/processes/Leave/scripted/calendar.json"] = JSON.stringify({ calendar: /does not hold/.test(call.prompt) ? "$FIXTURES/calendar/team.json" : "$FIXTURES/calendar/other.json" });
+  const rules = residue.filter((r) => r.kind !== "standin");
+  if (rules.length)
+    files["out/processes/Leave/triggers/leave.ts"] = `import { observe } from "@statewalker/fsm.process/triggers";\n${revised ? "// revised\n" : ""}${rules
+      .map((r) => `export const ${r.state} = observe({ watch: ["var:requests"] }, () => "approved"); // ${r.reason}`)
+      .join("\n")}\n`;
   for (const [p, t] of Object.entries(files)) await put(call, `/${p}`, t);
   await put(call, "/out/logs/validate.txt", "valid: Leave\n");
   // As the prompt asks: every file written, the validator's log included (the check accepts it).

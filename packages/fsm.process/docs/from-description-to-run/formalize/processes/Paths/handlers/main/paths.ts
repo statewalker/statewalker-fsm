@@ -80,5 +80,32 @@ export async function CheckPaths(ctx: Ctx) {
     if (!bounded && covers.has(`loop:${id}:bound`)) problems.push(`loop ${id} has no bound: drop the loop:${id}:bound cover and its path`);
   }
   for (const s of list(model?.states?.states)) if (s?.kind === "person" && !covers.has(`decline:${s.id}`)) problems.push(`no path covers decline:${s.id}`);
+  // The stand-ins' rows: every agent state of the charts (but a coded stand-in of the residue) has rows, each with
+  // outputs; a library with agent states has a real-* path.
+  const coded = new Set(list(parse(await ctx.files.read("out/logs/residue.json"))?.states).filter((r) => r?.kind === "standin").map((r) => `${r?.process}/${r?.state}`));
+  let agents = 0;
+  for (const name of [...new Set(written.map((w) => /^out\/processes\/([^/]+)\//.exec(w)?.[1]).filter(Boolean)), ...list(ctx.variables.given).map((g) => /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(String(g))?.[1]).filter(Boolean)].map(String)) {
+    const chart = parse(await ctx.files.read(`out/processes/${name}/process.fsm.json`));
+    if (!chart) continue;
+    const leaves: string[] = [];
+    const walk = (st: any, top: boolean) => {
+      const kids = list(st?.states);
+      if (!top && !kids.length && st?.agent && !coded.has(`${name}/${st.key}`)) leaves.push(String(st.key));
+      kids.forEach((k) => walk(k, false));
+    };
+    walk(chart, true);
+    agents += leaves.length;
+    if (!leaves.length) continue;
+    const file = `out/processes/${name}/scripted/standins.json`;
+    const rows = parse(await ctx.files.read(file));
+    if (!rows || typeof rows !== "object") { problems.push(`${file} is missing or not JSON: rows for ${leaves.join(", ")}`); continue; }
+    if (!written.includes(file)) problems.push(`${file} is not in written`);
+    for (const st of leaves) {
+      const own = list(rows[st]);
+      if (!own.length) problems.push(`${file} has no rows for ${st}`);
+      for (const [i, r] of own.entries()) if (!r?.fail && (typeof r?.outputs !== "object" || r.outputs === null)) problems.push(`${file}: ${st}[${i}] has no outputs (or fail)`);
+    }
+  }
+  if (agents && !paths.some((p) => /^out\/paths\/real-[^/]+\.json$/.test(String(p?.file)))) problems.push("the library has agent states but no real-* path: write one, run only with the real agent");
   ctx.variables.pathProblems = problems;
 }

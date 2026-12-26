@@ -32,6 +32,8 @@ An agent state is a leaf with `prompts/<State>.md`, a stand-in exported under th
 
 ## Checking the output
 
+An agent state's check can be an events table in the chart instead of a trigger, and its stand-in rows of data: `reference/tables.md`.
+
 - The trigger checks every outcome fact later steps read (a heading, a value from a fixed list) and its event's condition (`handedBack` "with green CI" needs `ci: "green"`). A wrong value goes back with `facts: { reason }` naming what is wrong; an end the source names ("no known mode", "nothing to do": a list output may then be empty) is its own event. Never fill in a default the source does not give.
 - It reads a form the prompt fixes (a tag, a heading, a `possible <Name>` prefix), not a word in free text, rejects the prompt's own placeholder (`<commit SHA>`), checks a quote against the text quoted when it can read it, and covers an output holding everything the rule applies to.
 - A fact only an outside resource shows is checked through evidence the agent returns (candidate files and which exist), else listed untested.

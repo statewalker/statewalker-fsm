@@ -13,7 +13,8 @@
 # path with the same end. Exits 1 when any path line is not PASS.
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
 # Runs set GIT_CEILING_DIRECTORIES to the work folder's parent, so no agent finds a git repository around the work folder.
-# CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); FSM_CLI: the CLI, when the script is copied.
+# CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); a path waiting on a form
+# its scripted answers no longer reach (every one played) stops after 6 quiet seconds. FSM_CLI: the CLI, when the script is copied.
 set -u
 [ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --mapping <work>"; exit 2; }
 if [ "$1" = --mapping ]; then [ $# -ge 2 ] || { echo "usage: check.sh --mapping <work>"; exit 2; }
@@ -44,6 +45,16 @@ node "$here/mapping.mjs" "$work"   # every chart key under the same name; rows n
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
 else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*) ;; *) files+=("$f");; esac; done   # real-*: agent runs only
   find "$logs" -maxdepth 1 \( -name "*.trace.json" -o -name "*.path.json" \) ! -name "real-*" -delete; fi
+# The forms a run waits on with no answer left for them: open after every scripted answer to them was played.
+# answered_out <path> <log> 1: only forms the path answers at least once (a form left to expire waits on its clock).
+answered_out() { node -e 'const fs=require("fs");const [p,o,strict]=process.argv.slice(1);const log=fs.readFileSync(o,"utf8").split("\n");const given=require(p).answers??[];
+  const ask=(id)=>id.split("/").pop();const played=(a)=>log.map((l,j)=>/^answers\[\d+\] answers /.test(l)&&l.endsWith("/"+a)?j:-1).filter(j=>j>=0);
+  const out=new Set();
+  if(strict==="1"){ // a form card the run printed open after the last scripted answer to it
+    for(let i=0;i<log.length;i++){const m=/^┌─ (\S+)/.exec(log[i]);if(!m)continue;let open=false;for(let j=i+1;j<log.length&&!log[j].startsWith("└");j++)if(/^│ open\b/.test(log[j]))open=true;
+      const a=ask(m[1]);const n=given.filter(g=>g.request===a).length;const at=played(a);if(open&&n&&at.length>=n&&i>at.at(-1))out.add(`form ${a} (${m[1]}) is open and the path has no answer left for it`);}
+  } else for(const m of log.join("\n").matchAll(/^ +open: (\S+)/gm)){const a=ask(m[1]);if(played(a).length>=given.filter(g=>g.request===a).length)out.add(`form ${a} (${m[1]}) is open and the path has no answer left for it`)}
+  for(const l of out)console.log(l)' "$1" "$2" "$3"; }
 for file in "${files[@]}"; do
   name=$(basename "$file" .json)
   home="$work/.home/$name"; out="$logs/$name.txt"; path="$logs/$name.path.json"
@@ -58,7 +69,12 @@ for file in "${files[@]}"; do
     || { echo "FAIL       $name (path file is not valid JSON)"; status=1; continue; }
   read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$path")
   params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$path")
-  ( for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5; done; echo quit ) \
+  # The run is quit at its end, at its limit, or once it waits on a form whose scripted answers were all played
+  # (the form opened again after the last of them, and nothing new logged for 6 s): it cannot end then.
+  ( quiet=0; size=0
+    for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5
+      now=$(wc -c < "$out"); if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else quiet=0; size=$now; fi
+      [ "$quiet" -ge 12 ] && [ -n "$(answered_out "$path" "$out" 1)" ] && break; done; echo quit ) \
     | PATH="$home/world/bin:$PATH" GIT_CEILING_DIRECTORIES="$(dirname "$work")" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   kill_left "$home"
   got=$(grep -oE "^run [0-9a-f-]+: ended \([a-zA-Z]*\)" "$out" | tail -1 | sed 's/.*ended (\(.*\))/\1/')   # the CLI's own line, never an agent's text
@@ -67,9 +83,9 @@ for file in "${files[@]}"; do
   if [ -z "$got" ]; then
     run=$(grep -o "run [0-9a-f-]\{36\}" "$out" | head -1 | cut -d" " -f2)
     [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"
-    unanswered=$(node -e 'const fs=require("fs");const [p,o]=process.argv.slice(1);const log=fs.readFileSync(o,"utf8");const given=require(p).answers??[];
-      for(const m of log.matchAll(/^ +open: (\S+)/gm)){const ask=m[1].split("/").pop();const n=given.filter(a=>a.request===ask).length;const played=log.split("\n").filter(l=>/^answers\[\d+\] answers /.test(l)&&l.endsWith("/"+ask)).length;if(played>=n)console.log(`form ${ask} (${m[1]}) is open and the path has no answer left for it`)}' "$path" "$out" | paste -sd ';')
-    echo "NOT ENDED  $name (expected $expect; no end within ${limit}s: ${unanswered:-a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect})"; status=1; continue; fi
+    unanswered=$(answered_out "$path" "$out" 0 | paste -sd ';')
+    if [ -n "$unanswered" ]; then echo "NOT ENDED  $name (expected $expect; it waits on a form: $unanswered)"
+    else echo "NOT ENDED  $name (expected $expect; no end within ${limit}s: a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect)"; fi; status=1; continue; fi
   node "$here/trace.mjs" record "$home" "$logs/$name.trace.json" "$home/world" >> "$out" 2>&1
   if [ "$got" != "$expect" ]; then echo "FAIL       $name (expected $expect, got $got)"; status=1
   elif ! node "$here/trace.mjs" check "$path" "$logs/$name.trace.json" >> "$out" 2>&1; then
