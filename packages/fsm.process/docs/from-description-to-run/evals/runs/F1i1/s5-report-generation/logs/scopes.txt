@@ -1,0 +1,62 @@
+process ReportSection
+cell             scope                   readers               writers
+file section.md  ReportSection           Draft,Publish,Review  Draft
+var audience     ReportSection (import)  Draft,Review          -
+var bullets      ReportSection (import)  Draft,Review          -
+var changes      ReportSection (import)  Draft,Review          -
+var fixRounds    ReportSection           Draft,Review          Draft,Review
+var fixes        ReportSection           Draft                 Review
+var heading      ReportSection (import)  Draft,Publish,Review  -
+var id           local Publish (import)  Publish               -
+var notes        ReportSection           Publish               Review
+var previous     local Draft (import)    Draft                 -
+var question     local Draft (import)    Draft                 -
+var subject      local Draft (import)    Draft                 -
+var verdict      local Review            -                     Review
+imports: parameters id, question, heading, bullets, subject, audience, maxFixRounds, changes, previous
+exports: shared sections/*.md (by id), notes/*.md (by id); ends checkFailed, failed, published
+ReportSection: shares section.md, audience, bullets, changes, fixRounds, fixes, heading, notes; reads from outside -; writes up -
+flow Draft -> Publish: file section.md
+flow Draft -> Review: file section.md
+flow Draft -> Review: variable fixRounds
+flow Review -> Draft: variable fixRounds
+flow Review -> Draft: variable fixes
+flow Review -> Publish: variable notes
+
+process TechnicalReport
+cell                  scope                          readers                                                              writers
+file appendix.md      TechnicalReport › WriteReport  Assemble,Collect                                                     Collect
+file body.md          TechnicalReport › WriteReport  Assemble,Collect,Frame                                               Collect
+file conclusion.md    TechnicalReport › WriteReport  Assemble,Frame                                                       Frame
+file introduction.md  TechnicalReport › WriteReport  Assemble,Frame                                                       Frame
+file report.md        TechnicalReport › WriteReport  Approve,Assemble                                                     Assemble
+var brief             TechnicalReport                DraftOutline,Frame,Sections                                          AskBrief
+var changes           TechnicalReport › WriteReport  Sections                                                             Approve
+var comments          TechnicalReport › PlanReport   DraftOutline                                                         ApproveOutline,AskBrief
+var outline           TechnicalReport                Approve,ApproveOutline,Assemble,Collect,DraftOutline,Frame,Sections  DraftOutline
+var redo              TechnicalReport › WriteReport  Sections                                                             Approve
+var written           local Sections                 -                                                                    Sections
+imports: parameters maxQuestions, maxFixRounds; shared notes/*.md, sections/*.md
+exports: ends abandoned, approved, checkFailed, failed
+TechnicalReport: shares brief, outline; reads from outside -; writes up -
+TechnicalReport › PlanReport: shares comments; reads from outside brief, outline; writes up brief, outline
+TechnicalReport › WriteReport: shares appendix.md, body.md, conclusion.md, introduction.md, report.md, changes, redo; reads from outside brief, outline; writes up -
+flow Collect -> Assemble: file appendix.md
+flow Collect -> Assemble: file body.md
+flow Collect -> Frame: file body.md
+flow Frame -> Assemble: file conclusion.md
+flow Frame -> Assemble: file introduction.md
+flow Assemble -> Approve: file report.md
+flow AskBrief -> DraftOutline: variable brief
+flow AskBrief -> Frame: variable brief
+flow AskBrief -> Sections: variable brief
+flow Approve -> Sections: variable changes
+flow ApproveOutline -> DraftOutline: variable comments
+flow AskBrief -> DraftOutline: variable comments
+flow DraftOutline -> Approve: variable outline
+flow DraftOutline -> ApproveOutline: variable outline
+flow DraftOutline -> Assemble: variable outline
+flow DraftOutline -> Collect: variable outline
+flow DraftOutline -> Frame: variable outline
+flow DraftOutline -> Sections: variable outline
+flow Approve -> Sections: variable redo

@@ -1,0 +1,530 @@
+{
+  "process": "Triage",
+  "description": "Move an issue or external PR through the triage roles: pick it, evaluate it with the maintainer and apply the state they confirm.",
+  "outcome": "The chosen request carries exactly one category role and one state role that the maintainer confirmed, with the comment, knowledge-base entry or close that state calls for; or the run ended without changing its outcome because the maintainer picked nothing, declined, or has no label mapping.",
+  "roles": [
+    "maintainer",
+    "triage agent"
+  ],
+  "parts": [
+    {
+      "id": "Select",
+      "purpose": "Interpret what the maintainer asked in natural language and settle the one issue or PR to work on: resolve a named reference, or list what was asked for (the three attention buckets, oldest first with counts and one-line summaries, or the requests in one state) and let the maintainer pick.",
+      "outcome": "The request holds one existing issue or PR and the state the maintainer named for it, if any; or the list was shown and nothing was picked; or the maintainer was told that the label mapping is missing.",
+      "sourceLines": [
+        [
+          7,
+          17
+        ],
+        [
+          24,
+          66
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": [
+        "ask",
+        "tracker",
+        "roleLabels",
+        "includePullRequests"
+      ],
+      "outputs": [
+        "request"
+      ],
+      "exits": [
+        {
+          "event": "requestChosen",
+          "meaning": "one existing issue or PR to work on is settled",
+          "to": "Evaluate"
+        },
+        {
+          "event": "listShown",
+          "meaning": "the maintainer picked nothing from the list they were shown",
+          "to": ""
+        },
+        {
+          "event": "setupMissing",
+          "meaning": "no label mapping was provided, so the maintainer was told to run /setup-matt-pocock-skills",
+          "to": ""
+        }
+      ]
+    },
+    {
+      "id": "Evaluate",
+      "purpose": "Settle with the maintainer the category and state the chosen request should get. First flag conflicting state roles and unusual transitions and ask. A state the maintainer named is trusted and taken directly, without verification or grilling. Otherwise put an unlabeled request, or a needs-info one whose reporter replied, in needs-triage; gather the context and any prior triage notes; check for an existing implementation and a prior rejection; recommend and wait for direction; verify the claim and report the result (after a failed check the maintainer chooses the state); grill if the request needs fleshing out.",
+      "outcome": "The outcome holds one category, one state that the maintainer directed, the wontfix reason when the state is wontfix, and the facts, open questions and verification result found on the way; or the maintainer gave no direction, no outcome is settled and nothing further is applied.",
+      "sourceLines": [
+        [
+          11,
+          17
+        ],
+        [
+          24,
+          45
+        ],
+        [
+          68,
+          76
+        ],
+        [
+          88,
+          90
+        ],
+        [
+          108,
+          112
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": [
+        "request",
+        "tracker",
+        "roleLabels",
+        "repository",
+        "outOfScopeDir",
+        "glossaryFile",
+        "disclaimer"
+      ],
+      "outputs": [
+        "outcome"
+      ],
+      "exits": [
+        {
+          "event": "outcomeSettled",
+          "meaning": "the maintainer's direction fixed the category and state to apply",
+          "to": "Apply"
+        },
+        {
+          "event": "directionDeclined",
+          "meaning": "the maintainer declined to give or complete the direction, or to resolve the conflicting state roles, so no category and state is settled",
+          "to": ""
+        }
+      ]
+    },
+    {
+      "id": "Apply",
+      "purpose": "Carry out the settled outcome on the tracker. For a move to ready-for-agent without grilling, ask whether to write an agent brief. Draft the comment the state calls for (agent brief, human brief with why it cannot be delegated, triage notes, or closing explanation), show the maintainer the role changes, comment and close in one short confirmation, redraft when they change it, then act; a rejected enhancement is first written to the out-of-scope knowledge base.",
+      "outcome": "The request carries exactly the confirmed category role and state role, with its comment posted and, for wontfix, the request closed; or the maintainer declined and nothing was applied.",
+      "sourceLines": [
+        [
+          11,
+          45
+        ],
+        [
+          78,
+          108
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": [
+        "request",
+        "outcome",
+        "tracker",
+        "roleLabels",
+        "repository",
+        "outOfScopeDir",
+        "disclaimer",
+        "agentBriefGuide",
+        "outOfScopeGuide"
+      ],
+      "outputs": [],
+      "exits": [
+        {
+          "event": "leftNeedsTriage",
+          "meaning": "the request is in needs-triage",
+          "to": ""
+        },
+        {
+          "event": "leftNeedsInfo",
+          "meaning": "the request is in needs-info with triage notes posted",
+          "to": ""
+        },
+        {
+          "event": "readyForAgent",
+          "meaning": "the request is in ready-for-agent",
+          "to": ""
+        },
+        {
+          "event": "readyForHuman",
+          "meaning": "the request is in ready-for-human with its brief posted",
+          "to": ""
+        },
+        {
+          "event": "closedImplemented",
+          "meaning": "the request was closed as wontfix because the change already exists",
+          "to": ""
+        },
+        {
+          "event": "closedRejected",
+          "meaning": "the request was closed as wontfix because it was rejected",
+          "to": ""
+        },
+        {
+          "event": "declined",
+          "meaning": "the maintainer declined the confirmation",
+          "to": ""
+        }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      {
+        "name": "ask",
+        "schema": {
+          "type": "string"
+        },
+        "description": "What the maintainer typed when invoking triage, in natural language."
+      },
+      {
+        "name": "tracker",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "access": {
+              "type": "string"
+            },
+            "externalAuthors": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "The issue-tracker config: the project, how to query and change it and resolve a bare #42, and who counts as an external PR author."
+      },
+      {
+        "name": "roleLabels",
+        "schema": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": "The label string the tracker uses for each canonical category and state role; empty when no mapping was provided.",
+        "default": {}
+      },
+      {
+        "name": "includePullRequests",
+        "schema": {
+          "type": "boolean"
+        },
+        "description": "Whether the tracker config treats external pull requests as a request surface.",
+        "default": false
+      },
+      {
+        "name": "repository",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The root folder of the project's codebase, with its glossary and ADRs.",
+        "default": "."
+      },
+      {
+        "name": "outOfScopeDir",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The folder of the knowledge base of rejected requests, relative to the repository.",
+        "default": ".out-of-scope"
+      },
+      {
+        "name": "glossaryFile",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The project's domain glossary, relative to the repository.",
+        "default": "GLOSSARY.md"
+      },
+      {
+        "name": "agentBriefGuide",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The guide on writing durable agent briefs.",
+        "default": "AGENT-BRIEF.md"
+      },
+      {
+        "name": "outOfScopeGuide",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The guide on how the out-of-scope knowledge base works.",
+        "default": "OUT-OF-SCOPE.md"
+      },
+      {
+        "name": "disclaimer",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The line every comment or issue posted during triage starts with.",
+        "default": "> *This was generated by AI during triage.*"
+      }
+    ],
+    "variables": [
+      {
+        "name": "request",
+        "schema": {
+          "type": "object",
+          "required": [
+            "number",
+            "kind"
+          ],
+          "properties": {
+            "number": {
+              "type": "integer"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "namedState": {
+              "type": "string",
+              "enum": [
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "instruction": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "The issue or PR to work on: its number, kind and title; namedState is present only when the maintainer asked to move it to that state; instruction is what else they said about it.",
+        "producedBy": "Select",
+        "usedBy": [
+          "Evaluate",
+          "Apply"
+        ]
+      },
+      {
+        "name": "outcome",
+        "schema": {
+          "type": "object",
+          "required": [
+            "category",
+            "state",
+            "override",
+            "grilled"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "wontfixReason": {
+              "type": "string",
+              "enum": [
+                "implemented",
+                "rejected"
+              ]
+            },
+            "override": {
+              "type": "boolean"
+            },
+            "grilled": {
+              "type": "boolean"
+            },
+            "verification": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "confirmed",
+                    "failed",
+                    "insufficientDetail",
+                    "notRun"
+                  ]
+                },
+                "report": {
+                  "type": "string"
+                }
+              }
+            },
+            "summary": {
+              "type": "string"
+            },
+            "reasoning": {
+              "type": "string"
+            },
+            "established": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "implementedAt": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "priorRejections": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "description": "What to apply: the category and state; wontfixReason, present when the state is wontfix; override, true when the maintainer named the state up front; grilled, whether a grilling session took place; the verification result; the codebase summary and reasoning; the facts established, the open questions for the reporter, where an existing implementation lives, and the similar rejections found.",
+        "producedBy": "Evaluate",
+        "usedBy": [
+          "Apply"
+        ]
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Select"
+    ],
+    [
+      "Select",
+      "requestChosen",
+      "Evaluate"
+    ],
+    [
+      "Select",
+      "listShown",
+      ""
+    ],
+    [
+      "Select",
+      "setupMissing",
+      ""
+    ],
+    [
+      "Evaluate",
+      "outcomeSettled",
+      "Apply"
+    ],
+    [
+      "Evaluate",
+      "directionDeclined",
+      ""
+    ],
+    [
+      "Apply",
+      "leftNeedsTriage",
+      ""
+    ],
+    [
+      "Apply",
+      "leftNeedsInfo",
+      ""
+    ],
+    [
+      "Apply",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "Apply",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "Apply",
+      "closedImplemented",
+      ""
+    ],
+    [
+      "Apply",
+      "closedRejected",
+      ""
+    ],
+    [
+      "Apply",
+      "declined",
+      ""
+    ]
+  ],
+  "ends": [
+    {
+      "name": "leftNeedsTriage",
+      "requires": "The request carries the needs-triage role and one category role; a comment is posted only if there was partial progress."
+    },
+    {
+      "name": "leftNeedsInfo",
+      "requires": "The request carries needs-info and one category role, and triage notes with specific questions are posted. It stays there, with no timer, until the reporter replies or the maintainer overrides; a later run picks it up."
+    },
+    {
+      "name": "readyForAgent",
+      "requires": "The request carries ready-for-agent and one category role, and an agent brief is posted, unless the maintainer named the state without grilling and wanted no brief."
+    },
+    {
+      "name": "readyForHuman",
+      "requires": "The request carries ready-for-human and one category role, and a brief saying why it cannot be delegated is posted."
+    },
+    {
+      "name": "closedImplemented",
+      "requires": "The request carries wontfix and one category role and is closed, with a comment pointing to where the change lives; nothing was written to the out-of-scope knowledge base."
+    },
+    {
+      "name": "closedRejected",
+      "requires": "The request carries wontfix and one category role and is closed with a polite explanation for a bug, or a comment linking its out-of-scope entry for an enhancement."
+    },
+    {
+      "name": "directionDeclined",
+      "requires": "The maintainer gave no direction that fixes a category and state; no comment, close or role change from an outcome was applied. The request may already have been put in needs-triage during the evaluation."
+    },
+    {
+      "name": "declined",
+      "requires": "The maintainer declined the confirmation; no role change, comment or close from the outcome was applied."
+    },
+    {
+      "name": "listShown",
+      "requires": "The list the maintainer asked for was shown and they picked nothing."
+    },
+    {
+      "name": "setupMissing",
+      "requires": "The label mapping is empty and the maintainer was told to run /setup-matt-pocock-skills."
+    }
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  }
+}

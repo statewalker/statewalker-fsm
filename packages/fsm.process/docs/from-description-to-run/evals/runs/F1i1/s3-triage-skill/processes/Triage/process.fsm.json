@@ -1,0 +1,3815 @@
+{
+  "key": "Triage",
+  "description": "Move an issue or external PR through the triage roles: pick it, evaluate it with the maintainer and apply the state they confirm.",
+  "outcome": "The chosen request carries exactly one category role and one state role that the maintainer confirmed, with the comment, knowledge-base entry or close that state calls for; or the run ended without changing its outcome because the maintainer picked nothing, declined, or has no label mapping.",
+  "roles": [
+    "maintainer",
+    "triage agent"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "request",
+        "required": false,
+        "description": "The issue or PR to work on.",
+        "schema": {
+          "type": "object",
+          "required": [
+            "number",
+            "kind"
+          ],
+          "properties": {
+            "number": {
+              "type": "integer"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "namedState": {
+              "type": "string",
+              "enum": [
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "instruction": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "outcome",
+        "required": false,
+        "description": "The category, state and findings to apply; not set when the maintainer gave no direction."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Select"
+    ],
+    [
+      "Select",
+      "requestChosen",
+      "Evaluate"
+    ],
+    [
+      "Select",
+      "listShown",
+      ""
+    ],
+    [
+      "Select",
+      "setupMissing",
+      ""
+    ],
+    [
+      "Evaluate",
+      "outcomeSettled",
+      "Apply"
+    ],
+    [
+      "Evaluate",
+      "directionDeclined",
+      ""
+    ],
+    [
+      "Apply",
+      "leftNeedsTriage",
+      ""
+    ],
+    [
+      "Apply",
+      "leftNeedsInfo",
+      ""
+    ],
+    [
+      "Apply",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "Apply",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "Apply",
+      "closedImplemented",
+      ""
+    ],
+    [
+      "Apply",
+      "closedRejected",
+      ""
+    ],
+    [
+      "Apply",
+      "declined",
+      ""
+    ],
+    [
+      "Select",
+      "failed",
+      ""
+    ],
+    [
+      "Select",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Evaluate",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Evaluate",
+      "failed",
+      ""
+    ],
+    [
+      "Apply",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Apply",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Select",
+      "description": "Interpret what the maintainer asked and settle the one issue or PR to work on.",
+      "outcome": "request holds one existing issue or PR and the state the maintainer named for it, if any; or the maintainer picked nothing from the list; or they were told the label mapping is missing.",
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "cells": {
+        "variables": [
+          {
+            "name": "number",
+            "description": "The number of the issue or PR the maintainer named.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "namedState",
+            "description": "The state the maintainer asked to move it to; empty when none.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            }
+          },
+          {
+            "name": "instruction",
+            "description": "What else the maintainer said about the named request; empty when nothing.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "listState",
+            "description": "The one state whose requests are listed; empty for the three attention buckets.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            }
+          },
+          {
+            "name": "listed",
+            "description": "The requests found for the list.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "number",
+                  "kind",
+                  "title",
+                  "summary",
+                  "bucket",
+                  "created"
+                ],
+                "properties": {
+                  "number": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "issue",
+                      "pr"
+                    ]
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "bucket": {
+                    "type": "string",
+                    "enum": [
+                      "unlabeled",
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  },
+                  "created": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "listing",
+            "description": "The list as shown to the maintainer: each bucket with its count, oldest first.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing",
+            "description": "The named number that matched no request triage covers; 0 when none.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "request",
+            "required": false,
+            "description": "The issue or PR to work on.",
+            "schema": {
+              "type": "object",
+              "required": [
+                "number",
+                "kind"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "issue",
+                    "pr"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "namedState": {
+                  "type": "string",
+                  "enum": [
+                    "needs-triage",
+                    "needs-info",
+                    "ready-for-agent",
+                    "ready-for-human",
+                    "wontfix"
+                  ]
+                },
+                "instruction": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "CheckSetup"
+        ],
+        [
+          "CheckSetup",
+          "unmapped",
+          "TellSetup"
+        ],
+        [
+          "CheckSetup",
+          "mapped",
+          "Interpret"
+        ],
+        [
+          "TellSetup",
+          "setupMissing",
+          ""
+        ],
+        [
+          "Interpret",
+          "referenceNamed",
+          "Resolve"
+        ],
+        [
+          "Interpret",
+          "listAsked",
+          "ListRequests"
+        ],
+        [
+          "Interpret",
+          "revise",
+          "Interpret"
+        ],
+        [
+          "Interpret",
+          "failed",
+          ""
+        ],
+        [
+          "Interpret",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Resolve",
+          "requestChosen",
+          ""
+        ],
+        [
+          "Resolve",
+          "notFound",
+          "ListRequests"
+        ],
+        [
+          "Resolve",
+          "revise",
+          "Resolve"
+        ],
+        [
+          "Resolve",
+          "failed",
+          ""
+        ],
+        [
+          "Resolve",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ListRequests",
+          "listed",
+          "Pick"
+        ],
+        [
+          "ListRequests",
+          "revise",
+          "ListRequests"
+        ],
+        [
+          "ListRequests",
+          "failed",
+          ""
+        ],
+        [
+          "ListRequests",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Pick",
+          "requestChosen",
+          ""
+        ],
+        [
+          "Pick",
+          "unlistedNamed",
+          "Resolve"
+        ],
+        [
+          "Pick",
+          "listShown",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "CheckSetup",
+          "description": "Check that a label mapping was provided.",
+          "outcome": "The run goes on only when roleLabels holds a mapping.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "roleLabels",
+                "description": "The tracker's label for each role."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "unmapped",
+              "description": "The decision found the label mapping empty.",
+              "when": "size(vars.roleLabels) == 0"
+            },
+            {
+              "event": "mapped",
+              "description": "The decision found a label mapping.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "TellSetup",
+          "description": "Tell the maintainer to run /setup-matt-pocock-skills.",
+          "outcome": "The maintainer was told that the label mapping is missing.",
+          "asks": {
+            "notice": {
+              "kind": "choice",
+              "message": "Triage has no mapping from its roles to this tracker's labels. Run `/setup-matt-pocock-skills`, then invoke `/triage` again.",
+              "options": [
+                {
+                  "value": "understood",
+                  "label": "Understood"
+                }
+              ],
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "maintainer"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "setupMissing",
+              "description": "The maintainer's notice about the missing mapping was answered, declined or expired.",
+              "when": "forms.notice.status in [\"answered\", \"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "Interpret",
+          "description": "Interpret what the maintainer asked: one named issue or PR, or a list.",
+          "outcome": "Either number, namedState and instruction describe the named request, or listState says which list was asked for.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "ask",
+                "description": "What the maintainer typed."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "referenceNamed when one issue or PR is named by number; listAsked otherwise.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "referenceNamed",
+                    "listAsked"
+                  ]
+                }
+              },
+              {
+                "name": "number",
+                "required": false,
+                "description": "The named number (referenceNamed only).",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              {
+                "name": "namedState",
+                "required": false,
+                "description": "The state asked for the named request; empty when none.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "needs-triage",
+                    "needs-info",
+                    "ready-for-agent",
+                    "ready-for-human",
+                    "wontfix"
+                  ]
+                }
+              },
+              {
+                "name": "instruction",
+                "required": false,
+                "description": "What else was said about the named request; empty when nothing.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "listState",
+                "description": "The one state asked to be listed; empty for what needs attention, and for a named request.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "needs-triage",
+                    "needs-info",
+                    "ready-for-agent",
+                    "ready-for-human",
+                    "wontfix"
+                  ]
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "referenceNamed",
+              "description": "The agent read one issue or PR number in the ask.",
+              "when": "outputs.event == \"referenceNamed\" && has(outputs.number) && outputs.number > 0 && has(outputs.namedState) && has(outputs.instruction) && outputs.listState == \"\"",
+              "message": "For referenceNamed, return number, namedState (empty when no state was asked) and instruction (empty when nothing else was said), with listState empty.",
+              "set": {
+                "missing": "0"
+              }
+            },
+            {
+              "event": "listAsked",
+              "description": "The agent read a request for a list in the ask.",
+              "when": "outputs.event == \"listAsked\"",
+              "set": {
+                "missing": "0"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Resolve",
+          "description": "Resolve the named number to an issue or PR per the tracker config.",
+          "outcome": "request holds the existing issue or PR, or missing holds a number that matched none triage covers.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "number",
+                "description": "The named number."
+              },
+              {
+                "name": "namedState",
+                "description": "The state asked for it."
+              },
+              {
+                "name": "instruction",
+                "description": "What else was said about it."
+              },
+              {
+                "name": "tracker",
+                "description": "The issue-tracker config."
+              },
+              {
+                "name": "includePullRequests",
+                "description": "Whether external PRs are a request surface."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "requestChosen when the number is a request triage covers; notFound otherwise.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "requestChosen",
+                    "notFound"
+                  ]
+                }
+              },
+              {
+                "name": "kind",
+                "required": false,
+                "description": "issue or pr (requestChosen only).",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "issue",
+                    "pr"
+                  ]
+                }
+              },
+              {
+                "name": "title",
+                "required": false,
+                "description": "Its title (requestChosen only).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "requestChosen",
+              "description": "The agent found the named issue or PR on the tracker.",
+              "when": "outputs.event == \"requestChosen\" && has(outputs.kind) && has(outputs.title) && (outputs.kind == \"issue\" || params.includePullRequests)",
+              "message": "For requestChosen, return kind and title. A PR counts only when includePullRequests is true; otherwise claim notFound.",
+              "set": {
+                "request": "vars.namedState == \"\" ? {\"number\": vars.number, \"kind\": outputs.kind, \"title\": outputs.title, \"instruction\": vars.instruction} : {\"number\": vars.number, \"kind\": outputs.kind, \"title\": outputs.title, \"instruction\": vars.instruction, \"namedState\": vars.namedState}"
+              }
+            },
+            {
+              "event": "notFound",
+              "description": "The agent found no issue or PR triage covers under the number.",
+              "when": "outputs.event == \"notFound\"",
+              "set": {
+                "missing": "vars.number"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ListRequests",
+          "description": "Query the tracker for what needs attention, or for the requests in the one state asked for.",
+          "outcome": "listed holds every matching request with its bucket, and listing shows each bucket's count and its requests oldest first.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "listState",
+                "description": "The state to list; empty for the attention buckets."
+              },
+              {
+                "name": "tracker",
+                "description": "The issue-tracker config."
+              },
+              {
+                "name": "roleLabels",
+                "description": "The tracker's label for each role."
+              },
+              {
+                "name": "includePullRequests",
+                "description": "Whether external PRs are a request surface."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "listed once the tracker has been queried.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "listed"
+                  ]
+                }
+              },
+              {
+                "name": "listed",
+                "description": "One entry per matching request; empty when none match.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "number",
+                      "kind",
+                      "title",
+                      "summary",
+                      "bucket",
+                      "created"
+                    ],
+                    "properties": {
+                      "number": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "issue",
+                          "pr"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "bucket": {
+                        "type": "string",
+                        "enum": [
+                          "unlabeled",
+                          "needs-triage",
+                          "needs-info",
+                          "ready-for-agent",
+                          "ready-for-human",
+                          "wontfix"
+                        ]
+                      },
+                      "created": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "listed",
+              "description": "The agent returned the tracker's matching requests.",
+              "when": "outputs.event == \"listed\" && outputs.listed.all(i, (vars.listState == \"\" ? i.bucket in [\"unlabeled\", \"needs-triage\", \"needs-info\"] : i.bucket == vars.listState) && (i.kind == \"issue\" || params.includePullRequests))",
+              "message": "Every entry's bucket must be one asked for (unlabeled, needs-triage or needs-info when listState is empty, else listState), and no PR may be listed unless includePullRequests is true.",
+              "set": {
+                "listing": "join((vars.listState == \"\" ? [{\"id\": \"unlabeled\", \"name\": \"Unlabeled (never triaged)\"}, {\"id\": \"needs-triage\", \"name\": \"needs-triage (evaluation in progress)\"}, {\"id\": \"needs-info\", \"name\": \"needs-info with reporter activity since the last triage notes\"}] : [{\"id\": vars.listState, \"name\": vars.listState}]).map(b, b.name + \": \" + string(size(outputs.listed.filter(i, i.bucket == b.id))) + join(outputs.listed.filter(i, i.bucket == b.id).sortBy(\"created\").map(i, \"\\n- #\" + string(i.number) + (params.includePullRequests ? (i.kind == \"pr\" ? \" [PR] \" : \" [issue] \") : \" \") + i.summary), \"\")), \"\\n\\n\")"
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Pick",
+          "description": "The maintainer reads the list and picks the issue or PR to work on, or none.",
+          "outcome": "request holds the picked request, an unlisted number is to be resolved, or nothing was picked.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "listing",
+                "description": "The list as shown."
+              },
+              {
+                "name": "listed",
+                "description": "The listed requests."
+              },
+              {
+                "name": "missing",
+                "description": "The named number that was not found; 0 when none."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "number",
+                "required": false,
+                "description": "A picked number that is not on the list."
+              },
+              {
+                "name": "namedState",
+                "required": false,
+                "description": "The state asked for it."
+              },
+              {
+                "name": "instruction",
+                "required": false,
+                "description": "What else was said about it."
+              }
+            ]
+          },
+          "asks": {
+            "pick": {
+              "kind": "questions",
+              "message": "${vars.missing > 0 ? \"#\" + string(vars.missing) + \" matches no issue or PR that triage covers.\\n\\n\" : \"\"}${vars.listing}\n\nWhich one shall we look at? Give its number, or leave it empty to pick nothing.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "integer",
+                    "title": "Number",
+                    "minimum": 1
+                  },
+                  "state": {
+                    "type": "string",
+                    "title": "Move it straight to this state (optional)",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "title": "Anything else about it (optional)"
+                  }
+                }
+              },
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "maintainer"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "requestChosen",
+              "description": "The maintainer picked a listed issue or PR.",
+              "when": "forms.pick.status == \"answered\" && has(forms.pick.value.number) && vars.listed.exists(i, i.number == forms.pick.value.number)",
+              "set": {
+                "request": "has(forms.pick.value.state) ? {\"number\": forms.pick.value.number, \"kind\": vars.listed.filter(i, i.number == forms.pick.value.number)[0].kind, \"title\": vars.listed.filter(i, i.number == forms.pick.value.number)[0].title, \"instruction\": has(forms.pick.value.note) ? forms.pick.value.note : \"\", \"namedState\": forms.pick.value.state} : {\"number\": forms.pick.value.number, \"kind\": vars.listed.filter(i, i.number == forms.pick.value.number)[0].kind, \"title\": vars.listed.filter(i, i.number == forms.pick.value.number)[0].title, \"instruction\": has(forms.pick.value.note) ? forms.pick.value.note : \"\"}"
+              }
+            },
+            {
+              "event": "unlistedNamed",
+              "description": "The maintainer named a number that is not on the list.",
+              "when": "forms.pick.status == \"answered\" && has(forms.pick.value.number)",
+              "set": {
+                "number": "forms.pick.value.number",
+                "namedState": "has(forms.pick.value.state) ? forms.pick.value.state : \"\"",
+                "instruction": "has(forms.pick.value.note) ? forms.pick.value.note : \"\""
+              }
+            },
+            {
+              "event": "listShown",
+              "description": "The maintainer picked nothing from the list.",
+              "when": "forms.pick.status in [\"answered\", \"declined\", \"expired\"]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "Evaluate",
+      "description": "Settle with the maintainer the category and state the chosen request should get.",
+      "outcome": "Either outcome holds one category, one state that the maintainer directed, the wontfix reason when the state is wontfix, and the facts, open questions and verification result found on the way, or the maintainer gave no direction and no outcome is set.",
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The issue or PR to work on, with the state the maintainer named for it, if any."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "outcome",
+            "required": false,
+            "description": "The category, state and findings to apply; not set when the maintainer gave no direction."
+          }
+        ]
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "inspection",
+            "description": "The role labels the request carries, whether its reporter replied, and the category its content shows."
+          },
+          {
+            "name": "currentState",
+            "description": "The state role the request is in: a canonical state name, or unlabeled."
+          },
+          {
+            "name": "category",
+            "description": "The category role: bug or enhancement; empty while unknown."
+          },
+          {
+            "name": "targetState",
+            "description": "The state the maintainer directed; empty while none."
+          },
+          {
+            "name": "wontfixReason",
+            "description": "implemented or rejected when the directed state is wontfix, else empty."
+          },
+          {
+            "name": "override",
+            "description": "Whether the state named up front is being applied without verification or grilling."
+          },
+          {
+            "name": "transitionConfirmed",
+            "description": "Whether the maintainer confirmed an unusual transition to the directed state."
+          },
+          {
+            "name": "grill",
+            "description": "Whether the maintainer wants the request grilled."
+          },
+          {
+            "name": "grilled",
+            "description": "Whether a grilling session took place."
+          },
+          {
+            "name": "verification",
+            "description": "The result and report of checking the claim."
+          },
+          {
+            "name": "summary",
+            "description": "The codebase summary relevant to the request."
+          },
+          {
+            "name": "reasoning",
+            "description": "The reasoning behind the state, with what the maintainer said."
+          },
+          {
+            "name": "established",
+            "description": "The facts established so far."
+          },
+          {
+            "name": "openQuestions",
+            "description": "The questions still open for the reporter."
+          },
+          {
+            "name": "implementedAt",
+            "description": "Where an existing implementation of the requested behaviour lives."
+          },
+          {
+            "name": "priorRejections",
+            "description": "The out-of-scope entries that resemble this request."
+          },
+          {
+            "name": "recommendation",
+            "description": "The category, state, wontfix reason and need for grilling that the triage agent recommends."
+          },
+          {
+            "name": "answers",
+            "description": "Shared by NextStep, AskRound, AnswerRound."
+          },
+          {
+            "name": "searched",
+            "description": "Where the existing implementation was looked for.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "stopGrilling",
+            "description": "Shared by NextStep, AskRound, AnswerRound."
+          },
+          {
+            "name": "roundQuestions",
+            "description": "Shared by AskRound, AnswerRound.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "ReadRoles"
+        ],
+        [
+          "ReadRoles",
+          "read",
+          "RouteRoles"
+        ],
+        [
+          "RouteRoles",
+          "conflicting",
+          "ResolveConflict"
+        ],
+        [
+          "RouteRoles",
+          "named",
+          "SettleDirection"
+        ],
+        [
+          "RouteRoles",
+          "awaitsTriage",
+          "MarkNeedsTriage"
+        ],
+        [
+          "RouteRoles",
+          "inEvaluation",
+          "GatherContext"
+        ],
+        [
+          "ReadRoles",
+          "revise",
+          "ReadRoles"
+        ],
+        [
+          "ReadRoles",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ReadRoles",
+          "failed",
+          ""
+        ],
+        [
+          "ResolveConflict",
+          "resolved",
+          "RouteRoles"
+        ],
+        [
+          "ResolveConflict",
+          "directionDeclined",
+          ""
+        ],
+        [
+          "MarkNeedsTriage",
+          "marked",
+          "GatherContext"
+        ],
+        [
+          "MarkNeedsTriage",
+          "revise",
+          "MarkNeedsTriage"
+        ],
+        [
+          "MarkNeedsTriage",
+          "checkFailed",
+          ""
+        ],
+        [
+          "MarkNeedsTriage",
+          "failed",
+          ""
+        ],
+        [
+          "GatherContext",
+          "gathered",
+          "Recommend"
+        ],
+        [
+          "GatherContext",
+          "revise",
+          "GatherContext"
+        ],
+        [
+          "GatherContext",
+          "checkFailed",
+          ""
+        ],
+        [
+          "GatherContext",
+          "failed",
+          ""
+        ],
+        [
+          "Recommend",
+          "directed",
+          "NextStep"
+        ],
+        [
+          "Recommend",
+          "directionDeclined",
+          ""
+        ],
+        [
+          "Recommend",
+          "reask",
+          "Recommend"
+        ],
+        [
+          "NextStep",
+          "verify",
+          "VerifyClaim"
+        ],
+        [
+          "NextStep",
+          "grill",
+          "AskRound"
+        ],
+        [
+          "NextStep",
+          "ready",
+          "SettleDirection"
+        ],
+        [
+          "VerifyClaim",
+          "verified",
+          "ReportVerification"
+        ],
+        [
+          "VerifyClaim",
+          "revise",
+          "VerifyClaim"
+        ],
+        [
+          "VerifyClaim",
+          "checkFailed",
+          ""
+        ],
+        [
+          "VerifyClaim",
+          "failed",
+          ""
+        ],
+        [
+          "ReportVerification",
+          "reported",
+          "NextStep"
+        ],
+        [
+          "ReportVerification",
+          "directionDeclined",
+          ""
+        ],
+        [
+          "ReportVerification",
+          "reask",
+          "ReportVerification"
+        ],
+        [
+          "AskRound",
+          "shaped",
+          "ReviewGrilled"
+        ],
+        [
+          "AnswerRound",
+          "stopped",
+          "ReviewGrilled"
+        ],
+        [
+          "AskRound",
+          "checkFailed",
+          ""
+        ],
+        [
+          "AskRound",
+          "failed",
+          ""
+        ],
+        [
+          "ReviewGrilled",
+          "reviewed",
+          "SettleDirection"
+        ],
+        [
+          "ReviewGrilled",
+          "directionDeclined",
+          ""
+        ],
+        [
+          "ReviewGrilled",
+          "reask",
+          "ReviewGrilled"
+        ],
+        [
+          "SettleDirection",
+          "incomplete",
+          "CompleteDirection"
+        ],
+        [
+          "SettleDirection",
+          "unusual",
+          "FlagTransition"
+        ],
+        [
+          "SettleDirection",
+          "outcomeSettled",
+          ""
+        ],
+        [
+          "CompleteDirection",
+          "completed",
+          "SettleDirection"
+        ],
+        [
+          "CompleteDirection",
+          "directionDeclined",
+          ""
+        ],
+        [
+          "CompleteDirection",
+          "reask",
+          "CompleteDirection"
+        ],
+        [
+          "FlagTransition",
+          "proceed",
+          "SettleDirection"
+        ],
+        [
+          "FlagTransition",
+          "directionDeclined",
+          ""
+        ],
+        [
+          "FlagTransition",
+          "toTriage",
+          "MarkNeedsTriage"
+        ],
+        [
+          "FlagTransition",
+          "toGather",
+          "GatherContext"
+        ],
+        [
+          "FlagTransition",
+          "redirect",
+          "Recommend"
+        ],
+        [
+          "AskRound",
+          "asked",
+          "AnswerRound"
+        ],
+        [
+          "AskRound",
+          "revise",
+          "AskRound"
+        ],
+        [
+          "AnswerRound",
+          "answered",
+          "AskRound"
+        ]
+      ],
+      "states": [
+        {
+          "key": "ReadRoles",
+          "description": "Read the request's labels and comments and report its category and state roles, and whether its reporter replied since the last triage notes.",
+          "outcome": "inspection holds the canonical roles the request carries, whether the reporter replied, and the category its content shows.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "tracker",
+                "description": "How to query the issue tracker."
+              },
+              {
+                "name": "roleLabels",
+                "description": "The label string of each canonical role."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "read"
+                  ]
+                }
+              },
+              {
+                "name": "inspection",
+                "description": "The roles the request carries now and whether its reporter replied.",
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "stateRoles",
+                    "categoryRoles",
+                    "reporterReplied",
+                    "category"
+                  ],
+                  "properties": {
+                    "stateRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "needs-triage",
+                          "needs-info",
+                          "ready-for-agent",
+                          "ready-for-human",
+                          "wontfix"
+                        ]
+                      }
+                    },
+                    "categoryRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "bug",
+                          "enhancement"
+                        ]
+                      }
+                    },
+                    "reporterReplied": {
+                      "type": "boolean"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "bug",
+                        "enhancement"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "read",
+              "description": "The triage agent reported the roles the request carries and whether its reporter replied.",
+              "when": "outputs.event == \"read\""
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "RouteRoles",
+          "description": "Start the findings afresh and choose where the evaluation begins from the roles that were read.",
+          "outcome": "Conflicting state roles go to the maintainer first, a named state is taken directly, and an unlabeled or replied-to needs-info request goes to needs-triage before evaluation.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on, with the named state and instruction, if any."
+              },
+              {
+                "name": "inspection",
+                "description": "The roles the request carries and whether its reporter replied."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "currentState",
+                "required": false
+              },
+              {
+                "name": "category",
+                "required": false
+              },
+              {
+                "name": "override",
+                "required": false
+              },
+              {
+                "name": "targetState",
+                "required": false
+              },
+              {
+                "name": "wontfixReason",
+                "required": false
+              },
+              {
+                "name": "transitionConfirmed",
+                "required": false
+              },
+              {
+                "name": "grill",
+                "required": false
+              },
+              {
+                "name": "grilled",
+                "required": false
+              },
+              {
+                "name": "verification",
+                "required": false
+              },
+              {
+                "name": "summary",
+                "required": false
+              },
+              {
+                "name": "reasoning",
+                "required": false
+              },
+              {
+                "name": "established",
+                "required": false
+              },
+              {
+                "name": "openQuestions",
+                "required": false
+              },
+              {
+                "name": "implementedAt",
+                "required": false
+              },
+              {
+                "name": "priorRejections",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "conflicting",
+              "description": "The reading shows more than one state role on the request.",
+              "when": "size(vars.inspection.stateRoles) > 1",
+              "set": {
+                "category": "size(vars.inspection.categoryRoles) == 1 ? vars.inspection.categoryRoles[0] : \"\"",
+                "override": "has(vars.request.namedState)",
+                "targetState": "has(vars.request.namedState) ? vars.request.namedState : \"\"",
+                "wontfixReason": "\"\"",
+                "transitionConfirmed": "false",
+                "grill": "false",
+                "grilled": "false",
+                "verification": "{\"result\": \"notRun\", \"report\": \"\"}",
+                "summary": "\"\"",
+                "reasoning": "has(vars.request.instruction) ? vars.request.instruction : \"\"",
+                "established": "[]",
+                "openQuestions": "[]",
+                "implementedAt": "[]",
+                "priorRejections": "[]"
+              }
+            },
+            {
+              "event": "named",
+              "description": "The reading shows at most one state role on a request the maintainer named a state for.",
+              "when": "has(vars.request.namedState)",
+              "set": {
+                "currentState": "size(vars.inspection.stateRoles) == 0 ? \"unlabeled\" : vars.inspection.stateRoles[0]",
+                "category": "size(vars.inspection.categoryRoles) == 1 ? vars.inspection.categoryRoles[0] : \"\"",
+                "override": "true",
+                "targetState": "vars.request.namedState",
+                "wontfixReason": "\"\"",
+                "transitionConfirmed": "false",
+                "grill": "false",
+                "grilled": "false",
+                "verification": "{\"result\": \"notRun\", \"report\": \"\"}",
+                "summary": "\"\"",
+                "reasoning": "has(vars.request.instruction) ? vars.request.instruction : \"\"",
+                "established": "[]",
+                "openQuestions": "[]",
+                "implementedAt": "[]",
+                "priorRejections": "[]"
+              }
+            },
+            {
+              "event": "awaitsTriage",
+              "description": "The reading shows an unlabeled request, or a needs-info one whose reporter replied.",
+              "when": "(size(vars.inspection.stateRoles) == 0 || (vars.inspection.stateRoles[0] == \"needs-info\" && vars.inspection.reporterReplied))",
+              "set": {
+                "currentState": "size(vars.inspection.stateRoles) == 0 ? \"unlabeled\" : vars.inspection.stateRoles[0]",
+                "category": "size(vars.inspection.categoryRoles) == 1 ? vars.inspection.categoryRoles[0] : \"\"",
+                "override": "false",
+                "targetState": "\"\"",
+                "wontfixReason": "\"\"",
+                "transitionConfirmed": "false",
+                "grill": "false",
+                "grilled": "false",
+                "verification": "{\"result\": \"notRun\", \"report\": \"\"}",
+                "summary": "\"\"",
+                "reasoning": "has(vars.request.instruction) ? vars.request.instruction : \"\"",
+                "established": "[]",
+                "openQuestions": "[]",
+                "implementedAt": "[]",
+                "priorRejections": "[]"
+              }
+            },
+            {
+              "event": "inEvaluation",
+              "description": "The reading shows a request that needs no move to needs-triage.",
+              "when": "true",
+              "set": {
+                "currentState": "vars.inspection.stateRoles[0]",
+                "category": "size(vars.inspection.categoryRoles) == 1 ? vars.inspection.categoryRoles[0] : \"\"",
+                "override": "false",
+                "targetState": "\"\"",
+                "wontfixReason": "\"\"",
+                "transitionConfirmed": "false",
+                "grill": "false",
+                "grilled": "false",
+                "verification": "{\"result\": \"notRun\", \"report\": \"\"}",
+                "summary": "\"\"",
+                "reasoning": "has(vars.request.instruction) ? vars.request.instruction : \"\"",
+                "established": "[]",
+                "openQuestions": "[]",
+                "implementedAt": "[]",
+                "priorRejections": "[]"
+              }
+            }
+          ]
+        },
+        {
+          "key": "ResolveConflict",
+          "description": "The maintainer says which state a request with conflicting state roles is in, before anything else is done.",
+          "outcome": "inspection holds only the state role the maintainer chose, or the maintainer declined to resolve the conflict.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "inspection",
+                "description": "The roles the request carries."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "inspection",
+                "required": false,
+                "description": "The reading, its state roles narrowed to the one the maintainer chose."
+              }
+            ]
+          },
+          "asks": {
+            "conflict": {
+              "kind": "questions",
+              "message": "#${vars.request.number} carries conflicting state roles: ${join(vars.inspection.stateRoles, \", \")}. Which state is it in?",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "title": "State",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "resolved",
+              "description": "The maintainer said which state the request is in.",
+              "when": "forms.conflict.status == \"answered\"",
+              "set": {
+                "inspection": "{\"stateRoles\": [forms.conflict.value.state], \"categoryRoles\": vars.inspection.categoryRoles, \"reporterReplied\": vars.inspection.reporterReplied, \"category\": vars.inspection.category}"
+              }
+            },
+            {
+              "event": "directionDeclined",
+              "description": "The maintainer declined to resolve the conflicting state roles.",
+              "when": "forms.conflict.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "MarkNeedsTriage",
+          "description": "Put the request in needs-triage on the tracker.",
+          "outcome": "The request carries the needs-triage label and no other state label.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "tracker",
+                "description": "How to change the issue tracker."
+              },
+              {
+                "name": "roleLabels",
+                "description": "The label string of each canonical role."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "marked"
+                  ]
+                }
+              },
+              {
+                "name": "labelsNow",
+                "description": "The labels the request carries after the change, as the tracker returns them.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "marked",
+              "description": "The triage agent put the request in needs-triage.",
+              "when": "outputs.event == \"marked\" && params.roleLabels[\"needs-triage\"] in outputs.labelsNow",
+              "message": "Read the labels back from the tracker: labelsNow must hold the needs-triage label string.",
+              "set": {
+                "currentState": "\"needs-triage\""
+              }
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "GatherContext",
+          "description": "Gather the request's context and prior triage notes, check the codebase for an existing implementation and a prior rejection, and form a recommendation.",
+          "outcome": "The summary, the places searched, any existing implementation and prior rejections, the facts and open questions, and a recommendation with reasoning are recorded.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "inspection",
+                "description": "The roles the request carries and whether its reporter replied."
+              },
+              {
+                "name": "tracker",
+                "description": "How to query the issue tracker."
+              },
+              {
+                "name": "repository",
+                "description": "The project's codebase."
+              },
+              {
+                "name": "outOfScopeDir",
+                "description": "The knowledge base of rejected requests."
+              },
+              {
+                "name": "glossaryFile",
+                "description": "The domain glossary."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "read_data",
+              "Read",
+              "Glob",
+              "Grep",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "gathered"
+                  ]
+                }
+              },
+              {
+                "name": "summary",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              {
+                "name": "reasoning",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              {
+                "name": "searched",
+                "description": "Where the existing implementation was looked for.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "implementedAt",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "priorRejections",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "established",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "openQuestions",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "recommendation",
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "category",
+                    "state",
+                    "grill"
+                  ],
+                  "properties": {
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "bug",
+                        "enhancement"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "needs-triage",
+                        "needs-info",
+                        "ready-for-agent",
+                        "ready-for-human",
+                        "wontfix"
+                      ]
+                    },
+                    "wontfixReason": {
+                      "type": "string",
+                      "enum": [
+                        "implemented",
+                        "rejected"
+                      ]
+                    },
+                    "grill": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "gathered",
+              "description": "The triage agent gathered the context and has a recommendation.",
+              "when": "outputs.event == \"gathered\" && has(outputs.summary) && has(outputs.reasoning) && size(outputs.searched) > 0 && (outputs.recommendation.state != \"wontfix\" || has(outputs.recommendation.wontfixReason)) && (size(outputs.implementedAt) == 0 || (outputs.recommendation.state == \"wontfix\" && has(outputs.recommendation.wontfixReason) && outputs.recommendation.wontfixReason == \"implemented\"))",
+              "message": "summary and reasoning are required; searched must say where you looked; a wontfix recommendation needs wontfixReason; an existing implementation (implementedAt) means recommending wontfix with wontfixReason implemented."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Recommend",
+          "description": "The maintainer reads the recommendation and the codebase summary and directs the category and state.",
+          "outcome": "category, targetState, the wontfix reason and whether to grill hold the maintainer's direction, or the maintainer declined to give one.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "recommendation",
+                "description": "The recommended category, state and need for grilling."
+              },
+              {
+                "name": "summary",
+                "description": "The codebase summary."
+              },
+              {
+                "name": "reasoning",
+                "description": "The reasoning behind the recommendation."
+              },
+              {
+                "name": "searched",
+                "description": "Where the implementation was looked for."
+              },
+              {
+                "name": "implementedAt",
+                "description": "Where an existing implementation lives."
+              },
+              {
+                "name": "priorRejections",
+                "description": "Similar rejections."
+              },
+              {
+                "name": "established",
+                "description": "The facts established, earlier triage notes included."
+              },
+              {
+                "name": "openQuestions",
+                "description": "The questions still open."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "category",
+                "required": false
+              },
+              {
+                "name": "targetState",
+                "required": false
+              },
+              {
+                "name": "wontfixReason",
+                "required": false
+              },
+              {
+                "name": "grill",
+                "required": false
+              },
+              {
+                "name": "reasoning",
+                "required": false
+              },
+              {
+                "name": "transitionConfirmed",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "direction": {
+              "kind": "questions",
+              "message": "#${vars.request.number} ${has(vars.request.title) ? vars.request.title : \"\"}\nRecommendation: ${vars.recommendation.category}, ${vars.recommendation.state}${has(vars.recommendation.wontfixReason) ? \" (\" + vars.recommendation.wontfixReason + \")\" : \"\"}\nWhy: ${vars.reasoning}\nCodebase: ${vars.summary}\nSearched: ${join(vars.searched, \"; \")}\nAlready implemented at: ${size(vars.implementedAt) == 0 ? \"not found\" : join(vars.implementedAt, \"; \")}\nSimilar rejections: ${size(vars.priorRejections) == 0 ? \"none\" : join(vars.priorRejections, \"; \")}\nEstablished: ${join(vars.established, \"; \")}\nOpen questions: ${join(vars.openQuestions, \"; \")}\nWhat is your direction?",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "title": "Category",
+                    "enum": [
+                      "bug",
+                      "enhancement"
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "title": "State",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  },
+                  "wontfixReason": {
+                    "type": "string",
+                    "title": "Wontfix reason",
+                    "description": "Only for wontfix.",
+                    "enum": [
+                      "implemented",
+                      "rejected"
+                    ]
+                  },
+                  "grill": {
+                    "type": "boolean",
+                    "title": "Grill it first",
+                    "description": "The request needs fleshing out."
+                  },
+                  "comment": {
+                    "type": "string",
+                    "title": "Comment"
+                  }
+                },
+                "required": [
+                  "category",
+                  "state",
+                  "grill"
+                ]
+              },
+              "defaults": {
+                "category": "vars.recommendation.category",
+                "state": "vars.recommendation.state",
+                "wontfixReason": "has(vars.recommendation.wontfixReason) ? dyn(vars.recommendation.wontfixReason) : dyn(null)",
+                "grill": "vars.recommendation.grill"
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "directed",
+              "description": "The maintainer directed the category and state.",
+              "when": "forms.direction.status == \"answered\" && (forms.direction.value.state != \"wontfix\" || has(forms.direction.value.wontfixReason))",
+              "message": "A wontfix needs its reason: implemented or rejected.",
+              "set": {
+                "category": "forms.direction.value.category",
+                "targetState": "forms.direction.value.state",
+                "wontfixReason": "forms.direction.value.state == \"wontfix\" ? forms.direction.value.wontfixReason : \"\"",
+                "grill": "forms.direction.value.grill",
+                "reasoning": "has(forms.direction.value.comment) ? vars.reasoning + \"\\nMaintainer: \" + forms.direction.value.comment : vars.reasoning",
+                "transitionConfirmed": "false"
+              }
+            },
+            {
+              "event": "directionDeclined",
+              "description": "The maintainer declined to give a direction.",
+              "when": "forms.direction.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "NextStep",
+          "description": "Choose what the direction still needs: verification of the claim, grilling, or nothing.",
+          "outcome": "A claim to check is verified before any grilling, and a request to flesh out is grilled once.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "category",
+                "description": "The directed category."
+              },
+              {
+                "name": "targetState",
+                "description": "The directed state."
+              },
+              {
+                "name": "verification",
+                "description": "The verification so far."
+              },
+              {
+                "name": "grill",
+                "description": "Whether to grill."
+              },
+              {
+                "name": "grilled",
+                "description": "Whether it was grilled."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "answers",
+                "required": false
+              },
+              {
+                "name": "stopGrilling",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "verify",
+              "description": "The request claims a bug or carries a diff that is not yet checked.",
+              "when": "vars.targetState != \"wontfix\" && vars.verification.result == \"notRun\" && (vars.category == \"bug\" || vars.request.kind == \"pr\")"
+            },
+            {
+              "event": "grill",
+              "description": "The maintainer asked for grilling that has not taken place.",
+              "when": "vars.targetState != \"wontfix\" && vars.grill && !vars.grilled",
+              "set": {
+                "answers": "\"\"",
+                "stopGrilling": "false"
+              }
+            },
+            {
+              "event": "ready",
+              "description": "Nothing is left to check or flesh out.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "VerifyClaim",
+          "description": "Check that the claim holds up: reproduce the bug from the reporter's steps, or check out the PR and run the relevant tests or commands.",
+          "outcome": "verification holds confirmed with the code path, failed, or insufficientDetail, with a report of what happened.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "category",
+                "description": "The directed category."
+              },
+              {
+                "name": "tracker",
+                "description": "How to query the issue tracker."
+              },
+              {
+                "name": "repository",
+                "description": "The project's codebase."
+              },
+              {
+                "name": "summary",
+                "description": "The codebase summary."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "read_data",
+              "Read",
+              "Glob",
+              "Grep",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "verified"
+                  ]
+                }
+              },
+              {
+                "name": "verification",
+                "required": false,
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "result",
+                    "report"
+                  ],
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "confirmed",
+                        "failed",
+                        "insufficientDetail"
+                      ]
+                    },
+                    "report": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "verified",
+              "description": "The triage agent checked the claim and reported what happened.",
+              "when": "outputs.event == \"verified\" && outputs.verification.result != \"notRun\"",
+              "message": "Return verification with result confirmed, failed or insufficientDetail and a report of what happened."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "ReportVerification",
+          "description": "The maintainer reads what verification showed and keeps the directed state, or, after a check that did not confirm the claim, chooses the state.",
+          "outcome": "targetState holds the state the maintainer chose with the verification result in front of them, or the maintainer declined to choose.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "verification",
+                "description": "What verification showed."
+              },
+              {
+                "name": "category",
+                "description": "The directed category."
+              },
+              {
+                "name": "targetState",
+                "description": "The directed state."
+              },
+              {
+                "name": "grill",
+                "description": "Whether to grill."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "category",
+                "required": false
+              },
+              {
+                "name": "targetState",
+                "required": false
+              },
+              {
+                "name": "wontfixReason",
+                "required": false
+              },
+              {
+                "name": "grill",
+                "required": false
+              },
+              {
+                "name": "reasoning",
+                "required": false
+              },
+              {
+                "name": "transitionConfirmed",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "report": {
+              "kind": "questions",
+              "message": "Verification of #${vars.request.number}: ${vars.verification.result}.\n${vars.verification.report}\nYou directed ${vars.targetState}. A claim that was not confirmed needs you to choose the state (insufficient detail is a strong needs-info signal).",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "title": "Category",
+                    "enum": [
+                      "bug",
+                      "enhancement"
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "title": "State",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  },
+                  "wontfixReason": {
+                    "type": "string",
+                    "title": "Wontfix reason",
+                    "description": "Only for wontfix.",
+                    "enum": [
+                      "implemented",
+                      "rejected"
+                    ]
+                  },
+                  "grill": {
+                    "type": "boolean",
+                    "title": "Grill it first"
+                  },
+                  "comment": {
+                    "type": "string",
+                    "title": "Comment"
+                  }
+                },
+                "required": [
+                  "category",
+                  "state",
+                  "grill"
+                ]
+              },
+              "defaults": {
+                "category": "vars.category",
+                "state": "vars.verification.result == \"confirmed\" ? dyn(vars.targetState) : dyn(null)",
+                "grill": "vars.grill"
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "reported",
+              "description": "The maintainer saw the result and chose the state.",
+              "when": "forms.report.status == \"answered\" && (forms.report.value.state != \"wontfix\" || has(forms.report.value.wontfixReason))",
+              "message": "A wontfix needs its reason: implemented or rejected.",
+              "set": {
+                "category": "forms.report.value.category",
+                "targetState": "forms.report.value.state",
+                "wontfixReason": "forms.report.value.state == \"wontfix\" ? forms.report.value.wontfixReason : \"\"",
+                "grill": "forms.report.value.grill",
+                "reasoning": "has(forms.report.value.comment) ? vars.reasoning + \"\\nMaintainer: \" + forms.report.value.comment : vars.reasoning",
+                "transitionConfirmed": "false"
+              }
+            },
+            {
+              "event": "directionDeclined",
+              "description": "The maintainer declined to choose the state after the report.",
+              "when": "forms.report.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "AskRound",
+          "description": "Record the decisions from the last answers, update the glossary and ADRs, and ask the next round of questions, using the grilling and domain-modeling skills.",
+          "outcome": "Either a next round of questions is ready, or the request is in shape.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "tracker",
+                "description": "How to query the issue tracker."
+              },
+              {
+                "name": "repository",
+                "description": "The project's codebase."
+              },
+              {
+                "name": "glossaryFile",
+                "description": "The domain glossary."
+              },
+              {
+                "name": "summary",
+                "description": "The codebase summary."
+              },
+              {
+                "name": "verification",
+                "description": "What verification showed."
+              },
+              {
+                "name": "targetState",
+                "description": "The directed state."
+              },
+              {
+                "name": "established",
+                "description": "The facts established so far."
+              },
+              {
+                "name": "openQuestions",
+                "description": "The questions still open."
+              },
+              {
+                "name": "roundQuestions",
+                "description": "The last round's questions."
+              },
+              {
+                "name": "answers",
+                "description": "The answers to them; empty before the first round."
+              },
+              {
+                "name": "stopGrilling",
+                "description": "Whether to close the session now."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "normal",
+            "effort": "medium",
+            "tools": [
+              "read_data",
+              "Read",
+              "Glob",
+              "Grep",
+              "Write",
+              "Edit",
+              "Bash",
+              "Skill"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "asked",
+                    "shaped"
+                  ]
+                }
+              },
+              {
+                "name": "roundQuestions",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "established",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "openQuestions",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "asked",
+              "description": "The triage agent has a round of questions for the maintainer.",
+              "when": "outputs.event == \"asked\" && !vars.stopGrilling && has(outputs.roundQuestions) && size(outputs.roundQuestions) > 0",
+              "message": "Return asked with a non-empty roundQuestions, or shaped; when stopGrilling is true only shaped holds."
+            },
+            {
+              "event": "shaped",
+              "description": "The triage agent recorded the decisions and has no further round.",
+              "when": "outputs.event == \"shaped\""
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "AnswerRound",
+          "description": "The maintainer answers the round of questions, or closes the session.",
+          "outcome": "The answers are recorded, or the session is stopped.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "roundQuestions",
+                "description": "The questions of this round."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "answers",
+                "required": false
+              },
+              {
+                "name": "stopGrilling",
+                "required": false
+              },
+              {
+                "name": "grilled",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "round": {
+              "kind": "questions",
+              "message": "Grilling #${vars.request.number}:\n${join(vars.roundQuestions, \"\\n\")}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "answers": {
+                    "type": "string",
+                    "title": "Answers",
+                    "minLength": 1
+                  },
+                  "stop": {
+                    "type": "boolean",
+                    "title": "Close the session after these answers"
+                  }
+                },
+                "required": [
+                  "answers"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "answered",
+              "description": "The maintainer answered the round.",
+              "when": "forms.round.status == \"answered\"",
+              "set": {
+                "answers": "forms.round.value.answers",
+                "stopGrilling": "has(forms.round.value.stop) && forms.round.value.stop",
+                "grilled": "true"
+              }
+            },
+            {
+              "event": "stopped",
+              "description": "The maintainer declined the round, ending the session.",
+              "when": "forms.round.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "ReviewGrilled",
+          "description": "The maintainer reads what the grilling established and confirms or changes the state.",
+          "outcome": "targetState holds the state the maintainer chose after grilling, or the maintainer declined to choose.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "established",
+                "description": "The facts established."
+              },
+              {
+                "name": "openQuestions",
+                "description": "The questions still open."
+              },
+              {
+                "name": "category",
+                "description": "The directed category."
+              },
+              {
+                "name": "targetState",
+                "description": "The directed state."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "category",
+                "required": false
+              },
+              {
+                "name": "targetState",
+                "required": false
+              },
+              {
+                "name": "wontfixReason",
+                "required": false
+              },
+              {
+                "name": "reasoning",
+                "required": false
+              },
+              {
+                "name": "transitionConfirmed",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "review": {
+              "kind": "questions",
+              "message": "After grilling #${vars.request.number}.\nEstablished: ${join(vars.established, \"; \")}\nOpen questions for the reporter: ${join(vars.openQuestions, \"; \")}\nWhich state does it get?",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "title": "Category",
+                    "enum": [
+                      "bug",
+                      "enhancement"
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "title": "State",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  },
+                  "wontfixReason": {
+                    "type": "string",
+                    "title": "Wontfix reason",
+                    "description": "Only for wontfix.",
+                    "enum": [
+                      "implemented",
+                      "rejected"
+                    ]
+                  },
+                  "comment": {
+                    "type": "string",
+                    "title": "Comment"
+                  }
+                },
+                "required": [
+                  "category",
+                  "state"
+                ]
+              },
+              "defaults": {
+                "category": "vars.category",
+                "state": "vars.targetState"
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The maintainer chose the state after grilling.",
+              "when": "forms.review.status == \"answered\" && (forms.review.value.state != \"wontfix\" || has(forms.review.value.wontfixReason))",
+              "message": "A wontfix needs its reason: implemented or rejected.",
+              "set": {
+                "category": "forms.review.value.category",
+                "targetState": "forms.review.value.state",
+                "wontfixReason": "forms.review.value.state == \"wontfix\" ? forms.review.value.wontfixReason : \"\"",
+                "reasoning": "has(forms.review.value.comment) ? vars.reasoning + \"\\nMaintainer: \" + forms.review.value.comment : vars.reasoning",
+                "transitionConfirmed": "false"
+              }
+            },
+            {
+              "event": "directionDeclined",
+              "description": "The maintainer declined to choose the state after grilling.",
+              "when": "forms.review.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "SettleDirection",
+          "description": "Compose the outcome from the maintainer's direction once it is complete and any unusual transition is confirmed.",
+          "outcome": "outcome holds the category, the state, the wontfix reason when wontfix, and what was found, or what the direction still lacks is named.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "inspection",
+                "description": "Whether the reporter replied."
+              },
+              {
+                "name": "currentState",
+                "description": "The state the request is in."
+              },
+              {
+                "name": "category",
+                "description": "The category."
+              },
+              {
+                "name": "targetState",
+                "description": "The directed state."
+              },
+              {
+                "name": "wontfixReason",
+                "description": "The wontfix reason."
+              },
+              {
+                "name": "override",
+                "description": "Whether the state was named up front."
+              },
+              {
+                "name": "transitionConfirmed",
+                "description": "Whether an unusual transition is confirmed."
+              },
+              {
+                "name": "grilled",
+                "description": "Whether it was grilled."
+              },
+              {
+                "name": "verification",
+                "description": "The verification result."
+              },
+              {
+                "name": "summary",
+                "description": "The codebase summary."
+              },
+              {
+                "name": "reasoning",
+                "description": "The reasoning."
+              },
+              {
+                "name": "established",
+                "description": "The facts established."
+              },
+              {
+                "name": "openQuestions",
+                "description": "The open questions."
+              },
+              {
+                "name": "implementedAt",
+                "description": "Where an existing implementation lives."
+              },
+              {
+                "name": "priorRejections",
+                "description": "Similar rejections."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "outcome",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "incomplete",
+              "description": "The named state lacks a category, or a wontfix lacks its reason.",
+              "when": "vars.category == \"\" || (vars.targetState == \"wontfix\" && vars.wontfixReason == \"\")"
+            },
+            {
+              "event": "unusual",
+              "description": "The move to the directed state looks unusual and is not confirmed.",
+              "when": "!vars.transitionConfirmed && vars.targetState != vars.currentState && vars.currentState != \"needs-triage\" && !(vars.currentState == \"unlabeled\" && vars.targetState == \"needs-triage\") && !(vars.currentState == \"needs-info\" && vars.targetState == \"needs-triage\" && vars.inspection.reporterReplied)"
+            },
+            {
+              "event": "outcomeSettled",
+              "description": "The maintainer's direction fixed wontfix, its reason and the category.",
+              "when": "vars.targetState == \"wontfix\"",
+              "set": {
+                "outcome": "{\"category\": vars.category, \"state\": vars.targetState, \"wontfixReason\": vars.wontfixReason, \"override\": vars.override, \"grilled\": vars.grilled, \"verification\": vars.verification, \"summary\": vars.summary, \"reasoning\": vars.reasoning, \"established\": vars.established, \"questions\": vars.openQuestions, \"implementedAt\": vars.implementedAt, \"priorRejections\": vars.priorRejections}"
+              }
+            },
+            {
+              "event": "outcomeSettled",
+              "description": "The maintainer's direction fixed the category and state.",
+              "when": "true",
+              "set": {
+                "outcome": "{\"category\": vars.category, \"state\": vars.targetState, \"override\": vars.override, \"grilled\": vars.grilled, \"verification\": vars.verification, \"summary\": vars.summary, \"reasoning\": vars.reasoning, \"established\": vars.established, \"questions\": vars.openQuestions, \"implementedAt\": vars.implementedAt, \"priorRejections\": vars.priorRejections}"
+              }
+            }
+          ]
+        },
+        {
+          "key": "CompleteDirection",
+          "description": "The maintainer supplies the category, and for wontfix the reason, that the state they named does not carry.",
+          "outcome": "category is set, and wontfixReason when the named state is wontfix, or the maintainer declined to complete the direction.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "inspection",
+                "description": "The category the content shows."
+              },
+              {
+                "name": "category",
+                "description": "The category the request carries, if exactly one."
+              },
+              {
+                "name": "targetState",
+                "description": "The named state."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "category",
+                "required": false
+              },
+              {
+                "name": "wontfixReason",
+                "required": false
+              },
+              {
+                "name": "implementedAt",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "completion": {
+              "kind": "questions",
+              "message": "You asked to move #${vars.request.number} to ${vars.targetState}. Confirm its category, and for wontfix why.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "title": "Category",
+                    "enum": [
+                      "bug",
+                      "enhancement"
+                    ]
+                  },
+                  "wontfixReason": {
+                    "type": "string",
+                    "title": "Wontfix reason",
+                    "description": "Only for wontfix.",
+                    "enum": [
+                      "implemented",
+                      "rejected"
+                    ]
+                  },
+                  "implementedAt": {
+                    "type": "string",
+                    "title": "Where it is implemented",
+                    "description": "Only when already implemented."
+                  }
+                },
+                "required": [
+                  "category"
+                ]
+              },
+              "defaults": {
+                "category": "vars.category == \"\" ? vars.inspection.category : vars.category"
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "completed",
+              "description": "The maintainer supplied what the named state lacked.",
+              "when": "forms.completion.status == \"answered\" && (vars.targetState != \"wontfix\" || has(forms.completion.value.wontfixReason))",
+              "message": "A wontfix needs its reason: implemented or rejected.",
+              "set": {
+                "category": "forms.completion.value.category",
+                "wontfixReason": "vars.targetState == \"wontfix\" ? forms.completion.value.wontfixReason : \"\"",
+                "implementedAt": "has(forms.completion.value.implementedAt) ? [forms.completion.value.implementedAt] : []"
+              }
+            },
+            {
+              "event": "directionDeclined",
+              "description": "The maintainer declined to complete the direction.",
+              "when": "forms.completion.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "FlagTransition",
+          "description": "Flag an unusual state transition to the maintainer and ask before proceeding.",
+          "outcome": "The maintainer confirmed the transition, refused it so that it is evaluated or directed again, or declined to answer.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR to work on."
+              },
+              {
+                "name": "currentState",
+                "description": "The state the request is in."
+              },
+              {
+                "name": "targetState",
+                "description": "The directed state."
+              },
+              {
+                "name": "override",
+                "description": "Whether the state was named up front."
+              },
+              {
+                "name": "inspection",
+                "description": "Whether the reporter replied."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "transitionConfirmed",
+                "required": false
+              },
+              {
+                "name": "override",
+                "required": false
+              },
+              {
+                "name": "targetState",
+                "required": false
+              },
+              {
+                "name": "wontfixReason",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "transition": {
+              "kind": "approval",
+              "message": "Moving #${vars.request.number} from ${vars.currentState} to ${vars.targetState} looks unusual. Proceed? If you reject, ${vars.override ? \"it is evaluated first.\" : \"you direct it again.\"}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "proceed",
+              "description": "The maintainer confirmed the unusual transition.",
+              "when": "forms.transition.status == \"answered\" && forms.transition.value.decision == \"approve\"",
+              "set": {
+                "transitionConfirmed": "true"
+              }
+            },
+            {
+              "event": "directionDeclined",
+              "description": "The maintainer declined to answer whether to make the unusual transition.",
+              "when": "forms.transition.status in [\"declined\", \"expired\"]"
+            },
+            {
+              "event": "redirect",
+              "description": "The maintainer rejected the transition they directed after evaluation.",
+              "when": "forms.transition.status == \"answered\" && !vars.override"
+            },
+            {
+              "event": "toTriage",
+              "description": "The maintainer rejected the named transition of a request that goes to needs-triage first.",
+              "when": "forms.transition.status == \"answered\" && (vars.currentState == \"unlabeled\" || (vars.currentState == \"needs-info\" && vars.inspection.reporterReplied))",
+              "set": {
+                "override": "false",
+                "targetState": "\"\"",
+                "wontfixReason": "\"\""
+              }
+            },
+            {
+              "event": "toGather",
+              "description": "The maintainer rejected the named transition, so the request is evaluated first.",
+              "when": "forms.transition.status == \"answered\"",
+              "set": {
+                "override": "false",
+                "targetState": "\"\"",
+                "wontfixReason": "\"\""
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "Apply",
+      "description": "Carry out the settled outcome on the tracker, after the maintainer confirms the role changes, comment and close.",
+      "outcome": "The request carries exactly the confirmed category role and state role, with its comment posted and, for wontfix, the request closed; or the maintainer declined and nothing was applied.",
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "agent": {
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "cells": {
+        "variables": [
+          {
+            "name": "wantedLabels",
+            "description": "The tracker labels of the confirmed category role and state role."
+          },
+          {
+            "name": "recordRejection",
+            "description": "Whether the request is a rejected enhancement, to be written to the out-of-scope knowledge base."
+          },
+          {
+            "name": "wantsBrief",
+            "description": "Whether a move to ready-for-agent gets an agent brief."
+          },
+          {
+            "name": "changeNote",
+            "description": "What the maintainer asked to change in the last draft; empty before any."
+          },
+          {
+            "name": "comment",
+            "description": "The drafted comment; empty when none is to be posted."
+          },
+          {
+            "name": "removedLabels",
+            "description": "The role labels the request carries now and will lose."
+          },
+          {
+            "name": "entryPath",
+            "description": "The out-of-scope entry's path, relative to the repository; empty when none."
+          },
+          {
+            "name": "entry",
+            "description": "The full text of the out-of-scope entry; empty when none."
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "CheckBrief"
+        ],
+        [
+          "CheckBrief",
+          "briefOptional",
+          "AskBrief"
+        ],
+        [
+          "CheckBrief",
+          "briefSettled",
+          "Draft"
+        ],
+        [
+          "AskBrief",
+          "briefWanted",
+          "Draft"
+        ],
+        [
+          "AskBrief",
+          "briefSkipped",
+          "Draft"
+        ],
+        [
+          "AskBrief",
+          "declined",
+          ""
+        ],
+        [
+          "Draft",
+          "drafted",
+          "Confirm"
+        ],
+        [
+          "Draft",
+          "revise",
+          "Draft"
+        ],
+        [
+          "Draft",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Draft",
+          "failed",
+          ""
+        ],
+        [
+          "Confirm",
+          "confirmedWithEntry",
+          "RecordRejection"
+        ],
+        [
+          "Confirm",
+          "confirmed",
+          "Act"
+        ],
+        [
+          "Confirm",
+          "changed",
+          "Draft"
+        ],
+        [
+          "Confirm",
+          "declined",
+          ""
+        ],
+        [
+          "RecordRejection",
+          "recorded",
+          "Act"
+        ],
+        [
+          "RecordRejection",
+          "revise",
+          "RecordRejection"
+        ],
+        [
+          "RecordRejection",
+          "checkFailed",
+          ""
+        ],
+        [
+          "RecordRejection",
+          "failed",
+          ""
+        ],
+        [
+          "Act",
+          "applied",
+          "NameAppliedEnd"
+        ],
+        [
+          "Act",
+          "revise",
+          "Act"
+        ],
+        [
+          "Act",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Act",
+          "failed",
+          ""
+        ],
+        [
+          "NameAppliedEnd",
+          "leftNeedsTriage",
+          ""
+        ],
+        [
+          "NameAppliedEnd",
+          "leftNeedsInfo",
+          ""
+        ],
+        [
+          "NameAppliedEnd",
+          "readyForAgent",
+          ""
+        ],
+        [
+          "NameAppliedEnd",
+          "readyForHuman",
+          ""
+        ],
+        [
+          "NameAppliedEnd",
+          "closedImplemented",
+          ""
+        ],
+        [
+          "NameAppliedEnd",
+          "closedRejected",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "CheckBrief",
+          "description": "Decide whether the maintainer is to be asked about an agent brief, and note the labels and knowledge-base entry the outcome calls for.",
+          "outcome": "wantedLabels and recordRejection follow from the outcome, and the brief question is asked only for a named move to ready-for-agent without grilling.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "outcome",
+                "description": "What to apply."
+              },
+              {
+                "name": "roleLabels",
+                "description": "The label of each canonical role."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "wantedLabels",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "recordRejection",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "wantsBrief",
+                "schema": {
+                  "type": "boolean"
+                },
+                "required": false
+              },
+              {
+                "name": "changeNote",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "comment",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "removedLabels",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "entryPath",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "entry",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "briefOptional",
+              "description": "The decision found a move to ready-for-agent that the maintainer named, with no grilling.",
+              "when": "vars.outcome.state == \"ready-for-agent\" && vars.outcome.override == true && vars.outcome.grilled == false",
+              "set": {
+                "wantedLabels": "[vars.outcome.category in params.roleLabels ? params.roleLabels[vars.outcome.category] : string(vars.outcome.category), vars.outcome.state in params.roleLabels ? params.roleLabels[vars.outcome.state] : string(vars.outcome.state)]",
+                "recordRejection": "false",
+                "changeNote": "\"\"",
+                "comment": "\"\"",
+                "removedLabels": "[]",
+                "entryPath": "\"\"",
+                "entry": "\"\""
+              }
+            },
+            {
+              "event": "briefSettled",
+              "description": "The decision found no brief question to ask.",
+              "when": "true",
+              "set": {
+                "wantedLabels": "[vars.outcome.category in params.roleLabels ? params.roleLabels[vars.outcome.category] : string(vars.outcome.category), vars.outcome.state in params.roleLabels ? params.roleLabels[vars.outcome.state] : string(vars.outcome.state)]",
+                "recordRejection": "vars.outcome.state == \"wontfix\" && vars.outcome.category == \"enhancement\" && !(has(vars.outcome.wontfixReason) && vars.outcome.wontfixReason == \"implemented\")",
+                "wantsBrief": "true",
+                "changeNote": "\"\"",
+                "comment": "\"\"",
+                "removedLabels": "[]",
+                "entryPath": "\"\"",
+                "entry": "\"\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "AskBrief",
+          "description": "The maintainer says whether to write an agent brief for the request they moved to ready-for-agent without grilling.",
+          "outcome": "wantsBrief holds the maintainer's answer, or they declined.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The request being moved."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "wantsBrief",
+                "schema": {
+                  "type": "boolean"
+                },
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "brief": {
+              "kind": "questions",
+              "message": "#${vars.request.number} moves to ready-for-agent without a grilling session. Do you want an agent brief written?",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "brief": {
+                    "type": "string",
+                    "title": "Agent brief",
+                    "enum": [
+                      "yes",
+                      "no"
+                    ]
+                  }
+                },
+                "required": [
+                  "brief"
+                ]
+              },
+              "defaults": {
+                "brief": "\"yes\""
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "briefWanted",
+              "description": "The maintainer asked for an agent brief.",
+              "when": "forms.brief.status == \"answered\" && forms.brief.value.brief == \"yes\"",
+              "set": {
+                "wantsBrief": "true"
+              }
+            },
+            {
+              "event": "briefSkipped",
+              "description": "The maintainer wants no agent brief.",
+              "when": "forms.brief.status == \"answered\" && forms.brief.value.brief == \"no\"",
+              "set": {
+                "wantsBrief": "false"
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The maintainer declined the question, or it expired.",
+              "when": "forms.brief.status in [\"declined\", \"expired\"]"
+            }
+          ]
+        },
+        {
+          "key": "Draft",
+          "description": "Draft the comment the outcome calls for, list the role labels to remove and, for a rejected enhancement, draft its out-of-scope entry; change nothing.",
+          "outcome": "comment holds the text to post, starting with the disclaimer, or is empty where none is due; removedLabels lists the role labels to remove; a rejected enhancement has entryPath and entry, linked from the comment.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR, and what the maintainer said about it."
+              },
+              {
+                "name": "outcome",
+                "description": "What to apply, with the findings of the evaluation."
+              },
+              {
+                "name": "wantedLabels",
+                "description": "The labels the request is to carry."
+              },
+              {
+                "name": "recordRejection",
+                "description": "Whether an out-of-scope entry is due."
+              },
+              {
+                "name": "wantsBrief",
+                "description": "Whether a move to ready-for-agent gets an agent brief."
+              },
+              {
+                "name": "changeNote",
+                "description": "What the maintainer asked to change."
+              },
+              {
+                "name": "comment",
+                "description": "The previous draft, when the maintainer asked for a change."
+              },
+              {
+                "name": "entry",
+                "description": "The previous entry, when the maintainer asked for a change."
+              },
+              {
+                "name": "tracker",
+                "description": "How to read the tracker."
+              },
+              {
+                "name": "roleLabels",
+                "description": "The label of each canonical role."
+              },
+              {
+                "name": "repository",
+                "description": "The project's codebase."
+              },
+              {
+                "name": "outOfScopeDir",
+                "description": "The knowledge base of rejected requests."
+              },
+              {
+                "name": "disclaimer",
+                "description": "The line every comment starts with."
+              },
+              {
+                "name": "agentBriefGuide",
+                "description": "How to write an agent brief."
+              },
+              {
+                "name": "outOfScopeGuide",
+                "description": "How the knowledge base works."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Grep",
+              "Glob",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "drafted when the draft is complete."
+              },
+              {
+                "name": "comment",
+                "description": "The comment to post; empty when none.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "removedLabels",
+                "description": "The role labels to remove.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "required": false
+              },
+              {
+                "name": "entryPath",
+                "description": "The entry's path relative to the repository; empty when none.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "entry",
+                "description": "The entry file's full text; empty when none.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "drafted",
+              "description": "The triage agent drafted what the outcome calls for.",
+              "when": "outputs.event == \"drafted\" && (outputs.comment == \"\" ? (vars.outcome.state == \"needs-triage\" || (vars.outcome.state == \"ready-for-agent\" && !vars.wantsBrief)) : (outputs.comment.startsWith(params.disclaimer) && (vars.outcome.state != \"ready-for-agent\" || vars.wantsBrief || vars.changeNote != \"\"))) && (vars.outcome.state != \"needs-info\" || (hasHeading(outputs.comment, \"Triage Notes\") && containsLoose(outputs.comment, \"what we still need from you\"))) && (vars.recordRejection ? (outputs.entryPath.startsWith(params.outOfScopeDir + \"/\") && trim(outputs.entry) != \"\" && outputs.comment.contains(outputs.entryPath)) : (outputs.entryPath == \"\" && outputs.entry == \"\")) && !outputs.removedLabels.exists(l, l in vars.wantedLabels)",
+              "message": "The comment must start with the disclaimer line; it is empty only for needs-triage without partial progress or for ready-for-agent with no brief wanted. needs-info needs the Triage Notes template. A rejected enhancement needs entryPath inside the out-of-scope folder, the entry text, and the path in the comment; otherwise entryPath and entry are empty. removedLabels never names a wanted label."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Confirm",
+          "description": "The maintainer confirms the role changes, comment and close, asks for a change, or declines.",
+          "outcome": "The maintainer confirmed the draft, said what to change, or declined.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR."
+              },
+              {
+                "name": "outcome",
+                "description": "What to apply."
+              },
+              {
+                "name": "wantedLabels",
+                "description": "The labels to set."
+              },
+              {
+                "name": "removedLabels",
+                "description": "The labels to remove."
+              },
+              {
+                "name": "comment",
+                "description": "The drafted comment."
+              },
+              {
+                "name": "recordRejection",
+                "description": "Whether an out-of-scope entry is due."
+              },
+              {
+                "name": "entryPath",
+                "description": "The entry's path."
+              },
+              {
+                "name": "entry",
+                "description": "The entry's text."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "changeNote",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "confirm": {
+              "kind": "questions",
+              "message": "Apply to #${vars.request.number}?\n\nSet labels: ${join(vars.wantedLabels, \", \")}\nRemove labels: ${size(vars.removedLabels) == 0 ? \"none\" : join(vars.removedLabels, \", \")}\nClose: ${vars.outcome.state == \"wontfix\" ? \"yes\" : \"no\"}\nOut-of-scope entry: ${vars.recordRejection ? vars.entryPath + \"\\n\\n\" + vars.entry : \"none\"}\n\nComment:\n${vars.comment == \"\" ? \"none\" : vars.comment}",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "title": "Decision",
+                    "enum": [
+                      "apply",
+                      "change",
+                      "decline"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "title": "What to change"
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              },
+              "defaults": {
+                "decision": "\"apply\""
+              }
+            }
+          },
+          "events": [
+            {
+              "event": "confirmedWithEntry",
+              "description": "The maintainer confirmed a draft that carries an out-of-scope entry.",
+              "when": "forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"apply\" && vars.recordRejection == true"
+            },
+            {
+              "event": "confirmed",
+              "description": "The maintainer confirmed a draft with no out-of-scope entry.",
+              "when": "forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"apply\""
+            },
+            {
+              "event": "changed",
+              "description": "The maintainer said what to change in the draft.",
+              "when": "forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"change\" && has(forms.confirm.value.note) && trim(forms.confirm.value.note) != \"\"",
+              "message": "Say what to change in the note.",
+              "reason": "forms.confirm.value.note",
+              "set": {
+                "changeNote": "forms.confirm.value.note"
+              }
+            },
+            {
+              "event": "declined",
+              "description": "The maintainer declined the confirmation, or it expired.",
+              "when": "forms.confirm.status in [\"declined\", \"expired\"] || (forms.confirm.status == \"answered\" && forms.confirm.value.decision == \"decline\")"
+            }
+          ]
+        },
+        {
+          "key": "RecordRejection",
+          "description": "Write the confirmed out-of-scope entry into the repository's knowledge base.",
+          "outcome": "The file at entryPath holds the confirmed entry.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "repository",
+                "description": "The project's codebase."
+              },
+              {
+                "name": "entryPath",
+                "description": "Where the entry goes."
+              },
+              {
+                "name": "entry",
+                "description": "The confirmed text of the file."
+              },
+              {
+                "name": "outOfScopeGuide",
+                "description": "How the knowledge base works."
+              }
+            ]
+          },
+          "agent": {
+            "tier": "small",
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "recorded when the file is written."
+              },
+              {
+                "name": "recordedPath",
+                "description": "The path written, relative to the repository.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "recorded",
+              "description": "The triage agent wrote the out-of-scope entry.",
+              "when": "outputs.event == \"recorded\" && outputs.recordedPath == vars.entryPath",
+              "message": "Write the entry to exactly entryPath and return that path as recordedPath."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "Act",
+          "description": "Change the tracker as confirmed: post the comment, set the role labels and, for wontfix, close the request.",
+          "outcome": "The tracker shows the wanted role labels and no other role label, the comment when there is one and, for wontfix, the request closed.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "request",
+                "description": "The issue or PR."
+              },
+              {
+                "name": "outcome",
+                "description": "What to apply."
+              },
+              {
+                "name": "tracker",
+                "description": "How to change the tracker."
+              },
+              {
+                "name": "roleLabels",
+                "description": "The label of each canonical role."
+              },
+              {
+                "name": "wantedLabels",
+                "description": "The labels to set."
+              },
+              {
+                "name": "removedLabels",
+                "description": "The labels to remove."
+              },
+              {
+                "name": "comment",
+                "description": "The confirmed comment."
+              }
+            ]
+          },
+          "agent": {
+            "effort": "low",
+            "tools": [
+              "read_data",
+              "Bash"
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "description": "applied when the tracker shows the changes."
+              },
+              {
+                "name": "labels",
+                "description": "All labels the request carries, read back after the changes.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "closed",
+                "description": "Whether the request is closed, read back.",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              {
+                "name": "commentUrl",
+                "description": "The posted comment's address; empty when none was due.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "applied",
+              "description": "The triage agent read the confirmed changes back from the tracker.",
+              "when": "outputs.event == \"applied\" && vars.wantedLabels.all(l, l in outputs.labels) && params.roleLabels.all(k, !(params.roleLabels[k] in outputs.labels) || params.roleLabels[k] in vars.wantedLabels) && !vars.removedLabels.exists(l, l in outputs.labels) && (vars.outcome.state != \"wontfix\" || outputs.closed) && (vars.comment == \"\" || outputs.commentUrl != \"\")",
+              "message": "Read the request back: it must carry every wanted label and no other role label, be closed for wontfix, and have the comment posted (commentUrl) when there is one. Finish what is missing without posting the comment twice."
+            }
+          ],
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          }
+        },
+        {
+          "key": "NameAppliedEnd",
+          "description": "Name the way the applied outcome leaves the request.",
+          "outcome": "The part ends on the exit of the applied state and, for wontfix, its reason.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "outcome",
+                "description": "What was applied."
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "leftNeedsTriage",
+              "description": "The decision read that needs-triage was applied.",
+              "when": "vars.outcome.state == \"needs-triage\""
+            },
+            {
+              "event": "leftNeedsInfo",
+              "description": "The decision read that needs-info was applied.",
+              "when": "vars.outcome.state == \"needs-info\""
+            },
+            {
+              "event": "readyForAgent",
+              "description": "The decision read that ready-for-agent was applied.",
+              "when": "vars.outcome.state == \"ready-for-agent\""
+            },
+            {
+              "event": "readyForHuman",
+              "description": "The decision read that ready-for-human was applied.",
+              "when": "vars.outcome.state == \"ready-for-human\""
+            },
+            {
+              "event": "closedImplemented",
+              "description": "The decision read a close because the change already exists.",
+              "when": "has(vars.outcome.wontfixReason) && vars.outcome.wontfixReason == \"implemented\""
+            },
+            {
+              "event": "closedRejected",
+              "description": "The decision read a close because the request was rejected.",
+              "when": "true"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

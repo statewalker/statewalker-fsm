@@ -1,0 +1,96 @@
+{
+  "process": "TechnicalReport",
+  "description": "Write a technical report that answers the requester's questions, from the brief to the requester's final approval.",
+  "outcome": "The report is approved by the requester, or abandoned because the requester cancelled at the outline or at the final approval.",
+  "roles": ["requester", "assistant", "writer", "reviewer"],
+  "parts": [
+    {
+      "id": "PlanReport",
+      "purpose": "Take the requester's brief and agree with the requester on an outline of one section per question, revising it on their comments until it is approved.",
+      "outcome": "On outlineApproved, brief holds the subject, the audience and one to maxQuestions questions, and outline holds the title and exactly one section per question, each with a unique id, a heading and two or three bullet points, as the requester approved it.",
+      "sourceLines": [[3, 6], [11, 11]],
+      "roles": ["requester", "assistant"],
+      "inputs": ["maxQuestions"],
+      "outputs": ["brief", "outline"],
+      "exits": [
+        { "event": "outlineApproved", "meaning": "The requester approved the outline.", "to": "WriteReport" },
+        { "event": "abandoned", "meaning": "The requester cancelled the report at the outline.", "to": "" }
+      ]
+    },
+    {
+      "id": "WriteReport",
+      "purpose": "Write and review every section of the approved outline in parallel, each with at most maxFixRounds rounds of fixes, assemble the report with an introduction, a conclusion and an appendix of remaining reviewer notes, and obtain the requester's final approval, sending only the sections they name through writing and review again before reassembling.",
+      "outcome": "On approved, the assembled report file has the outline's title, an introduction, every section of the outline in outline order, a conclusion and an appendix listing every reviewer note that remains, and the requester approved that version.",
+      "sourceLines": [[7, 9], [11, 11]],
+      "roles": ["requester", "assistant", "writer", "reviewer"],
+      "inputs": ["brief", "outline", "maxFixRounds"],
+      "outputs": [],
+      "exits": [
+        { "event": "approved", "meaning": "The requester approved the report.", "to": "" },
+        { "event": "abandoned", "meaning": "The requester cancelled the report at the final approval.", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      { "name": "maxQuestions", "schema": { "type": "integer", "minimum": 1 }, "description": "The most questions a brief may ask the report to answer.", "default": 8 },
+      { "name": "maxFixRounds", "schema": { "type": "integer", "minimum": 0 }, "description": "The rounds of fixes after which a section is accepted as it is, with the reviewer's remaining notes kept beside it; counted afresh each time a section is sent through writing and review.", "default": 2 }
+    ],
+    "variables": [
+      {
+        "name": "brief",
+        "schema": {
+          "type": "object",
+          "required": ["subject", "audience", "questions"],
+          "properties": {
+            "subject": { "type": "string", "minLength": 1 },
+            "audience": { "type": "string", "minLength": 1 },
+            "questions": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "description": "The requester's brief: the subject, the audience, and the questions the report must answer (at most maxQuestions).",
+        "producedBy": "PlanReport",
+        "usedBy": ["WriteReport"]
+      },
+      {
+        "name": "outline",
+        "schema": {
+          "type": "object",
+          "required": ["title", "sections"],
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "sections": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["id", "question", "heading", "bullets"],
+                "properties": {
+                  "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+                  "question": { "type": "string", "minLength": 1 },
+                  "heading": { "type": "string", "minLength": 1 },
+                  "bullets": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "string", "minLength": 1 } }
+                }
+              }
+            }
+          }
+        },
+        "description": "The approved outline: the report's title and, in report order, one section per question of the brief, each with an id unique in the outline (safe in a file name), the question it answers, its heading and the bullet points of what it will say.",
+        "producedBy": "PlanReport",
+        "usedBy": ["WriteReport"]
+      }
+    ]
+  },
+  "transitions": [
+    ["", "*", "PlanReport"],
+    ["PlanReport", "outlineApproved", "WriteReport"],
+    ["PlanReport", "abandoned", ""],
+    ["WriteReport", "approved", ""],
+    ["WriteReport", "abandoned", ""]
+  ],
+  "ends": [
+    { "name": "approved", "requires": "The requester approved the assembled report at the final approval." },
+    { "name": "abandoned", "requires": "The requester cancelled at the outline or at the final approval." }
+  ],
+  "agent": { "tier": "normal", "effort": "medium" }
+}
