@@ -1,0 +1,34 @@
+{
+  "scenario": "s5-report-generation",
+  "session": "A1",
+  "skill": "v20",
+  "iteration": 1,
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 23,
+  "C9": "pass",
+  "C9_note": "With the frozen v20 scripts: NOT ENDED (waits on nothing: root.2 ReportSection/Write), because scripts/trace.mjs:282 does not count job status 'started' as live. With only that line patched in a scratch copy: PASS real-changes (approved), 14 claude calls. The title names the team, the sections hold 147 and 146 words (limit 150), s1 has the lock-file sentence, and only s1 was re-spawned (section-s1-v2).",
+  "C2_coverage": {
+    "run": ["happy path (smoke)", "outline sent back (real-changes)", "final changes to one section (real-changes)", "two fix rounds then accepted as is (real-changes child s2, not asserted by any check)"],
+    "proved_only": ["abandoned at the outline or at the final approval", "Frame/Outline revise loops", "incomplete, childFailed, checkFailed, failed"]
+  },
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "scripts/trace.mjs waits (line 282) counts an agent job as live only for pending/blocked/running. The engine writes 'started' for a call in progress, so real runs are killed as 'waits on nothing' after 6 quiet seconds. That killed 1 of the session's 3 real runs and the evaluator's first.",
+      "fix": "Add 'started' to the list at trace.mjs:282, or treat a job whose last attempt has no endedAt as live. Add a scripts/test case with a job file whose status is 'started'." },
+    { "target": "skill", "severity": "high",
+      "text": "The default check.sh run only covers a generated one-question, one-child smoke path, and it skips real-* paths. Nothing runs the cancel ends at ApproveOutline or ApproveReport. The bounded review loop and the one-section re-spawn are run only in the real path's dry run, and no check pins them. The real path's file checks '' and '## Conclusion' are vacuous, and the AMBIGUOUS check never fires.",
+      "fix": "In static.mjs, generate one path per end and per bounded loop (each form decline, each loop to its bound), with children and visits checks, and fan-outs of at least 2 items. In check.sh, also run real-* paths with the scripted agent by default. In trace.mjs, flag empty-string file checks and checks that every same-end path passes as VACUOUS." },
+    { "target": "skill", "severity": "medium",
+      "text": "cases.mjs generates cases that ignore the output schemas (sections=[\"x\"]) and the predecessors' sets (fixRounds absent before Review). That gave 3 false SET FAILS or GAP findings, so check.sh exits 1 on every run and its exit code cannot tell success.",
+      "fix": "In cases.mjs, generate list items from the declared output schema, and give a variable that every incoming route sets only present values. Give advisory-only findings their own exit code, or let cases.json mark a finding contested with a reason." },
+    { "target": "skill", "severity": "medium",
+      "text": "chart.md and tables.md say every state declares its outputs, but a variable an agent state's rule sets must not be declared (A2). testing.md does not say that a hand case gives an agent's outputs in vars; 'outputs' is ignored silently.",
+      "fix": "Add the A2 exception to chart.md and tables.md, show a hand case for an agent state in testing.md, and have cases.mjs reject unknown case keys." },
+    { "target": "skill", "severity": "low",
+      "text": "No guidance on a person's feedback that also binds later states. The outline comment 'at most 150 words' reached only Outline, and real run 1 produced sections of 515 and 399 words.",
+      "fix": "In people.md (send-back loops), say to make the feedback variable an input of the later states it may constrain, and to add a MAPPING.md Required-contents row for it." },
+    { "target": "engine", "severity": "low",
+      "text": "A missing prompt also raises E1 on rounds ('not an agent state (no prompt)'), so step 2's 'only missing prompts' shows two errors per cause.",
+      "fix": "Suppress E1 on rounds when the state already has a missing-prompt error, or name it in SKILL.md step 2." }
+  ]
+}
