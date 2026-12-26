@@ -1,0 +1,364 @@
+{
+  "key": "Release",
+  "description": "Release one repository through its version pull request.",
+  "outcome": "releases/<id>.json says how the release ended: npm serves the new versions, there was nothing to release, or a human must act and the exact steps are commented.",
+  "roles": ["lane", "session"],
+  "agent": { "tier": "small", "effort": "low" },
+  "inputs": {
+    "variables": [
+      { "name": "id", "description": "The release's id." },
+      { "name": "repo", "description": "The repository, owner/name." },
+      { "name": "checkout", "description": "The checkout of the repository." },
+      { "name": "mechanics", "description": "How the repository releases." },
+      { "name": "heldPublishes", "description": "Releases of lower layers still waiting on a human." },
+      { "name": "docs", "description": "The folder holding docs/process/ and docs/agents/." },
+      { "name": "reviewerBrief", "description": "The path of the reviewer brief." },
+      { "name": "maxPasses", "description": "How many review passes a pull request gets at most." }
+    ]
+  },
+  "cells": {
+    "variables": [
+      { "name": "handback", "description": "The version pull request: { id, pull, headSha, risk }." },
+      { "name": "packages", "description": "The packages it releases: { name, version, isNew }." },
+      { "name": "gateOutcome", "description": "How the gate ended: cleared, or leftOpen." },
+      { "name": "cause", "description": "Why a human is needed: firstPublish, mergeRefused, noTrustedPublisher, publishFailed, or interrupted." },
+      { "name": "detail", "description": "What the refusal or the failed job said." },
+      { "name": "mergeCommit", "description": "The merge commit of the version pull request." },
+      { "name": "steps", "description": "The comment left for the human." },
+      { "name": "problems", "description": "Problems the gate found outside the scope." },
+      { "name": "result", "description": "released, nothingToRelease, or waitingOnHuman." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "VersionPull"],
+    ["VersionPull", "handedBack", "GateVersion"],
+    ["VersionPull", "noVersionPull", "Settle"],
+    ["VersionPull", "revise", "VersionPull"],
+    ["VersionPull", "checkFailed", "Settle"],
+    ["VersionPull", "failed", "Settle"],
+    ["GateVersion", "cleared", "Verdict"],
+    ["GateVersion", "leftOpen", "Verdict"],
+    ["GateVersion", "childFailed", "Settle"],
+    ["Verdict", "pullLeftOpen", "Settle"],
+    ["Verdict", "firstPublish", "TellHuman"],
+    ["Verdict", "mergeable", "MergeVersion"],
+    ["MergeVersion", "merged", "AwaitPublish"],
+    ["MergeVersion", "mergeRefused", "TellHuman"],
+    ["MergeVersion", "revise", "MergeVersion"],
+    ["MergeVersion", "checkFailed", "TellHuman"],
+    ["MergeVersion", "failed", "TellHuman"],
+    ["AwaitPublish", "served", "Settle"],
+    ["AwaitPublish", "noTrustedPublisher", "TellHuman"],
+    ["AwaitPublish", "publishFailed", "TellHuman"],
+    ["AwaitPublish", "revise", "AwaitPublish"],
+    ["AwaitPublish", "checkFailed", "TellHuman"],
+    ["AwaitPublish", "failed", "TellHuman"],
+    ["TellHuman", "commented", "Settle"],
+    ["TellHuman", "revise", "TellHuman"],
+    ["TellHuman", "checkFailed", "Settle"],
+    ["TellHuman", "failed", "Settle"],
+    ["Settle", "released", ""],
+    ["Settle", "nothingToRelease", ""],
+    ["Settle", "waitingOnHuman", ""]
+  ],
+  "states": [
+    {
+      "key": "VersionPull",
+      "description": "Hand back the repository's version pull request (\"version packages\").",
+      "outcome": "pull and headSha name the open version pull request and its head, its checks green; packages lists what it releases, each with its version and whether npm has never served the package; or the repository has no version pull request.",
+      "roles": ["lane"],
+      "agent": { "tools": ["read_data", "Read", "Bash"], "tier": "normal", "effort": "medium" },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "handedBack, or noVersionPull." },
+          { "name": "pull", "required": false, "description": "The version pull request's number, digits only.", "schema": { "type": "string" } },
+          { "name": "headSha", "required": false, "description": "Its head commit, 40 hexadecimal characters.", "schema": { "type": "string" } },
+          { "name": "checksGreen", "required": false, "description": "Whether the checks on that head are green.", "schema": { "type": "boolean" } },
+          {
+            "name": "packages",
+            "required": false,
+            "description": "The packages it releases; isNew when npm has never served the package.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "name": { "type": "string" }, "version": { "type": "string" }, "isNew": { "type": "boolean" } },
+                "required": ["name", "version", "isNew"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "handedBack",
+          "description": "The lane's version pull request passed the check.",
+          "when": "outputs.event == \"handedBack\" && has(outputs.pull) && outputs.pull.matches(\"^[0-9]+$\") && has(outputs.headSha) && outputs.headSha.matches(\"^[0-9a-f]{40}$\") && has(outputs.checksGreen) && outputs.checksGreen && has(outputs.packages) && size(outputs.packages) > 0",
+          "message": "handedBack needs: pull (digits only), headSha (40 hexadecimal characters), checksGreen true once its checks are green, and packages with at least one entry.",
+          "set": {
+            "handback": "{\"id\": slug(params.repo + \"-\" + outputs.pull), \"pull\": outputs.pull, \"headSha\": outputs.headSha, \"risk\": \"the release path: \" + join(outputs.packages.map(p, p.name + \"@\" + p.version), \", \")}",
+            "cause": "\"interrupted\""
+          }
+        },
+        {
+          "event": "noVersionPull",
+          "description": "The lane found no open version pull request.",
+          "when": "outputs.event == \"noVersionPull\"",
+          "set": { "result": "\"nothingToRelease\"" }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "GateVersion",
+      "description": "Run the merge gate on the version pull request like on any other.",
+      "outcome": "The gate cleared the version pull request for merging, or left it open.",
+      "inputs": { "variables": [{ "name": "handback", "description": "The version pull request." }] },
+      "outputs": { "variables": [{ "name": "gateOutcome", "description": "How the gate ended." }] },
+      "spawns": ["Gate"],
+      "spawn": {
+        "forEach": "[vars.handback]",
+        "key": "\"gate-\" + item.id",
+        "process": "Gate",
+        "parameters": {
+          "id": "item.id",
+          "repo": "params.repo",
+          "pull": "item.pull",
+          "headSha": "item.headSha",
+          "ticket": "params.repo + \"#\" + item.pull",
+          "title": "\"Version packages of \" + params.repo",
+          "risk": "item.risk",
+          "checkout": "params.checkout",
+          "docs": "params.docs",
+          "reviewerBrief": "params.reviewerBrief",
+          "heldPublishes": "params.heldPublishes",
+          "maxPasses": "params.maxPasses"
+        }
+      },
+      "events": [
+        {
+          "event": "cleared",
+          "description": "The gate ended with the version pull request cleared.",
+          "when": "children.all(c, c.status == \"done\" && c.end == \"cleared\")",
+          "set": { "gateOutcome": "\"cleared\"" }
+        },
+        {
+          "event": "leftOpen",
+          "description": "The gate ended without clearing the version pull request.",
+          "when": "children.all(c, c.status == \"done\") && children.exists(c, c.end != \"cleared\")",
+          "set": { "gateOutcome": "\"leftOpen\"" }
+        }
+      ]
+    },
+    {
+      "key": "Verdict",
+      "description": "Decide from the gate's verdict and the packages whether the version pull request may be merged.",
+      "outcome": "gate.json holds the verdict; the pull request is merged only when the gate cleared it and none of its packages is new to npm, since a first publish is a human's.",
+      "inputs": {
+        "variables": [
+          { "name": "handback", "description": "The version pull request." },
+          { "name": "gateOutcome", "description": "How the gate ended." },
+          { "name": "packages", "description": "The packages it releases." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "gate.json", "description": "The gate's verdict." }],
+        "variables": [
+          { "name": "steps", "required": false, "description": "The comment left for the human." },
+          { "name": "problems", "required": false, "description": "Problems outside the scope." },
+          { "name": "cause", "required": false, "description": "Why a human is needed." },
+          { "name": "result", "required": false, "description": "How the release ended." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gate.json\"",
+          "content": "(\"gates/\" + vars.handback.id + \".json\") in shared ? shared[\"gates/\" + vars.handback.id + \".json\"] : join([{\"pull\": vars.handback.pull, \"verdict\": \"leftOpen\", \"head\": vars.handback.headSha, \"records\": [], \"gateLine\": \"\", \"problems\": [], \"steps\": \"Waiting on human: the gate did not finish; review pull request #\" + vars.handback.pull + \" by hand.\"}], \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "pullLeftOpen",
+          "description": "The gate's verdict leaves the version pull request open.",
+          "when": "vars.gateOutcome != \"cleared\"",
+          "set": {
+            "steps": "parse(files[\"gate.json\"]).steps",
+            "problems": "parse(files[\"gate.json\"]).problems",
+            "result": "\"waitingOnHuman\""
+          }
+        },
+        {
+          "event": "firstPublish",
+          "description": "The version pull request releases a package npm has never served.",
+          "when": "vars.packages.exists(p, p.isNew)",
+          "set": { "cause": "\"firstPublish\"", "problems": "parse(files[\"gate.json\"]).problems" }
+        },
+        {
+          "event": "mergeable",
+          "description": "Every package of the cleared version pull request is known to npm.",
+          "when": "true",
+          "set": { "problems": "parse(files[\"gate.json\"]).problems" }
+        }
+      ]
+    },
+    {
+      "key": "MergeVersion",
+      "description": "Post the gate's record on the version pull request and merge it at the reviewed head.",
+      "outcome": "mergeCommit is the version pull request's merge commit, with the record posted; or detail says why the merge was refused.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Read", "Bash"] },
+      "inputs": {
+        "files": [{ "path": "gate.json", "description": "The verdict: head, records, gateLine." }],
+        "variables": [{ "name": "handback", "description": "The version pull request." }]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "merged, or mergeRefused." },
+          { "name": "mergeCommit", "required": false, "description": "The merge commit, 40 hexadecimal characters.", "schema": { "type": "string" } },
+          { "name": "detail", "required": false, "description": "Why the merge was refused.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "merged",
+          "description": "The session's merge of the version pull request passed the check.",
+          "when": "outputs.event == \"merged\" && has(outputs.mergeCommit) && outputs.mergeCommit.matches(\"^[0-9a-f]{40}$\")",
+          "message": "merged needs mergeCommit (40 hexadecimal characters). Do not merge again: read it from the pull request."
+        },
+        {
+          "event": "mergeRefused",
+          "description": "The repository refused the merge at the reviewed head.",
+          "when": "outputs.event == \"mergeRefused\" && has(outputs.detail) && trim(outputs.detail) != \"\"",
+          "message": "mergeRefused needs detail: why the merge was refused.",
+          "set": { "cause": "\"mergeRefused\"" }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "AwaitPublish",
+      "description": "Wait for the publish job on the merge commit, then ask npm for the new versions.",
+      "outcome": "served lists the versions npm view really returned, one per package of the version pull request; or detail says which package the publish job failed on and how.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash"] },
+      "inputs": {
+        "variables": [
+          { "name": "packages", "description": "The packages to confirm." },
+          { "name": "mergeCommit", "description": "The merge commit." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "served, noTrustedPublisher, or publishFailed." },
+          {
+            "name": "served",
+            "required": false,
+            "description": "What npm view returned: { name, version }.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "name": { "type": "string" }, "version": { "type": "string" } },
+                "required": ["name", "version"]
+              }
+            }
+          },
+          { "name": "detail", "required": false, "description": "Which package the job failed on, and its error.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "served",
+          "description": "The versions npm serves passed the check.",
+          "when": "outputs.event == \"served\" && has(outputs.served) && vars.packages.all(p, outputs.served.exists(s, s.name == p.name && s.version == p.version))",
+          "message": "served needs one entry per package with the version npm view returned, equal to the version released. A green job is no proof: ask npm.",
+          "set": { "result": "\"released\"" }
+        },
+        {
+          "event": "noTrustedPublisher",
+          "description": "The publish job got a 404 for a package npm already serves.",
+          "when": "outputs.event == \"noTrustedPublisher\" && has(outputs.detail) && outputs.detail.contains(\"404\")",
+          "message": "noTrustedPublisher needs detail: the package and the job's 404 error.",
+          "set": { "cause": "\"noTrustedPublisher\"" }
+        },
+        {
+          "event": "publishFailed",
+          "description": "The publish job did not put the versions on npm.",
+          "when": "outputs.event == \"publishFailed\" && has(outputs.detail) && trim(outputs.detail) != \"\"",
+          "message": "publishFailed needs detail: what the job reported.",
+          "set": { "cause": "\"publishFailed\"" }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "TellHuman",
+      "description": "Comment on the version pull request what the human must do for the release.",
+      "outcome": "steps is the comment posted: \"Waiting on human: first publish of <package>\" with the repository's own steps for a new package; the npm trust github commands and \"re-run the failed publish job\" for a missing trusted publisher; otherwise what stopped the release and the steps to finish it.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Bash"] },
+      "inputs": {
+        "variables": [
+          { "name": "cause", "description": "Why a human is needed." },
+          { "name": "handback", "description": "The version pull request." },
+          { "name": "packages", "description": "The packages it releases." },
+          { "name": "detail", "required": false, "description": "What the refusal or the failed job said." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "commented." },
+          { "name": "steps", "description": "The comment as posted.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "commented",
+          "description": "The session's comment for the human passed the check.",
+          "when": "outputs.event == \"commented\" && outputs.steps.contains(\"Waiting on human\") && (vars.cause != \"firstPublish\" || vars.packages.filter(p, p.isNew).all(p, outputs.steps.contains(\"Waiting on human: first publish of \" + p.name))) && (vars.cause != \"noTrustedPublisher\" || (outputs.steps.contains(\"npm trust github\") && containsLoose(outputs.steps, \"re-run the failed publish job\")))",
+          "message": "steps must be the posted comment's text and contain Waiting on human; for firstPublish, one \"Waiting on human: first publish of <package>\" per new package; for noTrustedPublisher, the npm trust github commands and \"re-run the failed publish job\". Correct the comment you posted rather than posting another.",
+          "set": { "result": "\"waitingOnHuman\"" }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Settle",
+      "description": "Publish how the release ended for the state that started it.",
+      "outcome": "releases/<id>.json holds the result, the version pull request, its packages, the problems found and any steps for the human.",
+      "inputs": {
+        "variables": [
+          { "name": "result", "required": false, "description": "How the release ended; absent when it was interrupted." },
+          { "name": "handback", "required": false, "description": "The version pull request." },
+          { "name": "packages", "required": false, "description": "The packages it releases." },
+          { "name": "problems", "required": false, "description": "Problems outside the scope." },
+          { "name": "steps", "required": false, "description": "The comment left for the human." }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + params.id + \".json\"",
+          "content": "join([{\"id\": params.id, \"repo\": params.repo, \"result\": has(vars.result) ? vars.result : \"waitingOnHuman\", \"pull\": has(vars.handback) ? vars.handback.pull : \"\", \"packages\": has(vars.packages) ? vars.packages : [], \"problems\": has(vars.problems) ? vars.problems : [], \"steps\": has(vars.steps) ? vars.steps : (has(vars.result) ? \"\" : \"Waiting on human: the release of \" + params.repo + \" was interrupted; check its version pull request and its publish job.\")}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "released",
+          "description": "The result is that npm serves the versions.",
+          "when": "has(vars.result) && vars.result == \"released\""
+        },
+        {
+          "event": "nothingToRelease",
+          "description": "The result is that no version was due.",
+          "when": "has(vars.result) && vars.result == \"nothingToRelease\""
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The result is that a human must act.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
