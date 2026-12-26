@@ -4,7 +4,8 @@ import {
   normalizeRounds,
   normalizeTableSpawn,
   normalizeTableWrites,
-  roundsEventOf,
+  reaskFormsOf,
+  sendBackEventOf,
   tableEvents,
 } from "./event-tables.ts";
 import type {
@@ -203,9 +204,25 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
         out.transitions = transitions;
       }
     }
+    addReaskTransitions(out);
     return out;
   };
   return { chart: walk(raw as Record<string, unknown>, []), problems };
+}
+
+/**
+ * A form leaf that asks again (event-tables.ts, `reaskFormsOf`) gets the transition its re-ask
+ * takes, from the leaf to itself, unless its parent has one for that event from the leaf already:
+ * the author never writes it.
+ */
+function addReaskTransitions(parent: ProcessState) {
+  for (const child of parent.states ?? []) {
+    if (!reaskFormsOf(child).length) continue;
+    const event = sendBackEventOf(child);
+    const transitions = parent.transitions ?? [];
+    if (transitions.some(([from, e]) => from === child.key && e === event)) continue;
+    parent.transitions = [...transitions, [child.key, event, child.key]];
+  }
 }
 
 /**
@@ -257,12 +274,20 @@ function normalizeTableState(out: ProcessState, here: string[], problems: ChartP
   if (!out.table) return;
   out.events ??= {};
   const events = out.events;
+  const reasks = reaskFormsOf(out).length > 0;
+  if (reasks) {
+    events[sendBackEventOf(out)] ??= {
+      description: "An answer satisfied no event's condition: the form is asked again",
+    };
+  }
   if (out.rounds) {
-    events[roundsEventOf(out.rounds)] ??= {
+    events[sendBackEventOf(out)] ??= {
       description: "Sent back to the agent: no event's condition held",
     };
     events[out.rounds.onExhausted] ??= {
-      description: `The agent's ${out.rounds.max} rounds were spent and no event's condition held`,
+      description: reasks
+        ? `The form was asked ${out.rounds.max} times and no event's condition held`
+        : `The agent's ${out.rounds.max} rounds were spent and no event's condition held`,
     };
   }
   for (const timers of [out.after, out.at]) {

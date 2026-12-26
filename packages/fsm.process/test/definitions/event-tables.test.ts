@@ -297,7 +297,15 @@ describe("evaluateTable", () => {
       ],
     });
     const table = compiled(chart, "Draft", false);
-    expect(table.watch).toEqual(["var:amount", "var:threshold", "var:mode", "form:ok", "job:*"]);
+    // A form leaf whose rules test an answer asks it again: its counter is watched too.
+    expect(table.watch).toEqual([
+      "var:amount",
+      "var:threshold",
+      "var:mode",
+      "var:Draft_rounds",
+      "form:ok",
+      "job:*",
+    ]);
     expect(
       evaluateTable(
         table,
@@ -440,7 +448,7 @@ describe("validating a library with tables (P1, E1)", () => {
     delete files["Doc/prompts/Draft.md"];
     expect(errors(files)).toEqual([
       "E1 Doc/Draft/events[0].when: No such key: nope",
-      'E1 Doc/Draft/rounds: "Draft" is not an agent state (no prompt): rounds send an agent back',
+      'E1 Doc/Draft/rounds: "Draft" is not an agent state (no prompt) nor a form leaf whose rules test an answer (forms.<id>.value): rounds send an agent back or ask a form again',
     ]);
   });
 

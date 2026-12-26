@@ -38,12 +38,66 @@ const ROUNDS_FIELDS = new Set(["max", "onExhausted", "event", "counter"]);
 /** The event that sends an agent back by default (a transition from the state to itself). */
 export const DEFAULT_ROUNDS_EVENT = "revise";
 
+/** The event that asks a form leaf's forms again by default (a transition the chart gets). */
+export const DEFAULT_REASK_EVENT = "reask";
+
 /** The event a table's rounds send the agent back with. */
 export const roundsEventOf = (rounds: RoundsSpec) => rounds.event ?? DEFAULT_ROUNDS_EVENT;
 
-/** The variable a table's rounds are counted in. */
-export const roundsCounterOf = (state: string, rounds: RoundsSpec) =>
-  rounds.counter ?? `${state}_rounds`;
+/** The variable a table's rounds (or a form leaf's re-asks) are counted in. */
+export const roundsCounterOf = (state: string, rounds?: RoundsSpec) =>
+  rounds?.counter ?? `${state}_rounds`;
+
+/** What tells a form leaf that asks again: its table, its asks, its `agent` block, its rounds. */
+type TableLeaf = Pick<ProcessState, "table" | "asks" | "rounds"> & { agent?: unknown };
+
+/** `forms.<id>.value` and `forms["<id>"].value`, as an expression's text names them. */
+const FORM_VALUE =
+  /\bforms\s*(?:\.\s*([A-Za-z_][\w-]*)|\[\s*(?:"([^"]+)"|'([^']+)')\s*\])\s*\.\s*value\b/g;
+/** `forms.<id>` and `forms["<id>"]`, read in any way. */
+const FORM_READ = /\bforms\s*(?:\.\s*([A-Za-z_][\w-]*)|\[\s*(?:"([^"]+)"|'([^']+)')\s*\])/g;
+
+const formsNamed = (text: string, pattern: RegExp): string[] => {
+  const out: string[] = [];
+  for (const m of text.matchAll(pattern)) {
+    const id = m[1] ?? m[2] ?? m[3];
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+};
+
+/**
+ * The forms a leaf asks again when one of them is answered or declined and no rule holds: the
+ * asks whose answer (`forms.<id>.value`) its rules test. Only a table leaf that is not an agent
+ * state (no `agent` block) has them; otherwise none.
+ */
+export function reaskFormsOf(state: TableLeaf): string[] {
+  if (!state.table?.length || !state.asks || state.agent !== undefined) return [];
+  const asks = Object.keys(state.asks);
+  const tested = new Set(state.table.flatMap((rule) => formsNamed(rule.when, FORM_VALUE)));
+  return asks.filter((id) => tested.has(id));
+}
+
+/**
+ * The event a table leaf sends back with: its rounds' `event`, else `reask` for a form leaf that
+ * asks again ({@link reaskFormsOf}), else `revise` (an agent's send-back).
+ */
+export function sendBackEventOf(state: TableLeaf): string {
+  if (state.rounds?.event) return state.rounds.event;
+  return reaskFormsOf(state).length ? DEFAULT_REASK_EVENT : DEFAULT_ROUNDS_EVENT;
+}
+
+/**
+ * Why a form is asked again, as its next opening shows it: the `message` of the first rule that
+ * tests the form and has one, else the first rule testing it, as "The answer did not satisfy: …".
+ */
+export function reaskReasonOf(table: readonly EventRule[], form: string): string {
+  const testing = table.filter((rule) => formsNamed(rule.when, FORM_READ).includes(form));
+  const told = testing.find((rule) => rule.message);
+  if (told?.message) return told.message;
+  const first = testing[0] ?? table[0];
+  return `The answer did not satisfy: ${first?.when ?? "no rule"}`;
+}
 
 /** The distinct events of a table, in order. */
 export function tableEvents(table: readonly EventRule[]): string[] {
@@ -56,13 +110,11 @@ export function tableEvents(table: readonly EventRule[]): string[] {
  * Every event a table state can fire: its rules', and its rounds' send-back and exhaustion
  * events (P2, P10).
  */
-export function tableFires(state: Pick<ProcessState, "table" | "rounds">): string[] {
+export function tableFires(state: TableLeaf): string[] {
   const out = tableEvents(state.table ?? []);
-  if (state.rounds) {
-    for (const e of [roundsEventOf(state.rounds), state.rounds.onExhausted]) {
-      if (!out.includes(e)) out.push(e);
-    }
-  }
+  const sent = state.rounds || reaskFormsOf(state).length ? [sendBackEventOf(state)] : [];
+  if (state.rounds) sent.push(state.rounds.onExhausted);
+  for (const e of sent) if (!out.includes(e)) out.push(e);
   return out;
 }
 
@@ -659,6 +711,12 @@ export type CompiledTable = {
   agent: boolean;
   rules: CompiledRule[];
   rounds?: { max: number; onExhausted: string; event: string; counter: string };
+  /**
+   * A form leaf's re-ask (not an agent state): when one of `forms` is answered or declined, no
+   * form of the leaf is open and no rule holds, the leaf is entered again by `event` (its forms
+   * open anew), with the form's reason, counted in `counter`; `rounds` bound it.
+   */
+  reask?: { event: string; forms: string[]; reasons: Record<string, string>; counter: string };
   /** The keys the trigger watches. */
   watch: DataKey[];
   /** The declared output variables, input and output files (no patterns), asks. */
@@ -812,7 +870,7 @@ export function compileTable(source: TableSource): {
   register("files", undefined, "map<string, string>");
   register("forms", fields(formFields) ?? { _: "dyn" }, "map<string, dyn>");
   register("children", undefined, "list<map<string, dyn>>");
-  register("state", { visit: "int", enteredAt: "int", key: "string" }, "");
+  register("state", { visit: "int", enteredAt: "int", key: "string", reason: "string" }, "");
   register("constants", undefined, "map<string, dyn>");
 
   register("shared", undefined, "map<string, string>");
@@ -1043,7 +1101,18 @@ export function compileTable(source: TableSource): {
     ? {
         max: state.rounds.max,
         onExhausted: state.rounds.onExhausted,
-        event: roundsEventOf(state.rounds),
+        event: sendBackEventOf(state),
+        counter: roundsCounterOf(state.key, state.rounds),
+      }
+    : undefined;
+  const reaskForms = agent ? [] : reaskFormsOf(state);
+  const reask = reaskForms.length
+    ? {
+        event: sendBackEventOf(state),
+        forms: reaskForms,
+        reasons: Object.fromEntries(
+          reaskForms.map((id) => [id, reaskReasonOf(state.table ?? [], id)]),
+        ),
         counter: roundsCounterOf(state.key, state.rounds),
       }
     : undefined;
@@ -1056,6 +1125,7 @@ export function compileTable(source: TableSource): {
   if (reads.roots.has("params")) for (const name of Object.keys(paramSchemas)) varKeys.add(name);
   if (reads.roots.has("params") && !Object.keys(paramSchemas).length) reads.params.add("*");
   if (rounds) varKeys.add(rounds.counter);
+  if (reask) varKeys.add(reask.counter);
   if (dynamicVars || reads.params.has("*")) watch.add(dataKey("var", "*"));
   else for (const name of varKeys) watch.add(dataKey("var", name));
   for (const id of Object.keys(asks)) watch.add(dataKey("form", id));
@@ -1072,6 +1142,7 @@ export function compileTable(source: TableSource): {
       agent,
       rules,
       ...(rounds ? { rounds } : {}),
+      ...(reask ? { reask } : {}),
       watch: [...watch],
       outputs: outputSpecs.map((v) => v.name),
       params: Object.keys(paramSchemas),
@@ -1101,7 +1172,11 @@ export type TableData = {
   files: Record<string, string>;
   forms: Record<string, { status: string; value: unknown; reason: string }>;
   children: Array<Record<string, unknown>>;
-  state: { visit: number; enteredAt: number; key: string };
+  /**
+   * `reason`: why the state was entered, on its first visit (the entering step's reason), else
+   * how its previous visit ended (a re-ask's reason, a send-back's); "" when none.
+   */
+  state: { visit: number; enteredAt: number; key: string; reason?: string };
   /**
    * The run's shared data, read-only, by path (`shared["sections/a.md"]`): the text of each file
    * the expressions name. {@link evaluateWithShared} fills it with what they read.
@@ -1146,6 +1221,7 @@ export function tableContext(table: CompiledTable, data: TableData): Record<stri
       visit: BigInt(data.state.visit),
       enteredAt: BigInt(Math.trunc(data.state.enteredAt)),
       key: data.state.key,
+      reason: data.state.reason ?? "",
     },
     constants: toCel(table.constants),
     shared: data.shared ?? {},
@@ -1162,7 +1238,8 @@ export function tableContext(table: CompiledTable, data: TableData): Record<stri
 export function evaluateTable(table: CompiledTable, data: TableData): TableOutcome {
   const ctx = tableContext(table, data);
   const errors: string[] = [];
-  const counter = table.rounds ? Number(data.vars[table.rounds.counter] ?? 0) || 0 : 0;
+  const counterName = table.rounds?.counter ?? table.reask?.counter;
+  const counter = counterName ? Number(data.vars[counterName] ?? 0) || 0 : 0;
   for (const rule of table.rules) {
     let holds = false;
     try {
@@ -1182,9 +1259,7 @@ export function evaluateTable(table: CompiledTable, data: TableData): TableOutco
       errors.push(`${rule.event}: ${errorText(error)}`);
       continue;
     }
-    if (table.rounds && counter !== 0 && !(table.rounds.counter in assign)) {
-      assign[table.rounds.counter] = 0;
-    }
+    if (counterName && counter !== 0 && !(counterName in assign)) assign[counterName] = 0;
     return {
       proposal: {
         event: rule.event,
@@ -1193,7 +1268,7 @@ export function evaluateTable(table: CompiledTable, data: TableData): TableOutco
       },
     };
   }
-  if (!table.agent) return {};
+  if (!table.agent) return table.reask ? reaskOutcome(table, data, counter) : {};
   const claimed = (ctx.outputs as Record<string, unknown>).event;
   const told =
     table.rules.find((r) => r.event === claimed && r.message) ?? table.rules.find((r) => r.message);
@@ -1218,6 +1293,48 @@ export function evaluateTable(table: CompiledTable, data: TableData): TableOutco
       event: table.rounds.event,
       facts: { reason, round: sent + 1, rounds: table.rounds.max },
       assign: { [table.rounds.counter]: sent },
+    },
+  };
+}
+
+/** The statuses of a form that is closed by its answerer: what a re-ask answers. */
+const REASKED = new Set(["answered", "declined"]);
+/** The statuses of a form not closed yet: the leaf waits. */
+const PENDING = new Set(["none", "open"]);
+
+/**
+ * A form leaf where no rule holds: once a form it asks again is answered or declined and none of
+ * its forms is still open, the leaf is entered again (`reask.event`) with that form's reason, the
+ * re-asks counted; with `rounds`, `onExhausted` fires once `max` askings satisfied no rule.
+ */
+function reaskOutcome(table: CompiledTable, data: TableData, counter: number): TableOutcome {
+  const reask = table.reask;
+  if (!reask) return {};
+  const status = (id: string) => data.forms[id]?.status ?? "none";
+  if (table.asks.some((id) => PENDING.has(status(id)))) return {};
+  const form = reask.forms.find((id) => REASKED.has(status(id)));
+  if (!form) return {};
+  const reason = reask.reasons[form];
+  const sent = counter + 1;
+  if (table.rounds && sent >= table.rounds.max) {
+    return {
+      proposal: {
+        event: table.rounds.onExhausted,
+        facts: { reason, form, rounds: table.rounds.max },
+        assign: { [reask.counter]: 0 },
+      },
+    };
+  }
+  return {
+    proposal: {
+      event: reask.event,
+      facts: {
+        reason,
+        form,
+        round: sent + 1,
+        ...(table.rounds ? { rounds: table.rounds.max } : {}),
+      },
+      assign: { [reask.counter]: sent },
     },
   };
 }

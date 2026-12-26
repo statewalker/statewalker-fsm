@@ -128,7 +128,9 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
   `files["<path>"]` (the text of a declared input or output file), `forms.<id>` (`status`: `none`
   until opened, then `open`, `answered`, `declined`, `expired`, `withdrawn`; `value`, the answer;
   `reason`, the decline's), `children` (this visit's jobs: `{ key, status, end }`, `end` being the
-  child's end event), `state` (`visit`, `enteredAt`, `key`) and `constants` (the chart root's
+  child's end event), `state` (`visit`, `enteredAt`, `key`, and `reason`: on a first visit the
+  reason of the step that entered the state, on a later one how its previous visit ended, a
+  re-ask's or a send-back's reason; `""` when none) and `constants` (the chart root's
   `constants` map; CEL reserves `const`). JSON Schema `integer` is CEL `int`: `vars.amount >
   params.threshold` compares integers, and an assigned `int` is stored as a number. Values with no
   declared type are `dyn`.
@@ -145,8 +147,8 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
   transition from the state to itself), with the `message` of the first rule for the event it
   claimed (else the first message) as the reason; after `max` calls it fires `onExhausted`. The
   calls are counted in `rounds.counter` (default `<State>_rounds`), reset when an event fires.
-  Without `rounds`, an agent state where nothing holds fails. Any other state waits for its data
-  to change.
+  Without `rounds`, an agent state where nothing holds fails. A form leaf asks its form again
+  (below); any other state waits for its data to change.
 - **Form states.** A table leaf with `asks` and no handler opens each ask when it is entered.
   The ask's `message` and its fields' `description`s may hold `${<cel>}` interpolations, written
   from the run's data as the form opens (the same environment, plus `shared`; `$${` is a literal
@@ -167,6 +169,35 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
   ```
 
   A form this visit opened is not opened again: its texts are those of its opening.
+- **A form asked again.** In a form leaf (a table leaf with `asks`, no `agent` block, whose rules
+  test an answer: `forms.<id>.value`), an answer that satisfies no rule does not leave the run
+  waiting. Once such a form is answered or declined, none of the leaf's forms is still open and no
+  rule holds, the engine enters the leaf again with the event `reask`: a new visit, whose forms
+  open anew, so the person answers a new request.
+
+  ```json
+  "events": [
+    {
+      "event": "named",
+      "when": "forms.ask.status == \"answered\" && trim(forms.ask.value.name) != \"\"",
+      "message": "Give a name that is not blank.",
+      "set": { "name": "trim(forms.ask.value.name)" }
+    }
+  ]
+  ```
+
+  A blank `name` re-asks; the step's `facts` are `{ reason, form, round }`, the reason being the
+  `message` of the first rule that tests the form (else `The answer did not satisfy: <its when>`).
+  The re-opened form names it: its message gets the reason appended, unless the message shows
+  `${state.reason}` itself (`"Name it.${state.reason != \"\" ? \" \" + state.reason : \"\"}"`).
+  The askings are counted in `<State>_rounds` (`rounds.counter`), reset when an event fires.
+  Without `rounds` the form is asked without limit (a person can always decline, and a decline
+  no rule handles is asked again too); with `rounds` (`{ "max": 3, "onExhausted": "gaveUp" }`)
+  `onExhausted` fires once `max` answers satisfied no rule. The chart gets the event and the
+  transition `[<State>, "reask", <State>]` (or `rounds.event`'s) unless it routes that event from
+  the leaf itself; neither a re-ask nor its exhaustion checks the visit's declared outputs. An
+  expired or withdrawn form is not asked again. A leaf whose rules test only `status` waits as
+  before.
 - **Entry: spawn.** A table leaf without a handler may declare its children (`spawns` must list
   the process):
 
