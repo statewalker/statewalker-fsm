@@ -122,6 +122,9 @@ fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").outputs={variables:[{name:"
 sexpect "static: a missing required output" "$tmp/p" 1 '^ERROR DATA +MISSING OUTPUT +PurchaseRequest/CheckAmount route: a required output that withinThreshold leaves without writing'
 edit "$tmp/p/$PR" 'leaf("CheckAmount").events.forEach(r=>r.set={route:JSON.stringify(r.event)})'
 sexpect "  and quiet once every rule sets it" "$tmp/p" 0 '^static: ok, 0 warning'
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").outputs={variables:[{name:"route",schema:{type:"string"}}]}'
+mkdir -p "$tmp/p/processes/PurchaseRequest/handlers/main"; printf 'export async function CheckAmount(ctx: any) {\n  ctx.variables.route = "checked";\n}\n' > "$tmp/p/processes/PurchaseRequest/handlers/main/purchase.ts"
+sexpect "  and quiet when a handler beside the table writes it (it runs before the table)" "$tmp/p" 0 '^static: ok, 0 warning'
 fresh p "$P"; n=$((n + 1)); out=$(bash "$scripts/check.sh" --static "$tmp/p" 2>&1); st=$?
 if [ $st -eq 0 ] && grep -q "^static: ok" <<<"$out" && [ -f "$tmp/p/logs/check/static.json" ]; then echo "ok    check.sh --static (logs/check/static.json)"; else echo "FAIL  check.sh --static: exit $st"; sed 's/^/        /' <<<"$out" | tail -6; fails=$((fails + 1)); fi
 # regressions from v1/s4: a start parameter is free (its default "" is one sample, not its value), in the rule cases,
