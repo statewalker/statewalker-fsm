@@ -1,0 +1,557 @@
+{
+  "key": "Paths",
+  "roles": [
+    "formalizer"
+  ],
+  "description": "v1.1 (static verification): write the hand cases the static check cannot derive. Its part of the build is out/processes/cases.json: for each cross-field rule check.sh --static reports unproved (a rule reading several inputs together, a NO CASE line naming processes/cases.json), the inputs that make it hold and, where it can fail on a mismatch, the inputs that do not; never paths, fixtures, stand-ins, charts or prompts. Everything else (reachability, triggers, data flow) the static check proves with no run.",
+  "outcome": "shared build/paths.json holds out/processes/cases.json with a case for each rule the static check named; or the check failed three times, shared failures/paths.md naming why; or the work failed.",
+  "agent": {
+    "tier": "normal",
+    "effort": "low"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "round",
+        "description": "The round of the spawning state (its visit, 1 first)."
+      },
+      {
+        "name": "previous",
+        "required": false,
+        "description": "On a later round: the last result and why this child runs again (also in previous.json)."
+      },
+      {
+        "name": "reason",
+        "description": "Why the parent sent the build back (\"\" on the first round)."
+      },
+      {
+        "name": "keepDir",
+        "required": false,
+        "description": "A host folder the writer mirrors its files into as it works, so that a timeout keeps them (Salvage copies them back)."
+      },
+      {
+        "name": "writeDeadline",
+        "required": false,
+        "description": "The caller's deadline for the writer (epoch milliseconds): past it WriteCases ends as on its timeout."
+      }
+    ]
+  },
+  "outputs": {
+    "variables": [
+      {
+        "name": "written",
+        "required": false,
+        "description": "Every file written under out/."
+      },
+      {
+        "name": "published",
+        "required": false,
+        "description": "Set when the result is published."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "WriteCases"
+    ],
+    [
+      "WriteCases",
+      "written",
+      "CheckCases"
+    ],
+    [
+      "WriteCases",
+      "failed",
+      "TimedOut"
+    ],
+    [
+      "WriteCases",
+      "timedOut",
+      "TimedOut"
+    ],
+    [
+      "CheckCases",
+      "listed",
+      "Publish"
+    ],
+    [
+      "CheckCases",
+      "revise",
+      "WriteCases"
+    ],
+    [
+      "CheckCases",
+      "checkFailed",
+      "Stopped"
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Stopped",
+      "checkFailed",
+      ""
+    ],
+    [
+      "TimedOut",
+      "kept",
+      "Salvage"
+    ],
+    [
+      "Salvage",
+      "salvaged",
+      "CheckCases"
+    ],
+    [
+      "Salvage",
+      "failed",
+      "CheckCases"
+    ],
+    [
+      "Salvage",
+      "timedOut",
+      "CheckCases"
+    ],
+    [
+      "WriteCases",
+      "deadlinePassed",
+      "TimedOut"
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Write the parent's files into this child's files.",
+      "outcome": "Every file of the files parameter is written at its path; written lists them; previous.json holds the previous parameter on a later round.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "files"
+          },
+          {
+            "name": "previous",
+            "required": false
+          },
+          {
+            "name": "reason",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "given"
+          }
+        ],
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The source, from the parent's files."
+          },
+          {
+            "path": "previous.json",
+            "required": false,
+            "description": "The previous parameter, on a later round."
+          },
+          {
+            "path": "model/brief.md",
+            "description": "The rules the static check could not prove and the charts' leaves they sit in."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "prepared",
+          "when": "true",
+          "description": "The handler wrote the child's input files."
+        }
+      ]
+    },
+    {
+      "key": "WriteCases",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "10m",
+      "description": "Write the hand cases of the rules the static check could not prove.",
+      "outcome": "out/processes/cases.json holds, for each rule the brief lists, a case whose inputs make the rule hold (expect its event) and, where a mismatch can fail it, one that does not; check.sh --static on out/ no longer reports the rule unproved. Each file is mirrored into keepDir as it is written.",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "files": [
+          {
+            "path": "model/brief.md"
+          },
+          {
+            "path": "source.md"
+          },
+          {
+            "path": "out/processes/cases.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "skillDir"
+          },
+          {
+            "name": "fsmCli"
+          },
+          {
+            "name": "keepDir",
+            "required": false
+          },
+          {
+            "name": "writeDeadline",
+            "required": false
+          },
+          {
+            "name": "round",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/processes/cases.json",
+            "required": false,
+            "description": "The hand cases, keyed by leaf."
+          }
+        ],
+        "variables": [
+          {
+            "name": "written",
+            "description": "Every file written under out/, as a list of paths."
+          },
+          {
+            "name": "chartFault",
+            "required": false,
+            "description": "When a rule cannot hold for any input the source allows (the chart is wrong, not the cases): { rules, reason, fix }."
+          }
+        ]
+      },
+      "events": {
+        "written": "The formalizer returned the hand cases.",
+        "deadlinePassed": "The clock found the caller's write deadline passed."
+      },
+      "at": {
+        "writeDeadline": "deadlinePassed"
+      }
+    },
+    {
+      "key": "CheckCases",
+      "description": "Check that out/processes/cases.json gives each rule the brief lists a case expecting its event.",
+      "outcome": "caseProblems lists what is missing, once each (empty when every listed rule has a case expecting its event); a chartFault the formalizer returned goes on to Publish whatever is missing; after a salvage the kept file goes on as it stands, caseProblems naming what is missing.",
+      "inputs": {
+        "files": [
+          {
+            "path": "model/brief.md"
+          },
+          {
+            "path": "out/processes/cases.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "written",
+            "required": false
+          },
+          {
+            "name": "given"
+          },
+          {
+            "name": "chartFault",
+            "required": false
+          },
+          {
+            "name": "salvage",
+            "required": false
+          },
+          {
+            "name": "tries",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "caseProblems"
+          },
+          {
+            "name": "check",
+            "schema": {
+              "type": "object",
+              "required": [
+                "problems",
+                "reason"
+              ],
+              "properties": {
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The check's problems (normalized, once each) and the reason a send-back gives."
+          },
+          {
+            "name": "tries",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The failed checks so far."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "listed",
+          "when": "has(vars.chartFault) && has(vars.chartFault.reason) && trim(string(vars.chartFault.reason)) != \"\"",
+          "set": {
+            "tries": "0"
+          },
+          "description": "The check found the cases ready to publish."
+        },
+        {
+          "event": "listed",
+          "when": "has(vars.salvage) && trim(vars.salvage) != \"\"",
+          "set": {
+            "tries": "0"
+          },
+          "description": "After a salvage the kept files go on as they stand, their problems published with them."
+        },
+        {
+          "event": "listed",
+          "when": "has(vars.check) && has(vars.check.problems) && size(vars.check.problems) == 0",
+          "set": {
+            "tries": "0"
+          },
+          "description": "The check found no problem."
+        },
+        {
+          "event": "checkFailed",
+          "when": "(has(vars.tries) ? int(vars.tries) : 0) + 1 >= 3",
+          "reason": "has(vars.check) && has(vars.check.reason) ? vars.check.reason : \"Check: the check left no result.\"",
+          "description": "The check found the cases failing a third time."
+        },
+        {
+          "event": "revise",
+          "when": "true",
+          "reason": "has(vars.check) && has(vars.check.reason) ? vars.check.reason : \"Check: the check left no result.\"",
+          "set": {
+            "tries": "(has(vars.tries) ? int(vars.tries) : 0) + 1"
+          },
+          "description": "The check found the cases failing its check."
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the checked result to the run's shared data for the parent.",
+      "outcome": "shared build/paths.json holds this round's result, and the chart fault the formalizer found when it returned one. After a salvage, it also holds salvaged (why) and problems (what the check still found).",
+      "outputs": {
+        "variables": [
+          {
+            "name": "published"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "when": "true",
+          "description": "The handler copied the result to the shared data."
+        }
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "written",
+            "required": false
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "chartFault",
+            "required": false
+          },
+          {
+            "name": "salvage",
+            "required": false
+          },
+          {
+            "name": "caseProblems",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Stopped",
+      "description": "Record the check's last reason in the shared data, so the parent can name the stage.",
+      "outcome": "shared failures/paths.md holds the check's last reason.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "stopped"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "checkFailed",
+          "when": "true",
+          "set": {
+            "stopped": "state.reason != \"\" ? state.reason : \"the check failed three times\""
+          },
+          "description": "The handler recorded the check's last reason."
+        }
+      ],
+      "write": [
+        {
+          "path": "\"failures/paths.md\"",
+          "content": "state.reason != \"\" ? state.reason : \"the check failed three times\"",
+          "shared": true
+        }
+      ]
+    },
+    {
+      "key": "TimedOut",
+      "description": "Record that the writer ran out of time or failed, so Salvage copies back what it kept and the check goes on with it.",
+      "outcome": "salvage names why the writer stopped.",
+      "events": [
+        {
+          "event": "kept",
+          "when": "true",
+          "description": "The handler recorded why the writer stopped."
+        }
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "salvage"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Salvage",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "5m",
+      "description": "Copy back the files the writer kept in keepDir as it worked, unchanged.",
+      "outcome": "Every file kept in keepDir is at its path in this folder; written lists them (empty when nothing was kept).",
+      "agent": {
+        "tier": "small",
+        "effort": "low",
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "keepDir",
+            "required": false
+          },
+          {
+            "name": "salvage"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/processes/cases.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "written",
+            "required": false,
+            "description": "Every file copied back, as a list of paths."
+          },
+          {
+            "name": "salvaged",
+            "description": "What was copied back, in a line."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "salvaged",
+          "when": "has(vars.salvaged)",
+          "description": "The formalizer copied back the kept files."
+        }
+      ]
+    }
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "model/brief.md",
+        "description": "The rules the static check could not prove, for the writer."
+      },
+      {
+        "path": "out/processes/cases.json",
+        "description": "The hand cases the static check needs."
+      },
+      {
+        "path": "source.md",
+        "description": "The source, from the parent's files."
+      }
+    ],
+    "variables": [
+      {
+        "name": "chartFault",
+        "description": "When a listed rule cannot hold for any input the source allows: { rules, reason, fix }."
+      },
+      {
+        "name": "given",
+        "description": "The files Prepare wrote from the parent's files."
+      },
+      {
+        "name": "caseProblems",
+        "description": "What the cases' check found missing."
+      },
+      {
+        "name": "salvage",
+        "description": "Why the writer stopped before it returned (a timeout or a failure); its kept file is checked and published as it stands."
+      }
+    ]
+  }
+}

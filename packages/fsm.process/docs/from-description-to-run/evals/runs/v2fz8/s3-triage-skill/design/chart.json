@@ -1,0 +1,424 @@
+{
+ "id": "Triage",
+ "description": "Take one /triage request of the maintainer: show a list, triage one issue or PR to an outcome, or move one item straight to the state the maintainer names.",
+ "expectedOutcome": "The request is answered: the list was shown, the item carries the settled category and state with the comment and closure that go with it, the item was left as it is because the maintainer said so, or the maintainer was told why triage stopped.",
+ "topLevelFrom": "The variable designPhases, because design/top-level.json is not in the work folder.",
+ "notation": {
+  "transitions": "[from, event, to]. An empty `from` with event `*` enters the chart or the phase.",
+  "end": "Inside a phase, `end:<name>` leaves the phase and its parent, this chart, sees `<phase>.<name>`. In the top-level transitions, `end:<name>` ends the whole process.",
+  "phaseFile": "Actors, descriptions, rules and sources of the inner states stay in the phase's file; only what is listed under `changes` differs from it.",
+  "renamed": "State names are unique in the whole chart. Where two phases used one name, `renamed` gives chart name: name in the phase file."
+ },
+ "initial": "TakeRequest",
+ "transitions": [
+  ["", "*", "TakeRequest"],
+
+  ["TakeRequest", "ListAsked", "ListItems"],
+  ["TakeRequest", "ItemToTriage", "GatherContext"],
+  ["TakeRequest", "MoveRequested", "OverrideState"],
+  ["TakeRequest", "RequestEnded", "end:listDone"],
+  ["TakeRequest", "Stopped", "RouteStop"],
+  ["RouteStop", "requestStopped", "end:requestStopped"],
+  ["RouteStop", "toolFailed", "end:toolFailed"],
+
+  ["ListItems", "picked", "GatherContext"],
+  ["ListItems", "finished", "end:listDone"],
+  ["ListItems", "failed", "end:toolFailed"],
+
+  ["GatherContext", "gathered", "Recommend"],
+  ["GatherContext", "failed", "end:toolFailed"],
+
+  ["Recommend", "directed", "RouteDirection"],
+  ["Recommend", "stopped", "end:triageStopped"],
+  ["Recommend", "failed", "end:toolFailed"],
+  ["RouteDirection", "claimToVerify", "VerifyClaim"],
+  ["RouteDirection", "alreadyImplementedAgreed", "ApplyOutcome"],
+
+  ["VerifyClaim", "settled", "Grill"],
+  ["VerifyClaim", "failed", "end:toolFailed"],
+
+  ["Grill", "settled", "ApplyOutcome"],
+  ["Grill", "failed", "end:toolFailed"],
+
+  ["ApplyOutcome", "applied", "RouteOutcome"],
+  ["ApplyOutcome", "unchanged", "end:leftUnchanged"],
+  ["ApplyOutcome", "failed", "end:toolFailed"],
+
+  ["OverrideState", "changed", "RouteOutcome"],
+  ["OverrideState", "unchanged", "end:overrideRefused"],
+  ["OverrideState", "failed", "TellOverrideFailure"],
+  ["TellOverrideFailure", "told", "end:toolFailed"],
+
+  ["RouteOutcome", "readyForAgent", "end:readyForAgent"],
+  ["RouteOutcome", "readyForHuman", "end:readyForHuman"],
+  ["RouteOutcome", "needsInfo", "end:needsInfo"],
+  ["RouteOutcome", "closedImplemented", "end:closedImplemented"],
+  ["RouteOutcome", "closedRejectedBug", "end:closedRejectedBug"],
+  ["RouteOutcome", "closedRejectedEnhancement", "end:closedRejectedEnhancement"],
+  ["RouteOutcome", "leftInTriage", "end:leftInTriage"]
+ ],
+ "states": [
+  {
+   "name": "RouteStop",
+   "kind": "state",
+   "actor": "rule",
+   "description": "Tell from the stop reason whether the request itself stopped triage or a tool failed. The maintainer was already told in TakeRequest.",
+   "reads": ["stopReason"],
+   "rules": [
+    { "event": "toolFailed", "when": "stopReason is that the issue tracker could not be read", "basis": "q32" },
+    { "event": "requestStopped", "when": "in every other case: the label mapping is missing, the request was not understood, or the named item was not found", "basis": "line 43, q19, q30" }
+   ]
+  },
+  {
+   "name": "RouteDirection",
+   "kind": "state",
+   "actor": "rule",
+   "description": "Tell from the maintainer's direction whether the claim has to be verified or the outcome is already settled.",
+   "reads": ["direction", "redundancy"],
+   "rules": [
+    { "event": "alreadyImplementedAgreed", "when": "direction.state is wontfix, direction.wontfixReason is already implemented, and redundancy says that the requested behaviour exists", "basis": "line 70, q10" },
+    { "event": "claimToVerify", "when": "in every other case", "basis": "lines 72-74, q8" }
+   ]
+  },
+  {
+   "name": "RouteOutcome",
+   "kind": "state",
+   "actor": "rule",
+   "description": "Tell from what was applied to the item at which end the process finishes. Changes nothing.",
+   "reads": ["appliedOutcome"],
+   "rules": [
+    { "event": "readyForAgent", "when": "ready-for-agent was applied, with a brief or, on an override, with the brief declined", "basis": "lines 79 and 90, q22, q33" },
+    { "event": "readyForHuman", "when": "ready-for-human was applied", "basis": "line 80, q24" },
+    { "event": "needsInfo", "when": "needs-info was applied", "basis": "line 81, q7" },
+    { "event": "leftInTriage", "when": "needs-triage was applied", "basis": "line 86, q3, q7" },
+    { "event": "closedImplemented", "when": "wontfix was applied because the request is already implemented", "basis": "line 83, q25" },
+    { "event": "closedRejectedBug", "when": "wontfix was applied to a rejected bug", "basis": "line 84, q25" },
+    { "event": "closedRejectedEnhancement", "when": "wontfix was applied to a rejected enhancement", "basis": "line 85, q25" }
+   ]
+  },
+  {
+   "name": "TellOverrideFailure",
+   "kind": "state",
+   "actor": "agent",
+   "description": "Tell the maintainer what failed during the override and what was already done; when it failed before the approval, say that nothing was changed. Do not retry.",
+   "outcome": "The maintainer knows what failed and what was already done.",
+   "reads": ["item", "report"],
+   "rules": [
+    { "event": "told", "when": "always, once the maintainer is told", "basis": "q32" }
+   ]
+  }
+ ],
+ "phases": [
+  {
+   "id": "TakeRequest",
+   "file": "design/phases/TakeRequest.json",
+   "leaves": ["ListAsked", "ItemToTriage", "MoveRequested", "RequestEnded", "Stopped"],
+   "changes": [
+    "InterpretRequest.attentionAsked and InterpretRequest.readyAsked leave the phase as ListAsked, giving requestedList `attention` or `readyForAgent`, instead of going to ListAttention and ListReady.",
+    "ListAttention, PickItem and ListReady are left out: ListItems draws the same work. ItemToTriage is still raised by ResolveItem. RequestEnded was raised only by the states left out; its transition stays in the parent so that the phase as drawn in its file is handled too."
+   ],
+   "renamed": {},
+   "transitions": [
+    ["", "*", "CheckLabelMapping"],
+    ["CheckLabelMapping", "mappingPresent", "InterpretRequest"],
+    ["CheckLabelMapping", "mappingMissing", "ReportStop"],
+    ["InterpretRequest", "attentionAsked", "end:ListAsked"],
+    ["InterpretRequest", "readyAsked", "end:ListAsked"],
+    ["InterpretRequest", "itemNamed", "ResolveItem"],
+    ["InterpretRequest", "moveAsked", "ResolveItem"],
+    ["InterpretRequest", "notUnderstood", "ReportStop"],
+    ["ResolveItem", "foundToTriage", "end:ItemToTriage"],
+    ["ResolveItem", "foundToMove", "end:MoveRequested"],
+    ["ResolveItem", "notFound", "ReportStop"],
+    ["ResolveItem", "toolFailed", "ReportStop"],
+    ["ReportStop", "told", "end:Stopped"]
+   ]
+  },
+  {
+   "id": "ListItems",
+   "file": "design/phases/ListItems.json",
+   "leaves": ["picked", "finished", "failed"],
+   "changes": [],
+   "renamed": { "ReportListFailure": "ReportFailure" },
+   "transitions": [
+    ["", "*", "SelectList"],
+    ["SelectList", "attention", "CollectAttention"],
+    ["SelectList", "readyForAgent", "CollectReady"],
+    ["CollectAttention", "found", "AwaitPick"],
+    ["CollectAttention", "empty", "TellNothingFound"],
+    ["CollectAttention", "failed", "ReportListFailure"],
+    ["AwaitPick", "picked", "end:picked"],
+    ["AwaitPick", "nothingPicked", "end:finished"],
+    ["AwaitPick", "notUnderstood", "TellNotUnderstood"],
+    ["TellNothingFound", "told", "end:finished"],
+    ["TellNotUnderstood", "told", "end:finished"],
+    ["CollectReady", "collected", "ShowReady"],
+    ["CollectReady", "failed", "ReportListFailure"],
+    ["ShowReady", "shown", "end:finished"],
+    ["ReportListFailure", "reported", "end:failed"]
+   ]
+  },
+  {
+   "id": "GatherContext",
+   "file": "design/phases/GatherContext.json",
+   "leaves": ["gathered", "failed"],
+   "changes": [],
+   "renamed": { "ReportGatherFailure": "ReportFailure" },
+   "transitions": [
+    ["", "*", "ReadItem"],
+    ["ReadItem", "conflicting", "AskStateRole"],
+    ["ReadItem", "consistent", "ReadPriorNotes"],
+    ["ReadItem", "failed", "ReportGatherFailure"],
+    ["AskStateRole", "named", "KeepNamedRole"],
+    ["KeepNamedRole", "kept", "ReadPriorNotes"],
+    ["KeepNamedRole", "failed", "ReportGatherFailure"],
+    ["ReadPriorNotes", "labelDue", "SetNeedsTriage"],
+    ["ReadPriorNotes", "resumed", "PresentUpdatedPicture"],
+    ["ReadPriorNotes", "fresh", "ExploreCodebase"],
+    ["SetNeedsTriage", "resumed", "PresentUpdatedPicture"],
+    ["SetNeedsTriage", "fresh", "ExploreCodebase"],
+    ["SetNeedsTriage", "failed", "ReportGatherFailure"],
+    ["PresentUpdatedPicture", "presented", "ExploreCodebase"],
+    ["ExploreCodebase", "explored", "CheckRedundancy"],
+    ["ExploreCodebase", "failed", "ReportGatherFailure"],
+    ["CheckRedundancy", "checked", "CheckPriorRejection"],
+    ["CheckRedundancy", "failed", "ReportGatherFailure"],
+    ["CheckPriorRejection", "checked", "end:gathered"],
+    ["CheckPriorRejection", "failed", "ReportGatherFailure"],
+    ["ReportGatherFailure", "reported", "end:failed"]
+   ]
+  },
+  {
+   "id": "Recommend",
+   "file": "design/phases/Recommend.json",
+   "leaves": ["directed", "stopped", "failed"],
+   "changes": [],
+   "renamed": { "ReportAnalysisFailure": "ReportFailure" },
+   "transitions": [
+    ["", "*", "GiveRecommendation"],
+    ["GiveRecommendation", "given", "AwaitDirection"],
+    ["GiveRecommendation", "givenLast", "AwaitFinalDirection"],
+    ["AwaitDirection", "agreed", "end:directed"],
+    ["AwaitDirection", "changed", "end:directed"],
+    ["AwaitDirection", "moreAnalysis", "AnalyseFurther"],
+    ["AwaitDirection", "stopped", "end:stopped"],
+    ["AnalyseFurther", "analysed", "GiveRecommendation"],
+    ["AnalyseFurther", "failed", "ReportAnalysisFailure"],
+    ["AwaitFinalDirection", "agreed", "end:directed"],
+    ["AwaitFinalDirection", "changed", "end:directed"],
+    ["AwaitFinalDirection", "stopped", "end:stopped"],
+    ["ReportAnalysisFailure", "reported", "end:failed"]
+   ]
+  },
+  {
+   "id": "VerifyClaim",
+   "file": "design/phases/VerifyClaim.json",
+   "leaves": ["settled", "failed"],
+   "changes": [],
+   "renamed": { "AwaitOutcomeAfterCheck": "AwaitOutcome", "ReportCheckFailure": "ReportFailure" },
+   "transitions": [
+    ["", "*", "PickCheck"],
+    ["PickCheck", "pullRequest", "CheckDiff"],
+    ["PickCheck", "bug", "ReproduceBug"],
+    ["PickCheck", "enhancement", "CheckCurrentBehaviour"],
+    ["ReproduceBug", "confirmed", "ReportResult"],
+    ["ReproduceBug", "refuted", "ReportResult"],
+    ["ReproduceBug", "insufficient", "ReportResult"],
+    ["ReproduceBug", "failed", "ReportCheckFailure"],
+    ["CheckDiff", "confirmed", "ReportResult"],
+    ["CheckDiff", "refuted", "ReportResult"],
+    ["CheckDiff", "insufficient", "ReportResult"],
+    ["CheckDiff", "failed", "ReportCheckFailure"],
+    ["CheckCurrentBehaviour", "confirmed", "ReportResult"],
+    ["CheckCurrentBehaviour", "refuted", "ReportResult"],
+    ["CheckCurrentBehaviour", "insufficient", "ReportResult"],
+    ["CheckCurrentBehaviour", "failed", "ReportCheckFailure"],
+    ["ReportResult", "stands", "end:settled"],
+    ["ReportResult", "choiceDue", "AwaitOutcomeAfterCheck"],
+    ["AwaitOutcomeAfterCheck", "outcomeChosen", "end:settled"],
+    ["AwaitOutcomeAfterCheck", "grillingAsked", "end:settled"],
+    ["ReportCheckFailure", "reported", "end:failed"]
+   ]
+  },
+  {
+   "id": "Grill",
+   "file": "design/phases/Grill.json",
+   "leaves": ["settled", "failed"],
+   "changes": [],
+   "renamed": { "AwaitOutcomeAfterGrilling": "AwaitOutcome", "ReportGrillingFailure": "ReportFailure" },
+   "transitions": [
+    ["", "*", "DecideGrilling"],
+    ["DecideGrilling", "needed", "LoadSkills"],
+    ["DecideGrilling", "notNeeded", "end:settled"],
+    ["LoadSkills", "loaded", "AskRound"],
+    ["LoadSkills", "failed", "ReportGrillingFailure"],
+    ["AskRound", "asked", "AwaitAnswers"],
+    ["AwaitAnswers", "answered", "RecordDecisions"],
+    ["AwaitAnswers", "stopped", "RecordDecisions"],
+    ["RecordDecisions", "recorded", "AssessShape"],
+    ["RecordDecisions", "failed", "ReportGrillingFailure"],
+    ["AssessShape", "inShape", "ReportGrilling"],
+    ["AssessShape", "cutShort", "ReportGrilling"],
+    ["AssessShape", "anotherRound", "AskRound"],
+    ["ReportGrilling", "stands", "end:settled"],
+    ["ReportGrilling", "choiceDue", "AwaitOutcomeAfterGrilling"],
+    ["AwaitOutcomeAfterGrilling", "outcomeChosen", "end:settled"],
+    ["AwaitOutcomeAfterGrilling", "grillingAsked", "AskRound"],
+    ["ReportGrillingFailure", "reported", "end:failed"]
+   ]
+  },
+  {
+   "id": "ApplyOutcome",
+   "file": "design/phases/ApplyOutcome.json",
+   "leaves": ["applied", "unchanged", "failed"],
+   "changes": [],
+   "renamed": { "AskOutcomeDetails": "AskDetails", "ReportApplyFailure": "ReportFailure" },
+   "transitions": [
+    ["", "*", "CheckDetails"],
+    ["CheckDetails", "complete", "CheckMove"],
+    ["CheckDetails", "unclear", "AskOutcomeDetails"],
+    ["AskOutcomeDetails", "answered", "CheckMove"],
+    ["CheckMove", "ordinary", "PickOutcome"],
+    ["CheckMove", "unusual", "ConfirmMove"],
+    ["ConfirmMove", "confirmed", "PickOutcome"],
+    ["ConfirmMove", "refused", "end:unchanged"],
+    ["PickOutcome", "readyForAgent", "WriteAgentBrief"],
+    ["PickOutcome", "readyForHuman", "WriteHumanBrief"],
+    ["PickOutcome", "needsInfo", "WriteTriageNotes"],
+    ["PickOutcome", "needsTriage", "NoteProgress"],
+    ["PickOutcome", "alreadyImplemented", "PointToImplementation"],
+    ["PickOutcome", "rejectedBug", "ExplainRejection"],
+    ["PickOutcome", "rejectedEnhancement", "RecordRejection"],
+    ["WriteAgentBrief", "written", "PostComment"],
+    ["WriteAgentBrief", "failed", "ReportApplyFailure"],
+    ["WriteHumanBrief", "written", "PostComment"],
+    ["WriteHumanBrief", "failed", "ReportApplyFailure"],
+    ["WriteTriageNotes", "written", "PostComment"],
+    ["NoteProgress", "written", "PostComment"],
+    ["NoteProgress", "nothingToNote", "SetLabels"],
+    ["PointToImplementation", "written", "PostComment"],
+    ["ExplainRejection", "written", "PostComment"],
+    ["RecordRejection", "recorded", "PostComment"],
+    ["RecordRejection", "failed", "ReportApplyFailure"],
+    ["PostComment", "posted", "SetLabels"],
+    ["PostComment", "failed", "ReportApplyFailure"],
+    ["SetLabels", "set", "end:applied"],
+    ["SetLabels", "closeDue", "CloseItem"],
+    ["SetLabels", "failed", "ReportApplyFailure"],
+    ["CloseItem", "closed", "end:applied"],
+    ["CloseItem", "failed", "ReportApplyFailure"],
+    ["ReportApplyFailure", "reported", "end:failed"]
+   ]
+  },
+  {
+   "id": "OverrideState",
+   "file": "design/phases/OverrideState.json",
+   "leaves": ["changed", "unchanged", "failed"],
+   "changes": [
+    "The phase also gives appliedOutcome when it ends changed, in the values ApplyOutcome uses, so that RouteOutcome can read it: plan's target state and, for wontfix, rejected enhancement when the approved draft has an .out-of-scope/ text, already implemented when the approved comment points to an existing implementation, otherwise rejected bug."
+   ],
+   "renamed": { "AskMoveDetails": "AskDetails" },
+   "transitions": [
+    ["", "*", "PlanChange"],
+    ["PlanChange", "detailOpen", "AskMoveDetails"],
+    ["PlanChange", "planned", "DraftChange"],
+    ["PlanChange", "failed", "end:failed"],
+    ["AskMoveDetails", "answered", "DraftChange"],
+    ["AskMoveDetails", "refused", "end:unchanged"],
+    ["DraftChange", "drafted", "ConfirmChange"],
+    ["DraftChange", "failed", "end:failed"],
+    ["ConfirmChange", "approved", "ApplyChange"],
+    ["ConfirmChange", "changesAsked", "PlanChange"],
+    ["ConfirmChange", "refused", "end:unchanged"],
+    ["ApplyChange", "applied", "end:changed"],
+    ["ApplyChange", "failed", "end:failed"]
+   ]
+  }
+ ],
+ "ends": [
+  { "name": "listDone", "note": "The list asked for was shown or is empty, and no item was picked." },
+  { "name": "requestStopped", "note": "The label mapping is missing, the request was not understood or the named item was not found; the maintainer was told." },
+  { "name": "triageStopped", "note": "The maintainer stopped at the recommendation; the item is left as it is." },
+  { "name": "leftUnchanged", "note": "The maintainer did not confirm an unusual move at the end of a triage; the outcome was not applied." },
+  { "name": "overrideRefused", "note": "The maintainer refused or dropped the direct move; nothing was changed." },
+  { "name": "readyForAgent", "note": "The item is ready-for-agent, with a brief posted unless it was declined on an override." },
+  { "name": "readyForHuman", "note": "The item is ready-for-human and its brief, saying why it cannot be delegated, is posted." },
+  { "name": "needsInfo", "note": "The item is needs-info and its triage notes are posted; it is taken up again only by a new /triage." },
+  { "name": "closedImplemented", "note": "The item is wontfix and closed, pointing to the existing implementation." },
+  { "name": "closedRejectedBug", "note": "The item is wontfix and closed with a polite explanation." },
+  { "name": "closedRejectedEnhancement", "note": "The rejection is recorded in .out-of-scope/ and linked, and the item is wontfix and closed." },
+  { "name": "leftInTriage", "note": "The item is needs-triage; it is taken up again only by a new /triage." },
+  { "name": "toolFailed", "note": "A tool or skill failed; the maintainer was told what failed and what was already done." }
+ ],
+ "data": [
+  { "name": "requestedList", "from": "TakeRequest", "to": ["ListItems"], "note": "`attention` or `readyForAgent`; set with ListAsked." },
+  { "name": "item", "from": "TakeRequest with ItemToTriage or MoveRequested; ListItems.pickedItem with picked", "to": ["GatherContext", "ApplyOutcome", "OverrideState", "TellOverrideFailure"] },
+  { "name": "targetState, maintainerWords", "from": "TakeRequest", "to": ["OverrideState"] },
+  { "name": "stopReason", "from": "TakeRequest", "to": ["RouteStop"] },
+  { "name": "labelMapping", "from": "input of the process, checked in TakeRequest", "to": ["ListItems", "GatherContext", "ApplyOutcome", "OverrideState"] },
+  { "name": "trackerConfig", "from": "input of the process", "to": ["TakeRequest", "ListItems"] },
+  { "name": "itemContent, resolvedQuestions, redundancy", "from": "GatherContext", "to": ["Recommend", "RouteDirection", "VerifyClaim", "Grill", "ApplyOutcome"] },
+  { "name": "stateRole, priorRejections", "from": "GatherContext", "to": ["Recommend", "ApplyOutcome"] },
+  { "name": "codebaseFindings", "from": "GatherContext, extended by Recommend", "to": ["Recommend", "VerifyClaim", "Grill", "ApplyOutcome"] },
+  { "name": "openQuestions", "from": "GatherContext, updated by Grill", "to": ["Recommend", "VerifyClaim", "Grill", "ApplyOutcome"], "note": "ApplyOutcome uses GatherContext's when Grill was not entered." },
+  { "name": "direction", "from": "Recommend, then VerifyClaim, then Grill", "to": ["RouteDirection", "VerifyClaim", "Grill", "ApplyOutcome"], "note": "The last one set counts; after alreadyImplementedAgreed it is Recommend's." },
+  { "name": "verification", "from": "VerifyClaim", "to": ["Grill", "ApplyOutcome"], "note": "Absent for ApplyOutcome after alreadyImplementedAgreed; it must not be required there." },
+  { "name": "grillingDecisions", "from": "Grill", "to": ["ApplyOutcome"], "note": "Absent or empty when there was no grilling; it must not be required there." },
+  { "name": "report", "from": "OverrideState", "to": ["TellOverrideFailure"], "note": "Absent when the phase failed before the approval, because only ApplyChange writes it: nothing was changed then." },
+  { "name": "appliedOutcome", "from": "ApplyOutcome with applied; OverrideState with changed", "to": ["RouteOutcome"] }
+ ],
+ "loops": [
+  { "phase": "Recommend", "name": "further analysis", "limit": 3, "limitFrom": "defaultLoopLimit", "after": "The maintainer agrees, chooses another category or state, or stops (AwaitFinalDirection)." },
+  { "phase": "Grill", "name": "grilling rounds", "limit": null, "limitFrom": "q2" },
+  { "phase": "Grill", "name": "grilling asked for again", "limit": null, "limitFrom": "q2, q15" },
+  { "phase": "OverrideState", "name": "changes to the draft", "limit": null, "limitFrom": "q34" }
+ ],
+ "topLevelNames": {
+  "note": "The end names of designPhases against the events the phase files raise.",
+  "TakeRequest": { "listAsked": "ListAsked", "itemNamed": "ItemToTriage", "moveAsked": "MoveRequested", "requestStopped": "Stopped, then RouteStop.requestStopped", "toolFailed": "Stopped, then RouteStop.toolFailed" },
+  "ListItems": { "itemPicked": "picked", "listDone": "finished", "toolFailed": "failed" },
+  "GatherContext": { "contextGathered": "gathered", "leftUnchanged": "not raised here; ApplyOutcome.unchanged takes its place", "toolFailed": "failed" },
+  "Recommend": { "directionGiven": "directed, then RouteDirection.claimToVerify", "alreadyImplementedAgreed": "directed, then RouteDirection.alreadyImplementedAgreed", "triageStopped": "stopped", "toolFailed": "failed" },
+  "VerifyClaim": { "outcomeSettled": "settled, then Grill.DecideGrilling.notNeeded", "grillingNeeded": "settled, then Grill.DecideGrilling.needed", "toolFailed": "failed" },
+  "Grill": { "outcomeSettled": "settled", "toolFailed": "failed" },
+  "ApplyOutcome": { "readyForAgent, readyForHuman, needsInfo, closedImplemented, closedRejectedBug, closedRejectedEnhancement, leftInTriage": "applied, then the event of that name of RouteOutcome", "toolFailed": "failed" },
+  "OverrideState": { "overrideApproved": "changed, with the change already applied", "overrideRefused": "unchanged", "toolFailed": "failed, then TellOverrideFailure" }
+ },
+ "check": {
+  "leavingEvents": [
+   { "event": "TakeRequest.ListAsked", "handledBy": "ListItems" },
+   { "event": "TakeRequest.ItemToTriage", "handledBy": "GatherContext" },
+   { "event": "TakeRequest.MoveRequested", "handledBy": "OverrideState" },
+   { "event": "TakeRequest.RequestEnded", "handledBy": "end:listDone" },
+   { "event": "TakeRequest.Stopped", "handledBy": "RouteStop" },
+   { "event": "ListItems.picked", "handledBy": "GatherContext" },
+   { "event": "ListItems.finished", "handledBy": "end:listDone" },
+   { "event": "ListItems.failed", "handledBy": "end:toolFailed" },
+   { "event": "GatherContext.gathered", "handledBy": "Recommend" },
+   { "event": "GatherContext.failed", "handledBy": "end:toolFailed" },
+   { "event": "Recommend.directed", "handledBy": "RouteDirection" },
+   { "event": "Recommend.stopped", "handledBy": "end:triageStopped" },
+   { "event": "Recommend.failed", "handledBy": "end:toolFailed" },
+   { "event": "VerifyClaim.settled", "handledBy": "Grill" },
+   { "event": "VerifyClaim.failed", "handledBy": "end:toolFailed" },
+   { "event": "Grill.settled", "handledBy": "ApplyOutcome" },
+   { "event": "Grill.failed", "handledBy": "end:toolFailed" },
+   { "event": "ApplyOutcome.applied", "handledBy": "RouteOutcome" },
+   { "event": "ApplyOutcome.unchanged", "handledBy": "end:leftUnchanged" },
+   { "event": "ApplyOutcome.failed", "handledBy": "end:toolFailed" },
+   { "event": "OverrideState.changed", "handledBy": "RouteOutcome" },
+   { "event": "OverrideState.unchanged", "handledBy": "end:overrideRefused" },
+   { "event": "OverrideState.failed", "handledBy": "TellOverrideFailure" }
+  ],
+  "unhandledEvents": []
+ },
+ "assumptions": [
+  "design/top-level.json was not in the work folder when the phases were joined, so the top level of design/chart.json is taken from the variable designPhases.",
+  "Lists are shown by ListItems only: in the joined chart TakeRequest ends ListAsked when a list is asked for, and its own states ListAttention, PickItem and ListReady are left out.",
+  "When the maintainer directs wontfix because the request is already implemented and the redundancy check found the implementation, the outcome is applied without verification or grilling (line 70); every other direction is verified first.",
+  "VerifyClaim always leads to Grill, whose first state decides whether grilling is needed; when it is not, the outcome is applied at once.",
+  "OverrideState applies the approved change itself, so an override does not pass through ApplyOutcome, although the top level planned it so; passing through both would post the comment twice.",
+  "An unusual move of an item triaged again from ready-for-agent, ready-for-human, wontfix or an unanswered needs-info is asked about once, before the outcome is applied, and not when its context is gathered.",
+  "When an override fails, the parent tells the maintainer what failed and what was already done, because OverrideState has no state that does so."
+ ]
+}

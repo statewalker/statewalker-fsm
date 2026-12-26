@@ -1,0 +1,68 @@
+{
+  "key": "DesignPhaseInside",
+  "description": "Draw the inside of one phase of the top level.",
+  "outcome": "The phase's states, events and rules are drawn in the work folder.",
+  "agent": { "tier": "big", "effort": "high" },
+  "inputs": {
+    "variables": [
+      { "name": "workFolder", "description": "The work folder of the run." },
+      { "name": "phaseId", "description": "The id of the phase to draw." },
+      { "name": "perItem", "description": "The source runs this phase once per item." },
+      { "name": "faultReason", "description": "The rule fault sent back to this phase." },
+      { "name": "questions", "description": "The owner's answers." },
+      { "name": "assumptions", "description": "The assumptions made so far." },
+      { "name": "defaultLoopLimit", "description": "Limit of an unbounded loop." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "DrawPhaseInside"],
+    ["DrawPhaseInside", "drawn", ""],
+    ["DrawPhaseInside", "revise", "DrawPhaseInside"],
+    ["DrawPhaseInside", "checkFailed", ""],
+    ["DrawPhaseInside", "failed", ""],
+    ["DrawPhaseInside", "timedOut", ""]
+  ],
+  "states": [
+    {
+      "key": "DrawPhaseInside",
+      "description": "Draw the phase's inside: the states, the events and the rules that pick between them; when a rule fault was sent back, mend it from its reason.",
+      "outcome": "The phase's inside is drawn; a phase the source runs once per item is a separate sub-process started once per item.",
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "30m",
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "drawn when the phase's design is written." },
+          {
+            "name": "states",
+            "description": "The names of the phase's states.",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          },
+          {
+            "name": "events",
+            "description": "The phase's events, as <state>.<event>.",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          },
+          {
+            "name": "rules",
+            "description": "The rules that pick between the events, one line each.",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          },
+          {
+            "name": "subProcess",
+            "description": "The sub-process started once per item; empty when the phase runs once.",
+            "schema": { "type": "string" }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drawn",
+          "description": "The formalizer's phase design passed the check.",
+          "when": "outputs.event == \"drawn\" && size(outputs.states) > 0 && size(outputs.events) > 0 && size(outputs.rules) > 0 && (!params.perItem || outputs.subProcess != \"\")",
+          "message": "The answer needs: at least one state; at least one event; at least one rule; subProcess naming the sub-process when the phase runs once per item."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    }
+  ]
+}

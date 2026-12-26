@@ -1,0 +1,173 @@
+{
+  "id": "GatherContext",
+  "description": "Read the picked issue or PR in full, settle its state label, take up earlier triage notes, explore the codebase and run the redundancy and prior rejection checks.",
+  "outcome": "Everything the recommendation needs is gathered: the item, what is already resolved and still open, the relevant codebase findings, whether the request is already implemented and where the agent looked, and any earlier rejection that resembles it.",
+  "perItem": false,
+  "subProcess": "",
+  "source": [{ "from": 41, "to": 41 }, { "from": 45, "to": 45 }, { "from": 70, "to": 70 }, { "from": 112, "to": 112 }],
+  "unconfirmed": [
+    "design/top-level.json was not in the work folder when this phase was drawn. The phase's dependencies, its inputs and the names of its ends could not be read from it: `needs`, `ends` and the boundaries of this phase come from the source, model.json and the owner's answers, and must be checked against the top level."
+  ],
+  "needs": [
+    { "name": "item", "note": "The issue or PR the maintainer named or picked, already resolved to one or the other (lines 11, 52, 66)." },
+    { "name": "labelMapping", "note": "Canonical role names to the tracker's label strings (line 43)." }
+  ],
+  "gives": [
+    { "name": "itemContent", "note": "Body, comments, labels, author, dates and, for a PR, the diff." },
+    { "name": "stateRole", "note": "The item's one state role once labels are settled." },
+    { "name": "resolvedQuestions", "note": "Questions of earlier triage notes that are resolved; not asked again." },
+    { "name": "openQuestions", "note": "Questions of earlier triage notes that are still open; may be asked again through needs-info (q6)." },
+    { "name": "codebaseFindings", "note": "What was found in the area of the request, in the terms of the glossary, with the ADRs that apply." },
+    { "name": "redundancy", "note": "Whether the requested behaviour already exists, where it lives, and where the agent looked." },
+    { "name": "priorRejections", "note": "The .out-of-scope/ entries that resemble the request; may be empty." },
+    { "name": "failure", "note": "What failed and what was already done; set only when the phase ends failed." }
+  ],
+  "start": "ReadItem",
+  "states": [
+    {
+      "name": "ReadItem",
+      "actor": "agent",
+      "description": "Read the full issue or PR: body, comments, labels, author, dates and, for a PR, the diff. Map its labels to state roles.",
+      "outcome": "The item is read in full and its state roles are known.",
+      "source": [{ "from": 41, "to": 41 }, { "from": 70, "to": 70 }],
+      "events": [
+        { "name": "conflicting", "to": "AskStateRole", "note": "The item carries more than one state role." },
+        { "name": "consistent", "to": "ReadPriorNotes", "note": "The item carries one state role or none." },
+        { "name": "failed", "to": "ReportFailure", "note": "The item or its diff could not be read." }
+      ]
+    },
+    {
+      "name": "AskStateRole",
+      "actor": "maintainer",
+      "description": "Show the maintainer the conflicting state roles and ask which one to keep, before anything else is done.",
+      "outcome": "The maintainer has named the state role to keep.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 41, "to": 41 }],
+      "events": [
+        { "name": "named", "to": "KeepNamedRole", "note": "The maintainer named the state role to keep." }
+      ]
+    },
+    {
+      "name": "KeepNamedRole",
+      "actor": "agent",
+      "description": "Keep the state label the maintainer named and remove the other state labels.",
+      "outcome": "The item carries exactly the state role the maintainer named.",
+      "source": [{ "from": 41, "to": 41 }],
+      "events": [
+        { "name": "kept", "to": "ReadPriorNotes", "note": "Only the named state label is left." },
+        { "name": "failed", "to": "ReportFailure", "note": "The tracker refused a label change." }
+      ]
+    },
+    {
+      "name": "ReadPriorNotes",
+      "actor": "agent",
+      "description": "Look for earlier triage notes in the comments. Sort their questions into resolved and still open, using the reporter's replies since the last notes. Tell whether needs-triage has to be set now.",
+      "outcome": "It is known whether this resumes an earlier triage, which questions are resolved or open, and whether needs-triage is due.",
+      "source": [{ "from": 45, "to": 45 }, { "from": 70, "to": 70 }, { "from": 112, "to": 112 }],
+      "events": [
+        { "name": "labelDue", "to": "SetNeedsTriage", "note": "The item has no state role, or is needs-info and the reporter has replied since the last triage notes." },
+        { "name": "resumed", "to": "PresentUpdatedPicture", "note": "The label stands and there are earlier triage notes." },
+        { "name": "fresh", "to": "ExploreCodebase", "note": "The label stands and there are no earlier triage notes." }
+      ]
+    },
+    {
+      "name": "SetNeedsTriage",
+      "actor": "agent",
+      "description": "Set the needs-triage label on the item, in place of needs-info when it had that.",
+      "outcome": "The item's one state role is needs-triage.",
+      "source": [{ "from": 45, "to": 45 }],
+      "events": [
+        { "name": "resumed", "to": "PresentUpdatedPicture", "note": "The label is set and there are earlier triage notes." },
+        { "name": "fresh", "to": "ExploreCodebase", "note": "The label is set and there are no earlier triage notes." },
+        { "name": "failed", "to": "ReportFailure", "note": "The tracker refused the label change." }
+      ]
+    },
+    {
+      "name": "PresentUpdatedPicture",
+      "actor": "agent",
+      "description": "Show the maintainer the updated picture: what is established, what the reporter has answered since, and what is still open.",
+      "outcome": "The maintainer has been shown where the earlier triage stands.",
+      "source": [{ "from": 112, "to": 112 }],
+      "events": [
+        { "name": "presented", "to": "ExploreCodebase", "note": "The updated picture was shown; no answer is awaited." }
+      ]
+    },
+    {
+      "name": "ExploreCodebase",
+      "actor": "agent",
+      "description": "Explore the part of the codebase the request concerns, using the project's domain glossary and respecting the ADRs in the area.",
+      "outcome": "The relevant code, glossary terms and ADRs are known.",
+      "source": [{ "from": 70, "to": 70 }],
+      "events": [
+        { "name": "explored", "to": "CheckRedundancy", "note": "The area of the request was explored." },
+        { "name": "failed", "to": "ReportFailure", "note": "The codebase could not be read." }
+      ]
+    },
+    {
+      "name": "CheckRedundancy",
+      "actor": "agent",
+      "description": "Search the codebase for an existing implementation of the requested behaviour, by domain concept and not only by the request's wording. Record where you looked.",
+      "outcome": "It is known whether the request is already implemented, where, and where the agent looked.",
+      "source": [{ "from": 70, "to": 70 }],
+      "events": [
+        { "name": "checked", "to": "CheckPriorRejection", "note": "The search is done, whether or not an implementation was found." },
+        { "name": "failed", "to": "ReportFailure", "note": "The search could not be done." }
+      ]
+    },
+    {
+      "name": "CheckPriorRejection",
+      "actor": "agent",
+      "description": "Read .out-of-scope/*.md and note every entry that resembles the request.",
+      "outcome": "The earlier rejections that resemble the request are known.",
+      "source": [{ "from": 70, "to": 70 }],
+      "events": [
+        { "name": "checked", "to": "end:gathered", "note": "The entries were read, whether or not one resembles the request." },
+        { "name": "failed", "to": "ReportFailure", "note": "The entries exist but could not be read." }
+      ]
+    },
+    {
+      "name": "ReportFailure",
+      "actor": "agent",
+      "description": "Tell the maintainer what failed and what was already done, such as a label already changed.",
+      "outcome": "The maintainer knows what failed and what was already done.",
+      "source": [],
+      "answers": ["q32"],
+      "events": [
+        { "name": "reported", "to": "end:failed", "note": "The maintainer was told; triage stops." }
+      ]
+    }
+  ],
+  "rules": [
+    { "state": "ReadItem", "event": "failed", "when": "The item, or the diff of a PR, cannot be read.", "basis": "q32" },
+    { "state": "ReadItem", "event": "conflicting", "when": "The item was read and carries two or more state roles.", "basis": "line 41" },
+    { "state": "ReadItem", "event": "consistent", "when": "The item was read and carries one state role or none.", "basis": "line 41" },
+    { "state": "AskStateRole", "event": "named", "when": "The maintainer names which of the item's state roles to keep; until then the phase waits.", "basis": "line 41, q18, q31" },
+    { "state": "KeepNamedRole", "event": "kept", "when": "The other state labels are removed and the named one is left.", "basis": "q18" },
+    { "state": "KeepNamedRole", "event": "failed", "when": "The tracker refuses a label change.", "basis": "q32" },
+    { "state": "ReadPriorNotes", "event": "labelDue", "when": "The item has no state role, or it is needs-info and the reporter has replied since the last triage notes; comes before the two rules below.", "basis": "line 45, q4, q16" },
+    { "state": "ReadPriorNotes", "event": "resumed", "when": "needs-triage is not due and earlier triage notes exist.", "basis": "line 112" },
+    { "state": "ReadPriorNotes", "event": "fresh", "when": "needs-triage is not due and no earlier triage notes exist.", "basis": "line 70" },
+    { "state": "SetNeedsTriage", "event": "failed", "when": "The tracker refuses the label change.", "basis": "q32" },
+    { "state": "SetNeedsTriage", "event": "resumed", "when": "The label is set and earlier triage notes exist.", "basis": "line 112" },
+    { "state": "SetNeedsTriage", "event": "fresh", "when": "The label is set and no earlier triage notes exist.", "basis": "line 70" },
+    { "state": "PresentUpdatedPicture", "event": "presented", "when": "Always, once the picture is shown; also when the reporter answered only some or none of the questions.", "basis": "line 112, q6" },
+    { "state": "ExploreCodebase", "event": "explored", "when": "The area of the request was explored.", "basis": "line 70" },
+    { "state": "ExploreCodebase", "event": "failed", "when": "The codebase cannot be read.", "basis": "q32" },
+    { "state": "CheckRedundancy", "event": "checked", "when": "The search is done; an implementation found is recorded for the recommendation and closes nothing here.", "basis": "line 70, q10" },
+    { "state": "CheckRedundancy", "event": "failed", "when": "The search cannot be done.", "basis": "q32" },
+    { "state": "CheckPriorRejection", "event": "checked", "when": "The entries are read, or there are none; a resembling one is recorded for the maintainer and rejects nothing here.", "basis": "line 70, q11" },
+    { "state": "CheckPriorRejection", "event": "failed", "when": "Entries exist but cannot be read.", "basis": "q32" },
+    { "state": "ReportFailure", "event": "reported", "when": "Always, once the maintainer is told what failed and what was already done.", "basis": "q32" }
+  ],
+  "ends": [
+    { "name": "gathered", "note": "The context is complete; the recommendation follows, also when the request is already implemented or resembles an earlier rejection." },
+    { "name": "failed", "note": "Something the phase relies on failed; the maintainer was told and triage stops." }
+  ],
+  "loops": [],
+  "assumptions": [
+    "The top level was not available, so this phase is taken to begin once the item is resolved to an issue or PR and the label mapping is known, and to end `gathered` or `failed`.",
+    "Settling conflicting state labels, setting needs-triage at the start of triage and presenting the updated picture are done in this phase, because they need the item to be read first.",
+    "An item with a category label but no state label is treated like an unlabeled one: needs-triage is set when its triage starts.",
+    "An item that is ready-for-agent, ready-for-human or wontfix, or needs-info with no reporter reply, keeps its label while context is gathered."
+  ]
+}

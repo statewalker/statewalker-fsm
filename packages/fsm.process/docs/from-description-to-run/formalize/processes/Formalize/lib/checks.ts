@@ -3,6 +3,8 @@
 // validator's output. Moved here from triggers/formalize.ts so both processes' triggers share them.
 export const REVISE = "revise";
 export const CHECK_FAILED = "checkFailed";
+/** v1.2: the mark of a data-scope warning (validate --strict's D or X warning) among the advisory problems. */
+export const DATA_SCOPE = "data scope: ";
 export const ENGINE_SENDERS = ["(check)", "(decision)", "(handler)", "(join)", "(clock)"];
 export const ENGINE_EVENTS = ["failed", "childFailed", "timedOut"];
 const OBSERVED_ON = ["entity", "clock", "measure", "actor", "system"];
@@ -47,11 +49,12 @@ export function eventProblems(model: any, events: any, chartStates: string[] = [
     if (!/^[a-z][A-Za-z0-9]*$/.test(String(e?.event ?? ""))) problems.push(`${where}: an event name is camelCase`);
     if (!norm(fact)) { problems.push(`${where}: no fact`); continue; }
     const m = unquoted(fact).match(TWO_FACTS);
-    if (m) problems.push(`${where} "${fact}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
+    // v1.1: wording heuristics are advisory (a stage may contest them; at its bound they go on to Verify).
+    if (m) problems.push(`advisory: ${where} "${fact}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
     const sender = String(e?.sender ?? "");
     const isEngine = ENGINE_SENDERS.includes(sender);
     if (!isEngine && !names.has(squash(sender))) problems.push(`${where}: sender "${sender}" is neither a Cast role nor one of ${ENGINE_SENDERS.join(" ")}`);
-    if (isEngine && roleSubject(fact, names)) problems.push(`${where} "${fact}": sent by ${sender}, so its subject is not a role ("The check found …")`);
+    if (isEngine && roleSubject(fact, names)) problems.push(`advisory: ${where} "${fact}": sent by ${sender}, so its subject is not a role ("The check found …")`);
     if (ENGINE_EVENTS.includes(String(e?.event)) && roleSubject(fact, names)) problems.push(`${where}: an engine failure carries no domain wording`);
     const to = String(e?.to ?? "");
     if (!ids.has(to) && !beyond.has(to) && !ends.includes(to) && !ENGINE_EVENTS.includes(to) && to !== CHECK_FAILED) problems.push(`${where}: to "${to}" is neither a state nor an end of the model`);
@@ -95,20 +98,57 @@ export function chartProblems(validate: string, processes: unknown, residue: any
   if (!validate.trim()) return ["out/logs/validate.txt is empty: keep the validator's whole output there"];
   const names = list(processes).map(String);
   if (!names.length) problems.push("processes lists no process name");
+  // v1.2 (v1/s4: "does not mention process X" on every round): the validator names the processes only on its valid:
+  // line, which --strict leaves out when it warns; so the names are checked only where that line is.
+  const validLine = /^valid:.*$/m.exec(validate)?.[0];
   for (const n of names) {
     if (!/^[A-Z][A-Za-z0-9]*$/.test(n)) problems.push(`process name ${n} is not PascalCase`);
-    else if (!new RegExp(`(^| |, )${n}([ ,/:]|$)`, "m").test(validate)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
+    else if (validLine !== undefined && !new RegExp(`(^| |, )${n}([ ,/:]|$)`).test(validLine)) problems.push(`out/logs/validate.txt does not mention process ${n}: validate out/processes after writing it`);
   }
   if (!residue) problems.push("out/logs/residue.json is missing or not JSON: write { \"states\": [] } when the tables express the whole source");
   for (const line of validate.split("\n")) {
     if (/^error:/.test(line)) problems.push(`the validator stopped: ${line.slice(0, 160)}`);
     const m = /^(error|warning) (\S+)/.exec(line);
     if (!m) continue;
-    // v1 final (data scopes): the validator runs --strict, so a D (cells and scopes) or X (process interface) warning is
-    // a fault of the phase it names, one line each, kept whole enough to name every cell (docs/data-scopes.md).
-    if (/^[DX]\d/.test(m[2])) problems.push(`${line.slice(0, 500)} (data scopes: group by shared data, declare each state's reads and writes, each child's imports and exports)`);
+    // v1 final (data scopes): the validator runs --strict, one line each, kept whole enough to name every cell
+    // (docs/data-scopes.md). v1.2 (ANALYSIS.md's first improvement; v1/s4 failed three rounds on them): a D or X
+    // *warning* is advisory (DATA_SCOPE marks it for Validate's routing); a D or X error stays hard.
+    if (/^[DX]\d/.test(m[2])) {
+      const p = `${line.slice(0, 500)} (data scopes: group by shared data, declare each state's reads and writes, each child's imports and exports)`;
+      problems.push(m[1] === "warning" ? `advisory: ${DATA_SCOPE}${p}` : p);
+    }
     else problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table (no leaf is left to code); what a table cannot express is a departure in out/logs/residue.json, the leaf keeping its table` : line.slice(0, 200));
   }
   return problems;
 }
 
+
+// v1.3 (v12/s3: ResolveItem was offered five events, of which its rules accepted two as claims): an agent state's
+// event list is exactly what its rules accept from claims. The engine makes the `event` output's enum the table's
+// events, so every claim a rule accepts (`outputs.event == "x"`) is an event of the table, every table event a rule
+// reads the claim for is claimed by some rule, and a declared enum lists exactly the claims.
+const claimsOf = (when: unknown): string[] => {
+  const w = String(when ?? "");
+  const out = [...w.matchAll(/outputs\.event\s*==\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  for (const m of w.matchAll(/outputs\.event\s+in\s*\[([^\]]*)\]/g)) out.push(...[...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]));
+  return out;
+};
+export type AgentLeaf = { proc?: string; state: string; agent: boolean; table: { event?: string; when?: unknown }[] | null; eventEnum?: string[] };
+export function agentEventProblems(leaves: AgentLeaf[]): string[] {
+  const problems: string[] = [];
+  for (const l of leaves) {
+    if (!l?.agent || !Array.isArray(l.table)) continue;
+    const where = `${l.proc ? `processes/${l.proc}/process.fsm.json: ` : ""}agent state ${l.state}`;
+    const events = [...new Set(l.table.map((r) => String(r?.event ?? "")).filter(Boolean))];
+    const claims = [...new Set(l.table.flatMap((r) => claimsOf(r?.when)))];
+    if (!claims.length) continue;
+    for (const c of claims.filter((c) => !events.includes(c)))
+      problems.push(`${where}: a rule accepts the claim "${c}", which is no event of its table, so the agent is never offered it (the engine's enum is the table's events): claim an event of the table`);
+    const unclaimed = events.filter((e) => !claims.includes(e) && l.table!.filter((r) => r?.event === e).every((r) => claimsOf(r?.when).length > 0));
+    if (unclaimed.length)
+      problems.push(`advisory: ${where}: its event list offers ${unclaimed.map((e) => `"${e}"`).join(", ")}, which no rule accepts as a claim (claims: ${claims.join(", ")}): the agent may return it and be sent back; make the list exactly the claims: claim each in its own rule (outputs.event == "<event>"), or decide it from data with a rule that reads no claim (an event fired on another claim, as acceptedAsIs on sendBack, may stand: contest it with that reason)`);
+    if (Array.isArray(l.eventEnum) && JSON.stringify([...l.eventEnum].map(String).sort()) !== JSON.stringify([...claims].sort()))
+      problems.push(`${where}: its \`event\` enum (${l.eventEnum.join(", ")}) is not the events its rules accept from claims (${claims.join(", ")}): list exactly those`);
+  }
+  return problems;
+}

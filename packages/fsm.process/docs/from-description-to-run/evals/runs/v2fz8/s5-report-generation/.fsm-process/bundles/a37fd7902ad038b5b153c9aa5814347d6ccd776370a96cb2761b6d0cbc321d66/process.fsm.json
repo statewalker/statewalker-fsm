@@ -1,0 +1,1284 @@
+{
+  "key": "WriteOneSection",
+  "roles": [
+    "writer",
+    "reviewer",
+    "person who steps in"
+  ],
+  "description": "Bring one section of the report to accepted: its writer drafts it, or changes the existing text as the requester asked; a reviewer checks it; the writer revises, for at most two rounds of fixes.",
+  "outcome": "The section is accepted: its text and the reviewer's notes that remain are handed back.",
+  "constants": {
+    "maxRetries": 3,
+    "maxFixRounds": 2
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "ChooseStart"
+    ],
+    [
+      "ChooseStart",
+      "draftNeeded",
+      "DraftSection"
+    ],
+    [
+      "ChooseStart",
+      "changeNeeded",
+      "ChangeSection"
+    ],
+    [
+      "DraftSection",
+      "sectionDrafted",
+      "ReviewSection"
+    ],
+    [
+      "DraftSection",
+      "draftRetried",
+      "DraftSection"
+    ],
+    [
+      "DraftSection",
+      "draftFailed",
+      "AwaitPerson"
+    ],
+    [
+      "DraftSection",
+      "failed",
+      "DraftUndelivered"
+    ],
+    [
+      "DraftUndelivered",
+      "draftRetried",
+      "DraftSection"
+    ],
+    [
+      "DraftUndelivered",
+      "draftFailed",
+      "AwaitPerson"
+    ],
+    [
+      "ChangeSection",
+      "sectionChanged",
+      "ReviewSection"
+    ],
+    [
+      "ChangeSection",
+      "changeRetried",
+      "ChangeSection"
+    ],
+    [
+      "ChangeSection",
+      "changeFailed",
+      "AwaitPerson"
+    ],
+    [
+      "ChangeSection",
+      "failed",
+      "ChangeUndelivered"
+    ],
+    [
+      "ChangeUndelivered",
+      "changeRetried",
+      "ChangeSection"
+    ],
+    [
+      "ChangeUndelivered",
+      "changeFailed",
+      "AwaitPerson"
+    ],
+    [
+      "ReviewSection",
+      "reviewerAccepted",
+      "PublishSection"
+    ],
+    [
+      "ReviewSection",
+      "fixesListed",
+      "ReviseSection"
+    ],
+    [
+      "ReviewSection",
+      "fixRoundsUsedUp",
+      "PublishSection"
+    ],
+    [
+      "ReviewSection",
+      "reviewRetried",
+      "ReviewSection"
+    ],
+    [
+      "ReviewSection",
+      "reviewFailed",
+      "AwaitPerson"
+    ],
+    [
+      "ReviewSection",
+      "failed",
+      "ReviewUndelivered"
+    ],
+    [
+      "ReviewUndelivered",
+      "reviewRetried",
+      "ReviewSection"
+    ],
+    [
+      "ReviewUndelivered",
+      "reviewFailed",
+      "AwaitPerson"
+    ],
+    [
+      "ReviseSection",
+      "sectionRevised",
+      "ReviewSection"
+    ],
+    [
+      "ReviseSection",
+      "revisionRetried",
+      "ReviseSection"
+    ],
+    [
+      "ReviseSection",
+      "revisionFailed",
+      "AwaitPerson"
+    ],
+    [
+      "ReviseSection",
+      "failed",
+      "RevisionUndelivered"
+    ],
+    [
+      "RevisionUndelivered",
+      "revisionRetried",
+      "ReviseSection"
+    ],
+    [
+      "RevisionUndelivered",
+      "revisionFailed",
+      "AwaitPerson"
+    ],
+    [
+      "AwaitPerson",
+      "draftResumed",
+      "DraftSection"
+    ],
+    [
+      "AwaitPerson",
+      "changeResumed",
+      "ChangeSection"
+    ],
+    [
+      "AwaitPerson",
+      "reviewResumed",
+      "ReviewSection"
+    ],
+    [
+      "AwaitPerson",
+      "revisionResumed",
+      "ReviseSection"
+    ],
+    [
+      "PublishSection",
+      "sectionAccepted",
+      ""
+    ],
+    [
+      "AwaitPerson",
+      "reask",
+      "AwaitPerson"
+    ]
+  ],
+  "states": [
+    {
+      "key": "ChooseStart",
+      "description": "Choose whether the section is drafted or its existing text is changed as the requester asked.",
+      "outcome": "The work the writer starts with follows requestedChange: a draft when it is empty, else a change of the existing text; fixRoundsUsed and retriesUsed are 0.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in the section at final approval; empty when nothing was asked."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "fixRoundsUsed",
+            "description": "Rounds of fixes the writer has delivered for this section, 0 to 2.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "retriesUsed",
+            "description": "How many times the current work was tried again.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "events": {
+        "draftNeeded": {
+          "description": "The decision read no requested change.",
+          "condition": "trim(vars.requestedChange) == \"\""
+        },
+        "changeNeeded": {
+          "description": "The decision read a requested change.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "draftNeeded",
+          "when": "trim(vars.requestedChange) == \"\"",
+          "description": "The decision read no requested change.",
+          "set": {
+            "fixRoundsUsed": "0",
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "changeNeeded",
+          "when": "true",
+          "description": "The decision read a requested change.",
+          "set": {
+            "fixRoundsUsed": "0",
+            "retriesUsed": "0"
+          }
+        }
+      ]
+    },
+    {
+      "key": "DraftSection",
+      "roles": [
+        "writer"
+      ],
+      "description": "Draft the section from its heading and bullet points, for the audience of the brief, so that it answers its question.",
+      "outcome": "draftedText holds the text of the section.",
+      "agent": {
+        "tools": [
+          "read_data"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "brief",
+            "description": "What the requester asked for: subject, audience, questions.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "string"
+                },
+                "audience": {
+                  "type": "string"
+                },
+                "questions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "question",
+            "description": "The question the section answers."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bulletPoints",
+            "description": "What the section says, point by point."
+          },
+          {
+            "name": "retriesUsed",
+            "description": "How many times this work was tried again since it last went well.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "sectionDrafted when the text of the section is written.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sectionDrafted",
+                "draftRetried",
+                "draftFailed"
+              ]
+            }
+          },
+          {
+            "name": "draftedText",
+            "description": "The text of the section, without its heading.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "sectionDrafted": {
+          "description": "The writer's draft passed the check.",
+          "condition": "outputs.event == \"sectionDrafted\" && trim(outputs.draftedText) != \"\""
+        },
+        "draftRetried": {
+          "description": "The check found no complete text of the section with a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "draftFailed": {
+          "description": "The check found no complete text of the section with every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "sectionDrafted",
+          "when": "outputs.event == \"sectionDrafted\" && trim(outputs.draftedText) != \"\"",
+          "message": "The text of the section was empty.",
+          "description": "The writer's draft passed the check.",
+          "set": {
+            "text": "outputs.draftedText",
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "draftRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "\"The text of the section was empty.\"",
+          "description": "The check found no complete text of the section with a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "draftFailed",
+          "when": "true",
+          "reason": "\"The text of the section was empty.\"",
+          "description": "The check found no complete text of the section with every retry used.",
+          "set": {
+            "failedStep": "\"DraftSection\"",
+            "failureReason": "\"The text of the section was empty.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "DraftUndelivered",
+      "description": "Count a call of the writer that broke off without its text as a failed try.",
+      "outcome": "retriesUsed is one higher when it was below the limit of retries; else failedStep and failureReason record the failure.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "retriesUsed",
+            "description": "How many times the current work was tried again.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "failedStep",
+            "description": "The step whose work failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "failureReason",
+            "description": "Why its last try failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "draftRetried": {
+          "description": "The decision read a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "draftFailed": {
+          "description": "The decision read every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "draftRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "draftFailed",
+          "when": "true",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read every retry used.",
+          "set": {
+            "failedStep": "\"DraftSection\"",
+            "failureReason": "state.reason != \"\" ? state.reason : \"The call broke off.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ChangeSection",
+      "roles": [
+        "writer"
+      ],
+      "description": "Change the existing text of the section as the requester asked at final approval. The section is not drafted anew.",
+      "outcome": "changedText holds the existing text, changed as asked.",
+      "agent": {
+        "tools": [
+          "read_data"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "brief",
+            "description": "What the requester asked for: subject, audience, questions.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "string"
+                },
+                "audience": {
+                  "type": "string"
+                },
+                "questions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "question",
+            "description": "The question the section answers."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bulletPoints",
+            "description": "What the section says, point by point."
+          },
+          {
+            "name": "existingText",
+            "description": "The section's text in the report the requester read."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in the section at final approval; empty when nothing was asked."
+          },
+          {
+            "name": "retriesUsed",
+            "description": "How many times this work was tried again since it last went well.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "sectionChanged when the changed text of the section is written.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sectionChanged",
+                "changeRetried",
+                "changeFailed"
+              ]
+            }
+          },
+          {
+            "name": "changedText",
+            "description": "The whole changed text of the section, without its heading.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "sectionChanged": {
+          "description": "The writer's changed text passed the check.",
+          "condition": "outputs.event == \"sectionChanged\" && trim(outputs.changedText) != \"\""
+        },
+        "changeRetried": {
+          "description": "The check found no complete changed text of the section with a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "changeFailed": {
+          "description": "The check found no complete changed text of the section with every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "sectionChanged",
+          "when": "outputs.event == \"sectionChanged\" && trim(outputs.changedText) != \"\"",
+          "message": "The changed text of the section was empty.",
+          "description": "The writer's changed text passed the check.",
+          "set": {
+            "text": "outputs.changedText",
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "changeRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "\"The changed text of the section was empty.\"",
+          "description": "The check found no complete changed text of the section with a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "changeFailed",
+          "when": "true",
+          "reason": "\"The changed text of the section was empty.\"",
+          "description": "The check found no complete changed text of the section with every retry used.",
+          "set": {
+            "failedStep": "\"ChangeSection\"",
+            "failureReason": "\"The changed text of the section was empty.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ChangeUndelivered",
+      "description": "Count a call of the writer that broke off without its changed text as a failed try.",
+      "outcome": "retriesUsed is one higher when it was below the limit of retries; else failedStep and failureReason record the failure.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "retriesUsed",
+            "description": "How many times the current work was tried again.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "failedStep",
+            "description": "The step whose work failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "failureReason",
+            "description": "Why its last try failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "changeRetried": {
+          "description": "The decision read a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "changeFailed": {
+          "description": "The decision read every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "changeRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "changeFailed",
+          "when": "true",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read every retry used.",
+          "set": {
+            "failedStep": "\"ChangeSection\"",
+            "failureReason": "state.reason != \"\" ? state.reason : \"The call broke off.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReviewSection",
+      "roles": [
+        "reviewer"
+      ],
+      "description": "Check the latest text against the section's bullet points and the audience, and either accept it or list what to fix. The reviewer is another agent than the writer.",
+      "outcome": "The section is accepted, or listedFixes says what to fix, one item each.",
+      "agent": {
+        "tools": [
+          "read_data"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "brief",
+            "description": "What the requester asked for: subject, audience, questions.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "string"
+                },
+                "audience": {
+                  "type": "string"
+                },
+                "questions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "question",
+            "description": "The question the section answers."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bulletPoints",
+            "description": "What the section says, point by point."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in the section at final approval; empty when nothing was asked."
+          },
+          {
+            "name": "text",
+            "description": "The latest text of the section.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixRoundsUsed",
+            "description": "Rounds of fixes the writer has delivered for this section, 0 to 2.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "retriesUsed",
+            "description": "How many times this work was tried again since it last went well.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewerAccepted when the section is accepted; fixesListed when something is to be fixed.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewerAccepted",
+                "fixesListed",
+                "fixRoundsUsedUp",
+                "reviewRetried",
+                "reviewFailed"
+              ]
+            }
+          },
+          {
+            "name": "listedFixes",
+            "description": "What to fix, one item each; empty when the section is accepted.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": {
+        "reviewerAccepted": {
+          "description": "The reviewer accepted the section.",
+          "condition": "outputs.event == \"reviewerAccepted\""
+        },
+        "fixesListed": {
+          "description": "The reviewer listed what to fix with a round of fixes left.",
+          "condition": "outputs.event == \"fixesListed\" && outputs.listedFixes.exists(f, trim(f) != \"\") && vars.fixRoundsUsed < int(constants.maxFixRounds)"
+        },
+        "fixRoundsUsedUp": {
+          "description": "The check found both rounds of fixes used.",
+          "condition": "outputs.event == \"fixesListed\" && outputs.listedFixes.exists(f, trim(f) != \"\")"
+        },
+        "reviewRetried": {
+          "description": "The check found no complete review with a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "reviewFailed": {
+          "description": "The check found no complete review with every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "reviewerAccepted",
+          "when": "outputs.event == \"reviewerAccepted\"",
+          "message": "The review neither accepted the section nor listed anything to fix.",
+          "description": "The reviewer accepted the section.",
+          "set": {
+            "notes": "[]",
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "fixesListed",
+          "when": "outputs.event == \"fixesListed\" && outputs.listedFixes.exists(f, trim(f) != \"\") && vars.fixRoundsUsed < int(constants.maxFixRounds)",
+          "reason": "\"The reviewer listed what to fix.\"",
+          "description": "The reviewer listed what to fix with a round of fixes left.",
+          "set": {
+            "fixes": "outputs.listedFixes.map(f, trim(f)).filter(f, f != \"\")",
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "fixRoundsUsedUp",
+          "when": "outputs.event == \"fixesListed\" && outputs.listedFixes.exists(f, trim(f) != \"\")",
+          "description": "The check found both rounds of fixes used.",
+          "set": {
+            "notes": "outputs.listedFixes.map(f, trim(f)).filter(f, f != \"\")",
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "reviewRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "\"The review neither accepted the section nor listed anything to fix.\"",
+          "description": "The check found no complete review with a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "reviewFailed",
+          "when": "true",
+          "reason": "\"The review neither accepted the section nor listed anything to fix.\"",
+          "description": "The check found no complete review with every retry used.",
+          "set": {
+            "failedStep": "\"ReviewSection\"",
+            "failureReason": "\"The review neither accepted the section nor listed anything to fix.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReviewUndelivered",
+      "description": "Count a call of the reviewer that broke off without its review as a failed try.",
+      "outcome": "retriesUsed is one higher when it was below the limit of retries; else failedStep and failureReason record the failure.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "retriesUsed",
+            "description": "How many times the current work was tried again.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "failedStep",
+            "description": "The step whose work failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "failureReason",
+            "description": "Why its last try failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "reviewRetried": {
+          "description": "The decision read a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "reviewFailed": {
+          "description": "The decision read every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "reviewRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "reviewFailed",
+          "when": "true",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read every retry used.",
+          "set": {
+            "failedStep": "\"ReviewSection\"",
+            "failureReason": "state.reason != \"\" ? state.reason : \"The call broke off.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReviseSection",
+      "roles": [
+        "writer"
+      ],
+      "description": "Revise the latest text of the section to fix what the reviewer listed.",
+      "outcome": "revisedText holds the text with every listed fix made.",
+      "agent": {
+        "tools": [
+          "read_data"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "brief",
+            "description": "What the requester asked for: subject, audience, questions.",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "string"
+                },
+                "audience": {
+                  "type": "string"
+                },
+                "questions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "question",
+            "description": "The question the section answers."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bulletPoints",
+            "description": "What the section says, point by point."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in the section at final approval; empty when nothing was asked."
+          },
+          {
+            "name": "text",
+            "description": "The latest text of the section."
+          },
+          {
+            "name": "fixes",
+            "description": "What the reviewer listed to fix.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "fixRoundsUsed",
+            "description": "Rounds of fixes the writer has delivered for this section, 0 to 2.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "retriesUsed",
+            "description": "How many times this work was tried again since it last went well.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "sectionRevised when the revised text of the section is written.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sectionRevised",
+                "revisionRetried",
+                "revisionFailed"
+              ]
+            }
+          },
+          {
+            "name": "revisedText",
+            "description": "The whole revised text of the section, without its heading.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "sectionRevised": {
+          "description": "The writer's revised text passed the check.",
+          "condition": "outputs.event == \"sectionRevised\" && trim(outputs.revisedText) != \"\""
+        },
+        "revisionRetried": {
+          "description": "The check found no complete revised text of the section with a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "revisionFailed": {
+          "description": "The check found no complete revised text of the section with every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "sectionRevised",
+          "when": "outputs.event == \"sectionRevised\" && trim(outputs.revisedText) != \"\"",
+          "message": "The revised text of the section was empty.",
+          "reason": "\"The writer revised the text as the reviewer asked.\"",
+          "description": "The writer's revised text passed the check.",
+          "set": {
+            "text": "outputs.revisedText",
+            "fixRoundsUsed": "vars.fixRoundsUsed + 1",
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "revisionRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "\"The revised text of the section was empty.\"",
+          "description": "The check found no complete revised text of the section with a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "revisionFailed",
+          "when": "true",
+          "reason": "\"The revised text of the section was empty.\"",
+          "description": "The check found no complete revised text of the section with every retry used.",
+          "set": {
+            "failedStep": "\"ReviseSection\"",
+            "failureReason": "\"The revised text of the section was empty.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "RevisionUndelivered",
+      "description": "Count a call of the writer that broke off without its revised text as a failed try.",
+      "outcome": "retriesUsed is one higher when it was below the limit of retries; else failedStep and failureReason record the failure.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "retriesUsed",
+            "description": "How many times the current work was tried again.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "failedStep",
+            "description": "The step whose work failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "failureReason",
+            "description": "Why its last try failed.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "revisionRetried": {
+          "description": "The decision read a retry left.",
+          "condition": "vars.retriesUsed < int(constants.maxRetries)"
+        },
+        "revisionFailed": {
+          "description": "The decision read every retry used.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "revisionRetried",
+          "when": "vars.retriesUsed < int(constants.maxRetries)",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read a retry left.",
+          "set": {
+            "retriesUsed": "vars.retriesUsed + 1"
+          }
+        },
+        {
+          "event": "revisionFailed",
+          "when": "true",
+          "reason": "state.reason != \"\" ? state.reason : \"The call broke off.\"",
+          "description": "The decision read every retry used.",
+          "set": {
+            "failedStep": "\"ReviseSection\"",
+            "failureReason": "state.reason != \"\" ? state.reason : \"The call broke off.\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "AwaitPerson",
+      "roles": [
+        "person who steps in"
+      ],
+      "description": "Show which work failed and why, and wait, with no time limit, for a person to remove the cause. The person does not supply the work themselves.",
+      "outcome": "The cause is removed and the failed work is to be tried again, with up to 3 further retries.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "failedStep",
+            "description": "The step whose work failed."
+          },
+          {
+            "name": "failureReason",
+            "description": "Why its last try failed."
+          }
+        ]
+      },
+      "asks": {
+        "sectionHelp": {
+          "kind": "choice",
+          "message": "Section ${params.position}, \"${params.heading}\": ${vars.failedStep == \"DraftSection\" ? \"the writer could not draft it\" : vars.failedStep == \"ChangeSection\" ? \"the writer could not make the requested change\" : vars.failedStep == \"ReviewSection\" ? \"the reviewer could not review it\" : \"the writer could not revise it\"}, though the work was tried again 3 times.\n\nWhy the last try failed: ${vars.failureReason}\n\nRemove the cause, then have the work tried again.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "choice": {
+                "type": "string",
+                "title": "Choice",
+                "enum": [
+                  "tryAgain"
+                ]
+              }
+            },
+            "required": [
+              "choice"
+            ]
+          },
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "person who steps in"
+            ]
+          },
+          "options": [
+            {
+              "value": "tryAgain",
+              "label": "The cause is removed: try the work again"
+            }
+          ]
+        }
+      },
+      "events": {
+        "draftResumed": {
+          "description": "The person who steps in had the draft tried again.",
+          "condition": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"DraftSection\""
+        },
+        "changeResumed": {
+          "description": "The person who steps in had the requested change tried again.",
+          "condition": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"ChangeSection\""
+        },
+        "reviewResumed": {
+          "description": "The person who steps in had the review tried again.",
+          "condition": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"ReviewSection\""
+        },
+        "revisionResumed": {
+          "description": "The person who steps in had the revision tried again.",
+          "condition": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"ReviseSection\""
+        },
+        "reask": {
+          "description": "An answer satisfied no event's condition: the form is asked again"
+        }
+      },
+      "table": [
+        {
+          "event": "draftResumed",
+          "when": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"DraftSection\"",
+          "message": "The work waits until you say that the cause is removed.",
+          "reason": "\"A person says the cause is removed: do the work again.\"",
+          "description": "The person who steps in had the draft tried again.",
+          "set": {
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "changeResumed",
+          "when": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"ChangeSection\"",
+          "message": "The work waits until you say that the cause is removed.",
+          "reason": "\"A person says the cause is removed: do the work again.\"",
+          "description": "The person who steps in had the requested change tried again.",
+          "set": {
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "reviewResumed",
+          "when": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"ReviewSection\"",
+          "message": "The work waits until you say that the cause is removed.",
+          "reason": "\"A person says the cause is removed: do the work again.\"",
+          "description": "The person who steps in had the review tried again.",
+          "set": {
+            "retriesUsed": "0"
+          }
+        },
+        {
+          "event": "revisionResumed",
+          "when": "forms.sectionHelp.status == \"answered\" && forms.sectionHelp.value.choice == \"tryAgain\" && vars.failedStep == \"ReviseSection\"",
+          "message": "The work waits until you say that the cause is removed.",
+          "reason": "\"A person says the cause is removed: do the work again.\"",
+          "description": "The person who steps in had the revision tried again.",
+          "set": {
+            "retriesUsed": "0"
+          }
+        }
+      ]
+    },
+    {
+      "key": "PublishSection",
+      "description": "Hand the accepted section back to the report: its text and the notes that remain.",
+      "outcome": "The run's shared sections/<position>.json holds the section's position, heading, text and remaining notes.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "position",
+            "description": "The section's position in the outline."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "text",
+            "description": "The accepted text."
+          },
+          {
+            "name": "notes",
+            "description": "The reviewer's notes that remain, none when the reviewer accepted the section.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + string(params.position) + \".json\"",
+          "content": "join([{\"position\": params.position, \"heading\": params.heading, \"text\": vars.text, \"notes\": vars.notes}], \"\")",
+          "shared": true
+        }
+      ],
+      "events": {
+        "sectionAccepted": {
+          "description": "The process handed the accepted section back.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "sectionAccepted",
+          "when": "true",
+          "description": "The process handed the accepted section back."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "key": "IntakeIssueCheck",
+  "description": "Check one follow-up issue, then publish its verdict.",
+  "outcome": "The issue is marked as passed, else as set aside with a stated reason.",
+  "roles": ["session"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "issue", "description": "The issue to check." },
+      { "name": "id", "description": "The issue's id." },
+      { "name": "namedIssues", "description": "Every issue the human named." },
+      { "name": "issueTrackerDoc", "description": "Claims and checkpoints." }
+    ]
+  },
+  "cells": {
+    "variables": [{ "name": "verdictLine", "description": "The verdict as one tab-separated line." }]
+  },
+  "transitions": [
+    ["", "*", "IntakeInspectIssue"],
+    ["IntakeInspectIssue", "passed", "IntakePublishVerdict"],
+    ["IntakeInspectIssue", "setAside", "IntakePublishVerdict"],
+    ["IntakeInspectIssue", "revise", "IntakeInspectIssue"],
+    ["IntakeInspectIssue", "checkFailed", ""],
+    ["IntakeInspectIssue", "failed", ""],
+    ["IntakeInspectIssue", "timedOut", ""],
+    ["IntakePublishVerdict", "setAside", ""],
+    ["IntakePublishVerdict", "passed", ""]
+  ],
+  "states": [
+    {
+      "key": "IntakeInspectIssue",
+      "description": "Check that the issue is open, has no live claim and is not a duplicate.",
+      "outcome": "The issue is found eligible, else the reason it is set aside is stated.",
+      "roles": ["session"],
+      "agent": { "tools": ["read_data", "Read", "Bash"] },
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          { "name": "issue" },
+          { "name": "namedIssues" },
+          { "name": "issueTrackerDoc" }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "schema": { "type": "string", "enum": ["passed", "setAside"] } },
+          { "name": "open", "schema": { "type": "boolean" } },
+          { "name": "liveClaim", "schema": { "type": "boolean" } },
+          { "name": "duplicate", "schema": { "type": "boolean" } },
+          { "name": "reason", "required": false, "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "passed",
+          "description": "The check found the issue eligible.",
+          "when": "outputs.event == \"passed\" && outputs.open && !outputs.liveClaim && !outputs.duplicate",
+          "message": "passed needs: open true; liveClaim false; duplicate false. An issue failing one of these is setAside.",
+          "set": { "verdictLine": "\"PASS\\t\" + params.issue" }
+        },
+        {
+          "event": "setAside",
+          "description": "The check found the issue ineligible.",
+          "when": "outputs.event == \"setAside\" && (!outputs.open || outputs.liveClaim || outputs.duplicate) && has(outputs.reason) && outputs.reason.matches(\"^[^\\\\t\\\\n\\\\r]*[^ \\\\t\\\\n\\\\r][^\\\\t\\\\n\\\\r]*$\")",
+          "message": "setAside needs: one failed condition (open false, liveClaim true, duplicate true); reason stating it on a single line, without tabs.",
+          "set": { "verdictLine": "\"ASIDE\\t\" + params.issue + \"\\t\" + trim(outputs.reason)" }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "IntakePublishVerdict",
+      "description": "Publish the issue's verdict to the run's shared data.",
+      "outcome": "issue-checks/<id>.txt holds the verdict line.",
+      "inputs": {
+        "variables": [
+          { "name": "verdictLine" },
+          { "name": "id" }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"issue-checks/\" + params.id + \".txt\"",
+          "content": "vars.verdictLine",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "setAside",
+          "description": "The handler wrote a verdict setting the issue aside.",
+          "when": "vars.verdictLine.startsWith(\"ASIDE\\t\")"
+        },
+        {
+          "event": "passed",
+          "description": "The handler wrote a passing verdict.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

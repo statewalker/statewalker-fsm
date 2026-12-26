@@ -1,0 +1,149 @@
+{
+ "id": "confirm-override",
+ "purpose": "For a direct move asked for by the maintainer, read the item's current roles, have the maintainer settle conflicting state roles first and a missing or double category, ask whether a brief is wanted when moving to ready-for-agent without a grilling session, then say once what will be done (role changes, comment, close), flagging an unusual move in that same confirmation, and wait for the maintainer's yes. Verification and grilling are skipped.",
+ "perItem": false,
+ "subProcess": "",
+ "needs": ["maintainer's request", "item reference", "requested state", "label mapping", "issue or PR content", "redundancy check result"],
+ "handsOn": ["item context", "current roles", "brief wanted", "settled outcome"],
+ "start": "ReadItem",
+ "states": [
+  {
+   "name": "ReadItem",
+   "actor": "agent",
+   "does": "Get the item's content and current roles. When assess-item has handed on the item context and the current roles, take those. Otherwise read the full issue or PR from the tracker: body, comments, labels, author, dates and, for a PR, the diff; translate its labels to the canonical roles with the label mapping and note the current state roles and category roles. Change nothing. If the item cannot be read, tell the maintainer what failed and what was already done.",
+   "needs": ["item reference", "label mapping", "issue or PR content"],
+   "produces": ["item context", "current roles"],
+   "events": [
+    { "name": "rolesConflict", "when": "the item was read and carries more than one state role", "to": "SettleRoleConflict" },
+    { "name": "itemRead", "when": "the item was read and carries one state role or none", "to": "CheckMove" },
+    { "name": "actionFailed", "when": "the item could not be read in full from the tracker", "to": "end:action-failed" }
+   ],
+   "source": [41, 43, 90],
+   "answers": ["q25"]
+  },
+  {
+   "name": "SettleRoleConflict",
+   "actor": "maintainer",
+   "does": "See the conflicting state roles the item carries and say which one of them holds. The answer is recorded as the item's current state role; no label is changed yet. There is no time limit.",
+   "needs": ["item context", "current roles"],
+   "produces": ["settled state role"],
+   "events": [
+    { "name": "conflictSettled", "when": "the maintainer names the one state role that holds", "to": "CheckMove" }
+   ],
+   "source": [41],
+   "answers": ["q10", "q18"]
+  },
+  {
+   "name": "CheckMove",
+   "actor": "agent",
+   "does": "Compare the state role that holds with the requested state: the move is unusual when it is not among the normal ones (unlabeled to needs-triage; needs-triage to needs-info, ready-for-agent, ready-for-human or wontfix; needs-info to needs-triage). Note the one category, if it is settled, and, for a move to wontfix, the reason if the maintainer gave it: already implemented, with where it lives (from the maintainer's words or from the redundancy check result, if there is one), or rejected. Work out what the maintainer still has to settle before the confirmation. Do not verify, grill or change anything.",
+   "needs": ["maintainer's request", "item context", "current roles", "settled state role", "requested state", "redundancy check result"],
+   "produces": ["move is unusual", "settled category", "wontfix reason"],
+   "events": [
+    { "name": "categoryUnsettled", "when": "neither the maintainer's request nor the item's roles give exactly one category", "to": "SettleCategory" },
+    { "name": "reasonMissing", "when": "the category is settled, the requested state is wontfix and its reason is not given in full", "to": "GiveWontfixReason" },
+    { "name": "briefOpen", "when": "the category is settled and the requested state is ready-for-agent", "to": "ChooseBrief" },
+    { "name": "nothingOpen", "when": "the category is settled and neither a wontfix reason nor the choice of a brief is open", "to": "AnnounceMove" }
+   ],
+   "source": [41, 45, 82, 90],
+   "answers": ["q17", "q19", "q20"]
+  },
+  {
+   "name": "SettleCategory",
+   "actor": "maintainer",
+   "does": "Say which one category the item has, bug or enhancement. It is applied later, together with the state role. There is no time limit; nothing about the item changes until the confirmation.",
+   "needs": ["item context", "current roles", "requested state", "wontfix reason"],
+   "produces": ["settled category"],
+   "events": [
+    { "name": "categorySettledReasonMissing", "when": "the maintainer names the category, the requested state is wontfix and its reason is not given in full", "to": "GiveWontfixReason" },
+    { "name": "categorySettledBriefOpen", "when": "the maintainer names the category and the requested state is ready-for-agent", "to": "ChooseBrief" },
+    { "name": "categorySettled", "when": "the maintainer names the category and neither a wontfix reason nor the choice of a brief is open", "to": "AnnounceMove" }
+   ],
+   "source": [26, 29, 41],
+   "answers": ["q10", "q20"]
+  },
+  {
+   "name": "GiveWontfixReason",
+   "actor": "maintainer",
+   "does": "Say why the item is wontfix: already implemented, with where it lives, or rejected. Together with the category this decides the closing comment and whether a record is written to .out-of-scope/. There is no time limit; nothing about the item changes until the confirmation.",
+   "needs": ["item context", "settled category"],
+   "produces": ["wontfix reason"],
+   "events": [
+    { "name": "reasonGiven", "when": "the maintainer gives the reason", "to": "AnnounceMove" }
+   ],
+   "source": [82, 85],
+   "answers": ["q10"]
+  },
+  {
+   "name": "ChooseBrief",
+   "actor": "maintainer",
+   "does": "Say whether an agent brief is wanted, since the item goes to ready-for-agent without a grilling session. If it is wanted, the agent writes and posts it when the outcome is applied; if it is declined, the item becomes ready-for-agent without one. There is no time limit; nothing about the item changes until the confirmation.",
+   "needs": ["item context", "requested state"],
+   "produces": ["brief wanted"],
+   "events": [
+    { "name": "briefChosen", "when": "the maintainer says whether a brief is wanted, yes or no", "to": "AnnounceMove" }
+   ],
+   "source": [90],
+   "answers": ["q10", "q19"]
+  },
+  {
+   "name": "AnnounceMove",
+   "actor": "agent",
+   "does": "Tell the maintainer once, in one message, everything that is about to be done: the role changes (the requested state role and the one category applied, the roles that do not hold removed), the comment that will be posted or that none will be, and, for wontfix, the close and, for a rejected enhancement, the .out-of-scope/ record. If the move is unusual, flag it in this same message, from the current state to the requested one. Ask for a yes or a no. Change nothing.",
+   "needs": ["item reference", "current roles", "settled state role", "requested state", "settled category", "move is unusual", "wontfix reason", "brief wanted"],
+   "produces": ["planned outcome"],
+   "events": [
+    { "name": "moveAnnounced", "when": "the actions, and the flag if the move is unusual, have been shown to the maintainer", "to": "ConfirmMove" }
+   ],
+   "source": [45, 79, 86, 90],
+   "answers": ["q17", "q18", "q19", "q20", "q21"]
+  },
+  {
+   "name": "ConfirmMove",
+   "actor": "maintainer",
+   "does": "Answer yes or no to the announced actions. This one answer also covers the flag of an unusual move. On a yes the planned outcome becomes the settled outcome: requested state, category, wontfix reason if any, and an unusual move agreed if there was one. On a no nothing is changed and the request ends. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["planned outcome"],
+   "produces": ["settled outcome"],
+   "events": [
+    { "name": "moveConfirmed", "when": "the maintainer says yes", "to": "end:apply-outcome" },
+    { "name": "moveRefused", "when": "the maintainer says no", "to": "end:move-refused" }
+   ],
+   "source": [45, 90],
+   "answers": ["q10", "q17", "q18"]
+  }
+ ],
+ "rules": [
+  { "state": "ReadItem", "order": 1, "if": "the item could not be read in full from the tracker", "then": "actionFailed" },
+  { "state": "ReadItem", "order": 2, "if": "the item carries more than one state role", "then": "rolesConflict" },
+  { "state": "ReadItem", "order": 3, "if": "otherwise", "then": "itemRead" },
+  { "state": "SettleRoleConflict", "order": 1, "if": "always (the answer is one of the conflicting state roles)", "then": "conflictSettled" },
+  { "state": "CheckMove", "order": 1, "if": "neither the maintainer's request nor the item's roles give exactly one category", "then": "categoryUnsettled" },
+  { "state": "CheckMove", "order": 2, "if": "the requested state is wontfix and its reason is not given in full", "then": "reasonMissing" },
+  { "state": "CheckMove", "order": 3, "if": "the requested state is ready-for-agent", "then": "briefOpen" },
+  { "state": "CheckMove", "order": 4, "if": "otherwise", "then": "nothingOpen" },
+  { "state": "SettleCategory", "order": 1, "if": "the requested state is wontfix and its reason is not given in full", "then": "categorySettledReasonMissing" },
+  { "state": "SettleCategory", "order": 2, "if": "the requested state is ready-for-agent", "then": "categorySettledBriefOpen" },
+  { "state": "SettleCategory", "order": 3, "if": "otherwise", "then": "categorySettled" },
+  { "state": "GiveWontfixReason", "order": 1, "if": "always", "then": "reasonGiven" },
+  { "state": "ChooseBrief", "order": 1, "if": "always (the answer yes or no is recorded as brief wanted)", "then": "briefChosen" },
+  { "state": "AnnounceMove", "order": 1, "if": "always", "then": "moveAnnounced" },
+  { "state": "ConfirmMove", "order": 1, "if": "the maintainer's answer is yes", "then": "moveConfirmed" },
+  { "state": "ConfirmMove", "order": 2, "if": "otherwise (the maintainer's answer is no)", "then": "moveRefused" }
+ ],
+ "ends": [
+  { "id": "apply-outcome", "topLevel": "the maintainer says yes: go to apply-outcome", "handsOn": ["item context", "current roles", "brief wanted", "settled outcome"] },
+  { "id": "move-refused", "topLevel": "ended: the maintainer says no, nothing is changed", "handsOn": [] },
+  { "id": "action-failed", "topLevel": "stopped: an outside action failed, the maintainer is told what failed and what was already done", "handsOn": [] }
+ ],
+ "loops": [],
+ "assumptions": [
+  "On a direct move, settling conflicting state roles changes no label by itself: removing the roles that do not hold is one of the announced role changes and is made only after the maintainer's yes, so that a no changes nothing.",
+  "On a direct move, the category is settled when the maintainer's request names one, or else when the item already carries exactly one; in every other case the maintainer is asked.",
+  "The maintainer's request is read again in this phase for the category and the wontfix reason it may give; when the item comes from assess-item, the maintainer's answer that asked for the direct move is read instead.",
+  "A wontfix reason of already implemented is complete only with where the behavior lives, because the closing comment must point there; it is taken from the maintainer's words or from the redundancy check of assess-item, and otherwise the maintainer is asked.",
+  "A direct move asked for without looking at the item first runs no redundancy or prior-rejection check, because the maintainer is trusted and the role is applied directly.",
+  "A direct move to the state the item is already in is not flagged as unusual, but it is announced and confirmed like any other.",
+  "On a no, the role changes assess-item made before the maintainer asked for the direct move stay; this phase itself changes nothing.",
+  "The waits for the maintainer to settle a role conflict or a category, to give a wontfix reason, to choose about a brief or to confirm the move have no time limit, as for the maintainer's direction."
+ ]
+}

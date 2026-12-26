@@ -1,0 +1,226 @@
+{
+ "id": "grill-request",
+ "purpose": "When the agent proposes grilling and the maintainer agrees, call the grilling and domain-modeling skills and grill the request into shape, a round of questions answered by the maintainer at a time, updating GLOSSARY.md and ADRs as decisions land, with no limit of rounds and the maintainer free to stop and choose the outcome in any round. Then settle the outcome: ask the maintainer again if the picture has changed, otherwise keep the earlier direction; an unusual move is flagged and needs the maintainer's yes.",
+ "perItem": false,
+ "subProcess": "",
+ "needs": ["item context", "current roles", "updated picture", "maintainer direction", "verification report", "codebase, domain glossary and ADRs"],
+ "handsOn": ["grilling decisions", "open questions", "settled outcome"],
+ "start": "ProposeGrilling",
+ "states": [
+  {
+   "name": "ProposeGrilling",
+   "actor": "agent",
+   "does": "List the questions still open from the updated picture and from what the verification report says is missing, if there are any. Judge whether the request needs fleshing out before the maintainer's direction can be carried out; a direction that itself asks for grilling counts as a need. If it does, propose grilling to the maintainer and say what is unclear; if not, tell the maintainer that no grilling is needed and why. Change nothing.",
+   "needs": ["item context", "updated picture", "maintainer direction", "verification report"],
+   "produces": ["open questions", "grilling proposal"],
+   "events": [
+    { "name": "grillingProposed", "when": "the request needs fleshing out and grilling was proposed to the maintainer", "to": "DecideGrilling" },
+    { "name": "noGrillingNeeded", "when": "the request is clear enough for the maintainer's direction", "to": "CheckPicture" }
+   ],
+   "source": [76],
+   "answers": ["q14"]
+  },
+  {
+   "name": "DecideGrilling",
+   "actor": "maintainer",
+   "does": "Read the proposal and say whether the request is to be grilled. A no may name another outcome, which then replaces the earlier direction. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["grilling proposal", "open questions", "maintainer direction"],
+   "produces": ["maintainer direction"],
+   "events": [
+    { "name": "grillingAgreed", "when": "the maintainer agrees to the grilling", "to": "StartGrilling" },
+    { "name": "grillingDeclined", "when": "the maintainer does not want the grilling", "to": "CheckPicture" }
+   ],
+   "source": [45, 76],
+   "answers": ["q10", "q14"]
+  },
+  {
+   "name": "StartGrilling",
+   "actor": "agent",
+   "does": "Call the Skill tool twice, for \"grilling\" and for \"domain-modeling\". If a call fails, tell the maintainer what failed and what was already done.",
+   "needs": ["item context"],
+   "produces": ["grilling and domain-modeling skills loaded"],
+   "events": [
+    { "name": "skillsReady", "when": "both skills were called and answered", "to": "AskRound" },
+    { "name": "actionFailed", "when": "a call to one of the two skills failed", "to": "end:action-failed" }
+   ],
+   "source": [76],
+   "answers": ["q25"]
+  },
+  {
+   "name": "AskRound",
+   "actor": "agent",
+   "does": "Following the two skills, put the next round of questions to the maintainer: about the open questions, about what the maintainer said is still missing, and about domain terms that are vague or go against the glossary or the ADRs. Do not ask a resolved question again. Say that the maintainer can stop the grilling in this round and choose the outcome. Post nothing in the issue tracker.",
+   "needs": ["item context", "updated picture", "maintainer direction", "verification report", "grilling decisions", "open questions", "codebase, domain glossary and ADRs"],
+   "produces": ["round of questions"],
+   "events": [
+    { "name": "roundAsked", "when": "the round of questions has been put to the maintainer", "to": "AnswerRound" }
+   ],
+   "source": [70, 76],
+   "answers": ["q2", "q14"]
+  },
+  {
+   "name": "AnswerRound",
+   "actor": "maintainer",
+   "does": "Answer the questions of the round, or stop the grilling, with or without answers to this round, and name the outcome to apply. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["round of questions"],
+   "produces": ["round answers", "grilling stopped", "maintainer direction"],
+   "events": [
+    { "name": "roundAnswered", "when": "the maintainer answers the round and does not stop the grilling", "to": "RecordDecisions" },
+    { "name": "grillingStopped", "when": "the maintainer stops the grilling", "to": "RecordDecisions" }
+   ],
+   "source": [45, 76],
+   "answers": ["q2", "q10", "q14"]
+  },
+  {
+   "name": "RecordDecisions",
+   "actor": "agent",
+   "does": "Take the maintainer's answers up: add each decision to the grilling decisions, sharpen the domain terms, and update GLOSSARY.md and the ADRs for the decisions that landed in this round. Bring the open questions up to date: resolved ones go out, unanswered and new ones stay in. Unless the maintainer stopped the grilling, judge whether the request is in shape and, if it is, propose to finish and sum up the decisions. If a file cannot be written, tell the maintainer what failed and what was already done.",
+   "needs": ["round of questions", "round answers", "grilling stopped", "maintainer direction", "grilling decisions", "open questions", "codebase, domain glossary and ADRs"],
+   "produces": ["grilling decisions", "open questions", "updated GLOSSARY.md and ADRs"],
+   "events": [
+    { "name": "stoppedWithOutcome", "when": "the decisions are recorded, the maintainer stopped the grilling and named the outcome", "to": "CheckOutcome" },
+    { "name": "stoppedWithoutOutcome", "when": "the decisions are recorded, the maintainer stopped the grilling and did not name the outcome", "to": "ChooseOutcome" },
+    { "name": "moreToAsk", "when": "the decisions are recorded, the grilling was not stopped and the request is not in shape yet", "to": "AskRound" },
+    { "name": "finishProposed", "when": "the decisions are recorded, the grilling was not stopped, the request is in shape and finishing was proposed", "to": "ConfirmShape" },
+    { "name": "actionFailed", "when": "GLOSSARY.md or an ADR could not be read or written", "to": "end:action-failed" }
+   ],
+   "source": [76, 108],
+   "answers": ["q2", "q14", "q25"]
+  },
+  {
+   "name": "ConfirmShape",
+   "actor": "maintainer",
+   "does": "Read the summary of the decisions and say whether the grilling is finished or what is still missing. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["grilling decisions", "open questions"],
+   "produces": ["maintainer direction", "what is still missing"],
+   "events": [
+    { "name": "shapeAgreed", "when": "the maintainer agrees that the grilling is finished", "to": "CheckPicture" },
+    { "name": "moreWanted", "when": "the maintainer wants the grilling to go on", "to": "AskRound" }
+   ],
+   "source": [76],
+   "answers": ["q2", "q10", "q14"]
+  },
+  {
+   "name": "CheckPicture",
+   "actor": "agent",
+   "does": "Compare what is known now, from the verification report and the grilling decisions, with what was known when the maintainer last gave direction. The picture has changed when something the maintainer has not yet decided on speaks against the directed state, the category or the reason for a wontfix. If it has changed, tell the maintainer what changed and which outcome you recommend now, and ask for the outcome. If not, the earlier direction stands. Change nothing.",
+   "needs": ["maintainer direction", "verification report", "grilling decisions", "open questions", "updated picture"],
+   "produces": ["what changed", "outcome recommendation"],
+   "events": [
+    { "name": "pictureChanged", "when": "the picture has changed since the maintainer last gave direction", "to": "ChooseOutcome" },
+    { "name": "pictureUnchanged", "when": "the picture has not changed; the last direction stands", "to": "CheckOutcome" }
+   ],
+   "source": [72, 78],
+   "answers": ["q7"]
+  },
+  {
+   "name": "ChooseOutcome",
+   "actor": "maintainer",
+   "does": "Name the outcome to apply: needs-info, needs-triage, ready-for-agent, ready-for-human or wontfix, the last with its reason. The maintainer is asked because the picture has changed, or because the grilling was stopped without naming an outcome. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["what changed", "outcome recommendation", "grilling decisions", "open questions", "maintainer direction", "current roles"],
+   "produces": ["maintainer direction"],
+   "events": [
+    { "name": "outcomeChosen", "when": "the maintainer names the outcome, or accepts the recommended one", "to": "CheckOutcome" }
+   ],
+   "source": [45, 72, 78],
+   "answers": ["q2", "q7", "q10"]
+  },
+  {
+   "name": "CheckOutcome",
+   "actor": "agent",
+   "does": "Record the settled outcome from the maintainer's last direction: the state, the one category and, for wontfix, the reason (already implemented, rejected bug or rejected enhancement). Compare the item's current state role with the settled state: the move is unusual when it is not among the normal ones (unlabeled to needs-triage; needs-triage to needs-info, ready-for-agent, ready-for-human or wontfix; needs-info to needs-triage). Change nothing in the issue tracker.",
+   "needs": ["maintainer direction", "current roles"],
+   "produces": ["settled outcome", "move is unusual"],
+   "events": [
+    { "name": "moveUnusual", "when": "the move is unusual and the maintainer has not already agreed to that same move", "to": "ConfirmUnusualMove" },
+    { "name": "moveClear", "when": "the move is a normal one, no move, or an unusual one already agreed to", "to": "RouteOutcome" }
+   ],
+   "source": [41, 45, 82, 85],
+   "answers": ["q7", "q17", "q20"]
+  },
+  {
+   "name": "ConfirmUnusualMove",
+   "actor": "maintainer",
+   "does": "See the move flagged as unusual, from the current state role to the settled state, and answer yes or no. On a no the move is not made and the request ends. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["current roles", "settled outcome"],
+   "produces": ["unusual move agreed"],
+   "events": [
+    { "name": "moveAgreed", "when": "the maintainer says yes to the flagged move", "to": "RouteOutcome" },
+    { "name": "moveRefused", "when": "the maintainer says no to the flagged move", "to": "end:move-refused" }
+   ],
+   "source": [45],
+   "answers": ["q10", "q17", "q18"]
+  },
+  {
+   "name": "RouteOutcome",
+   "actor": "agent",
+   "does": "Hand the settled outcome on with the grilling decisions, empty when there was no grilling, and the questions still open, and note how the grilling ended: stopped by the maintainer, finished with the request in shape, or not held. Change nothing in the issue tracker.",
+   "needs": ["settled outcome", "grilling decisions", "open questions", "grilling stopped"],
+   "produces": ["settled outcome", "grilling decisions", "open questions"],
+   "events": [
+    { "name": "settledAfterStop", "when": "the maintainer stopped the grilling and chose the outcome", "to": "end:apply-outcome-stopped" },
+    { "name": "settledInShape", "when": "the grilling was finished with the request in shape", "to": "end:apply-outcome-in-shape" },
+    { "name": "settledWithoutGrilling", "when": "no grilling was needed or wanted", "to": "end:apply-outcome-no-grilling" }
+   ],
+   "source": [76, 78, 108],
+   "answers": ["q2", "q14"]
+  }
+ ],
+ "rules": [
+  { "state": "ProposeGrilling", "order": 1, "if": "the request needs fleshing out before the direction can be carried out, or the direction asks for grilling", "then": "grillingProposed" },
+  { "state": "ProposeGrilling", "order": 2, "if": "otherwise", "then": "noGrillingNeeded" },
+  { "state": "DecideGrilling", "order": 1, "if": "the maintainer agrees to the grilling", "then": "grillingAgreed" },
+  { "state": "DecideGrilling", "order": 2, "if": "otherwise (the maintainer does not want it)", "then": "grillingDeclined" },
+  { "state": "StartGrilling", "order": 1, "if": "a call to one of the two skills failed", "then": "actionFailed" },
+  { "state": "StartGrilling", "order": 2, "if": "otherwise", "then": "skillsReady" },
+  { "state": "AskRound", "order": 1, "if": "always", "then": "roundAsked" },
+  { "state": "AnswerRound", "order": 1, "if": "the maintainer stops the grilling, with or without answers to the round", "then": "grillingStopped" },
+  { "state": "AnswerRound", "order": 2, "if": "otherwise (the maintainer answers the round)", "then": "roundAnswered" },
+  { "state": "RecordDecisions", "order": 1, "if": "GLOSSARY.md or an ADR could not be read or written", "then": "actionFailed" },
+  { "state": "RecordDecisions", "order": 2, "if": "the maintainer stopped the grilling and named the outcome", "then": "stoppedWithOutcome" },
+  { "state": "RecordDecisions", "order": 3, "if": "the maintainer stopped the grilling without naming the outcome", "then": "stoppedWithoutOutcome" },
+  { "state": "RecordDecisions", "order": 4, "if": "the request is not in shape yet", "then": "moreToAsk" },
+  { "state": "RecordDecisions", "order": 5, "if": "otherwise (the request is in shape)", "then": "finishProposed" },
+  { "state": "ConfirmShape", "order": 1, "if": "the maintainer agrees that the grilling is finished", "then": "shapeAgreed" },
+  { "state": "ConfirmShape", "order": 2, "if": "otherwise (the maintainer wants the grilling to go on)", "then": "moreWanted" },
+  { "state": "CheckPicture", "order": 1, "if": "something the maintainer has not yet decided on speaks against the directed state, the category or the reason for a wontfix", "then": "pictureChanged" },
+  { "state": "CheckPicture", "order": 2, "if": "otherwise", "then": "pictureUnchanged" },
+  { "state": "ChooseOutcome", "order": 1, "if": "always (the answer is the outcome to apply)", "then": "outcomeChosen" },
+  { "state": "CheckOutcome", "order": 1, "if": "the move is unusual and the maintainer has not already agreed to that same move", "then": "moveUnusual" },
+  { "state": "CheckOutcome", "order": 2, "if": "otherwise", "then": "moveClear" },
+  { "state": "ConfirmUnusualMove", "order": 1, "if": "the maintainer's answer is yes", "then": "moveAgreed" },
+  { "state": "ConfirmUnusualMove", "order": 2, "if": "otherwise (the maintainer's answer is no)", "then": "moveRefused" },
+  { "state": "RouteOutcome", "order": 1, "if": "the maintainer stopped the grilling", "then": "settledAfterStop" },
+  { "state": "RouteOutcome", "order": 2, "if": "the grilling was held and the maintainer agreed that it is finished", "then": "settledInShape" },
+  { "state": "RouteOutcome", "order": 3, "if": "otherwise (no grilling was needed or wanted)", "then": "settledWithoutGrilling" }
+ ],
+ "ends": [
+  { "id": "apply-outcome-no-grilling", "topLevel": "no grilling needed or wanted, outcome settled: go to apply-outcome", "handsOn": ["grilling decisions", "open questions", "settled outcome"] },
+  { "id": "apply-outcome-in-shape", "topLevel": "request in shape, outcome settled: go to apply-outcome", "handsOn": ["grilling decisions", "open questions", "settled outcome"] },
+  { "id": "apply-outcome-stopped", "topLevel": "the maintainer stops the grilling and chooses the outcome: go to apply-outcome", "handsOn": ["grilling decisions", "open questions", "settled outcome"] },
+  { "id": "move-refused", "topLevel": "ended: the maintainer says no to a flagged unusual move, the move is not made", "handsOn": [] },
+  { "id": "action-failed", "topLevel": "stopped: an outside action failed, the maintainer is told what failed and what was already done", "handsOn": [] }
+ ],
+ "loops": [
+  {
+   "name": "rounds of grilling questions",
+   "states": ["AskRound", "AnswerRound", "RecordDecisions", "ConfirmShape"],
+   "limit": "none",
+   "why": "Set by the owner's answer q2: grill until the request is in shape. The maintainer takes part in every round and can stop in any of them and choose the outcome, so the default loop limit does not apply.",
+   "leaves": ["RecordDecisions.stoppedWithOutcome", "RecordDecisions.stoppedWithoutOutcome", "RecordDecisions.actionFailed", "ConfirmShape.shapeAgreed"]
+  }
+ ],
+ "assumptions": [
+  "When the agent sees no need for grilling it says so and goes on without asking; the maintainer is asked only when grilling is proposed. A direction that itself asks for grilling counts as a need.",
+  "The two skills are called once, before the first round, and hold for all rounds.",
+  "Answers given together with a stop are still recorded, in the grilling decisions and in GLOSSARY.md and the ADRs, before the outcome is settled; questions left unanswered stay open.",
+  "When the maintainer stops the grilling without naming an outcome, the agent asks for it.",
+  "The picture has changed only when something new speaks against the directed state, the category or the reason for a wontfix. A confirmed claim does not change it, nor does a failed or insufficient verification after which the maintainer already chose to go on.",
+  "An outcome the maintainer names when declining, stopping or finishing the grilling replaces the earlier direction.",
+  "GLOSSARY.md or an ADR that cannot be read or written counts as a failed outside action; updates made in earlier rounds stay, also when the request then ends without a move.",
+  "The category settled in the earlier direction stands unless the maintainer names the other one with the outcome.",
+  "When the maintainer chooses wontfix without saying why, it is a rejection of the item's category (rejected bug or rejected enhancement); already implemented applies only when the maintainer says so.",
+  "An unusual move the maintainer already agreed to in an earlier phase is not flagged again when the same state is settled here; settling on the state the item is already in is not a move.",
+  "The waits for the maintainer in this phase (whether to grill, the answers of a round, whether the grilling is finished, the outcome, an unusual move) have no time limit, as for the maintainer's direction."
+ ]
+}

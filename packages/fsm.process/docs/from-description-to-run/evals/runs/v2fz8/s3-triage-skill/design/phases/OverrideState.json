@@ -1,0 +1,131 @@
+{
+ "id": "OverrideState",
+ "description": "Move one named issue or PR straight to the state the maintainer asked for, after one confirmation and without grilling.",
+ "expectedOutcome": "The item carries the approved state and category, with the approved comment and closure; or it is unchanged because the maintainer refused; or the phase stopped and reports what failed and what was already done.",
+ "source": [{ "from": 90, "to": 90 }, { "from": 45, "to": 45 }, { "from": 41, "to": 41 }, { "from": 13, "to": 17 }, { "from": 78, "to": 86 }, { "from": 92, "to": 108 }],
+ "perItem": false,
+ "subProcess": "",
+ "dependsOn": [],
+ "inputs": [
+  { "name": "item", "description": "The issue or PR the maintainer named, already resolved through the tracker config." },
+  { "name": "targetState", "description": "The state role the maintainer asked for." },
+  { "name": "maintainerWords", "description": "The maintainer's request as written." },
+  { "name": "labelMapping", "description": "The label string used in the tracker for each canonical role." }
+ ],
+ "data": [
+  { "name": "plan", "description": "Current and target state, labels to add and remove, category, flags (unusual move, conflicting state labels), whether the item gets closed, and the open questions." },
+  { "name": "briefWanted", "description": "For ready-for-agent only: whether the maintainer wants an agent brief." },
+  { "name": "draft", "description": "The comment to post, if any, and the .out-of-scope/ text for a rejected enhancement." },
+  { "name": "requestedChanges", "description": "What the maintainer asked to change at the confirmation." },
+  { "name": "report", "description": "What was changed; on a failure, what failed and what was already done." }
+ ],
+ "initial": "PlanChange",
+ "states": [
+  {
+   "name": "PlanChange",
+   "actor": "AI triage agent",
+   "description": "Read the item and work out the role changes, the flags and what only the maintainer can answer. After requested changes, update the standing plan and keep the answers already given. Changes nothing in the tracker.",
+   "expectedOutcome": "The plan is complete, or lists its open questions.",
+   "reads": ["item", "targetState", "maintainerWords", "labelMapping", "plan", "briefWanted", "requestedChanges"],
+   "writes": ["plan"],
+   "events": [
+    { "name": "detailOpen", "to": "AskDetails", "description": "The maintainer has to answer something before the change can be drafted." },
+    { "name": "planned", "to": "DraftChange", "description": "Nothing is open." },
+    { "name": "failed", "to": "end:failed", "description": "The item could not be read." }
+   ]
+  },
+  {
+   "name": "AskDetails",
+   "actor": "maintainer",
+   "description": "Answer the open questions, asked together: whether an agent brief is wanted, and which category applies. Waits without a time limit.",
+   "expectedOutcome": "Every open question is answered, or the maintainer drops the move.",
+   "reads": ["plan"],
+   "writes": ["briefWanted", "plan"],
+   "events": [
+    { "name": "answered", "to": "DraftChange", "description": "Every open question has an answer." },
+    { "name": "refused", "to": "end:unchanged", "description": "The maintainer drops the move." }
+   ]
+  },
+  {
+   "name": "DraftChange",
+   "actor": "AI triage agent",
+   "description": "Draft the comment that goes with the target state from the item and the maintainer's words, starting with the AI disclaimer; revise the standing draft when changes were requested. Posts nothing.",
+   "expectedOutcome": "The role changes, any comment and any closure are ready to show.",
+   "reads": ["item", "plan", "briefWanted", "maintainerWords", "draft", "requestedChanges"],
+   "writes": ["draft"],
+   "events": [
+    { "name": "drafted", "to": "ConfirmChange", "description": "The change is ready to show." },
+    { "name": "failed", "to": "end:failed", "description": "Something the draft relies on could not be read." }
+   ]
+  },
+  {
+   "name": "ConfirmChange",
+   "actor": "maintainer",
+   "description": "See the role changes, the full comment, the closure and any flag, and decide. Waits without a time limit; nothing changes meanwhile.",
+   "expectedOutcome": "The maintainer has approved, refused or asked for changes.",
+   "reads": ["plan", "draft"],
+   "writes": ["requestedChanges"],
+   "events": [
+    { "name": "approved", "to": "ApplyChange", "description": "The maintainer approves what is shown." },
+    { "name": "changesAsked", "to": "PlanChange", "description": "The maintainer wants something changed first." },
+    { "name": "refused", "to": "end:unchanged", "description": "The maintainer refuses." }
+   ]
+  },
+  {
+   "name": "ApplyChange",
+   "actor": "AI triage agent",
+   "description": "Carry out exactly what was approved: write the .out-of-scope/ entry if there is one, post the comment if there is one, set the labels, and close the item for wontfix. Keep a list of the steps done.",
+   "expectedOutcome": "Everything approved is done, or the work stopped at the first failure with the steps done so far listed.",
+   "reads": ["item", "plan", "draft", "labelMapping"],
+   "writes": ["report"],
+   "events": [
+    { "name": "applied", "to": "end:changed", "description": "Every approved step is done." },
+    { "name": "failed", "to": "end:failed", "description": "A step was refused or failed." }
+   ]
+  }
+ ],
+ "rules": [
+  { "state": "PlanChange", "event": "failed", "when": "The item cannot be read from the tracker.", "basis": "q32" },
+  { "state": "PlanChange", "event": "detailOpen", "when": "The target is ready-for-agent and the maintainer has not said whether they want an agent brief (issue or PR alike), or the item has no category label or both and neither the item nor the maintainer's words make the category clear.", "basis": "line 90, q17, q22, q33" },
+  { "state": "PlanChange", "event": "planned", "when": "The item was read and no such question is open.", "basis": "line 90" },
+  { "state": "AskDetails", "event": "answered", "when": "Every question asked has an answer; declining the brief is an answer.", "basis": "q17, q22, q31" },
+  { "state": "AskDetails", "event": "refused", "when": "The maintainer drops the move instead of answering.", "basis": "q21" },
+  { "state": "DraftChange", "event": "drafted", "when": "The comment the target state requires is written, or none is required.", "basis": "q22, q23" },
+  { "state": "DraftChange", "event": "failed", "when": "A file or tool the draft relies on is unavailable.", "basis": "q32" },
+  { "state": "ConfirmChange", "event": "approved", "when": "The maintainer approves the change as shown, flags included.", "basis": "line 90, q20, q21" },
+  { "state": "ConfirmChange", "event": "changesAsked", "when": "The maintainer asks for a change instead of approving or refusing.", "basis": "q34" },
+  { "state": "ConfirmChange", "event": "refused", "when": "The maintainer refuses the change.", "basis": "q20, q21" },
+  { "state": "ApplyChange", "event": "applied", "when": "Every approved step succeeded.", "basis": "line 90" },
+  { "state": "ApplyChange", "event": "failed", "when": "Any step fails; stop there, without a retry.", "basis": "q32" }
+ ],
+ "contentRules": [
+  { "name": "ordinary move", "rule": "From unlabeled to any state; from needs-triage to needs-info, ready-for-agent, ready-for-human or wontfix; from needs-info to needs-triage once the reporter has replied.", "basis": "line 45, q20" },
+  { "name": "unusual move", "rule": "Any other move, including every move out of ready-for-agent, ready-for-human or wontfix. It is flagged inside the one confirmation, never as a second question.", "basis": "line 45, q20, q26" },
+  { "name": "conflicting state labels", "rule": "Flag them in the confirmation; the state the maintainer named is kept and every other state label is removed.", "basis": "line 41, q18" },
+  { "name": "labels", "rule": "Afterwards the item carries exactly one state and one category label, using the mapped label strings.", "basis": "lines 41-43, q17" },
+  { "name": "ready-for-agent", "rule": "An agent brief written per AGENT-BRIEF.md if wanted; no comment if declined, for a PR too.", "basis": "lines 79 and 90, q22, q33" },
+  { "name": "ready-for-human", "rule": "A brief with the same structure, saying why the work cannot be delegated, for a PR too.", "basis": "line 80, q23, q24" },
+  { "name": "needs-info", "rule": "Triage notes on the template, with specific and actionable questions.", "basis": "lines 81 and 92-108, q23" },
+  { "name": "wontfix, already implemented", "rule": "A comment pointing to where it lives, then close; no .out-of-scope/ entry.", "basis": "line 83, q23, q25" },
+  { "name": "wontfix, rejected bug", "rule": "A polite explanation, then close.", "basis": "line 84, q23, q25" },
+  { "name": "wontfix, rejected enhancement", "rule": "An .out-of-scope/ entry per OUT-OF-SCOPE.md, a comment linking to it, then close.", "basis": "line 85, q23, q25" },
+  { "name": "needs-triage", "rule": "The role only, with an optional comment if there is partial progress.", "basis": "line 86" },
+  { "name": "disclaimer", "rule": "Every posted comment starts with '> *This was generated by AI during triage.*'.", "basis": "lines 13-17" }
+ ],
+ "loops": [
+  { "states": ["PlanChange", "AskDetails", "DraftChange", "ConfirmChange"], "through": "ConfirmChange.changesAsked", "limit": null, "endsWhen": "The maintainer approves or refuses.", "basis": "q34" }
+ ],
+ "ends": [
+  { "name": "changed", "description": "The approved change is applied; the report lists it." },
+  { "name": "unchanged", "description": "The maintainer refused; nothing was changed." },
+  { "name": "failed", "description": "A tool failed; the report tells the maintainer what failed and what was already done." }
+ ],
+ "assumptions": [
+  { "id": "OverrideState-a1", "assumption": "design/top-level.json was not in the work folder when this phase was drawn. The end names (changed, unchanged, failed), the inputs and the empty dependsOn come from the source and the answers and must be matched against the top level." },
+  { "id": "OverrideState-a2", "assumption": "This phase applies the approved change itself instead of handing it to the phase that applies a normal triage outcome, because line 90 says to confirm and then act." },
+  { "id": "OverrideState-a3", "assumption": "The request phase before this one has already checked the label mapping, understood the request and resolved the item." },
+  { "id": "OverrideState-a4", "assumption": "Asking for changes at the confirmation has no count limit, so defaultLoopLimit (3) is not applied: q34 says the agent asks again until the maintainer approves, and the maintainer drives every round." },
+  { "id": "OverrideState-a5", "assumption": "On an override, the state the maintainer named also answers the question about conflicting state labels, so the conflict is flagged in the one confirmation and not asked separately." },
+  { "id": "OverrideState-a6", "assumption": "When a closed item is moved out of wontfix, the confirmation says it is closed and it is reopened only if the maintainer asks; the source does not mention reopening." }
+ ]
+}

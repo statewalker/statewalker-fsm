@@ -1,0 +1,167 @@
+{
+  "key": "AxisReview",
+  "description": "Review the change along one axis: where it breaks the documented standards, or where it departs from the originating spec.",
+  "outcome": "<axis>-report.md in the run's shared data holds this side's report.",
+  "roles": ["standards reviewer", "spec reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "axis", "description": "Which side this review takes." },
+      { "name": "repository", "description": "The git repository under review; it is only read." },
+      { "name": "diffCommand", "description": "The full diff command." },
+      { "name": "commits", "description": "The commit list." },
+      { "name": "standardsFiles", "description": "The standards-source files." },
+      { "name": "spec", "description": "The path or fetched contents of the spec." }
+    ]
+  },
+  "cells": {
+    "files": [{ "path": "report.md", "description": "This side's report." }]
+  },
+  "transitions": [
+    ["", "*", "PickAxis"],
+    ["PickAxis", "standardsSide", "StandardsReview"],
+    ["PickAxis", "specSide", "SpecReview"],
+    ["StandardsReview", "drafted", "PublishReport"],
+    ["StandardsReview", "revise", "StandardsReview"],
+    ["StandardsReview", "checkFailed", ""],
+    ["StandardsReview", "failed", ""],
+    ["StandardsReview", "timedOut", ""],
+    ["SpecReview", "drafted", "PublishReport"],
+    ["SpecReview", "revise", "SpecReview"],
+    ["SpecReview", "checkFailed", ""],
+    ["SpecReview", "failed", ""],
+    ["SpecReview", "timedOut", ""],
+    ["PublishReport", "reported", ""]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Route to the side this review takes.",
+      "outcome": "The side named by the parameter axis is started.",
+      "inputs": {
+        "variables": [{ "name": "axis", "description": "Which side this review takes." }]
+      },
+      "events": [
+        {
+          "event": "standardsSide",
+          "description": "The decision read the axis as Standards.",
+          "when": "params.axis == \"standards\""
+        },
+        {
+          "event": "specSide",
+          "description": "The decision read the axis as Spec.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "StandardsReview",
+      "description": "Report every place the diff violates a documented standard and any baseline smell, telling hard violations from judgement calls and skipping anything tooling enforces.",
+      "outcome": "report.md, under 400 words, cites the standard (file and rule) for each violation, names each baseline smell and quotes its hunk, and marks every smell as a judgement call.",
+      "roles": ["standards reviewer"],
+      "inputs": {
+        "variables": [
+          { "name": "repository", "description": "The git repository under review." },
+          { "name": "diffCommand", "description": "The full diff command." },
+          { "name": "commits", "description": "The commit list." },
+          { "name": "standardsFiles", "description": "The standards-source files." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"], "timeout": "20m" },
+      "outputs": {
+        "files": [{ "path": "report.md", "required": false, "description": "The Standards report." }],
+        "variables": [
+          { "name": "event", "required": false, "schema": { "type": "string", "enum": ["drafted"] } },
+          {
+            "name": "standardsFindings",
+            "description": "One entry per finding of the report.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "enum": ["violation", "smell"] },
+                  "severity": { "type": "string", "enum": ["hard", "judgement"] },
+                  "source": { "type": "string", "description": "The standard's file and rule, or the smell's name." },
+                  "hunk": { "type": "string", "description": "The quoted hunk." }
+                },
+                "required": ["kind", "severity", "source"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The check found the Standards report complete.",
+          "when": "has(outputs.event) && outputs.event == \"drafted\" && \"report.md\" in files && size(join(lines(files[\"report.md\"]), \" \").split(\" \").filter(w, w != \"\")) < 400 && containsLoose(files[\"report.md\"], \"Hard violations\") && containsLoose(files[\"report.md\"], \"Judgement calls\") && outputs.standardsFindings.all(f, trim(f.source) != \"\" && (f.kind != \"smell\" || (f.severity == \"judgement\" && has(f.hunk) && trim(f.hunk) != \"\")))",
+          "message": "report.md needs: fewer than 400 words; a `Hard violations` part; a `Judgement calls` part. standardsFindings needs: a source on every entry; severity judgement on every smell; the quoted hunk on every smell."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "SpecReview",
+      "description": "Report the requirements that are missing or partial, the behaviour that wasn't asked for, and the requirements whose implementation looks wrong.",
+      "outcome": "report.md, under 400 words, gives the missing or partial requirements, the scope creep and the wrong implementations, and quotes the spec line for each finding.",
+      "roles": ["spec reviewer"],
+      "inputs": {
+        "variables": [
+          { "name": "repository", "description": "The git repository under review." },
+          { "name": "diffCommand", "description": "The diff command." },
+          { "name": "commits", "description": "The commit list." },
+          { "name": "spec", "description": "The path or fetched contents of the spec." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"], "timeout": "20m" },
+      "outputs": {
+        "files": [{ "path": "report.md", "required": false, "description": "The Spec report." }],
+        "variables": [
+          { "name": "event", "required": false, "schema": { "type": "string", "enum": ["drafted"] } },
+          {
+            "name": "specFindings",
+            "description": "One entry per finding of the report.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string", "enum": ["missing", "creep", "wrong"] },
+                  "specLine": { "type": "string", "description": "The spec line quoted for the finding." }
+                },
+                "required": ["kind", "specLine"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The check found the Spec report complete.",
+          "when": "has(outputs.event) && outputs.event == \"drafted\" && \"report.md\" in files && size(join(lines(files[\"report.md\"]), \" \").split(\" \").filter(w, w != \"\")) < 400 && containsLoose(files[\"report.md\"], \"Missing or partial\") && containsLoose(files[\"report.md\"], \"Scope creep\") && containsLoose(files[\"report.md\"], \"Looks wrong\") && outputs.specFindings.all(f, trim(f.specLine) != \"\" && containsLoose(files[\"report.md\"], f.specLine))",
+          "message": "report.md needs: fewer than 400 words; a `Missing or partial` part; a `Scope creep` part; a `Looks wrong` part; the spec line of every entry of specFindings quoted as written."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "PublishReport",
+      "description": "Publish this side's report to the run's shared data.",
+      "outcome": "<axis>-report.md in the shared data holds the report.",
+      "inputs": {
+        "files": [{ "path": "report.md", "description": "This side's report." }],
+        "variables": [{ "name": "axis", "description": "Which side this review takes." }]
+      },
+      "write": [{ "path": "params.axis + \"-report.md\"", "content": "files[\"report.md\"]", "shared": true }],
+      "events": [
+        {
+          "event": "reported",
+          "description": "The handler wrote the report to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

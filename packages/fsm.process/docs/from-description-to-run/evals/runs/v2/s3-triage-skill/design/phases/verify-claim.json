@@ -1,0 +1,139 @@
+{
+ "id": "verify-claim",
+ "purpose": "Before any grilling, reproduce the bug from the reporter's steps, or check out the PR and run the relevant tests or commands, and report the result: confirmed with the code path, failed, or insufficient detail. On a failure the maintainer decides the outcome; on insufficient detail the agent recommends needs-info and the maintainer decides; an unusual move is flagged and needs the maintainer's yes.",
+ "perItem": false,
+ "subProcess": "",
+ "needs": ["item reference", "item context", "current roles", "maintainer direction", "codebase, domain glossary and ADRs"],
+ "handsOn": ["verification report", "maintainer direction", "settled outcome"],
+ "start": "ChooseCheck",
+ "states": [
+  {
+   "name": "ChooseCheck",
+   "actor": "agent",
+   "does": "Tell from the item context whether the item is a PR or an issue, and note the claim to check: for a PR, what its diff is said to do; for a bug, the behavior reported as broken and the reporter's steps. Change nothing.",
+   "needs": ["item reference", "item context", "maintainer direction"],
+   "produces": ["claim to check"],
+   "events": [
+    { "name": "isPullRequest", "when": "the item is a PR, whatever its category", "to": "CheckPullRequest" },
+    { "name": "isBugIssue", "when": "the item is an issue without code; only bugs reach this phase", "to": "ReproduceBug" }
+   ],
+   "source": [11, 74],
+   "answers": ["q6"]
+  },
+  {
+   "name": "ReproduceBug",
+   "actor": "agent",
+   "does": "Try to reproduce the bug in the codebase from the reporter's steps. Record what was run, what happened and one result: confirmed, with the code path that causes the bug; failed, when the steps were followed and the bug did not appear; or insufficient detail, with exactly what is missing, when the report does not say enough to try. Change nothing in the issue tracker. If the steps cannot be run for a reason that has nothing to do with the report, tell the maintainer what failed and what was already done.",
+   "needs": ["item context", "claim to check", "codebase, domain glossary and ADRs"],
+   "produces": ["verification report"],
+   "events": [
+    { "name": "bugChecked", "when": "the check gave a result: confirmed, failed or insufficient detail", "to": "ReportResult" },
+    { "name": "actionFailed", "when": "the codebase could not be read or the commands could not be run at all", "to": "end:action-failed" }
+   ],
+   "source": [74],
+   "answers": ["q25"]
+  },
+  {
+   "name": "CheckPullRequest",
+   "actor": "agent",
+   "does": "Check out the PR, run the tests or commands relevant to its claim and compare what the diff does with what the PR says it does. Record what was run, what happened and one result: confirmed, with the code path; failed, when the diff does not do what it claims; or insufficient detail, with exactly what is missing, when the PR does not say enough to tell what to check. Then go back to the checkout that was there before. Change nothing in the issue tracker. If the PR cannot be checked out or the commands cannot be run at all, tell the maintainer what failed and what was already done.",
+   "needs": ["item reference", "item context", "claim to check", "codebase, domain glossary and ADRs"],
+   "produces": ["verification report"],
+   "events": [
+    { "name": "pullRequestChecked", "when": "the check gave a result: confirmed, failed or insufficient detail", "to": "ReportResult" },
+    { "name": "actionFailed", "when": "the PR could not be checked out, the commands could not be run at all, or the earlier checkout could not be restored", "to": "end:action-failed" }
+   ],
+   "source": [74],
+   "answers": ["q25"]
+  },
+  {
+   "name": "ReportResult",
+   "actor": "agent",
+   "does": "Report to the maintainer what happened: confirmed, with the code path; failed, with what was tried and what was seen instead; or insufficient detail, with what is missing and the recommendation to move the item to needs-info. On a failure or insufficient detail, ask the maintainer whether to go on with the triage or which outcome to apply. Post nothing in the issue tracker.",
+   "needs": ["verification report", "maintainer direction"],
+   "produces": ["verification report"],
+   "events": [
+    { "name": "claimConfirmed", "when": "the result is confirmed; the earlier direction stands", "to": "end:grill-request-confirmed" },
+    { "name": "claimFailed", "when": "the result is failed", "to": "DecideNext" },
+    { "name": "detailInsufficient", "when": "the result is insufficient detail; needs-info was recommended", "to": "DecideNext" }
+   ],
+   "source": [74],
+   "answers": ["q4", "q5", "q7"]
+  },
+  {
+   "name": "DecideNext",
+   "actor": "maintainer",
+   "does": "Read the verification report and, on insufficient detail, the recommendation of needs-info. Answer either to go on with the triage, keeping or changing the earlier direction, or with the outcome to apply: needs-info, needs-triage, ready-for-agent, ready-for-human or wontfix, the last with its reason. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["verification report", "maintainer direction", "current roles"],
+   "produces": ["maintainer direction"],
+   "events": [
+    { "name": "outcomeChosen", "when": "the maintainer names the outcome to apply, or accepts the recommended needs-info", "to": "CheckOutcome" },
+    { "name": "goOn", "when": "the maintainer wants the triage to go on in spite of the result", "to": "end:grill-request-go-on" }
+   ],
+   "source": [72, 74],
+   "answers": ["q4", "q5", "q7", "q10"]
+  },
+  {
+   "name": "CheckOutcome",
+   "actor": "agent",
+   "does": "Record the settled outcome from the maintainer's answer: the chosen state, the one category and, for wontfix, the reason (already implemented, rejected bug or rejected enhancement). Compare the item's current state role with the chosen state: the move is unusual when it is not among the normal ones (unlabeled to needs-triage; needs-triage to needs-info, ready-for-agent, ready-for-human or wontfix; needs-info to needs-triage). Change nothing in the issue tracker.",
+   "needs": ["maintainer direction", "current roles", "verification report"],
+   "produces": ["settled outcome", "move is unusual"],
+   "events": [
+    { "name": "moveUnusual", "when": "the chosen move is unusual and the maintainer has not already agreed to that same move", "to": "ConfirmUnusualMove" },
+    { "name": "outcomeSettled", "when": "the chosen move is a normal one, no move, or an unusual one already agreed to", "to": "end:apply-outcome" }
+   ],
+   "source": [41, 45, 82, 85],
+   "answers": ["q4", "q5", "q17", "q20"]
+  },
+  {
+   "name": "ConfirmUnusualMove",
+   "actor": "maintainer",
+   "does": "See the chosen move flagged as unusual, from the current state role to the chosen state, and answer yes or no. On a no the move is not made and the request ends. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["current roles", "settled outcome"],
+   "produces": ["unusual move agreed"],
+   "events": [
+    { "name": "moveAgreed", "when": "the maintainer says yes to the flagged move", "to": "end:apply-outcome" },
+    { "name": "moveRefused", "when": "the maintainer says no to the flagged move", "to": "end:move-refused" }
+   ],
+   "source": [45],
+   "answers": ["q10", "q17", "q18"]
+  }
+ ],
+ "rules": [
+  { "state": "ChooseCheck", "order": 1, "if": "the item is a PR", "then": "isPullRequest" },
+  { "state": "ChooseCheck", "order": 2, "if": "otherwise (a bug issue without code)", "then": "isBugIssue" },
+  { "state": "ReproduceBug", "order": 1, "if": "the codebase could not be read or the commands could not be run at all", "then": "actionFailed" },
+  { "state": "ReproduceBug", "order": 2, "if": "otherwise (the result is confirmed, failed or insufficient detail)", "then": "bugChecked" },
+  { "state": "CheckPullRequest", "order": 1, "if": "the PR could not be checked out, the commands could not be run at all, or the earlier checkout could not be restored", "then": "actionFailed" },
+  { "state": "CheckPullRequest", "order": 2, "if": "otherwise (the result is confirmed, failed or insufficient detail)", "then": "pullRequestChecked" },
+  { "state": "ReportResult", "order": 1, "if": "the result is confirmed", "then": "claimConfirmed" },
+  { "state": "ReportResult", "order": 2, "if": "the result is failed", "then": "claimFailed" },
+  { "state": "ReportResult", "order": 3, "if": "otherwise (the result is insufficient detail)", "then": "detailInsufficient" },
+  { "state": "DecideNext", "order": 1, "if": "the maintainer names the outcome to apply or accepts the recommended needs-info", "then": "outcomeChosen" },
+  { "state": "DecideNext", "order": 2, "if": "otherwise (the maintainer wants the triage to go on)", "then": "goOn" },
+  { "state": "CheckOutcome", "order": 1, "if": "the chosen move is unusual and the maintainer has not already agreed to that same move", "then": "moveUnusual" },
+  { "state": "CheckOutcome", "order": 2, "if": "otherwise", "then": "outcomeSettled" },
+  { "state": "ConfirmUnusualMove", "order": 1, "if": "the maintainer's answer is yes", "then": "moveAgreed" },
+  { "state": "ConfirmUnusualMove", "order": 2, "if": "otherwise (the maintainer's answer is no)", "then": "moveRefused" }
+ ],
+ "ends": [
+  { "id": "grill-request-confirmed", "topLevel": "claim confirmed: go to grill-request", "handsOn": ["verification report", "maintainer direction"] },
+  { "id": "grill-request-go-on", "topLevel": "claim failed or detail insufficient, and the maintainer chooses to go on: go to grill-request", "handsOn": ["verification report", "maintainer direction"] },
+  { "id": "apply-outcome", "topLevel": "claim failed or detail insufficient, and the maintainer chooses the outcome: go to apply-outcome", "handsOn": ["verification report", "maintainer direction", "settled outcome"] },
+  { "id": "move-refused", "topLevel": "ended: the maintainer says no to a flagged unusual move, the move is not made", "handsOn": [] },
+  { "id": "action-failed", "topLevel": "stopped: an outside action failed, the maintainer is told what failed and what was already done", "handsOn": [] }
+ ],
+ "loops": [],
+ "assumptions": [
+  "A PR is verified as a PR whatever its category: a PR that fixes a bug is checked out and its diff tested, and the bug is not reproduced separately.",
+  "Commands that cannot be run at all, for a reason that has nothing to do with the report or the PR, count as a failed outside action; tests that run and fail are a verification result.",
+  "After checking a PR the agent goes back to the checkout that was there before, so that later phases work on the project's own codebase.",
+  "The verification report is told to the maintainer in the session; nothing is posted on the item in this phase.",
+  "When the maintainer goes on after a failed or insufficient verification, the earlier direction stands unless they change it; a changed direction is checked for an unusual move when grill-request settles the outcome.",
+  "The category settled in the earlier direction stands unless the maintainer names the other one with the outcome.",
+  "When the maintainer chooses wontfix without saying why, it is a rejection of the item's category (rejected bug or rejected enhancement); already implemented applies only when the maintainer says so.",
+  "An unusual move the maintainer already agreed to in assess-item is not flagged again when the same state is chosen here; choosing the state the item is already in is not a move.",
+  "The waits for the maintainer's decision after verification and for the answer to a flagged unusual move have no time limit, as for the maintainer's direction."
+ ]
+}

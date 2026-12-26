@@ -1,0 +1,191 @@
+{
+  "id": "Assemble",
+  "purpose": "When every section is accepted, the assistant writes the introduction and the conclusion, and the sections are joined in outline order under the title, with the remaining reviewer notes in an appendix.",
+  "needs": ["title", "sections", "sectionTexts", "remainingNotes"],
+  "handsOn": ["report"],
+  "start": "WriteIntroductionAndConclusion",
+  "states": [
+    {
+      "name": "WriteIntroductionAndConclusion",
+      "actor": "assistant",
+      "does": "The assistant writes the report's introduction and conclusion from the title, the outline and the accepted text of every section. The section texts are not changed. After a failed attempt, it also sees why it failed.",
+      "reads": ["title", "sections", "sectionTexts", "failureReason"],
+      "writes": ["introduction", "conclusion", "failureReason"],
+      "events": [
+        {
+          "name": "written",
+          "when": "The assistant has delivered both the introduction and the conclusion.",
+          "to": "JoinReport"
+        },
+        {
+          "name": "failed",
+          "when": "The introduction, the conclusion or both have not been delivered; failureReason says why.",
+          "to": "CountAssistantFailure"
+        }
+      ],
+      "source": { "from": 8, "to": 9, "answers": ["q8"] }
+    },
+    {
+      "name": "CountAssistantFailure",
+      "actor": "rule",
+      "does": "Counts the assistant's failed attempt and picks between a new attempt and asking the requester.",
+      "reads": ["assistantFailures"],
+      "writes": ["assistantFailures"],
+      "events": [
+        {
+          "name": "tryAgain",
+          "when": "Fewer than 3 attempts have failed, this one included.",
+          "to": "WriteIntroductionAndConclusion"
+        },
+        {
+          "name": "attemptsUsedUp",
+          "when": "3 attempts have failed, this one included.",
+          "to": "DecideAfterAssistantFailure"
+        }
+      ],
+      "source": { "from": 8, "to": 8, "answers": ["q8", "q10"] }
+    },
+    {
+      "name": "DecideAfterAssistantFailure",
+      "actor": "requester",
+      "does": "The requester sees that the introduction and the conclusion could not be written after 3 attempts and why, and decides whether to try again or cancel.",
+      "reads": ["title", "failureReason"],
+      "writes": ["assistantFailures"],
+      "waits": "Without limit, until the requester answers.",
+      "events": [
+        {
+          "name": "retryChosen",
+          "when": "The requester chooses to try again; assistantFailures goes back to 0, which gives 3 new attempts.",
+          "to": "WriteIntroductionAndConclusion"
+        },
+        {
+          "name": "cancelled",
+          "when": "The requester cancels.",
+          "to": "end:cancelled"
+        }
+      ],
+      "source": { "from": 8, "to": 8, "answers": ["q8", "q10", "q11"] }
+    },
+    {
+      "name": "JoinReport",
+      "actor": "rule",
+      "does": "Joins the report: the title, the introduction, every section in outline order with its heading and its text as accepted, the conclusion, then, when any section has remaining notes, an appendix listing them under the heading of their section, in outline order. The report replaces the one assembled before, if any.",
+      "reads": ["title", "sections", "sectionTexts", "remainingNotes", "introduction", "conclusion"],
+      "writes": ["report"],
+      "events": [
+        {
+          "name": "reportAssembled",
+          "when": "The report is joined.",
+          "to": "end:reportAssembled"
+        }
+      ],
+      "source": { "from": 8, "to": 9, "answers": [] }
+    }
+  ],
+  "rules": [
+    {
+      "state": "CountAssistantFailure",
+      "order": 1,
+      "if": "assistantFailures + 1 is less than 3",
+      "event": "tryAgain",
+      "sets": "assistantFailures = assistantFailures + 1",
+      "answers": ["q8", "q10"]
+    },
+    {
+      "state": "CountAssistantFailure",
+      "order": 2,
+      "if": "otherwise: assistantFailures + 1 is 3 or more",
+      "event": "attemptsUsedUp",
+      "sets": "assistantFailures = assistantFailures + 1",
+      "answers": ["q8", "q10"]
+    },
+    {
+      "state": "JoinReport",
+      "order": 1,
+      "if": "always, once the report is joined",
+      "event": "reportAssembled",
+      "sets": "report = the joined report, with the appendix only when remainingNotes holds at least one note",
+      "answers": []
+    }
+  ],
+  "loops": [
+    {
+      "name": "attempts at the introduction and conclusion",
+      "states": ["WriteIntroductionAndConclusion", "CountAssistantFailure"],
+      "limit": 3,
+      "until": "both are delivered; after 3 failed attempts the requester decides",
+      "answers": ["q8", "q10"]
+    },
+    {
+      "name": "try the introduction and conclusion again after failure",
+      "states": ["WriteIntroductionAndConclusion", "CountAssistantFailure", "DecideAfterAssistantFailure"],
+      "limit": null,
+      "until": "both are delivered or the requester cancels",
+      "answers": ["q10"]
+    }
+  ],
+  "variables": [
+    {
+      "name": "title",
+      "startsAs": "given",
+      "note": "The report's title, from the approved outline; only read here."
+    },
+    {
+      "name": "sections",
+      "startsAs": "given",
+      "note": "The sections of the approved outline, in order, each with its heading and bullet points; only read here."
+    },
+    {
+      "name": "sectionTexts",
+      "startsAs": "given",
+      "note": "The accepted text of each section, kept under its place in the outline; only read here."
+    },
+    {
+      "name": "remainingNotes",
+      "startsAs": "given",
+      "note": "The reviewer's remaining notes of each section, kept under its place in the outline; only read here."
+    },
+    {
+      "name": "introduction",
+      "startsAs": "",
+      "note": "Written by the assistant; used only inside this phase."
+    },
+    {
+      "name": "conclusion",
+      "startsAs": "",
+      "note": "Written by the assistant; used only inside this phase."
+    },
+    {
+      "name": "assistantFailures",
+      "startsAs": 0,
+      "note": "Failed attempts at the introduction and conclusion; 0 each time the phase starts, so also when the report is assembled again; used only inside this phase."
+    },
+    {
+      "name": "failureReason",
+      "startsAs": "",
+      "note": "Why the last attempt failed; empty each time the phase starts and emptied when the introduction and conclusion are delivered; used only inside this phase."
+    },
+    {
+      "name": "report",
+      "startsAs": "",
+      "note": "The assembled report, handed on to FinalApproval."
+    }
+  ],
+  "ends": [
+    {
+      "name": "reportAssembled",
+      "from": "JoinReport.reportAssembled",
+      "handsOn": ["report"]
+    },
+    {
+      "name": "cancelled",
+      "from": "DecideAfterAssistantFailure.cancelled",
+      "handsOn": []
+    }
+  ],
+  "assumptions": [
+    "The introduction and the conclusion are one piece of work, with 3 attempts together; an attempt that delivers only one of them counts as failed.",
+    "Each time the report is assembled again, the assistant writes the introduction and the conclusion anew, so that they match the redone sections.",
+    "When no section has remaining notes, the report has no appendix."
+  ]
+}

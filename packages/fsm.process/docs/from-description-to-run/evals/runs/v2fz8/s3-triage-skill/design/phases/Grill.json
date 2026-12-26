@@ -1,0 +1,171 @@
+{
+  "id": "Grill",
+  "description": "Decide whether the request needs fleshing out and, if so, grill it into shape with the maintainer a round of questions at a time, sharpening domain terms and updating GLOSSARY.md and the ADRs as decisions land.",
+  "outcome": "The request needs no grilling, or grilling has ended because the request is in shape or the maintainer said to stop; and the direction that now counts is known: the earlier one, or the one the maintainer chose after grilling.",
+  "perItem": false,
+  "subProcess": "",
+  "source": [{ "from": 76, "to": 76 }, { "from": 108, "to": 108 }],
+  "unconfirmed": [
+    "design/top-level.json was not in the work folder when this phase was drawn. The phase's dependencies, its inputs and the names of its ends could not be read from it: `needs`, `gives`, `ends` and the boundaries of this phase come from the source, model.json, the owner's answers and design/phases/GatherContext.json, Recommend.json and VerifyClaim.json, and must be checked against the top level.",
+    "Deciding whether grilling is needed (q15) is drawn in this phase, because VerifyClaim leaves it open. If the top level decides it before this phase, DecideGrilling belongs there and the phase starts at LoadSkills.",
+    "Asking the maintainer again after grilling (q2, q9) is drawn in this phase. If the top level gives that to another phase, AwaitOutcome belongs there."
+  ],
+  "needs": [
+    { "name": "itemContent", "note": "Body, comments, labels, author, dates and, for a PR, the diff; from GatherContext." },
+    { "name": "resolvedQuestions", "note": "Questions already resolved; not asked again; from GatherContext." },
+    { "name": "openQuestions", "note": "Questions of earlier triage notes still open; from GatherContext." },
+    { "name": "codebaseFindings", "note": "What was found in the area of the request, with the glossary terms and ADRs that apply; from Recommend." },
+    { "name": "verification", "note": "The verification report: result, code path, missing details; from VerifyClaim." },
+    { "name": "direction", "note": "The direction that counts after verification: category, state, wontfixReason, and whether grilling was asked for or ruled out; from VerifyClaim." }
+  ],
+  "gives": [
+    { "name": "grilled", "note": "Whether a grilling session took place." },
+    { "name": "grillingDecisions", "note": "Everything resolved during grilling; used by the brief, or listed under 'established so far' in the triage notes (line 108)." },
+    { "name": "openQuestions", "note": "What is still open when the phase ends; may be asked of the reporter through needs-info." },
+    { "name": "direction", "note": "The direction that now counts: the earlier one, or the maintainer's choice after grilling." },
+    { "name": "failure", "note": "What failed and what was already done; set only when the phase ends failed." }
+  ],
+  "start": "DecideGrilling",
+  "states": [
+    {
+      "name": "DecideGrilling",
+      "actor": "agent",
+      "description": "Decide whether the request needs fleshing out before the directed outcome can be applied. Follow the maintainer when they asked for grilling or ruled it out.",
+      "outcome": "It is known whether the request is to be grilled.",
+      "source": [{ "from": 76, "to": 76 }],
+      "answers": ["q15"],
+      "events": [
+        { "name": "needed", "to": "LoadSkills", "note": "The request needs fleshing out, or the maintainer asked for grilling." },
+        { "name": "notNeeded", "to": "end:settled", "note": "No grilling is needed or the maintainer ruled it out; the direction stands." }
+      ]
+    },
+    {
+      "name": "LoadSkills",
+      "actor": "agent",
+      "description": "Call the Skill tool twice, for \"grilling\" and for \"domain-modeling\".",
+      "outcome": "Both skills are loaded and guide the grilling.",
+      "source": [{ "from": 76, "to": 76 }],
+      "events": [
+        { "name": "loaded", "to": "AskRound", "note": "Both skills are available." },
+        { "name": "failed", "to": "ReportFailure", "note": "One of the skills is unavailable." }
+      ]
+    },
+    {
+      "name": "AskRound",
+      "actor": "agent",
+      "description": "Ask the maintainer one round of questions about what is still open in the request, using the domain's terms and sharpening vague ones. Do not ask again what is already resolved.",
+      "outcome": "The maintainer has a round of questions on what is still open.",
+      "source": [{ "from": 76, "to": 76 }, { "from": 112, "to": 112 }],
+      "events": [
+        { "name": "asked", "to": "AwaitAnswers", "note": "The round of questions was put to the maintainer." }
+      ]
+    },
+    {
+      "name": "AwaitAnswers",
+      "actor": "maintainer",
+      "description": "Wait for the maintainer to answer the round of questions or to say that grilling stops.",
+      "outcome": "The maintainer has answered the round or has said to stop.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 76, "to": 76 }],
+      "answers": ["q2", "q15"],
+      "events": [
+        { "name": "answered", "to": "RecordDecisions", "note": "The maintainer answered; grilling may go on." },
+        { "name": "stopped", "to": "RecordDecisions", "note": "The maintainer says to stop, with or without answers; no further round is asked." }
+      ]
+    },
+    {
+      "name": "RecordDecisions",
+      "actor": "agent",
+      "description": "Record what the maintainer's reply decides and what it leaves open. Update GLOSSARY.md and the ADRs for the decisions that touch them.",
+      "outcome": "The decisions of the round are recorded, and GLOSSARY.md and the ADRs agree with them.",
+      "source": [{ "from": 76, "to": 76 }, { "from": 108, "to": 108 }],
+      "events": [
+        { "name": "recorded", "to": "AssessShape", "note": "The decisions are recorded, or the reply held none." },
+        { "name": "failed", "to": "ReportFailure", "note": "GLOSSARY.md or an ADR could not be updated." }
+      ]
+    },
+    {
+      "name": "AssessShape",
+      "actor": "agent",
+      "description": "Judge whether the request is now in shape: nothing that the directed outcome depends on is still open.",
+      "outcome": "It is known whether grilling goes on, and whether the request is in shape.",
+      "source": [{ "from": 76, "to": 76 }],
+      "answers": ["q2"],
+      "events": [
+        { "name": "inShape", "to": "ReportGrilling", "note": "The request is in shape; grilling ends." },
+        { "name": "cutShort", "to": "ReportGrilling", "note": "The maintainer said to stop and the request is not in shape; grilling ends." },
+        { "name": "anotherRound", "to": "AskRound", "note": "The request is not in shape and the maintainer did not say to stop." }
+      ]
+    },
+    {
+      "name": "ReportGrilling",
+      "actor": "agent",
+      "description": "Tell the maintainer what grilling established and what is still open. Tell whether the earlier direction still stands or the maintainer must choose the outcome.",
+      "outcome": "The maintainer knows where the request stands after grilling, and it is known whether they must choose the outcome again.",
+      "source": [{ "from": 76, "to": 76 }],
+      "answers": ["q2", "q9"],
+      "events": [
+        { "name": "stands", "to": "end:settled", "note": "The request is in shape and grilling did not change the picture; no answer is awaited." },
+        { "name": "choiceDue", "to": "AwaitOutcome", "note": "The request is not in shape, or grilling changed the picture; the maintainer must choose." }
+      ]
+    },
+    {
+      "name": "AwaitOutcome",
+      "actor": "maintainer",
+      "description": "Wait for the maintainer to choose the outcome in the light of the grilling, or to ask for more grilling.",
+      "outcome": "The maintainer has chosen the outcome or asked for more grilling.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 76, "to": 76 }],
+      "answers": ["q2", "q9", "q15"],
+      "events": [
+        { "name": "outcomeChosen", "to": "end:settled", "note": "The maintainer names the outcome, the earlier one or another; it becomes the direction." },
+        { "name": "grillingAsked", "to": "AskRound", "note": "The maintainer wants the request grilled further; an earlier stop no longer counts." }
+      ]
+    },
+    {
+      "name": "ReportFailure",
+      "actor": "agent",
+      "description": "Tell the maintainer what failed and what was already done, such as decisions already written to GLOSSARY.md or the ADRs.",
+      "outcome": "The maintainer knows what failed and what was already done.",
+      "source": [],
+      "answers": ["q32"],
+      "events": [
+        { "name": "reported", "to": "end:failed", "note": "The maintainer was told; triage stops." }
+      ]
+    }
+  ],
+  "rules": [
+    { "state": "DecideGrilling", "event": "needed", "when": "The maintainer asked for grilling; or they did not rule it out, the directed state is ready-for-agent or ready-for-human, and something that outcome depends on is still open in the request.", "basis": "line 76, q15, assumption on which outcomes call for grilling" },
+    { "state": "DecideGrilling", "event": "notNeeded", "when": "In every other case: the maintainer ruled grilling out, or did not ask for it and the request is in shape or is directed to needs-info, wontfix or needs-triage.", "basis": "line 76, q13, q15, assumption on which outcomes call for grilling" },
+    { "state": "LoadSkills", "event": "loaded", "when": "Both the grilling and the domain-modeling skill were loaded.", "basis": "line 76" },
+    { "state": "LoadSkills", "event": "failed", "when": "Either skill is unavailable.", "basis": "q32" },
+    { "state": "AskRound", "event": "asked", "when": "Always, once the round of questions is put to the maintainer.", "basis": "line 76, q15" },
+    { "state": "AwaitAnswers", "event": "stopped", "when": "The maintainer says to stop grilling, even if the same reply answers some questions; comes before the rule below.", "basis": "q2, q15" },
+    { "state": "AwaitAnswers", "event": "answered", "when": "The maintainer replies to the round, in full or in part, without saying to stop; until a reply comes the phase waits.", "basis": "q15, q31" },
+    { "state": "RecordDecisions", "event": "recorded", "when": "What the reply decides is recorded and every GLOSSARY.md or ADR update it calls for is made; also when it calls for none.", "basis": "line 76" },
+    { "state": "RecordDecisions", "event": "failed", "when": "An update of GLOSSARY.md or an ADR cannot be written.", "basis": "q32" },
+    { "state": "AssessShape", "event": "inShape", "when": "Nothing that the directed outcome depends on is still open, whether or not the maintainer said to stop.", "basis": "line 76, q2" },
+    { "state": "AssessShape", "event": "cutShort", "when": "Something is still open and the maintainer's last reply said to stop.", "basis": "q2" },
+    { "state": "AssessShape", "event": "anotherRound", "when": "Something is still open and the maintainer's last reply did not say to stop; there is no limit on rounds.", "basis": "line 76, q2" },
+    { "state": "ReportGrilling", "event": "stands", "when": "The request is in shape and nothing decided in grilling speaks against the earlier direction.", "basis": "q9" },
+    { "state": "ReportGrilling", "event": "choiceDue", "when": "In every other case: the request is not in shape, or something decided in grilling speaks against the earlier direction.", "basis": "q2, q9" },
+    { "state": "AwaitOutcome", "event": "outcomeChosen", "when": "The maintainer names the outcome, whether or not it is the one directed earlier; until an answer comes the phase waits.", "basis": "q2, q9, q31" },
+    { "state": "AwaitOutcome", "event": "grillingAsked", "when": "The maintainer asks for more grilling instead of naming an outcome.", "basis": "q15" },
+    { "state": "ReportFailure", "event": "reported", "when": "Always, once the maintainer is told what failed and what was already done.", "basis": "q32" }
+  ],
+  "ends": [
+    { "name": "settled", "note": "Grilling was not needed or has ended, and the direction that now counts is known; the outcome is applied next." },
+    { "name": "failed", "note": "Something the phase relies on failed; the maintainer was told and triage stops." }
+  ],
+  "loops": [
+    { "name": "grilling rounds", "states": ["AskRound", "AwaitAnswers", "RecordDecisions", "AssessShape"], "limit": null, "limitFrom": "q2: no fixed limit; every round waits for the maintainer, who can stop at any round", "after": "When the maintainer says to stop and the request is still not in shape, the maintainer decides the outcome (AwaitOutcome)." },
+    { "name": "grilling asked for again", "states": ["AskRound", "AwaitAnswers", "RecordDecisions", "AssessShape", "ReportGrilling", "AwaitOutcome"], "limit": null, "limitFrom": "q2 and q15: no fixed limit; every return is asked for by the maintainer", "after": "The maintainer names the outcome (AwaitOutcome)." }
+  ],
+  "assumptions": [
+    "The agent decides on its own to grill only when the directed state is ready-for-agent or ready-for-human, because only those need a fully shaped request. For needs-info, wontfix or needs-triage it grills only when the maintainer asks.",
+    "Grilling takes place in the conversation with the maintainer: nothing is posted on the item and no label is changed in this phase. Only GLOSSARY.md and the ADRs are changed.",
+    "When the maintainer says to stop and answers some questions in the same reply, those answers are still recorded.",
+    "When the maintainer says to stop but the request is in shape by then, the earlier direction stands unless grilling changed the picture.",
+    "When the maintainer names only an outcome state after grilling, the category directed earlier stands."
+  ]
+}

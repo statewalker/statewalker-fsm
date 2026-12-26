@@ -1,0 +1,110 @@
+{
+  "id": "FinalApproval",
+  "purpose": "Have the requester approve the assembled report, ask for changes to named sections, or cancel.",
+  "perItem": false,
+  "needs": ["approvedOutline", "assembledReport"],
+  "handsOn": ["requestedChanges"],
+  "start": "AwaitFinalDecision",
+  "states": [
+    {
+      "name": "AwaitFinalDecision",
+      "actor": "requester",
+      "purpose": "Show the latest assembled report to the requester, who approves it, asks for changes to named sections, or cancels. Changes can be asked for sections of the approved outline only, not for the title, the introduction or the conclusion. Waits with no time limit.",
+      "reads": ["approvedOutline", "assembledReport"],
+      "writes": ["requestedChanges"],
+      "timeLimit": null,
+      "outcome": "The requester has approved the report, asked for changes to named sections, or cancelled.",
+      "events": [
+        {
+          "name": "reportApproved",
+          "to": "end:reportApproved",
+          "when": "The requester approves the report. The assembled report is the approved report, unchanged."
+        },
+        {
+          "name": "changesRequested",
+          "to": "end:changesRequested",
+          "when": "The requester names one or more sections and says what to change in each. These requests replace those of the previous time."
+        },
+        {
+          "name": "cancelled",
+          "to": "end:cancelled",
+          "when": "The requester cancels."
+        }
+      ]
+    }
+  ],
+  "data": [
+    {
+      "name": "approvedOutline",
+      "fields": ["title", "sections[].question", "sections[].heading", "sections[].bulletPoints"],
+      "note": "Handed on by Outline; gives the sections the requester can name, each identified by its position in the outline. Not changed here."
+    },
+    {
+      "name": "assembledReport",
+      "fields": ["title", "introduction", "sections[].position", "sections[].heading", "sections[].text", "conclusion", "appendix[].position", "appendix[].heading", "appendix[].notes"],
+      "note": "Handed on by Assemble; the latest assembled report. Not changed here."
+    },
+    {
+      "name": "requestedChanges",
+      "fields": ["[].position", "[].change"],
+      "note": "One entry per named section, with what the requester wants changed in it; handed on to Sections. Holds only the requests of the latest time."
+    }
+  ],
+  "definitions": {
+    "usableChanges": "requestedChanges has at least one entry, every entry names a section of the approved outline by its position, no section is named twice, and every entry says what to change."
+  },
+  "rules": [
+    {
+      "state": "AwaitFinalDecision",
+      "if": "the requester approves the report",
+      "then": "reportApproved",
+      "source": "source.md lines 9 and 11"
+    },
+    {
+      "state": "AwaitFinalDecision",
+      "if": "the requester asks for changes and requestedChanges is usable (at least one entry, each naming a different section of the approved outline and saying what to change)",
+      "then": "changesRequested",
+      "source": "source.md line 9; q2-final-changes-limit; q6-other-parts; assumption final-changes-named-and-described"
+    },
+    {
+      "state": "AwaitFinalDecision",
+      "if": "the requester cancels",
+      "then": "cancelled",
+      "source": "source.md line 11; q2-final-changes-limit"
+    }
+  ],
+  "loops": [
+    {
+      "name": "Changes at final approval",
+      "states": ["AwaitFinalDecision"],
+      "through": ["Sections", "Assemble", "FinalApproval"],
+      "limit": null,
+      "reason": "The loop runs through the top level: changesRequested leads back to Sections, then Assemble, then here. The owner answered that there is no limit: changes are made until the requester approves or cancels (q2-final-changes-limit), so the default loop limit does not apply."
+    }
+  ],
+  "ends": [
+    {
+      "name": "reportApproved",
+      "from": "AwaitFinalDecision.reportApproved",
+      "handsOn": []
+    },
+    {
+      "name": "changesRequested",
+      "from": "AwaitFinalDecision.changesRequested",
+      "handsOn": ["requestedChanges"]
+    },
+    {
+      "name": "cancelled",
+      "from": "AwaitFinalDecision.cancelled",
+      "handsOn": []
+    }
+  ],
+  "subProcess": "",
+  "assumptions": [
+    {
+      "id": "final-changes-named-and-described",
+      "text": "The requester can ask for changes only by naming at least one section of the approved outline and saying, for each named section, what to change; otherwise the request is not taken and the process keeps waiting for the requester's answer.",
+      "reason": "Line 9 says changes are asked for named sections, and the owner answered that only sections can be changed, but neither says what happens when no section is named or nothing is said about what to change."
+    }
+  ]
+}

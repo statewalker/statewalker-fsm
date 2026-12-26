@@ -1,0 +1,212 @@
+{
+  "id": "Outline",
+  "purpose": "The assistant proposes a title and one section per question, each with a heading and two or three bullet points, and revises it from the requester's comments, without limit, until the requester approves it or cancels.",
+  "needs": ["subject", "audience", "questions"],
+  "handsOn": ["title", "sections"],
+  "start": "ProposeOutline",
+  "states": [
+    {
+      "name": "ProposeOutline",
+      "actor": "assistant",
+      "does": "The assistant proposes the outline: a title and one section per question, each with a heading and two or three bullet points of what it will say. When the requester sent the outline back, the assistant revises the last outline shown from the requester's comments. After a failed attempt, the assistant also sees why it failed.",
+      "reads": ["subject", "audience", "questions", "title", "sections", "comments", "failureReason"],
+      "writes": ["proposedOutline", "failureReason"],
+      "events": [
+        {
+          "name": "proposed",
+          "when": "The assistant has delivered an outline, new or revised.",
+          "to": "CheckOutline"
+        },
+        {
+          "name": "failed",
+          "when": "The assistant has not delivered an outline; failureReason says why.",
+          "to": "CountFailure"
+        }
+      ],
+      "source": { "from": 6, "to": 6, "answers": ["q1", "q8"] }
+    },
+    {
+      "name": "CheckOutline",
+      "actor": "rule",
+      "does": "Checks that the delivered outline has a title and exactly one section per question, each with a heading and two or three bullet points; when it does, makes it the outline to show, otherwise records every fault.",
+      "reads": ["proposedOutline", "questions"],
+      "writes": ["title", "sections", "failedAttempts", "failureReason"],
+      "events": [
+        {
+          "name": "wellFormed",
+          "when": "The outline has a title and one section per question, each with a heading and two or three bullet points.",
+          "to": "ReviewOutline"
+        },
+        {
+          "name": "malformed",
+          "when": "The title, a section, a heading or a bullet point is missing, or there are too many sections or bullet points.",
+          "to": "CountFailure"
+        }
+      ],
+      "source": { "from": 6, "to": 6, "answers": ["q8"] }
+    },
+    {
+      "name": "CountFailure",
+      "actor": "rule",
+      "does": "Counts the failed attempt and picks between a new attempt and asking the requester.",
+      "reads": ["failedAttempts"],
+      "writes": ["failedAttempts"],
+      "events": [
+        {
+          "name": "tryAgain",
+          "when": "Fewer than 3 attempts have failed, this one included.",
+          "to": "ProposeOutline"
+        },
+        {
+          "name": "attemptsUsedUp",
+          "when": "3 attempts have failed, this one included.",
+          "to": "DecideAfterFailure"
+        }
+      ],
+      "source": { "from": 6, "to": 6, "answers": ["q8", "q10"] }
+    },
+    {
+      "name": "DecideAfterFailure",
+      "actor": "requester",
+      "does": "The requester sees why the outline could not be delivered after 3 attempts and decides whether to try again or cancel.",
+      "reads": ["failureReason"],
+      "writes": ["failedAttempts"],
+      "waits": "Without limit, until the requester answers.",
+      "events": [
+        {
+          "name": "retryChosen",
+          "when": "The requester chooses to try again; failedAttempts goes back to 0, which gives 3 new attempts.",
+          "to": "ProposeOutline"
+        },
+        {
+          "name": "cancelled",
+          "when": "The requester cancels.",
+          "to": "end:cancelled"
+        }
+      ],
+      "source": { "from": 6, "to": 11, "answers": ["q8", "q10", "q11"] }
+    },
+    {
+      "name": "ReviewOutline",
+      "actor": "requester",
+      "does": "The requester reads the outline and approves it, sends it back with comments, or cancels.",
+      "reads": ["title", "sections"],
+      "writes": ["comments"],
+      "waits": "Without limit, until the requester answers or cancels.",
+      "events": [
+        {
+          "name": "approved",
+          "when": "The requester approves the outline.",
+          "to": "end:outlineApproved"
+        },
+        {
+          "name": "sentBack",
+          "when": "The requester sends the outline back with comments; they replace the comments of the round before.",
+          "to": "ProposeOutline"
+        },
+        {
+          "name": "cancelled",
+          "when": "The requester cancels.",
+          "to": "end:cancelled"
+        }
+      ],
+      "source": { "from": 6, "to": 11, "answers": ["q1", "q9"] }
+    }
+  ],
+  "rules": [
+    {
+      "state": "CheckOutline",
+      "order": 1,
+      "if": "the title is missing, or the number of sections is not the number of questions, or a question has no section of its own, or a section has no heading, or a section has fewer than 2 or more than 3 bullet points",
+      "event": "malformed",
+      "sets": "failureReason = every one of these faults that applies",
+      "answers": ["q8"]
+    },
+    {
+      "state": "CheckOutline",
+      "order": 2,
+      "if": "otherwise: there is a title and one section per question, each with a heading and 2 or 3 bullet points",
+      "event": "wellFormed",
+      "sets": "title and sections = those of proposedOutline; failedAttempts = 0; failureReason = empty",
+      "answers": []
+    },
+    {
+      "state": "CountFailure",
+      "order": 1,
+      "if": "failedAttempts + 1 is less than 3",
+      "event": "tryAgain",
+      "sets": "failedAttempts = failedAttempts + 1",
+      "answers": ["q8", "q10"]
+    },
+    {
+      "state": "CountFailure",
+      "order": 2,
+      "if": "otherwise: failedAttempts + 1 is 3 or more",
+      "event": "attemptsUsedUp",
+      "sets": "failedAttempts = failedAttempts + 1",
+      "answers": ["q8", "q10"]
+    }
+  ],
+  "loops": [
+    {
+      "name": "outline revision",
+      "states": ["ProposeOutline", "CheckOutline", "ReviewOutline"],
+      "limit": null,
+      "until": "the requester approves the outline or cancels",
+      "answers": ["q1"]
+    },
+    {
+      "name": "attempts at the outline",
+      "states": ["ProposeOutline", "CheckOutline", "CountFailure"],
+      "limit": 3,
+      "until": "a well-formed outline is delivered; after 3 failed attempts the requester decides",
+      "answers": ["q8", "q10"]
+    },
+    {
+      "name": "try again after failure",
+      "states": ["ProposeOutline", "CheckOutline", "CountFailure", "DecideAfterFailure"],
+      "limit": null,
+      "until": "a well-formed outline is delivered or the requester cancels",
+      "answers": ["q10"]
+    }
+  ],
+  "variables": [
+    {
+      "name": "proposedOutline",
+      "startsAs": null,
+      "note": "The title and sections the assistant last delivered, before they are checked; used only inside this phase."
+    },
+    {
+      "name": "comments",
+      "startsAs": "",
+      "note": "The requester's comments on the last outline shown; empty until the outline is first sent back; used only inside this phase."
+    },
+    {
+      "name": "failedAttempts",
+      "startsAs": 0,
+      "note": "Failed attempts at the current proposal or revision; used only inside this phase."
+    },
+    {
+      "name": "failureReason",
+      "startsAs": "",
+      "note": "Why the last attempt failed; used only inside this phase."
+    }
+  ],
+  "ends": [
+    {
+      "name": "outlineApproved",
+      "from": "ReviewOutline.approved",
+      "handsOn": ["title", "sections"]
+    },
+    {
+      "name": "cancelled",
+      "from": ["ReviewOutline.cancelled", "DecideAfterFailure.cancelled"],
+      "handsOn": []
+    }
+  ],
+  "subProcess": "",
+  "assumptions": [
+    "An outline without a title, without exactly one section per question, or with a section lacking a heading or two or three bullet points counts as a failed attempt by the assistant; a fixed rule checks this before the requester sees the outline.",
+    "The first proposal and each revision asked for by the requester are separate pieces of work, each with its own 3 attempts."
+  ]
+}

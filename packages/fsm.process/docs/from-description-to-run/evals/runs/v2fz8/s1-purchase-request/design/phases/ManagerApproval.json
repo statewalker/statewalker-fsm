@@ -1,0 +1,111 @@
+{
+  "id": "ManagerApproval",
+  "purpose": "The requester's manager reviews the request and approves it, rejects it, or sends it back with a question; the requester answers by editing the request, which returns to the manager. There is no limit on the number of times it is sent back and no time limit on the manager's decision or the requester's answer.",
+  "needs": ["what to buy", "why", "amount (euros)"],
+  "handsOn": ["what to buy", "why", "amount (euros)", "manager decision"],
+  "start": "ManagerReview",
+  "states": [
+    {
+      "name": "ManagerReview",
+      "modelState": "waiting for the manager's review",
+      "role": "manager",
+      "purpose": "The requester's manager reviews the request and approves it, rejects it, or sends it back to the requester with a question. The request waits until the manager decides.",
+      "needs": ["what to buy", "why", "amount (euros)"],
+      "produces": ["manager decision", "manager question"],
+      "from": 6,
+      "to": 6,
+      "events": [
+        {
+          "name": "approvedUpTo1000",
+          "to": "approvedUpTo1000",
+          "toKind": "end",
+          "when": "The manager approves and the amount is 1000 euros or less.",
+          "from": 6,
+          "to_line": 9
+        },
+        {
+          "name": "approvedAbove1000",
+          "to": "approvedAbove1000",
+          "toKind": "end",
+          "when": "The manager approves and the amount is above 1000 euros.",
+          "from": 6,
+          "to_line": 8
+        },
+        {
+          "name": "rejected",
+          "to": "rejected",
+          "toKind": "end",
+          "when": "The manager rejects the request.",
+          "from": 6,
+          "to_line": 11
+        },
+        {
+          "name": "sentBack",
+          "to": "AnswerQuestion",
+          "toKind": "state",
+          "when": "The manager sends the request back to the requester with a question.",
+          "from": 6,
+          "to_line": 7
+        }
+      ]
+    },
+    {
+      "name": "AnswerQuestion",
+      "modelState": "sent back to the requester",
+      "role": "requester",
+      "purpose": "The requester answers the manager's question by editing the request. The request waits until the requester answers.",
+      "needs": ["what to buy", "why", "amount (euros)", "manager question"],
+      "produces": ["what to buy", "why", "amount (euros)"],
+      "from": 7,
+      "to": 7,
+      "events": [
+        {
+          "name": "answered",
+          "to": "ManagerReview",
+          "toKind": "state",
+          "when": "The requester has answered the question by editing the request.",
+          "from": 7,
+          "to_line": 7
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "state": "ManagerReview",
+      "event": "approvedUpTo1000",
+      "rule": "ManagerReview.approvedUpTo1000 when the manager decision is approve and the current amount is 1000 euros or less."
+    },
+    {
+      "state": "ManagerReview",
+      "event": "approvedAbove1000",
+      "rule": "ManagerReview.approvedAbove1000 when the manager decision is approve and the current amount is above 1000 euros."
+    },
+    {
+      "state": "ManagerReview",
+      "event": "rejected",
+      "rule": "ManagerReview.rejected when the manager decision is reject, whatever the amount."
+    },
+    {
+      "state": "ManagerReview",
+      "event": "sentBack",
+      "rule": "ManagerReview.sentBack when the manager decision is send back, with a question, whatever the amount and however many times the request was sent back before."
+    },
+    {
+      "state": "AnswerQuestion",
+      "event": "answered",
+      "rule": "AnswerQuestion.answered when the requester has edited the request to answer the manager's question; it is the only event of the state."
+    }
+  ],
+  "ends": ["approvedUpTo1000", "approvedAbove1000", "rejected"],
+  "loops": [
+    {
+      "name": "manager's question and requester's answer",
+      "states": ["ManagerReview", "AnswerQuestion"],
+      "limit": null,
+      "reason": "The owner answered q1 with \"No limit\", so defaultLoopLimit does not apply; each pass waits for a person's decision."
+    }
+  ],
+  "subProcess": "",
+  "assumptions": []
+}

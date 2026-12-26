@@ -1,0 +1,264 @@
+{
+  "id": "Outline",
+  "purpose": "Have the assistant propose an outline (a title and one section per question, each with a heading and two or three bullet points) and revise it from the requester's comments until the requester approves it or cancels.",
+  "perItem": false,
+  "needs": ["brief"],
+  "handsOn": ["approvedOutline"],
+  "start": "ProposeOutline",
+  "states": [
+    {
+      "name": "ProposeOutline",
+      "actor": "assistant",
+      "purpose": "Propose an outline from the brief: a title and one section per question, each with a heading and two or three bullet points of what it will say.",
+      "reads": ["brief", "retriesUsed"],
+      "writes": ["outline", "retriesUsed", "failedStep", "failureReason"],
+      "outcome": "An outline is proposed, or the failure is recorded.",
+      "events": [
+        {
+          "name": "outlineProposed",
+          "to": "AwaitOutlineDecision",
+          "when": "The assistant delivered a complete outline. Sets retriesUsed to 0."
+        },
+        {
+          "name": "proposalRetried",
+          "to": "ProposeOutline",
+          "when": "The assistant failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed."
+        },
+        {
+          "name": "proposalFailed",
+          "to": "AwaitPerson",
+          "when": "The assistant failed to deliver and 3 retries are used. Records failedStep = ProposeOutline and failureReason."
+        }
+      ]
+    },
+    {
+      "name": "AwaitOutlineDecision",
+      "actor": "requester",
+      "purpose": "Show the latest outline to the requester, who approves it, sends it back with comments, or cancels. Waits with no time limit.",
+      "reads": ["brief", "outline"],
+      "writes": ["comments", "approvedOutline"],
+      "timeLimit": null,
+      "outcome": "The requester has approved the outline, sent it back with comments, or cancelled.",
+      "events": [
+        {
+          "name": "outlineApproved",
+          "to": "end:outlineApproved",
+          "when": "The requester approves the outline. The latest outline becomes approvedOutline."
+        },
+        {
+          "name": "outlineSentBack",
+          "to": "ReviseOutline",
+          "when": "The requester sends the outline back with comments. The comments replace those of the previous time."
+        },
+        {
+          "name": "cancelled",
+          "to": "end:cancelled",
+          "when": "The requester cancels."
+        }
+      ]
+    },
+    {
+      "name": "ReviseOutline",
+      "actor": "assistant",
+      "purpose": "Revise the latest outline from the requester's comments, keeping a title and one section per question, each with a heading and two or three bullet points.",
+      "reads": ["brief", "outline", "comments", "retriesUsed"],
+      "writes": ["outline", "retriesUsed", "failedStep", "failureReason"],
+      "outcome": "The outline is revised, or the failure is recorded and the previous outline is kept.",
+      "events": [
+        {
+          "name": "outlineRevised",
+          "to": "AwaitOutlineDecision",
+          "when": "The assistant delivered a complete revised outline. Sets retriesUsed to 0."
+        },
+        {
+          "name": "revisionRetried",
+          "to": "ReviseOutline",
+          "when": "The assistant failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed."
+        },
+        {
+          "name": "revisionFailed",
+          "to": "AwaitPerson",
+          "when": "The assistant failed to deliver and 3 retries are used. Records failedStep = ReviseOutline and failureReason."
+        }
+      ]
+    },
+    {
+      "name": "AwaitPerson",
+      "actor": "person who steps in",
+      "purpose": "Show which work failed and why, and wait for a person to remove the cause and have the failed work tried again. The person does not supply the outline themselves. Waits until a person steps in.",
+      "reads": ["failedStep", "failureReason"],
+      "writes": ["retriesUsed"],
+      "timeLimit": null,
+      "outcome": "The cause is removed and the failed work is to be tried again, with up to 3 further retries.",
+      "events": [
+        {
+          "name": "proposalResumed",
+          "to": "ProposeOutline",
+          "when": "The person says the cause is removed and the proposal had failed. Sets retriesUsed to 0."
+        },
+        {
+          "name": "revisionResumed",
+          "to": "ReviseOutline",
+          "when": "The person says the cause is removed and the revision had failed. Sets retriesUsed to 0; the latest outline and the comments are kept."
+        }
+      ]
+    }
+  ],
+  "data": [
+    {
+      "name": "brief",
+      "fields": ["subject", "audience", "questions"],
+      "note": "Handed on by Brief, with 1 to 8 questions. Not changed here."
+    },
+    {
+      "name": "outline",
+      "fields": ["title", "sections[].question", "sections[].heading", "sections[].bulletPoints"],
+      "note": "The latest outline: one section per question of the brief, each with 2 or 3 bullet points. Used inside this phase only."
+    },
+    {
+      "name": "approvedOutline",
+      "fields": ["title", "sections[].question", "sections[].heading", "sections[].bulletPoints"],
+      "note": "The outline the requester approved; handed on."
+    },
+    {
+      "name": "comments",
+      "note": "What the requester wrote when last sending the outline back. Used inside this phase only."
+    },
+    {
+      "name": "retriesUsed",
+      "initial": 0,
+      "note": "How many times the current piece of the assistant's work was tried again, 0 to 3. The first try is not counted. Used inside this phase only."
+    },
+    {
+      "name": "failedStep",
+      "values": ["ProposeOutline", "ReviseOutline"],
+      "note": "The step to go on from once the person has removed the cause. Used inside this phase only."
+    },
+    {
+      "name": "failureReason",
+      "note": "Why the assistant's last try failed. Used inside this phase only."
+    }
+  ],
+  "definitions": {
+    "completeOutline": "The outline has a title and exactly one section per question of the brief, and every section has a heading and 2 or 3 bullet points."
+  },
+  "rules": [
+    {
+      "state": "ProposeOutline",
+      "if": "the assistant delivered a complete outline",
+      "then": "outlineProposed",
+      "source": "source.md line 6; assumption outline-incomplete-is-failure"
+    },
+    {
+      "state": "ProposeOutline",
+      "if": "no complete outline was delivered and retriesUsed < 3",
+      "then": "proposalRetried",
+      "source": "q8-agent-failure; assumption outline-incomplete-is-failure"
+    },
+    {
+      "state": "ProposeOutline",
+      "if": "no complete outline was delivered and retriesUsed = 3",
+      "then": "proposalFailed",
+      "source": "q8-agent-failure"
+    },
+    {
+      "state": "AwaitOutlineDecision",
+      "if": "the requester approves the outline",
+      "then": "outlineApproved",
+      "source": "source.md line 6"
+    },
+    {
+      "state": "AwaitOutlineDecision",
+      "if": "the requester sends the outline back and comments is not empty",
+      "then": "outlineSentBack",
+      "source": "source.md line 6; q1-outline-limit; assumption outline-comments-required"
+    },
+    {
+      "state": "AwaitOutlineDecision",
+      "if": "the requester cancels",
+      "then": "cancelled",
+      "source": "source.md line 11; q1-outline-limit"
+    },
+    {
+      "state": "ReviseOutline",
+      "if": "the assistant delivered a complete revised outline",
+      "then": "outlineRevised",
+      "source": "source.md line 6; assumption outline-incomplete-is-failure"
+    },
+    {
+      "state": "ReviseOutline",
+      "if": "no complete revised outline was delivered and retriesUsed < 3",
+      "then": "revisionRetried",
+      "source": "q8-agent-failure; assumption outline-incomplete-is-failure"
+    },
+    {
+      "state": "ReviseOutline",
+      "if": "no complete revised outline was delivered and retriesUsed = 3",
+      "then": "revisionFailed",
+      "source": "q8-agent-failure"
+    },
+    {
+      "state": "AwaitPerson",
+      "if": "the person says the cause is removed and failedStep = ProposeOutline",
+      "then": "proposalResumed",
+      "source": "q10-after-person-steps-in"
+    },
+    {
+      "state": "AwaitPerson",
+      "if": "the person says the cause is removed and failedStep = ReviseOutline",
+      "then": "revisionResumed",
+      "source": "q10-after-person-steps-in"
+    }
+  ],
+  "loops": [
+    {
+      "name": "Outline revision",
+      "states": ["AwaitOutlineDecision", "ReviseOutline"],
+      "limit": null,
+      "reason": "The owner answered that there is no limit: the outline is revised until the requester approves or cancels (q1-outline-limit), so the default loop limit does not apply."
+    },
+    {
+      "name": "Proposal tried again",
+      "states": ["ProposeOutline"],
+      "limit": 3,
+      "reason": "Up to 3 retries, then a person steps in (q8-agent-failure)."
+    },
+    {
+      "name": "Revision tried again",
+      "states": ["ReviseOutline"],
+      "limit": 3,
+      "reason": "Up to 3 retries for each revision, then a person steps in (q8-agent-failure)."
+    },
+    {
+      "name": "Person has the work tried again",
+      "states": ["AwaitPerson", "ProposeOutline", "ReviseOutline"],
+      "limit": null,
+      "reason": "Each pass needs a person to remove the cause and gives up to 3 further retries (q10-after-person-steps-in); work that still fails waits for a person again (q8-agent-failure)."
+    }
+  ],
+  "ends": [
+    {
+      "name": "outlineApproved",
+      "from": "AwaitOutlineDecision.outlineApproved",
+      "handsOn": ["approvedOutline"]
+    },
+    {
+      "name": "cancelled",
+      "from": "AwaitOutlineDecision.cancelled",
+      "handsOn": []
+    }
+  ],
+  "subProcess": "",
+  "assumptions": [
+    {
+      "id": "outline-incomplete-is-failure",
+      "text": "An outline, proposed or revised, that lacks a title, does not have exactly one section per question, or has a section without a heading or without two or three bullet points counts as work the assistant failed to deliver, and is tried again like any other failure.",
+      "reason": "Line 6 says what an outline is made of, but neither the source nor the owner's answers say what happens when the assistant delivers one that is not made that way."
+    },
+    {
+      "id": "outline-comments-required",
+      "text": "The requester can send the outline back only with comments; without any, the outline is not sent back and the process keeps waiting for the requester's answer.",
+      "reason": "Line 6 says the outline is sent back with comments, but neither the source nor the owner's answers say what happens when there are none."
+    }
+  ]
+}

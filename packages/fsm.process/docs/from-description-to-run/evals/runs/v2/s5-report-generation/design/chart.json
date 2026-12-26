@@ -1,0 +1,322 @@
+{
+  "name": "TechnicalReport",
+  "purpose": "Write a technical report on a subject for a requester, from the brief to the final approval.",
+  "needs": ["request"],
+  "handsOn": ["report"],
+  "start": "Brief",
+  "note": "Each phase is a composite state. Its inner states are given here with their actor and their events; what each state does, reads and writes, and its rules, are in the phase's file. A target `end:<name>` leaves the phase as the event <name>, which the parent handles in the phase's `on`.",
+  "phases": [
+    {
+      "id": "Brief",
+      "file": "design/phases/Brief.json",
+      "needs": ["request"],
+      "handsOn": ["subject", "audience", "questions"],
+      "start": "GiveBrief",
+      "states": [
+        {
+          "name": "GiveBrief",
+          "actor": "requester",
+          "events": [{ "name": "given", "to": "CheckBrief" }]
+        },
+        {
+          "name": "CheckBrief",
+          "actor": "rule",
+          "events": [
+            { "name": "complete", "to": "end:briefGiven" },
+            { "name": "refused", "to": "GiveBrief" }
+          ]
+        }
+      ],
+      "on": [
+        { "event": "briefGiven", "from": ["CheckBrief.complete"], "to": "Outline" }
+      ]
+    },
+    {
+      "id": "Outline",
+      "file": "design/phases/Outline.json",
+      "needs": ["subject", "audience", "questions"],
+      "handsOn": ["title", "sections"],
+      "start": "ProposeOutline",
+      "states": [
+        {
+          "name": "ProposeOutline",
+          "actor": "assistant",
+          "events": [
+            { "name": "proposed", "to": "CheckOutline" },
+            { "name": "failed", "to": "CountFailure" }
+          ]
+        },
+        {
+          "name": "CheckOutline",
+          "actor": "rule",
+          "events": [
+            { "name": "wellFormed", "to": "ReviewOutline" },
+            { "name": "malformed", "to": "CountFailure" }
+          ]
+        },
+        {
+          "name": "CountFailure",
+          "actor": "rule",
+          "events": [
+            { "name": "tryAgain", "to": "ProposeOutline" },
+            { "name": "attemptsUsedUp", "to": "DecideAfterFailure" }
+          ]
+        },
+        {
+          "name": "DecideAfterFailure",
+          "actor": "requester",
+          "events": [
+            { "name": "retryChosen", "to": "ProposeOutline" },
+            { "name": "cancelled", "to": "end:cancelled" }
+          ]
+        },
+        {
+          "name": "ReviewOutline",
+          "actor": "requester",
+          "events": [
+            { "name": "approved", "to": "end:outlineApproved" },
+            { "name": "sentBack", "to": "ProposeOutline" },
+            { "name": "cancelled", "to": "end:cancelled" }
+          ]
+        }
+      ],
+      "on": [
+        { "event": "outlineApproved", "from": ["ReviewOutline.approved"], "to": "Sections" },
+        {
+          "event": "cancelled",
+          "from": ["ReviewOutline.cancelled", "DecideAfterFailure.cancelled"],
+          "to": "end:abandoned"
+        }
+      ]
+    },
+    {
+      "id": "Sections",
+      "file": "design/phases/Sections.json",
+      "needs": ["sections", "audience", "requestedChanges", "sectionTexts"],
+      "handsOn": ["sectionTexts", "remainingNotes"],
+      "start": "WriteSections",
+      "states": [
+        {
+          "name": "WriteSections",
+          "actor": "sub-process",
+          "starts": {
+            "process": "WriteSection",
+            "forEach": "section of sections, when requestedChanges is empty or names that section",
+            "atTheSameTime": true
+          },
+          "events": [
+            { "name": "allAccepted", "to": "CollectNotes" },
+            { "name": "cancelled", "to": "end:cancelled" }
+          ]
+        },
+        {
+          "name": "CollectNotes",
+          "actor": "rule",
+          "events": [
+            { "name": "noNotesLeft", "to": "end:accepted" },
+            { "name": "notesLeft", "to": "end:acceptedWithNotes" }
+          ]
+        }
+      ],
+      "on": [
+        { "event": "accepted", "from": ["CollectNotes.noNotesLeft"], "to": "Assemble" },
+        { "event": "acceptedWithNotes", "from": ["CollectNotes.notesLeft"], "to": "Assemble" },
+        { "event": "cancelled", "from": ["WriteSections.cancelled"], "to": "end:abandoned" }
+      ]
+    },
+    {
+      "id": "Assemble",
+      "file": "design/phases/Assemble.json",
+      "needs": ["title", "sections", "sectionTexts", "remainingNotes"],
+      "handsOn": ["report"],
+      "start": "WriteIntroductionAndConclusion",
+      "states": [
+        {
+          "name": "WriteIntroductionAndConclusion",
+          "actor": "assistant",
+          "events": [
+            { "name": "written", "to": "JoinReport" },
+            { "name": "failed", "to": "CountAssistantFailure" }
+          ]
+        },
+        {
+          "name": "CountAssistantFailure",
+          "actor": "rule",
+          "events": [
+            { "name": "tryAgain", "to": "WriteIntroductionAndConclusion" },
+            { "name": "attemptsUsedUp", "to": "DecideAfterAssistantFailure" }
+          ]
+        },
+        {
+          "name": "DecideAfterAssistantFailure",
+          "actor": "requester",
+          "events": [
+            { "name": "retryChosen", "to": "WriteIntroductionAndConclusion" },
+            { "name": "cancelled", "to": "end:cancelled" }
+          ]
+        },
+        {
+          "name": "JoinReport",
+          "actor": "rule",
+          "events": [{ "name": "reportAssembled", "to": "end:reportAssembled" }]
+        }
+      ],
+      "on": [
+        { "event": "reportAssembled", "from": ["JoinReport.reportAssembled"], "to": "FinalApproval" },
+        { "event": "cancelled", "from": ["DecideAfterAssistantFailure.cancelled"], "to": "end:abandoned" }
+      ]
+    },
+    {
+      "id": "FinalApproval",
+      "file": "design/phases/FinalApproval.json",
+      "needs": ["report", "sections"],
+      "handsOn": ["requestedChanges"],
+      "start": "ReviewReport",
+      "states": [
+        {
+          "name": "ReviewReport",
+          "actor": "requester",
+          "events": [
+            { "name": "approved", "to": "end:reportApproved" },
+            { "name": "changesAsked", "to": "CheckRequestedChanges" },
+            { "name": "cancelled", "to": "end:cancelled" }
+          ]
+        },
+        {
+          "name": "CheckRequestedChanges",
+          "actor": "rule",
+          "events": [
+            { "name": "sectionsNamed", "to": "end:changesRequested" },
+            { "name": "refused", "to": "ReviewReport" }
+          ]
+        }
+      ],
+      "on": [
+        { "event": "reportApproved", "from": ["ReviewReport.approved"], "to": "end:approved" },
+        { "event": "changesRequested", "from": ["CheckRequestedChanges.sectionsNamed"], "to": "Sections" },
+        { "event": "cancelled", "from": ["ReviewReport.cancelled"], "to": "end:abandoned" }
+      ]
+    }
+  ],
+  "subProcesses": [
+    {
+      "name": "WriteSection",
+      "file": "design/phases/Sections.json#subProcess",
+      "startedBy": "Sections.WriteSections",
+      "startedOncePer": "section",
+      "needs": ["section", "audience", "requestedChange", "sectionText"],
+      "handsOn": ["sectionText", "remainingNotes"],
+      "start": "WriteText",
+      "states": [
+        {
+          "name": "WriteText",
+          "actor": "writer",
+          "events": [
+            { "name": "written", "to": "ReviewText" },
+            { "name": "failed", "to": "CountWriterFailure" }
+          ]
+        },
+        {
+          "name": "CountWriterFailure",
+          "actor": "rule",
+          "events": [
+            { "name": "tryAgain", "to": "WriteText" },
+            { "name": "attemptsUsedUp", "to": "DecideAfterWriterFailure" }
+          ]
+        },
+        {
+          "name": "DecideAfterWriterFailure",
+          "actor": "requester",
+          "events": [
+            { "name": "retryChosen", "to": "WriteText" },
+            { "name": "cancelled", "to": "end:cancelled" }
+          ]
+        },
+        {
+          "name": "ReviewText",
+          "actor": "reviewer",
+          "events": [
+            { "name": "accepted", "to": "end:accepted" },
+            { "name": "fixesListed", "to": "CheckRounds" },
+            { "name": "failed", "to": "CountReviewerFailure" }
+          ]
+        },
+        {
+          "name": "CountReviewerFailure",
+          "actor": "rule",
+          "events": [
+            { "name": "tryAgain", "to": "ReviewText" },
+            { "name": "attemptsUsedUp", "to": "DecideAfterReviewerFailure" }
+          ]
+        },
+        {
+          "name": "DecideAfterReviewerFailure",
+          "actor": "requester",
+          "events": [
+            { "name": "retryChosen", "to": "ReviewText" },
+            { "name": "cancelled", "to": "end:cancelled" }
+          ]
+        },
+        {
+          "name": "CheckRounds",
+          "actor": "rule",
+          "events": [
+            { "name": "fixesDue", "to": "WriteText" },
+            { "name": "roundsUsedUp", "to": "end:acceptedWithNotes" }
+          ]
+        }
+      ],
+      "on": [
+        {
+          "event": "accepted",
+          "from": ["ReviewText.accepted"],
+          "handledBy": "Sections.WriteSections: allAccepted, once every WriteSection started has ended accepted or acceptedWithNotes"
+        },
+        {
+          "event": "acceptedWithNotes",
+          "from": ["CheckRounds.roundsUsedUp"],
+          "handledBy": "Sections.WriteSections: allAccepted, once every WriteSection started has ended accepted or acceptedWithNotes"
+        },
+        {
+          "event": "cancelled",
+          "from": ["DecideAfterWriterFailure.cancelled", "DecideAfterReviewerFailure.cancelled"],
+          "handledBy": "Sections.WriteSections: cancelled, at once; the WriteSections still running are stopped"
+        }
+      ]
+    }
+  ],
+  "ends": [
+    {
+      "name": "approved",
+      "from": ["FinalApproval.reportApproved"],
+      "handsOn": ["report"]
+    },
+    {
+      "name": "abandoned",
+      "from": ["Outline.cancelled", "Sections.cancelled", "Assemble.cancelled", "FinalApproval.cancelled"],
+      "handsOn": []
+    }
+  ],
+  "variables": [
+    { "name": "request", "startsAs": "given", "writtenBy": [], "readBy": ["Brief"] },
+    { "name": "subject", "startsAs": "", "writtenBy": ["Brief"], "readBy": ["Brief", "Outline"] },
+    { "name": "audience", "startsAs": "", "writtenBy": ["Brief"], "readBy": ["Brief", "Outline", "Sections"] },
+    { "name": "questions", "startsAs": [], "writtenBy": ["Brief"], "readBy": ["Brief", "Outline"] },
+    { "name": "title", "startsAs": "", "writtenBy": ["Outline"], "readBy": ["Outline", "Assemble"] },
+    { "name": "sections", "startsAs": [], "writtenBy": ["Outline"], "readBy": ["Outline", "Sections", "Assemble", "FinalApproval"] },
+    { "name": "requestedChanges", "startsAs": {}, "writtenBy": ["FinalApproval"], "readBy": ["Sections"] },
+    { "name": "sectionTexts", "startsAs": {}, "writtenBy": ["Sections"], "readBy": ["Sections", "Assemble"] },
+    { "name": "remainingNotes", "startsAs": {}, "writtenBy": ["Sections"], "readBy": ["Sections", "Assemble"] },
+    { "name": "report", "startsAs": "", "writtenBy": ["Assemble"], "readBy": ["FinalApproval"] }
+  ],
+  "loops": [
+    {
+      "name": "changes after final approval",
+      "phases": ["Sections", "Assemble", "FinalApproval"],
+      "limit": null,
+      "until": "the requester approves the report or cancels",
+      "answers": ["q2"]
+    }
+  ],
+  "unhandledEvents": []
+}

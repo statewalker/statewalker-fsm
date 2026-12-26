@@ -1,0 +1,454 @@
+{
+  "id": "Sections",
+  "purpose": "Every section is written at the same time, each by its own writer: drafted, or revised from the requested changes when the final approval named it, then checked by a reviewer against its bullet points, the audience and any requested changes, with at most two rounds of fixes; after the second round the reviewer checks once more and the notes that still apply are kept.",
+  "needs": ["sections", "audience", "requestedChanges", "sectionTexts"],
+  "handsOn": ["sectionTexts", "remainingNotes"],
+  "start": "WriteSections",
+  "states": [
+    {
+      "name": "WriteSections",
+      "actor": "sub-process",
+      "does": "Starts the sub-process WriteSection once per section to write, all at the same time, and waits for them. The sections to write are all those of the outline when requestedChanges is empty, otherwise only those requestedChanges names. As each one ends, its text and its remaining notes replace those kept for that section; the texts and notes of the sections not written this time stay as they are.",
+      "starts": {
+        "process": "WriteSection",
+        "forEach": "section of sections, when requestedChanges is empty or names that section",
+        "atTheSameTime": true,
+        "gives": {
+          "section": "the section: its heading and bullet points",
+          "audience": "audience",
+          "requestedChange": "the changes requestedChanges asks for in this section; empty when there are none",
+          "sectionText": "the text sectionTexts holds for this section; empty when there is none"
+        },
+        "takes": {
+          "sectionTexts": "sectionText, kept under this section",
+          "remainingNotes": "remainingNotes, kept under this section"
+        }
+      },
+      "reads": ["sections", "audience", "requestedChanges", "sectionTexts"],
+      "writes": ["sectionTexts", "remainingNotes"],
+      "events": [
+        {
+          "name": "allAccepted",
+          "when": "Every WriteSection started has ended accepted or acceptedWithNotes.",
+          "to": "CollectNotes"
+        },
+        {
+          "name": "cancelled",
+          "when": "One WriteSection has ended cancelled; those still running are stopped.",
+          "to": "end:cancelled"
+        }
+      ],
+      "source": { "from": 7, "to": 9, "answers": ["q5", "q6", "q8"] }
+    },
+    {
+      "name": "CollectNotes",
+      "actor": "rule",
+      "does": "Looks whether any section of the outline has remaining reviewer notes and picks the end of the phase.",
+      "reads": ["remainingNotes"],
+      "writes": [],
+      "events": [
+        {
+          "name": "noNotesLeft",
+          "when": "No section has remaining notes.",
+          "to": "end:accepted"
+        },
+        {
+          "name": "notesLeft",
+          "when": "At least one section has remaining notes.",
+          "to": "end:acceptedWithNotes"
+        }
+      ],
+      "source": { "from": 7, "to": 8, "answers": ["q4"] }
+    }
+  ],
+  "rules": [
+    {
+      "state": "WriteSections",
+      "order": 1,
+      "if": "a WriteSection has ended cancelled",
+      "event": "cancelled",
+      "sets": "",
+      "answers": ["q8"]
+    },
+    {
+      "state": "WriteSections",
+      "order": 2,
+      "if": "every WriteSection started has ended, each accepted or acceptedWithNotes",
+      "event": "allAccepted",
+      "sets": "",
+      "answers": []
+    },
+    {
+      "state": "CollectNotes",
+      "order": 1,
+      "if": "remainingNotes holds at least one note for at least one section",
+      "event": "notesLeft",
+      "sets": "",
+      "answers": ["q4"]
+    },
+    {
+      "state": "CollectNotes",
+      "order": 2,
+      "if": "otherwise: remainingNotes holds no note for any section",
+      "event": "noNotesLeft",
+      "sets": "",
+      "answers": []
+    }
+  ],
+  "loops": [],
+  "variables": [
+    {
+      "name": "sectionTexts",
+      "startsAs": {},
+      "note": "The text of each section, kept under its place in the outline; handed on to Assemble and given back when sections are redone."
+    },
+    {
+      "name": "remainingNotes",
+      "startsAs": {},
+      "note": "The reviewer's remaining notes of each section, kept under its place in the outline; empty for a section accepted without notes. A redone section's new notes replace its old ones."
+    },
+    {
+      "name": "requestedChanges",
+      "startsAs": {},
+      "note": "The changes the final approval last asked for, kept under the place in the outline of each named section; empty the first time the sections are written. Written by FinalApproval, only read here."
+    }
+  ],
+  "ends": [
+    {
+      "name": "accepted",
+      "from": "CollectNotes.noNotesLeft",
+      "handsOn": ["sectionTexts", "remainingNotes"]
+    },
+    {
+      "name": "acceptedWithNotes",
+      "from": "CollectNotes.notesLeft",
+      "handsOn": ["sectionTexts", "remainingNotes"]
+    },
+    {
+      "name": "cancelled",
+      "from": "WriteSections.cancelled",
+      "handsOn": []
+    }
+  ],
+  "subProcess": {
+    "name": "WriteSection",
+    "purpose": "One section is drafted, or revised from the requested changes, by its own writer, then checked by a reviewer, with at most two rounds of fixes, until it is accepted, accepted with the notes that still apply, or cancelled by the requester after failed work.",
+    "startedBy": "WriteSections",
+    "startedOncePer": "section",
+    "needs": ["section", "audience", "requestedChange", "sectionText"],
+    "handsOn": ["sectionText", "remainingNotes"],
+    "start": "WriteText",
+    "states": [
+      {
+        "name": "WriteText",
+        "actor": "writer",
+        "does": "The writer writes the section's text. When reviewNotes is not empty, it revises sectionText to fix what the notes list, keeping to the requested change if there is one. Otherwise, when requestedChange is not empty, it revises sectionText from the requested change. Otherwise it drafts the section from its heading and bullet points, for the audience. After a failed attempt, it also sees why it failed.",
+        "reads": ["section", "audience", "requestedChange", "sectionText", "reviewNotes", "failureReason"],
+        "writes": ["sectionText", "failureReason"],
+        "events": [
+          {
+            "name": "written",
+            "when": "The writer has delivered the section's text, drafted or revised.",
+            "to": "ReviewText"
+          },
+          {
+            "name": "failed",
+            "when": "The writer has not delivered a text; sectionText stays as it was and failureReason says why.",
+            "to": "CountWriterFailure"
+          }
+        ],
+        "source": { "from": 7, "to": 9, "answers": ["q5", "q8"] }
+      },
+      {
+        "name": "CountWriterFailure",
+        "actor": "rule",
+        "does": "Counts the writer's failed attempt and picks between a new attempt and asking the requester.",
+        "reads": ["writerFailures"],
+        "writes": ["writerFailures"],
+        "events": [
+          {
+            "name": "tryAgain",
+            "when": "Fewer than 3 attempts have failed, this one included.",
+            "to": "WriteText"
+          },
+          {
+            "name": "attemptsUsedUp",
+            "when": "3 attempts have failed, this one included.",
+            "to": "DecideAfterWriterFailure"
+          }
+        ],
+        "source": { "from": 7, "to": 7, "answers": ["q8", "q10"] }
+      },
+      {
+        "name": "DecideAfterWriterFailure",
+        "actor": "requester",
+        "does": "The requester sees which section could not be written after 3 attempts and why, and decides whether to try again or cancel.",
+        "reads": ["section", "failureReason"],
+        "writes": ["writerFailures"],
+        "waits": "Without limit, until the requester answers.",
+        "events": [
+          {
+            "name": "retryChosen",
+            "when": "The requester chooses to try again; writerFailures goes back to 0, which gives 3 new attempts.",
+            "to": "WriteText"
+          },
+          {
+            "name": "cancelled",
+            "when": "The requester cancels.",
+            "to": "end:cancelled"
+          }
+        ],
+        "source": { "from": 7, "to": 7, "answers": ["q8", "q10", "q11"] }
+      },
+      {
+        "name": "ReviewText",
+        "actor": "reviewer",
+        "does": "The reviewer checks the section's text against its bullet points, the audience and the requested change if there is one, and either accepts it or lists what to fix. Only what applies to the present text is listed; the list replaces the one of the check before. After a failed attempt, the reviewer also sees why it failed.",
+        "reads": ["section", "audience", "requestedChange", "sectionText", "failureReason"],
+        "writes": ["reviewNotes", "failureReason"],
+        "events": [
+          {
+            "name": "accepted",
+            "when": "The reviewer accepts the text; remainingNotes stays empty.",
+            "to": "end:accepted"
+          },
+          {
+            "name": "fixesListed",
+            "when": "The reviewer lists at least one thing to fix.",
+            "to": "CheckRounds"
+          },
+          {
+            "name": "failed",
+            "when": "The reviewer has neither accepted the text nor listed anything to fix; failureReason says why.",
+            "to": "CountReviewerFailure"
+          }
+        ],
+        "source": { "from": 7, "to": 9, "answers": ["q4", "q5", "q8"] }
+      },
+      {
+        "name": "CountReviewerFailure",
+        "actor": "rule",
+        "does": "Counts the reviewer's failed attempt and picks between a new attempt and asking the requester.",
+        "reads": ["reviewerFailures"],
+        "writes": ["reviewerFailures"],
+        "events": [
+          {
+            "name": "tryAgain",
+            "when": "Fewer than 3 attempts have failed, this one included.",
+            "to": "ReviewText"
+          },
+          {
+            "name": "attemptsUsedUp",
+            "when": "3 attempts have failed, this one included.",
+            "to": "DecideAfterReviewerFailure"
+          }
+        ],
+        "source": { "from": 7, "to": 7, "answers": ["q8", "q10"] }
+      },
+      {
+        "name": "DecideAfterReviewerFailure",
+        "actor": "requester",
+        "does": "The requester sees which section could not be checked after 3 attempts and why, and decides whether to try again or cancel.",
+        "reads": ["section", "failureReason"],
+        "writes": ["reviewerFailures"],
+        "waits": "Without limit, until the requester answers.",
+        "events": [
+          {
+            "name": "retryChosen",
+            "when": "The requester chooses to try again; reviewerFailures goes back to 0, which gives 3 new attempts.",
+            "to": "ReviewText"
+          },
+          {
+            "name": "cancelled",
+            "when": "The requester cancels.",
+            "to": "end:cancelled"
+          }
+        ],
+        "source": { "from": 7, "to": 7, "answers": ["q8", "q10", "q11"] }
+      },
+      {
+        "name": "CheckRounds",
+        "actor": "rule",
+        "does": "Picks between a new round of fixes and accepting the section as it is with the notes of the last check.",
+        "reads": ["fixRounds", "reviewNotes"],
+        "writes": ["fixRounds", "writerFailures", "reviewerFailures", "failureReason", "remainingNotes"],
+        "events": [
+          {
+            "name": "fixesDue",
+            "when": "Fewer than 2 rounds of fixes have been made.",
+            "to": "WriteText"
+          },
+          {
+            "name": "roundsUsedUp",
+            "when": "2 rounds of fixes have been made and the check after them still lists notes.",
+            "to": "end:acceptedWithNotes"
+          }
+        ],
+        "source": { "from": 7, "to": 7, "answers": ["q4", "q6"] }
+      }
+    ],
+    "rules": [
+      {
+        "state": "CountWriterFailure",
+        "order": 1,
+        "if": "writerFailures + 1 is less than 3",
+        "event": "tryAgain",
+        "sets": "writerFailures = writerFailures + 1",
+        "answers": ["q8", "q10"]
+      },
+      {
+        "state": "CountWriterFailure",
+        "order": 2,
+        "if": "otherwise: writerFailures + 1 is 3 or more",
+        "event": "attemptsUsedUp",
+        "sets": "writerFailures = writerFailures + 1",
+        "answers": ["q8", "q10"]
+      },
+      {
+        "state": "CountReviewerFailure",
+        "order": 1,
+        "if": "reviewerFailures + 1 is less than 3",
+        "event": "tryAgain",
+        "sets": "reviewerFailures = reviewerFailures + 1",
+        "answers": ["q8", "q10"]
+      },
+      {
+        "state": "CountReviewerFailure",
+        "order": 2,
+        "if": "otherwise: reviewerFailures + 1 is 3 or more",
+        "event": "attemptsUsedUp",
+        "sets": "reviewerFailures = reviewerFailures + 1",
+        "answers": ["q8", "q10"]
+      },
+      {
+        "state": "CheckRounds",
+        "order": 1,
+        "if": "fixRounds is less than 2",
+        "event": "fixesDue",
+        "sets": "fixRounds = fixRounds + 1; writerFailures = 0; reviewerFailures = 0; failureReason = empty",
+        "answers": ["q4", "q6"]
+      },
+      {
+        "state": "CheckRounds",
+        "order": 2,
+        "if": "otherwise: fixRounds is 2",
+        "event": "roundsUsedUp",
+        "sets": "remainingNotes = reviewNotes",
+        "answers": ["q4"]
+      }
+    ],
+    "loops": [
+      {
+        "name": "section fixes",
+        "states": ["WriteText", "ReviewText", "CheckRounds"],
+        "limit": 2,
+        "until": "the reviewer accepts the text; after 2 rounds of fixes and one more check the section is accepted with the notes that still apply",
+        "answers": ["q4", "q6"]
+      },
+      {
+        "name": "attempts at the text",
+        "states": ["WriteText", "CountWriterFailure"],
+        "limit": 3,
+        "until": "a text is delivered; after 3 failed attempts the requester decides",
+        "answers": ["q8", "q10"]
+      },
+      {
+        "name": "try the text again after failure",
+        "states": ["WriteText", "CountWriterFailure", "DecideAfterWriterFailure"],
+        "limit": null,
+        "until": "a text is delivered or the requester cancels",
+        "answers": ["q10"]
+      },
+      {
+        "name": "attempts at the check",
+        "states": ["ReviewText", "CountReviewerFailure"],
+        "limit": 3,
+        "until": "a check is delivered; after 3 failed attempts the requester decides",
+        "answers": ["q8", "q10"]
+      },
+      {
+        "name": "try the check again after failure",
+        "states": ["ReviewText", "CountReviewerFailure", "DecideAfterReviewerFailure"],
+        "limit": null,
+        "until": "a check is delivered or the requester cancels",
+        "answers": ["q10"]
+      }
+    ],
+    "variables": [
+      {
+        "name": "section",
+        "startsAs": "given",
+        "note": "The section to write: its heading and its two or three bullet points."
+      },
+      {
+        "name": "audience",
+        "startsAs": "given",
+        "note": "The audience of the report."
+      },
+      {
+        "name": "requestedChange",
+        "startsAs": "given",
+        "note": "The changes the final approval asked for in this section; empty when the section is written for the first time."
+      },
+      {
+        "name": "sectionText",
+        "startsAs": "given",
+        "note": "The section's text; empty when the section is written for the first time."
+      },
+      {
+        "name": "reviewNotes",
+        "startsAs": [],
+        "note": "What the last check listed to fix; used only inside this sub-process."
+      },
+      {
+        "name": "remainingNotes",
+        "startsAs": [],
+        "note": "The notes kept beside the section when it is accepted as it is; empty when the reviewer accepts it."
+      },
+      {
+        "name": "fixRounds",
+        "startsAs": 0,
+        "note": "Rounds of fixes started; 0 each time the sub-process starts, so a section redone after the final approval gets two new rounds. The revision from the requested changes is not a round of fixes."
+      },
+      {
+        "name": "writerFailures",
+        "startsAs": 0,
+        "note": "Failed attempts at the current draft or revision; used only inside this sub-process."
+      },
+      {
+        "name": "reviewerFailures",
+        "startsAs": 0,
+        "note": "Failed attempts at the current check; used only inside this sub-process."
+      },
+      {
+        "name": "failureReason",
+        "startsAs": "",
+        "note": "Why the last attempt failed, and whose it was; emptied when a text or a check is delivered; used only inside this sub-process."
+      }
+    ],
+    "ends": [
+      {
+        "name": "accepted",
+        "from": "ReviewText.accepted",
+        "handsOn": ["sectionText", "remainingNotes"]
+      },
+      {
+        "name": "acceptedWithNotes",
+        "from": "CheckRounds.roundsUsedUp",
+        "handsOn": ["sectionText", "remainingNotes"]
+      },
+      {
+        "name": "cancelled",
+        "from": ["DecideAfterWriterFailure.cancelled", "DecideAfterReviewerFailure.cancelled"],
+        "handsOn": []
+      }
+    ]
+  },
+  "assumptions": [
+    "While the requester decides about one section whose work failed, the other sections go on; when the requester cancels, the sections still being written are stopped.",
+    "The draft, each revision and each check of a section are separate pieces of work, each with its own 3 attempts.",
+    "A check that neither accepts the section nor lists anything to fix counts as a failed attempt by the reviewer.",
+    "Revising a section from the changes requested at the final approval does not count as one of its two rounds of fixes.",
+    "The phase ends acceptedWithNotes when at least one section of the report, redone or not, has remaining notes, and accepted when none has."
+  ]
+}

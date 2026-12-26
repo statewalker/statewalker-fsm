@@ -219,6 +219,8 @@ export type Merged = {
   seams: Seam[];
   stateToPhase: Record<string, string>;
   notes: Record<string, string>;
+  /** v1.2: the cells the merge declared, `<composite path>: <variable>`. */
+  declaredCells?: string[];
 };
 
 /**
@@ -376,6 +378,11 @@ export function mergeLibrary(plan: any, fragments: Record<string, Fragment | und
       states,
     };
   }
+  // v1.2 (v1/s4: D1 on the root, which no Detail child writes): every cell two or more states share is declared at
+  // their nearest common parent: the plan's crossing variables at the root (with their schemas and descriptions), a
+  // composite's own shared cells in its cells. Only where nothing on the way up declares it already.
+  const described = new Map<string, any>(variablesOf(plan).map((v) => [String(v?.name), v]));
+  const declaredCells = declareSharedCells(root, new Set(Object.keys(parameters)), described);
   files[`out/processes/${name}/process.fsm.json`] = `${JSON.stringify(root, null, 2)}\n`;
   files[`out/processes/${name}/process.json`] = `${JSON.stringify({ name, version: 1, description: root.description, parameters: { type: "object", properties: parameters } }, null, 2)}\n`;
   files["out/logs/residue.json"] = `${JSON.stringify({ states: residue }, null, 2)}\n`;
@@ -383,7 +390,96 @@ export function mergeLibrary(plan: any, fragments: Record<string, Fragment | und
   // A model state a phase holds in the plan but its fragment does not name (a lifecycle's rest state) still belongs
   // to that phase: a fault naming it goes there, not to every phase.
   for (const p of phases) for (const s of list(p.states)) stateToPhase[String(s)] ??= p.id;
-  return { files, processes: [name, ...Object.keys(childNames)], seams, stateToPhase, notes };
+  return { files, processes: [name, ...Object.keys(childNames)], seams, stateToPhase, notes, declaredCells };
+}
+
+// --- v1.2: data scopes as the validator reads them (src/definitions/scopes.ts), enough for D1 and D5 on variables.
+
+const EXPRESSION_FREE = new Set(["description", "outcome", "states", "transitions", "inputs", "outputs", "cells", "agent", "roles", "key"]);
+/** The variables one leaf reads and writes: declared inputs and outputs, a rule's `set`, a spawn's `into`, and every
+ * `vars.<name>` its expressions and form texts name (descriptions and outcomes left out, as the analysis leaves them). */
+export function leafAccess(s: any): { reads: Set<string>; writes: Set<string>; declared: Set<string> } {
+  const reads = new Set<string>();
+  const writes = new Set<string>();
+  // A parameter a leaf declares among its inputs is a cell of its own to the validator (an import, counted in D5).
+  const declared = new Set<string>([...list(s?.inputs?.variables), ...list(s?.outputs?.variables)].map((v: any) => String(v?.name)));
+  for (const v of list(s?.inputs?.variables)) reads.add(String(v?.name));
+  for (const v of list(s?.outputs?.variables)) writes.add(String(v?.name));
+  for (const r of Array.isArray(s?.events) ? s.events : []) for (const k of Object.keys(r?.set ?? {})) writes.add(k);
+  if (s?.spawn?.into) writes.add(String(s.spawn.into));
+  const exprs = Object.fromEntries(Object.entries(s ?? {}).filter(([k]) => !EXPRESSION_FREE.has(k)));
+  for (const m of JSON.stringify(exprs).matchAll(/vars\.([A-Za-z_][A-Za-z0-9_]*)/g)) reads.add(m[1]);
+  for (const set of [reads, writes]) set.delete("event");
+  return { reads, writes, declared };
+}
+type LeafAt = { path: string[]; reads: Set<string>; writes: Set<string>; declared: Set<string> };
+function leavesWithPaths(s: any, path: string[] = [], out: LeafAt[] = []): LeafAt[] {
+  const here = [...path, String(s?.key)];
+  if (list(s?.states).length) for (const c of list(s.states)) leavesWithPaths(c, here, out);
+  else out.push({ path: here, ...leafAccess(s) });
+  return out;
+}
+const declares = (s: any, v: string) => ["cells", "inputs", "outputs"].some((side) => list(s?.[side]?.variables).some((x: any) => String(x?.name) === v));
+/** Each variable's users (leaf paths) and the path of their nearest common parent (the validator's scope). */
+function variableScopes(root: any, params: Set<string>): Map<string, { users: string[][]; scope: string[] }> {
+  const users = new Map<string, string[][]>();
+  for (const l of leavesWithPaths(root)) for (const v of new Set([...l.reads, ...l.writes])) if (!params.has(v)) users.set(v, [...(users.get(v) ?? []), l.path]);
+  const out = new Map<string, { users: string[][]; scope: string[] }>();
+  for (const [v, ps] of users) {
+    if (ps.length < 2) continue;
+    const parents = ps.map((p) => p.slice(0, -1));
+    const scope: string[] = [];
+    for (let i = 0; parents.every((p) => p[i] !== undefined && p[i] === parents[0][i]); i++) scope.push(parents[0][i]);
+    out.set(v, { users: ps, scope: scope.length ? scope : [String(root?.key)] });
+  }
+  return out;
+}
+/**
+ * Declares in a composite's `cells` every variable two or more of its leaves share and nothing on its path up declares
+ * (D1): at the root, the plan's crossing variables with their schemas and descriptions. Changes `root` in place;
+ * returns what it declared (`<path>: <variable>`).
+ */
+export function declareSharedCells(root: any, params: Set<string>, described: Map<string, any> = new Map()): string[] {
+  const added: string[] = [];
+  const byPath = (path: string[]) => {
+    let s = root;
+    for (const k of path.slice(1)) s = list(s?.states).find((x: any) => String(x?.key) === k);
+    return s;
+  };
+  const writerSpec = (v: string) => {
+    for (const l of allStates(root)) for (const o of list(l?.outputs?.variables)) if (String(o?.name) === v && (o?.description || o?.schema)) return o;
+    return undefined;
+  };
+  for (const [v, { users, scope }] of [...variableScopes(root, params)].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const chain = scope.map((_, i) => byPath(scope.slice(0, i + 1)));
+    const at = chain[chain.length - 1];
+    if (!at || !list(at.states).length || chain.some((s) => declares(s, v))) continue;
+    const given = described.get(v) ?? writerSpec(v);
+    const leaves = [...new Set(users.map((p) => p[p.length - 1]))];
+    const spec = { name: v, description: norm(given?.description) || `Shared by ${leaves.join(", ")}.`, ...(given?.schema ? { schema: given.schema } : {}) };
+    at.cells = { ...(at.cells ?? {}), variables: [...list(at.cells?.variables), spec] };
+    added.push(`${scope.join("/")}: ${v}`);
+  }
+  return added;
+}
+/**
+ * Whether a composite holding exactly these leaves would fail D5 (validator: it shares no cell and some cross it, or
+ * at least 4 cross it and more than twice what it shares). `all` is every leaf of the library.
+ */
+export function wouldFailD5(inside: LeafAt[], all: LeafAt[], params: Set<string>): { fails: boolean; shared: string[]; crossing: string[] } {
+  const ids = new Set(inside.map((l) => l.path.join("/")));
+  const counted = (l: LeafAt, v: string) => (l.reads.has(v) || l.writes.has(v)) && (!params.has(v) || l.declared.has(v));
+  const vars = new Set(inside.flatMap((l) => [...l.reads, ...l.writes].filter((v) => counted(l, v))));
+  const shared: string[] = [];
+  const crossing: string[] = [];
+  for (const v of vars) {
+    const users = all.filter((l) => counted(l, v));
+    const outside = users.some((l) => !ids.has(l.path.join("/")));
+    if (outside) crossing.push(v);
+    else if (users.length >= 2) shared.push(v);
+  }
+  const fails = (!shared.length && crossing.length > 0) || (crossing.length >= 4 && crossing.length > 2 * shared.length);
+  return { fails, shared, crossing };
 }
 
 /**
@@ -466,6 +562,13 @@ function rootOutputs(plan: any, states: any[], transitions: any[][]): any {
 export function stageSeams(plan: any, fragments: Record<string, Fragment | undefined>): Seam[] {
   const out: Seam[] = [];
   const phases = phasesOf(plan);
+  // v1.2 (v1/s4: stageFlat demanded the composite D5 then refused, three rounds): a stage whose composite would fail
+  // D5 (what crosses it outweighs what it shares) is no fault when flat; it is not asked for.
+  const params = new Set([...parametersOf(plan).map((x) => String(x?.name)), ...phases.flatMap((p) => Object.keys(parse(fragments[p.id]?.files?.["phase.json"])?.parameters ?? {}))]);
+  const all = phases.flatMap((p) => {
+    const c = parse(fragments[p.id]?.files?.["phase.json"])?.state;
+    return c ? leavesWithPaths(c) : [];
+  });
   for (const p of phases) {
     const c = parse(fragments[p.id]?.files?.["phase.json"])?.state;
     if (!c) continue;
@@ -480,6 +583,8 @@ export function stageSeams(plan: any, fragments: Record<string, Fragment | undef
         if (k === c && !leaves.every((l) => want.includes(l))) return false; // the phase itself: only a stage that is the whole phase
         return want.every((w) => leaves.includes(w)) && !leaves.some((l) => others.has(l));
       });
+      const inside = all.filter((l) => want.some((w) => l.path.includes(w)));
+      if (!fits && wouldFailD5(inside, all, params).fails) continue;
       if (!fits)
         out.push({ kind: "stageFlat", phase: p.id, detail: `the source's stage "${norm(st.name)}" maps to ${want.join(", ")}, which share ${list(st.shares).join(", ")} and no composite of the phase groups alone: make the stage a composite declaring them in its cells, with a description, an outcome and the outputs its leaves write` });
     }

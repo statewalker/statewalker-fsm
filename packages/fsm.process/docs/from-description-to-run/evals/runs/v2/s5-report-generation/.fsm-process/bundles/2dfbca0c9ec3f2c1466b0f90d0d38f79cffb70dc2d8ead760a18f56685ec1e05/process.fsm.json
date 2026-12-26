@@ -1,0 +1,848 @@
+{
+  "key": "WriteSection",
+  "description": "One section is drafted, or revised from the requested change, by its own writer, then checked by a reviewer, with at most two rounds of fixes.",
+  "outcome": "The section's text and its remaining notes are kept in the shared data under its place, the section accepted with or without notes; or the requester cancelled after failed work.",
+  "roles": [
+    "writer",
+    "reviewer",
+    "requester"
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "draft",
+        "description": "The text the writer last delivered, before it becomes the section's text."
+      },
+      {
+        "name": "fixes",
+        "description": "What the reviewer last listed to fix, before it becomes the notes."
+      },
+      {
+        "name": "reviewNotes",
+        "description": "What the last check listed to fix."
+      },
+      {
+        "name": "remainingNotes",
+        "description": "The notes kept beside the section when it is accepted as it is."
+      },
+      {
+        "name": "writerFailures",
+        "description": "Failed attempts at the current draft or revision."
+      },
+      {
+        "name": "reviewerFailures",
+        "description": "Failed attempts at the current check."
+      },
+      {
+        "name": "failureReason",
+        "description": "Why the last attempt failed; empty once a text or a check is delivered."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "WriteText"
+    ],
+    [
+      "WriteText",
+      "written",
+      "ReviewText"
+    ],
+    [
+      "WriteText",
+      "failed",
+      "CountWriterFailure"
+    ],
+    [
+      "CountWriterFailure",
+      "tryAgain",
+      "WriteText"
+    ],
+    [
+      "CountWriterFailure",
+      "attemptsUsedUp",
+      "DecideAfterWriterFailure"
+    ],
+    [
+      "DecideAfterWriterFailure",
+      "retryChosen",
+      "WriteText"
+    ],
+    [
+      "DecideAfterWriterFailure",
+      "cancelled",
+      ""
+    ],
+    [
+      "ReviewText",
+      "accepted",
+      "KeepSection"
+    ],
+    [
+      "ReviewText",
+      "fixesListed",
+      "CheckRounds"
+    ],
+    [
+      "ReviewText",
+      "failed",
+      "CountReviewerFailure"
+    ],
+    [
+      "CountReviewerFailure",
+      "tryAgain",
+      "ReviewText"
+    ],
+    [
+      "CountReviewerFailure",
+      "attemptsUsedUp",
+      "DecideAfterReviewerFailure"
+    ],
+    [
+      "DecideAfterReviewerFailure",
+      "retryChosen",
+      "ReviewText"
+    ],
+    [
+      "DecideAfterReviewerFailure",
+      "cancelled",
+      ""
+    ],
+    [
+      "CheckRounds",
+      "fixesDue",
+      "WriteText"
+    ],
+    [
+      "CheckRounds",
+      "roundsUsedUp",
+      "KeepSection"
+    ],
+    [
+      "KeepSection",
+      "accepted",
+      ""
+    ],
+    [
+      "KeepSection",
+      "acceptedWithNotes",
+      ""
+    ],
+    [
+      "DecideAfterWriterFailure",
+      "reask",
+      "DecideAfterWriterFailure"
+    ],
+    [
+      "DecideAfterReviewerFailure",
+      "reask",
+      "DecideAfterReviewerFailure"
+    ]
+  ],
+  "states": [
+    {
+      "key": "WriteText",
+      "roles": [
+        "writer"
+      ],
+      "description": "Write the section's text: fix what the review notes list when there are any; else revise the text from the requested change when there is one; else draft it from its heading and bullet points, for the audience.",
+      "outcome": "draft holds the section's whole text, drafted or revised.",
+      "agent": {
+        "tools": [
+          "read_data"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "points",
+            "description": "The bullet points the section must say."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in this section at the final approval; empty when nothing was."
+          },
+          {
+            "name": "sectionText",
+            "description": "The section's text; empty before its first draft."
+          },
+          {
+            "name": "reviewNotes",
+            "description": "What the last check listed to fix; absent before the first check.",
+            "required": false
+          },
+          {
+            "name": "failureReason",
+            "description": "Why the last attempt failed; empty once a text or a check is delivered.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "written when the text is delivered; failed when it cannot be.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "written",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "draft",
+            "description": "The section's whole text, without its heading.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "writerProblem",
+            "description": "With failed: why the work could not be done, in one sentence.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "written": {
+          "description": "The writer delivered the section's text.",
+          "condition": "outputs.event == \"written\" && trim(outputs.draft) != \"\""
+        },
+        "failed": {
+          "description": "The work failed.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "written",
+          "when": "outputs.event == \"written\" && trim(outputs.draft) != \"\"",
+          "description": "The writer delivered the section's text.",
+          "set": {
+            "sectionText": "trim(outputs.draft)",
+            "failureReason": "\"\"",
+            "fixes": "[]"
+          }
+        },
+        {
+          "event": "failed",
+          "when": "true",
+          "reason": "has(outputs.event) && outputs.event == \"failed\" && has(outputs.writerProblem) && trim(outputs.writerProblem) != \"\" ? trim(outputs.writerProblem) : \"The writer delivered no text.\"",
+          "description": "The work failed."
+        }
+      ]
+    },
+    {
+      "key": "CountWriterFailure",
+      "description": "Count the writer's failed attempt at the section's text; pick between a new attempt and asking the requester.",
+      "outcome": "writerFailures counts this attempt, failureReason says why it failed; the work is tried again below 3 failed attempts, else the requester decides.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "writerFailures",
+            "description": "Failed attempts in a row before this one.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "writerFailures",
+            "description": "Failed attempts in a row, this one included.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "failureReason",
+            "description": "Why the last attempt failed.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "tryAgain": {
+          "description": "The count read below 3 failed attempts.",
+          "condition": "(has(vars.writerFailures) ? int(vars.writerFailures) : 0) + 1 < 3"
+        },
+        "attemptsUsedUp": {
+          "description": "The count reached 3 failed attempts.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "tryAgain",
+          "when": "(has(vars.writerFailures) ? int(vars.writerFailures) : 0) + 1 < 3",
+          "description": "The count read below 3 failed attempts.",
+          "set": {
+            "writerFailures": "(has(vars.writerFailures) ? int(vars.writerFailures) : 0) + 1",
+            "failureReason": "state.reason"
+          }
+        },
+        {
+          "event": "attemptsUsedUp",
+          "when": "true",
+          "description": "The count reached 3 failed attempts.",
+          "set": {
+            "writerFailures": "(has(vars.writerFailures) ? int(vars.writerFailures) : 0) + 1",
+            "failureReason": "state.reason"
+          }
+        }
+      ]
+    },
+    {
+      "key": "DecideAfterWriterFailure",
+      "roles": [
+        "requester"
+      ],
+      "description": "The requester sees which section could not be written after 3 attempts and why, and decides whether to try again or cancel.",
+      "outcome": "The requester had the work tried again, with 3 new attempts, or cancelled the report.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "place",
+            "description": "The section's place in the outline, from 1."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "failureReason",
+            "description": "Why the last attempt failed; empty once a text or a check is delivered."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "writerFailures",
+            "description": "Failed attempts in a row; 0 again when the requester has the work tried again.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "decideWriter": {
+          "kind": "questions",
+          "message": "Section ${params.place}, \"${params.heading}\", could not be written after 3 attempts. The last one failed: ${vars.failureReason}\n\nTry again or cancel the report?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "title": "Decision",
+                "description": "tryAgain gives the work 3 new attempts; cancel abandons the report.",
+                "enum": [
+                  "tryAgain",
+                  "cancel"
+                ]
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          },
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "requester"
+            ]
+          }
+        }
+      },
+      "events": {
+        "retryChosen": {
+          "description": "The requester chose to try again.",
+          "condition": "forms.decideWriter.status == \"answered\" && forms.decideWriter.value.decision == \"tryAgain\""
+        },
+        "cancelled": {
+          "description": "The requester cancelled.",
+          "condition": "forms.decideWriter.status == \"answered\" && forms.decideWriter.value.decision == \"cancel\" || forms.decideWriter.status == \"declined\""
+        },
+        "reask": {
+          "description": "An answer satisfied no event's condition: the form is asked again"
+        }
+      },
+      "table": [
+        {
+          "event": "retryChosen",
+          "when": "forms.decideWriter.status == \"answered\" && forms.decideWriter.value.decision == \"tryAgain\"",
+          "description": "The requester chose to try again.",
+          "set": {
+            "writerFailures": "0"
+          }
+        },
+        {
+          "event": "cancelled",
+          "when": "forms.decideWriter.status == \"answered\" && forms.decideWriter.value.decision == \"cancel\" || forms.decideWriter.status == \"declined\"",
+          "description": "The requester cancelled."
+        }
+      ]
+    },
+    {
+      "key": "ReviewText",
+      "roles": [
+        "reviewer"
+      ],
+      "description": "Check the section's text against its bullet points, the audience and the requested change when there is one; accept it, or list what to fix.",
+      "outcome": "The section is accepted, or fixes lists what to fix in the present text.",
+      "agent": {
+        "tools": [
+          "read_data"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "points",
+            "description": "The bullet points the section must say."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "requestedChange",
+            "description": "What the requester asked to change in this section at the final approval; empty when nothing was."
+          },
+          {
+            "name": "sectionText",
+            "description": "The section's text; empty before its first draft."
+          },
+          {
+            "name": "failureReason",
+            "description": "Why the last attempt failed; empty once a text or a check is delivered.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "accepted when the text needs no fix; fixesListed when fixes lists at least one; failed when it cannot be checked.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "fixesListed",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "fixes",
+            "description": "What to fix, one sentence each; empty when the text is accepted.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "reviewerProblem",
+            "description": "With failed: why the work could not be done, in one sentence.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "accepted": {
+          "description": "The reviewer accepted the text.",
+          "condition": "outputs.event == \"accepted\" && size(outputs.fixes) == 0"
+        },
+        "fixesListed": {
+          "description": "The reviewer listed what to fix.",
+          "condition": "outputs.event == \"fixesListed\" && outputs.fixes.exists(f, trim(f) != \"\")"
+        },
+        "failed": {
+          "description": "The work failed.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "accepted",
+          "when": "outputs.event == \"accepted\" && size(outputs.fixes) == 0",
+          "description": "The reviewer accepted the text.",
+          "set": {
+            "failureReason": "\"\""
+          }
+        },
+        {
+          "event": "fixesListed",
+          "when": "outputs.event == \"fixesListed\" && outputs.fixes.exists(f, trim(f) != \"\")",
+          "description": "The reviewer listed what to fix.",
+          "set": {
+            "reviewNotes": "outputs.fixes.filter(f, trim(f) != \"\")",
+            "failureReason": "\"\""
+          }
+        },
+        {
+          "event": "failed",
+          "when": "true",
+          "reason": "has(outputs.event) && outputs.event == \"failed\" && has(outputs.reviewerProblem) && trim(outputs.reviewerProblem) != \"\" ? trim(outputs.reviewerProblem) : \"The reviewer did not settle on either accepting the text or listing what to fix.\"",
+          "description": "The work failed."
+        }
+      ]
+    },
+    {
+      "key": "CountReviewerFailure",
+      "description": "Count the reviewer's failed attempt at the check; pick between a new attempt and asking the requester.",
+      "outcome": "reviewerFailures counts this attempt, failureReason says why it failed; the work is tried again below 3 failed attempts, else the requester decides.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "reviewerFailures",
+            "description": "Failed attempts in a row before this one.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reviewerFailures",
+            "description": "Failed attempts in a row, this one included.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "failureReason",
+            "description": "Why the last attempt failed.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": {
+        "tryAgain": {
+          "description": "The count read below 3 failed attempts.",
+          "condition": "(has(vars.reviewerFailures) ? int(vars.reviewerFailures) : 0) + 1 < 3"
+        },
+        "attemptsUsedUp": {
+          "description": "The count reached 3 failed attempts.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "tryAgain",
+          "when": "(has(vars.reviewerFailures) ? int(vars.reviewerFailures) : 0) + 1 < 3",
+          "description": "The count read below 3 failed attempts.",
+          "set": {
+            "reviewerFailures": "(has(vars.reviewerFailures) ? int(vars.reviewerFailures) : 0) + 1",
+            "failureReason": "state.reason"
+          }
+        },
+        {
+          "event": "attemptsUsedUp",
+          "when": "true",
+          "description": "The count reached 3 failed attempts.",
+          "set": {
+            "reviewerFailures": "(has(vars.reviewerFailures) ? int(vars.reviewerFailures) : 0) + 1",
+            "failureReason": "state.reason"
+          }
+        }
+      ]
+    },
+    {
+      "key": "DecideAfterReviewerFailure",
+      "roles": [
+        "requester"
+      ],
+      "description": "The requester sees which section could not be checked after 3 attempts and why, and decides whether to try again or cancel.",
+      "outcome": "The requester had the work tried again, with 3 new attempts, or cancelled the report.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "place",
+            "description": "The section's place in the outline, from 1."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "failureReason",
+            "description": "Why the last attempt failed; empty once a text or a check is delivered."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reviewerFailures",
+            "description": "Failed attempts in a row; 0 again when the requester has the work tried again.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "decideReviewer": {
+          "kind": "questions",
+          "message": "Section ${params.place}, \"${params.heading}\", could not be checked after 3 attempts. The last one failed: ${vars.failureReason}\n\nTry again or cancel the report?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "title": "Decision",
+                "description": "tryAgain gives the work 3 new attempts; cancel abandons the report.",
+                "enum": [
+                  "tryAgain",
+                  "cancel"
+                ]
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          },
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "requester"
+            ]
+          }
+        }
+      },
+      "events": {
+        "retryChosen": {
+          "description": "The requester chose to try again.",
+          "condition": "forms.decideReviewer.status == \"answered\" && forms.decideReviewer.value.decision == \"tryAgain\""
+        },
+        "cancelled": {
+          "description": "The requester cancelled.",
+          "condition": "forms.decideReviewer.status == \"answered\" && forms.decideReviewer.value.decision == \"cancel\" || forms.decideReviewer.status == \"declined\""
+        },
+        "reask": {
+          "description": "An answer satisfied no event's condition: the form is asked again"
+        }
+      },
+      "table": [
+        {
+          "event": "retryChosen",
+          "when": "forms.decideReviewer.status == \"answered\" && forms.decideReviewer.value.decision == \"tryAgain\"",
+          "description": "The requester chose to try again.",
+          "set": {
+            "reviewerFailures": "0"
+          }
+        },
+        {
+          "event": "cancelled",
+          "when": "forms.decideReviewer.status == \"answered\" && forms.decideReviewer.value.decision == \"cancel\" || forms.decideReviewer.status == \"declined\"",
+          "description": "The requester cancelled."
+        }
+      ]
+    },
+    {
+      "key": "CheckRounds",
+      "description": "Pick between a new round of fixes and accepting the section as it is with the notes of the last check.",
+      "outcome": "Below 2 rounds of fixes a new round starts; after 2, remainingNotes holds the notes of the last check.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "fixRounds",
+            "description": "Rounds of fixes started for this section since it was handed over; absent before the first.",
+            "required": false
+          },
+          {
+            "name": "reviewNotes",
+            "description": "What the last check listed to fix."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "fixRounds",
+            "description": "Rounds of fixes started.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "writerFailures",
+            "description": "0 for the new revision.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "reviewerFailures",
+            "description": "0 for the new check.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "failureReason",
+            "description": "Why the last attempt failed; empty once a text or a check is delivered.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "draft",
+            "description": "Emptied, so that the revision delivers its own.",
+            "required": false
+          },
+          {
+            "name": "remainingNotes",
+            "description": "The notes that still apply, kept beside the section.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": {
+        "fixesDue": {
+          "description": "The count read below 2 rounds of fixes.",
+          "condition": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) < 2"
+        },
+        "roundsUsedUp": {
+          "description": "The count reached 2 rounds of fixes.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "fixesDue",
+          "when": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) < 2",
+          "description": "The count read below 2 rounds of fixes.",
+          "set": {
+            "fixRounds": "(has(vars.fixRounds) ? int(vars.fixRounds) : 0) + 1",
+            "writerFailures": "0",
+            "reviewerFailures": "0",
+            "failureReason": "\"\"",
+            "draft": "\"\""
+          }
+        },
+        {
+          "event": "roundsUsedUp",
+          "when": "true",
+          "description": "The count reached 2 rounds of fixes.",
+          "set": {
+            "remainingNotes": "vars.reviewNotes"
+          }
+        }
+      ]
+    },
+    {
+      "key": "KeepSection",
+      "description": "Keep the section's text and its remaining notes in the run's shared data, under its place in the outline, replacing those kept before.",
+      "outcome": "sections/<place>.md holds the text and notes/<place>.md the remaining notes, one per line, empty when there are none.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "place",
+            "description": "The section's place in the outline, from 1."
+          },
+          {
+            "name": "sectionText",
+            "description": "The section's text; empty before its first draft."
+          },
+          {
+            "name": "remainingNotes",
+            "description": "The notes kept beside the section; absent when the reviewer accepted it.",
+            "required": false
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"sections/\" + string(params.place) + \".md\"",
+          "content": "vars.sectionText + \"\\n\"",
+          "shared": true
+        },
+        {
+          "path": "\"notes/\" + string(params.place) + \".md\"",
+          "content": "has(vars.remainingNotes) ? join(vars.remainingNotes.map(n, \"- \" + join(lines(trim(n)), \" \")), \"\\n\") : \"\"",
+          "shared": true
+        }
+      ],
+      "events": {
+        "acceptedWithNotes": {
+          "description": "The section is kept with its remaining notes.",
+          "condition": "has(vars.remainingNotes) && size(vars.remainingNotes) > 0"
+        },
+        "accepted": {
+          "description": "The section is kept without notes.",
+          "condition": "true"
+        }
+      },
+      "table": [
+        {
+          "event": "acceptedWithNotes",
+          "when": "has(vars.remainingNotes) && size(vars.remainingNotes) > 0",
+          "description": "The section is kept with its remaining notes."
+        },
+        {
+          "event": "accepted",
+          "when": "true",
+          "description": "The section is kept without notes."
+        }
+      ]
+    }
+  ]
+}

@@ -76,14 +76,17 @@ function readPaths(work) {
         const name = f.slice(0, -5);
         const tf = join(work, "logs", "check", `${name}.trace.json`);
         let entered;
+        // v1.1: the state:event pairs the path takes, from its route and its last trace (decision branches).
+        const taken = new Set((p.route ?? []).filter((r) => typeof r === "string" && !r.startsWith("!")).map((r) => r.split("/").at(-1)));
         if (existsSync(tf))
           try {
             const t = JSON.parse(readFileSync(tf, "utf8"));
+            for (const steps of [t.steps ?? [], ...Object.values(t.instances ?? {})]) for (const st of steps) if (st?.event && st?.from?.length) taken.add(`${st.from.at(-1)}:${st.event}`);
             entered = new Set();
             for (const st of t.steps ?? []) for (const e of st.entered ?? []) entered.add(`${t.steps[0]?.entered?.[0]}/${e}`);
             for (const steps of Object.values(t.instances ?? {})) for (const st of steps) for (const e of st.entered ?? []) entered.add(`${steps[0]?.entered?.[0]}/${e}`);
           } catch {}
-        return [{ name, ...p, entered }];
+        return [{ name, ...p, entered, taken }];
       } catch {
         return [];
       }
@@ -194,9 +197,26 @@ export function pathsNeeded(work, loaded, routes) {
     for (const i of [...need]) if (crossings[i].coveredBy.includes(best)) need.delete(i);
   }
   const clean = crossings.map(({ _readers, ...c }) => c);
-  return { crossings: clean, paths: paths.map((p) => p.name), keep: [...keep].sort(), happy, needed: clean.filter((c) => !c.coveredBy.length) };
+  // v1.1 (v1/s2: the SEV3 branch untaken while every crossing was covered): each branch of a decision (an event of a
+  // table leaf with no form, no agent and no spawn, among two or more of its own) and the paths taking it. Layer 1
+  // proves each on a covering route; one no path takes is listed (BRANCH), for a path or a reason in model/paths.json.
+  const ENGINE = new Set(["failed", "childFailed", "timedOut", "checkFailed", "revise", "reask"]);
+  const branches = [];
+  for (const [proc, p] of Object.entries(loaded.lib)) {
+    const walk = (st, top) => {
+      const kids = Array.isArray(st?.states) ? st.states : [];
+      if (!top && !kids.length && Array.isArray(st?.events) && !st.asks && !st.agent && !st.spawn) {
+        const evs = [...new Set(st.events.map((r) => String(r?.event)).filter((e) => !ENGINE.has(e)))];
+        if (evs.length >= 2) for (const e of evs) branches.push({ proc, state: String(st.key), event: e, takenBy: paths.filter((x) => (x.process === proc || spawnsOf(x.process).has(proc)) && x.taken?.has(`${st.key}:${e}`)).map((x) => x.name) });
+      }
+      kids.forEach((k) => walk(k, false));
+    };
+    walk(p.raw ?? p.chart, true);
+  }
+  return { crossings: clean, paths: paths.map((p) => p.name), keep: [...keep].sort(), happy, needed: clean.filter((c) => !c.coveredBy.length), branches, untakenBranches: branches.filter((b) => !b.takenBy.length) };
 }
 
+export const branchLine = (b) => `BRANCH      ${b.proc}/${b.state}:${b.event}: no path takes this decision branch (layer 1 proves its route; take it in a path, or give the reason in model/paths.json's untaken)`;
 export const crossingLine = (c) => {
   const what = c.kind === "param" ? `parameter ${c.name} of ${c.child}` : `${c.kind} ${c.name}`;
   const from = `${c.writers.join(", ")} → ${c.readers.join(", ")}`;
@@ -211,6 +231,8 @@ async function main() {
   const routes = routesOf(work, loaded);
   const r = pathsNeeded(work, loaded, routes);
   for (const c of [...r.needed, ...r.crossings.filter((c) => c.coveredBy.length)]) if (!c.coveredBy.length || argv.includes("--all")) console.log(crossingLine(c));
+  for (const b of r.untakenBranches) console.log(branchLine(b));
+  console.log(`branches: ${r.branches.length} decision branches, ${r.branches.length - r.untakenBranches.length} taken by a path`);
   console.log(`paths-needed: ${r.crossings.length} crossings, ${r.crossings.length - r.needed.length} covered, ${r.needed.length} need a path; keep ${r.keep.length} of ${r.paths.length} paths: ${r.keep.join(", ")}`);
   if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify({ work, ...r }, null, 1)}\n`);
 }

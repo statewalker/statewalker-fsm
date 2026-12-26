@@ -279,7 +279,7 @@ function waits(home) {
     if (existsSync(jobs))
       for (const f of readdirSync(jobs).filter((n) => n.endsWith(".json"))) {
         const j = read(join(jobs, f));
-        if (!["pending", "blocked", "running"].includes(String(j.status))) continue;
+        if (!["pending", "blocked", "started", "running"].includes(String(j.status))) continue; // the engine marks a job "started" before it has a handle (core/jobs.ts)
         if (j.kind !== "spawn" || j.child === undefined) return false;
         if (!idle(`${id}.${j.child}`, depth + 1)) return false;
       }

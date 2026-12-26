@@ -1,0 +1,33 @@
+// The stand-in of each agent state: the rows of standins.json, played by lib/standins.ts.
+import { play } from "../lib/standins.ts";
+
+export const CheckSetup = play("CheckSetup");
+export const InterpretRequest = play("InterpretRequest");
+export const ResolveItem = play("ResolveItem");
+export const QueryItems = play("QueryItems");
+export const ReadItem = play("ReadItem");
+export const EnterTriage = play("EnterTriage");
+export const PresentUpdatedPicture = play("PresentUpdatedPicture");
+export const CheckCodebase = play("CheckCodebase");
+export const Recommend = play("Recommend");
+export const ChooseCheck = play("ChooseCheck");
+export const ReproduceBug = play("ReproduceBug");
+export const CheckPullRequest = play("CheckPullRequest");
+export const ProposeGrilling = play("ProposeGrilling");
+export const StartGrilling = play("StartGrilling");
+export const AskRound = play("AskRound");
+export const RecordDecisions = play("RecordDecisions");
+export const CheckPicture = play("CheckPicture");
+export const ReadItemToMove = play("ReadItemToMove");
+export const CheckMove = play("CheckMove");
+export const AnnounceMove = play("AnnounceMove");
+export const ClassifyOutcome = play("ClassifyOutcome");
+export const WriteBrief = play("WriteBrief");
+export const WriteTriageNotes = play("WriteTriageNotes");
+export const WriteProgressNote = play("WriteProgressNote");
+export const WriteRejectionRecord = play("WriteRejectionRecord");
+export const WriteWontfixComment = play("WriteWontfixComment");
+export const PostComment = play("PostComment");
+export const ApplyRoles = play("ApplyRoles");
+export const CloseItem = play("CloseItem");
+export const ReviseEarlierRecord = play("ReviseEarlierRecord");

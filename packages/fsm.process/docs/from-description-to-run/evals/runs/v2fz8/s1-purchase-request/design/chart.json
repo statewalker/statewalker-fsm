@@ -1,0 +1,114 @@
+{
+  "id": "PurchaseRequest",
+  "purpose": "A purchase request is filled in, reviewed by the requester's manager and, above 1000 euros, by the finance team, and ordered once approved.",
+  "start": "FillInRequest",
+  "states": [
+    {
+      "name": "FillInRequest",
+      "kind": "phase",
+      "parent": "",
+      "start": "FillIn",
+      "ends": ["filledIn"],
+      "design": "design/phases/FillInRequest.json"
+    },
+    {
+      "name": "FillIn",
+      "kind": "state",
+      "parent": "FillInRequest",
+      "role": "requester",
+      "modelState": "being filled in",
+      "needs": [],
+      "produces": ["what to buy", "why", "amount (euros)"]
+    },
+    {
+      "name": "ManagerApproval",
+      "kind": "phase",
+      "parent": "",
+      "start": "ManagerReview",
+      "ends": ["approvedUpTo1000", "approvedAbove1000", "rejected"],
+      "design": "design/phases/ManagerApproval.json"
+    },
+    {
+      "name": "ManagerReview",
+      "kind": "state",
+      "parent": "ManagerApproval",
+      "role": "manager",
+      "modelState": "waiting for the manager's review",
+      "needs": ["what to buy", "why", "amount (euros)"],
+      "produces": ["manager decision", "manager question"]
+    },
+    {
+      "name": "AnswerQuestion",
+      "kind": "state",
+      "parent": "ManagerApproval",
+      "role": "requester",
+      "modelState": "sent back to the requester",
+      "needs": ["what to buy", "why", "amount (euros)", "manager question"],
+      "produces": ["what to buy", "why", "amount (euros)"]
+    },
+    {
+      "name": "FinanceApproval",
+      "kind": "phase",
+      "parent": "",
+      "start": "FinanceReview",
+      "ends": ["approved", "rejected"],
+      "design": "design/phases/FinanceApproval.json"
+    },
+    {
+      "name": "FinanceReview",
+      "kind": "state",
+      "parent": "FinanceApproval",
+      "role": "finance team",
+      "modelState": "waiting for finance approval",
+      "needs": ["what to buy", "why", "amount (euros)", "manager decision"],
+      "produces": ["finance decision"]
+    },
+    {
+      "name": "OrderRequest",
+      "kind": "phase",
+      "parent": "",
+      "start": "PlaceOrder",
+      "ends": ["ordered"],
+      "design": "design/phases/OrderRequest.json"
+    },
+    {
+      "name": "PlaceOrder",
+      "kind": "state",
+      "parent": "OrderRequest",
+      "role": "whoever orders",
+      "modelState": "approved, waiting to be ordered",
+      "needs": ["what to buy", "why", "amount (euros)"],
+      "produces": ["order number"]
+    }
+  ],
+  "transitions": [
+    {"parent": "", "from": "FillInRequest", "event": "filledIn", "to": "ManagerApproval", "toKind": "phase"},
+    {"parent": "", "from": "ManagerApproval", "event": "approvedUpTo1000", "to": "OrderRequest", "toKind": "phase"},
+    {"parent": "", "from": "ManagerApproval", "event": "approvedAbove1000", "to": "FinanceApproval", "toKind": "phase"},
+    {"parent": "", "from": "ManagerApproval", "event": "rejected", "to": "rejected", "toKind": "end"},
+    {"parent": "", "from": "FinanceApproval", "event": "approved", "to": "OrderRequest", "toKind": "phase"},
+    {"parent": "", "from": "FinanceApproval", "event": "rejected", "to": "rejected", "toKind": "end"},
+    {"parent": "", "from": "OrderRequest", "event": "ordered", "to": "ordered", "toKind": "end"},
+    {"parent": "FillInRequest", "from": "FillIn", "event": "filledIn", "to": "filledIn", "toKind": "end"},
+    {"parent": "ManagerApproval", "from": "ManagerReview", "event": "approvedUpTo1000", "to": "approvedUpTo1000", "toKind": "end"},
+    {"parent": "ManagerApproval", "from": "ManagerReview", "event": "approvedAbove1000", "to": "approvedAbove1000", "toKind": "end"},
+    {"parent": "ManagerApproval", "from": "ManagerReview", "event": "rejected", "to": "rejected", "toKind": "end"},
+    {"parent": "ManagerApproval", "from": "ManagerReview", "event": "sentBack", "to": "AnswerQuestion", "toKind": "state"},
+    {"parent": "ManagerApproval", "from": "AnswerQuestion", "event": "answered", "to": "ManagerReview", "toKind": "state"},
+    {"parent": "FinanceApproval", "from": "FinanceReview", "event": "approved", "to": "approved", "toKind": "end"},
+    {"parent": "FinanceApproval", "from": "FinanceReview", "event": "rejected", "to": "rejected", "toKind": "end"},
+    {"parent": "OrderRequest", "from": "PlaceOrder", "event": "ordered", "to": "ordered", "toKind": "end"}
+  ],
+  "ends": ["ordered", "rejected"],
+  "loops": [
+    {
+      "phase": "ManagerApproval",
+      "name": "manager's question and requester's answer",
+      "states": ["ManagerReview", "AnswerQuestion"],
+      "limit": null,
+      "reason": "The owner answered q1 with \"No limit\", so defaultLoopLimit does not apply; each pass waits for a person's decision."
+    }
+  ],
+  "unhandledEvents": [],
+  "assumptions": []
+}

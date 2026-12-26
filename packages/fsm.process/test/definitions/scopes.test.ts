@@ -135,6 +135,45 @@ describe("scope rules", () => {
     ]);
   });
 
+  it("D5: a phase composite that declares the outputs its leaves write hides them; one declaring nothing does not", () => {
+    const phase = (declared: Record<string, unknown>) => ({
+      "P/process.json": json({ name: "P", version: 1, description: "A test." }),
+      "P/process.fsm.json": json({
+        key: "P",
+        cells: { variables: [{ name: "x" }] },
+        transitions: [
+          ["", "*", "G"],
+          ["G", "done", "B"],
+          ["B", "done", ""],
+        ],
+        states: [
+          {
+            key: "G",
+            ...declared,
+            transitions: [
+              ["", "*", "A"],
+              ["A", "done", ""],
+            ],
+            states: [writer],
+            events: { done: "Done." },
+          },
+          reader,
+        ],
+      }),
+    });
+    expect(issues(phase({}))).toEqual([
+      'warning D5 P/G: "G" groups states that share no cell (1 cross it): ungroup them, or group the states that share data',
+    ]);
+    expect(issues(phase({ outputs: { variables: [{ name: "x" }] } }))).toEqual([]);
+    // an output it declares that no leaf of it writes hides nothing
+    expect(issues(phase({ outputs: { variables: [{ name: "y" }] } }))).toEqual([
+      'warning D5 P/G: "G" groups states that share no cell (1 cross it): ungroup them, or group the states that share data',
+    ]);
+    const { processes } = validateLibrary(phase({ outputs: { variables: [{ name: "x" }] } }));
+    const g = analyzeLibrary(processes).get("P")?.contracts.find((c) => c.path.join("/") === "P/G");
+    expect(g?.outputs).toEqual(["var:x"]);
+  });
+
   it("D2: a cell declared where only one child uses it", () => {
     expect(
       issues(process([writer, { key: "C" }], { cells: { variables: [{ name: "x" }] } })),
@@ -317,5 +356,71 @@ describe("the sequence diagram", () => {
     // The spawn comes after the plan, and the composition after the join.
     expect(text.indexOf("Plan: asks outline")).toBeLessThan(text.indexOf("spawns NewsSection"));
     expect(text.indexOf("(Sections joins)")).toBeLessThan(text.indexOf("Compose reads"));
+  });
+
+  it("draws one participant per role: the form's addressee, else the state's roles, else the chart's one role", () => {
+    const form = (id: string, extra: Record<string, unknown> = {}) => ({
+      [id]: {
+        kind: "questions",
+        message: "Decide.",
+        schema: { type: "object", properties: { ok: { type: "boolean" } } },
+        ...extra,
+      },
+    });
+    const files = process(
+      [
+        {
+          key: "FillIn",
+          asks: form("fillIn"),
+          events: [{ event: "done", when: 'forms.fillIn.status == "answered"' }],
+        },
+        {
+          key: "ManagerReview",
+          roles: ["manager"],
+          asks: form("managerReview"),
+          events: [{ event: "done", when: 'forms.managerReview.status == "answered"' }],
+        },
+        {
+          key: "FinanceReview",
+          asks: form("financeReview", { addressee: { roles: ["finance team"] } }),
+          events: [{ event: "done", when: 'forms.financeReview.status == "answered"' }],
+        },
+      ],
+      { roles: ["requester"] },
+    );
+    const { processes } = validateLibrary(files);
+    const charts = new Map([...processes].map(([n, p]) => [n, p.chart]));
+    const text = sequenceDiagram(analyzeLibrary(processes), charts, "P");
+    expect(text).toContain("actor role_requester as requester");
+    expect(text).toContain("actor role_manager as manager");
+    expect(text).toContain("actor role_finance_team as finance team");
+    expect(text).not.toContain("actor Person");
+    expect(text).toContain("P->>role_requester: FillIn: asks fillIn");
+    expect(text).toContain("P->>role_manager: ManagerReview: asks managerReview");
+    expect(text).toContain("role_finance_team-->>P: answers financeReview");
+  });
+
+  it("keeps one Person when no role is declared", () => {
+    const files = process([
+      {
+        key: "Ask",
+        asks: {
+          a: {
+            kind: "questions",
+            message: "?",
+            schema: { type: "object", properties: { x: { type: "string" } } },
+          },
+        },
+        events: [{ event: "done", when: 'forms.a.status == "answered"' }],
+      },
+    ]);
+    const { processes } = validateLibrary(files);
+    const text = sequenceDiagram(
+      analyzeLibrary(processes),
+      new Map([...processes].map(([n, p]) => [n, p.chart])),
+      "P",
+    );
+    expect(text).toContain("actor Person");
+    expect(text).toContain("P->>Person: Ask: asks a");
   });
 });

@@ -368,3 +368,156 @@ Coordinator, after the engine's data scopes (b07b6ed7, `docs/data-scopes.md`): g
 - **Generated bound/send-back paths**: none are generated any more (above), so none can be based on a path that already sends back.
 - **Small models**: `Plan.md`: about eight states or fewer is one phase, detailed in one call (the one Detail child; the spawn itself stays). Lint: a composite of one state; a spawned child's root with neither outputs nor `exports`.
 - **Checks.** `check.sh .`: 60 PASS, no AMBIGUOUS, no lint, layers ok; `check.sh . scripted real-s1 real-s3`: both PASS, then no REPLAY line; `--mapping`: `MAPPING.md: ok`; `cli validate --strict processes`: clean; the example: 8 PASS, layers ok, `--mapping` ok; `layers.test.sh`: 24 of 24.
+
+## v1.1 (fixes from fz8/s3, v1/s1, v1/s2)
+
+Findings of `evals/runs/fz8/s3-triage-skill/evaluation.md` (13/24: Paths timed out, nothing kept), `evals/runs/v1/s1-purchase-request/evaluation.md` (22/24) and `evals/runs/v1/s2-incident-runbook/evaluation.md` (15/24), fixed in place (real runs use frozen snapshots).
+
+- **A stage failure no longer ends the run with nothing exported.**
+  - Paths: WritePaths keeps its files in `keepDir` (`<target>/.formalize/<key>`, removed by Report's export) as it works. `failed`, `timedOut` and the new `deadlinePassed` (`writeDeadline`, from Formalize's `pathsDeadline`) go to **TimedOut** (`kept`), then **Salvage** (`small` agent: copies `keepDir` back), then CheckPaths, which goes on with what was written (`listed`). Publish marks `salvaged` and `problems`; Build's join returns `built` and records a stage failure.
+  - Formalize: Draw's, Build's, Check's/Verify's and Measure's failures (`checkFailed`, `childFailed`, `failed`, `timedOut`) go to **DrawFailed**, **BuildFailed**, **ProveFailed** and **MeasureFailed**. Each is code that records `{ stage, reason }` in `stageFailures`, sets `verified` false, writes empty placeholders for absent inputs of Measure and Report, and goes on (`stopped`) to Measure, or to Report after MeasureFailed. RESULT.md gets `## Stage failures` (Report's check requires it), and Outcome ends `unverified`.
+  - Intake, Inventory and Model failures still end `checkFailed`: no library exists yet.
+  - Paths: `paths-timeout` (new), `detail-fails`, `paths-bound` and `untraced` now end `unverified` with the work exported.
+- **Path-check limit enforced.** With `CHECK_FROM_STAGE=1`, `check.sh` refuses more than 2 path names per call (`REFUSED: …`, exit 2), defaults `CHECK_LIMIT=30`, and prints one line saying so. `WritePaths.md` asks for the happy path first, alone, then two per call, and shows the keep command.
+- **False IMPURE.** `cases.mjs` strips string literals (`withoutLiterals`) before testing for `now`, `state.enteredAt` and the like. `layers.test.sh` has a new case, `"apply-now"` (25 of 25).
+- **Ends a person decides.**
+  - CheckPaths' code writes `out/paths/ends-<state>-<event>.json` for each top-level form leaf whose table event ends the run and that no path takes. Each is based on the happy path's answers up to that form, then the deciding answer (a decline, or the happy value with the rule's `== literal` fields). It is indexed with `generated: true`, with no agent call. `WritePaths.md` says not to write them, and to fix one only if it fails.
+- **Decision branches.**
+  - `paths-needed.mjs` lists each decision table leaf's events as `branches`, with `untakenBranches` and `BRANCH` lines; `layers.mjs` prints `branches: N decision branches, M taken by a path`.
+  - CheckPaths requires each branch to be taken by a path or listed in `untaken` with `{ pair, reason }`; the brief lists the branches.
+- **Expert answers win over the invented-condition lint.** Validate skips it for a state whose `model/answers.json` holds an answered `states:condition:<State>` naming the stricter reading (not its `recommended`). Record now stores `recommended`. Otherwise the comparison needs a `departure` residue entry. New path: `strict-condition`.
+- **Report quotes the final check.** RESULT.md's layer lines (`routes:`, `cases:`, `paths-needed`) come from `out/logs/check/summary.txt`, and Report's check requires each `routes:`/`cases:` line of the summary (`Report.md`, the stand-in, the `formalized` path).
+- **Engine: `cli sequence` draws one participant per role.** The participant is taken from the form's addressee roles, else the state's `roles`, else the chart's one role; `Person` stays only when no role is declared (`src/definitions/scopes.ts` `askRoles`). Two new tests are in `test/definitions/scopes.test.ts`.
+- **Fewer Detail send-backs.**
+  - `Plan.md`: each output has exactly one writer phase, and Cast roles are never merged.
+  - `GapReview.md`: a phase goes back only for a gap the source names, never for style. GapReview's trigger drops items without `lines`.
+- **Stale Slice reason (v1/s2).** Slice uses `detailReasons[p.id]` only when this round's `detailRedo` is non-empty, and clears `detailReasons` with `detailRedo`. New path: `stale-reason` (a Validate send-back, then a chart fault whose reason must reach Detail); it fails with the old code.
+- **NO_DEFECT (v1/s2).** "as it is", "as they are" and "unchanged" are dropped. Verify refuses only a "no defect" verdict that names no file and no state.
+- **Required-output lint.** `event` counts too, against the writers on routes into the leaf (`leaf.before`, a reachability over the transitions in ChartTexts). The fix is `"required": false`; the Detail stand-ins now declare it on Book.
+- **Advisory checks (ANALYSIS.md's first improvement).**
+  - Lints and heuristics are marked `advisory:`: the invented-condition lint, departure wording, two facts in one event, role subjects, NO_DEFECT and "every path stopped in one state". A stage may contest one with a reason: Detail's `contested.json`, merged by Merge into `out/logs/contested.json`, or Verify's `contested` in `model/verify.json`.
+  - A contested advisory problem, or one still standing alone at the stage's bound, no longer loops. It is recorded in `advisories`, which Verify reads and RESULT.md lists under `## Contested checks`; Report's check requires that section.
+  - Validator errors, unparseable files and missing outputs stay hard refusals. New path: `contested-lint`.
+
+## v1.1 (static verification)
+
+The owner's rule: with deterministic transitions, reachability and triggers are verified statically; no agent writes end-to-end paths. `check.sh --static` (static.mjs, witness.mjs, dataflow.mjs, smoke.mjs) replaces the agent-driven Paths stage.
+
+- **Check** runs `check.sh --static --smoke out` once per round, on the library's code only (charts, tables, triggers, manifests): seconds, where the paths' run took minutes (fz8/s3: Paths timed out; v1/s1: most of the wall time). It writes `logs/check/static.txt` and `static.json` and copies the first as `summary.txt`.
+- **Verify is code** (no agent, no `Verify.md`). It reads the summary and routes each finding by its layer:
+  - REACH, RULE and DATA errors, and a smoke path that did not end, go to Detail of the phase owning the state (`toChart`, through `stateToPhase`).
+  - A `RULE NO CASE` asking for `processes/cases.json` goes to Build once (`toPaths`, `casesAsked`). One still failing after its case goes to the chart; one the check calls unproved is recorded in `advisories` and listed under `## Contested checks`.
+  - The same send-back twice over an unchanged library, a third round, a stage failure or a timeout end the rounds (`roundsOut`).
+- **Validate** runs `check.sh --static out` into `logs/layers.txt` and sends each `ERROR` line but `VALID` to the phase it names.
+- **Build no longer spawns Paths every round.** Draw's `single`/`checked`/`reviewed` go straight to Check. Paths runs only for a hand case: `WritePaths`/`CheckPaths` became `WriteCases`/`CheckCases`, which write and check `out/processes/cases.json` alone (normal tier, low effort). The keepDir/Salvage/TimedOut path of v1.1's first part is kept for it.
+- **Removed**:
+  - generated paths: CheckPaths' ends-per-person-decision paths and the decision-branch requirement;
+  - `WritePaths.md`, `Verify.md`;
+  - the stand-in player (`lib/player.json`, `lib/standins.ts`, `scripted/index.ts`);
+  - `chartSignature`;
+  - the traces and `untraced`;
+  - the NO_DEFECT and "every path stopped in one state" verdict checks;
+  - the `textOnly`/`kept` route;
+  - `fixtures/waits`.
+- Measure's `coverage.json` holds the static counts, the `static:` and `smoke:` lines and the agent states.
+- Report's `## Verification` quotes the `static:` line, each `ERROR`/`warn` line and the `smoke:` line from the final summary, replacing `## Verification layers` and `## Coverage`.
+- **Paths**:
+  - Removed (they tested what the static check now proves, or code that is gone): `answer-proof`, `crossing-sendback`, `declines-generated`, `honest-repeat`, `person-events`, `repeat-cover`, `repeat-sendback`, `rounds-generated`, `sendback-visits`, `standin-player`, `texts-only`, `untraced`, `unverified`, `verify-sendback`, `waits-nothing`.
+  - New: `case-unproved` and `smoke-fails`.
+  - Rewritten for the new routes: `layers-*`, `chart-fault`, `paths-bound`, `paths-timeout`, `stale-reason` and the rest; their old versions are in the run's scratchpad.
+
+## v1.2 (fixes from v1/s4 and v1/s5)
+
+From `evals/runs/v1/s4-code-review-skill/evaluation.md` (12/24: three rounds lost on data-scope warnings Detail could not fix) and `evals/runs/v1/s5-report-generation/evaluation.md` (23/24).
+
+- **Merge declares cells** (`lib/merge.ts` `declareSharedCells`): every variable two or more leaves use is declared at their nearest common parent's `cells`, unless an ancestor already declares it. The plan's `contracts.variables` therefore sit at the root, with their schemas and descriptions; a composite's shared cells sit in its own `cells`. Parameters are left out. `out/logs/merge.json` lists them as `declaredCells`. On v1/s4's fragments the root now declares `commits`, `diffCommand`, `fixedPoint` and `spec`, and its D1 on `CodeReview` is gone.
+- **Data-scope warnings are advisory** (`lib/checks.ts` in both copies; `triggers/formalize.ts` `scopeRouting`):
+  - D and X warnings are marked `advisory: data scope: …`. Errors stay hard.
+  - Validate routes each warning by what it names:
+    - D1 on the root or on a whole phase is recorded: Merge declared every cell it could.
+    - D5 on a whole phase goes back to Plan (`toPlan`, a new Draw transition `Validate toPlan Plan`). It counts in `triesDesign`, every phase is detailed again, and the warning is kept in `planFaults`. The same warning after Plan's attempt is recorded.
+    - Any other warning rides along with a send-back that has other reasons, or is recorded.
+  - None sends the design back on its own. Recorded warnings go to `advisories`, and from there to RESULT.md's `## Contested checks`.
+  - Detail's harness drops the advisory lines: its root is no composite of the library.
+  - Validate.md runs the static check unless the validator printed an `error` line. Verify records `ERROR VALID D…/X… (strict)` lines as advisories.
+- **`stageFlat` against D5** (`stageSeams`): the seam is no longer asked for when the stage's composite would fail D5 (`wouldFailD5`, the validator's rule over the fragments' leaves; an imported parameter counts only where a leaf declares it). Plan.md says a stage becomes a composite only when what it shares inside outweighs what crosses it. Plan.md and WritePhase.md add two rules: never use a wrapper child that only re-spawns another (AxisReview), and spawn one step's children in one wave.
+- **The validate.txt name check** runs only on a `valid:` line: `--strict` with warnings prints none.
+- **Report** already quoted only `out/logs/check/summary.txt` in v1.1. It now also quotes the `paths:` block and says explicitly never to quote `out/logs/layers.txt`.
+- **Agent event lists** (WritePhase.md): an agent's `event` enum leaves out events decided from data (`acceptedAsIs`). The gap review is skipped (`single`) when the plan has one phase and its only seams are data seams to or from the child workflows it spawns (v1/s5).
+- **Check runs `check.sh --static --paths`** (in place of `--smoke`), giving one generated path per reachable end, each end a person's decision makes included, per decision branch and per loop through a person. Verify sends a failing generated path to the chart, as it did a failed smoke path, and records `not generated` lines. `coverage.json` gets `paths`. WriteCases.md: never override a parameter to make the main route pass; a parameter that changes routes gets its own case.
+- **Agent audit** (coordinator):
+  - No agent only measures or chooses an end: Measure and Outcome are code.
+  - The agents that copy or run a command (Intake's copy, Salvage, Report's export, Validate and Check running the CLI) do so because handlers have no host access. They stay `small`/`low`.
+  - Detail and Analyse already spawn their children in one wave.
+- **Paths:**
+  - New: `merge-declares-cells`, `phase-d5-to-plan`, `scope-warning-advisory` and `stage-flat-d5`.
+  - `stage-composite`'s stage now shares a cell of its own (`takers`): before, its composite would itself have failed D5.
+  - `ancestor-inputs` now checks the root's inputs: merged roots declare `dates` in their cells now, so the old check matched `form-interp` too.
+  - The summary checks in `formalized`, `layers-validate`, `real-s1` and `real-s3` read the `paths:` line.
+- Checks:
+  - `check.sh .` passes 55 paths (51 before).
+  - `--mapping` is ok.
+  - `scripted real-s1 real-s3` pass.
+  - `cli validate --strict processes` is valid.
+
+## v1.3 (fixes from v12/s3 and v12/s4)
+
+From `evals/runs/v12/s3-triage-skill/evaluation.md` (15/24) and `evals/runs/v12/s4-code-review-skill/evaluation.md` (14/24). Both runs ended `formalized` with `verified` true, and the receiver's `check.sh <export>` could not run a single path: no `paths/`, no `processes/*/scripted/`, and in s3 the default run stopped at `LAYERS FAILED` while Check had said `static: ok`.
+
+- **The export carries the paths and the stand-ins** (cause 1). Check is an agent state, and an agent state keeps only the files it declares: v1.2's Check declared its logs alone, so the `out/paths/gen-*.json` and `scripted/standins.json` that `check.sh --static --paths out` wrote were dropped, and the players (`scripted/index.ts`, `lib/standins.ts`) were only ever written in the script's `.home/_paths` copy.
+  - Check now installs the players of every process with agent states in `out/` (`scripted/index.ts` playing each prompt's state, `standins.json`, `standins.gen.json`, `lib/standins.ts` copied from the skill), and declares the generated paths, `out/processes/*/scripted/*` and `lib/standins.ts` as outputs.
+  - Assemble copies everything the Paths child publishes into `out/`: the cases, the hand paths `out/paths/<name>.json` (never a `gen-*` one) and their stand-in rows. Build gives the next round the ones written before. Report exports `out/` as it stands, so all of it reaches the target.
+- **No `verified` with an end unproved** (cause 2). Verify needs a `PASS` line of the default run for every reachable end that is not the engine's (`static.json`'s `paths.ends`, else the root's ends, now in `chart-texts.json`), a happy end among them. An end none reaches goes to Paths (`toPaths`). The Paths child now writes, for each end Verify names, a hand path and the rows its agent states play (WriteCases.md "Ends to prove"; CheckCases asks for a path expecting each). After three rounds, or the same send-back over an unchanged library, the run ends `unverified`. The lines still standing are listed in `advisories` (any `roundsOut` now does this), so RESULT.md's `## Contested checks` names the unproved ends. A `not generated` line is only recorded once its end is proved by some passing path.
+- **Check runs what the receiver runs** (cause 3). Check's one Bash call on `out/` (the folder Report exports) runs `check.sh --static --paths out`, installs the players, then runs `check.sh out` with its default layers over every path of `out/paths/`. Both exit codes go to `out/logs/check/exits.txt`, and the summary is the static output followed by the default run's.
+  - Verify's verdict comes from those: static `ERROR` lines, generated paths failing and the default run's `ROUTE` lines go to the chart; `RULE` lines read as the static check's (`NO CASE` to Paths); a failing hand path goes to Paths; an exit code no line explains goes to the chart with the run's last lines.
+  - Report then runs the three commands on the export itself, `check.sh <target>`, `--static --paths <target>` and `--mapping <target>`, into `out/logs/export-check.txt` (also copied into the export). It quotes them under `## Export check` and names a non-zero one under `## Unverified`. Outcome is `formalized` only when all three exited 0.
+  - Tried on a copy of v12/s4's export: the static check exits 0 and the default run exits 1 (`ROUTE MODEL` lines, `LAYERS FAILED`). This is the disagreement the evaluator found, and Verify now sends it to the chart.
+- **Flat charts** (cause 4). Plan.md: each phase names its shared `cells` and its `outputs`, and no phase holds more than about twelve states. Validate's hierarchy lint refuses a merged root of more than twelve leaves with no composite and sends it to Plan (`toPlan`, with a reason saying to split the states into phases by the data they share). Merge keeps phases and stages as composites (`stageSeams`, unchanged).
+- **Composites that hide nothing** (cause 5). WritePhase.md applies the D5 test before any composite is drawn. Detail's own check refuses a D5 on a composite inside its phase, with the fix. Validate's `scopeRouting` sends a D5 on a composite inside a phase back to that phase's Detail, once per warning (`planFaults`), with "flatten it into its parent, or declare in its cells the cells its children share". It is recorded only if the same warning still stands after that attempt. A D5 on a phase still goes to Plan, and D1/D2/X still ride along or are recorded.
+- **Tiers** (cause 6). Every agent state sets its own `agent.tier` and `agent.effort`: small/low for lookups, extraction and checks with clear rules. The tier lint counts only a leaf's own pair (`chart-texts.json`'s `ownTier`, `ownEffort`); inherited ones no longer pass (WritePhase.md).
+- **Agent event lists** (cause 7). `agentEventProblems` (`lib/checks.ts`, both copies identical) runs in Detail's check and in Validate's lint:
+  - a rule accepting a claim that is no event of the table is refused (the engine's enum is the table's events, so the agent is never offered it);
+  - a declared `enum` other than the claims is refused;
+  - a table event offered while no rule accepts it as a claim is advisory (it may stand for an event fired on another claim, as `acceptedAsIs` on `sendBack`, contested with that reason).
+- **Paths:**
+  - New:
+    - `export-players` (cause 1): the generated paths, players and both exit codes in `out/`, and RESULT.md's `## Export check`.
+    - `end-unproved` (cause 2): an end the generator cannot reach is proved by a hand path from Paths.
+    - `end-never` (cause 2): the hand path never passes, so the run ends `unverified`.
+    - `receiver-layers` (cause 3): a route gap only the default run finds goes to the chart.
+    - `export-fails` (cause 3): verified, but a command on the export fails, so the run ends `unverified`.
+    - `flat-root-to-plan` (cause 4): thirteen states in one phase are sent to Plan, which splits them into two phases.
+    - `composite-d5-to-detail` (cause 5): a D5 on the stage composite goes to Detail, which declares the cell its children share.
+    - `agent-claims` (cause 7): Detail's check refuses a rule claiming an event its table lacks, and the fix claims `done`.
+  - Changed:
+    - `scope-warning-advisory`: its second warning is now a D2 on the root, which is still recorded. A D5 inside a phase is no longer advisory.
+    - `layers-validate`: counts Merge's visits, to stay unambiguous next to `composite-d5-to-detail`.
+  - Stand-ins:
+    - Formalize's Check writes the static output, the default run, `exits.txt`, `static.json`, the generated paths and the players.
+    - Report writes `export-check.txt`.
+    - Detail sets tiers per agent state.
+    - States has a long chain of checks.
+    - Paths writes a hand path and rows per asked end.
+- **Script changes this needs** (not made: `scripts/` belongs to another agent):
+  - `--paths` could install the players in the work folder itself, as it does in `.home/_paths`; Check's shell loop copies that code meanwhile.
+  - Verify reads these, so a format change there must be followed in `triggers/formalize.ts`:
+    - `static.json`'s `paths.ends`;
+    - the default run's `PASS <name> (<end>)` and `FAIL|NOT ENDED|REFUSED|AMBIGUOUS <name>` lines;
+    - `LAYERS FAILED`;
+    - the `ROUTE|RULE <KIND>` layer lines.
+- Checks:
+  - `check.sh .` passes 63 paths (55 before) and exits 0.
+  - `--mapping` is ok.
+  - `scripted real-s1 real-s3` pass.
+  - `cli validate --strict processes` is valid.
+
+## v1.2 results and v1.4 candidates
+
+v1.2 scored 116/192 over s1–s8 (s1 15, s2 13, s3 15, s4 14, s5 16, s6 16, s7 13, s8 14; evaluations in `evals/runs/v12/`), against the skill's 180. C2 was 0 in every run: the exports held no paths, and a D5 warning blocked the shared checker's paths. v1.3 (already frozen and running) exports paths and stand-ins, proves every end, and runs the receiver's checks; the checker no longer lets a warning block paths (57d830c4). The tables variant (`formalize-tables/`, `TABLES.md`) scored the same as v1.2 on the paired s1, s2 and s5 runs (44 v 44), at the same cost.
+
+What the s6–s8 evaluators found that v1.3 does not fix, for v1.4:
+- RULE NO CASE, RULE SET FAILS and "no input produces X" fail Draw; send them back for a `cases.json` row, or to the WritePhase owning the missing key, before failing.
+- A dated wait or deadline becomes a timer from a parameter, a fixed wait a timer, a wait on children a trigger on shared keys; lint every `*Days`/`*Seconds` parameter that no timer reads, and every prompt saying "wait N seconds".
+- Report retried a MAPPING lint line it could not fix three times (s8). Send it to the owning WritePhase; the lint reads "at or below" as a disjunction.
+- Revise on ROUTE MODEL findings after Merge (65 on s7, 38 on s8).
+- Drop exported processes that no root spawns (s7 PrepareRepository).

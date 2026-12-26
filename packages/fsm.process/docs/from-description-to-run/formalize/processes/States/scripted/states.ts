@@ -53,6 +53,13 @@ export async function ListStates(call: Call) {
     states.find((s) => s.id === "Book").next[0].to = "Confirm";
     states.push({ id: "Confirm", process: "approval", from: ["I17"], kind: "person", role: "employee", description: "Confirm the booked dates.", holds: { label: "booked", facts: ["calendar-entry.md lists the dates"] }, outcome: "the employee confirmed the dates.", next: [{ when: "confirmed", to: "booked" }, { when: "declined", to: "closed" }] });
   }
+  // v1.3: the draft goes through nine checks of its own before the review (a long chain: thirteen leaves in one phase).
+  if (has("The note goes through nine checks before the review.")) {
+    const checks = ["Dates", "Balance", "Overlap", "Holidays", "Team", "Tasks", "Takers", "Handover", "Policy"].map((n) => `Check${n}`);
+    const at = states.findIndex((s) => s.id === "Review");
+    states.splice(at, 0, ...checks.map((id, i) => ({ id, process: "approval", from: ["I4"], kind: "agent", role: "assistant", description: `Check the note's ${id.slice(5).toLowerCase()}.`, holds: { label: "pending", facts: ["note.md names a taker for each open task", ...checks.slice(0, i).map((c) => `note.md passed the ${c.slice(5).toLowerCase()} check`)] }, outcome: `note.md passed the ${id.slice(5).toLowerCase()} check.`, next: [{ when: "the check passed", to: checks[i + 1] ?? "Review" }] })));
+    states[0].next[0].to = checks[0];
+  }
   const ends = [
     { name: "booked", from: ["I19"], requires: "the request carries both signatures and shows on the calendar" },
     { name: "closed", from: ["I12"], requires: "the employee was told why" },
@@ -80,6 +87,9 @@ export async function ListStates(call: Call) {
     has("The lead asks about a late decline.") && confirm && !answered("states:decline-after:Confirm")
       ? [{ id: "states:decline-after:Confirm", about: "Confirm", question: "A decline at the confirmation ends the work as the lead's refusal does, after every approval: that end, or an end of its own?", options: ["that end", "an end of its own: notConfirmed"] }]
       : [];
+  // v1.1: the owner is asked whether the lead may send the reason on unchanged (the stricter reading is answered).
+  if (has("The owner says the reason must change.") && !answered("states:condition:Review"))
+    questions.push({ id: "states:condition:Review", about: "Review", question: "May the lead send the request on with the reason unchanged?", options: ["Yes, the reason as it stands goes on", "No, the reason must change"] });
   await put(call, "/model/states.json", { states, ends, loops, conflicts, questions });
   return { outputs: {}, summary: `${states.length} states.` };
 }

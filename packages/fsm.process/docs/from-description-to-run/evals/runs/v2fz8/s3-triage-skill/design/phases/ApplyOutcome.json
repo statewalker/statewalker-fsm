@@ -1,0 +1,275 @@
+{
+  "id": "ApplyOutcome",
+  "description": "Carry out the outcome the maintainer directed: write and post the comment that goes with it, set the item's one category and one state label, and close the item when it will not be actioned.",
+  "outcome": "The item carries the directed state and category, with the comment that state calls for, and is closed when it is wontfix; or the maintainer did not confirm an unusual move and nothing was changed in this phase; or something failed and the maintainer knows what failed and what was already done.",
+  "perItem": false,
+  "subProcess": "",
+  "source": [{ "from": 13, "to": 17 }, { "from": 39, "to": 45 }, { "from": 78, "to": 86 }, { "from": 92, "to": 108 }],
+  "unconfirmed": [
+    "design/top-level.json was not in the work folder when this phase was drawn. The phase's dependencies, its inputs and the names of its ends could not be read from it: `needs`, `gives`, `ends` and the boundaries of this phase come from the source, model.json, the owner's answers and design/phases/GatherContext.json, Recommend.json, VerifyClaim.json, Grill.json and OverrideState.json, and must be checked against the top level.",
+    "The ends are `applied`, `unchanged` and `failed`, with the outcome applied given in `appliedOutcome`. If the top level names one end per outcome, as model.json does, `applied` has to be split by that value.",
+    "Quick overrides are not drawn here, because OverrideState.json applies the approved change itself. If the top level sends overrides through this phase, the two must be reconciled.",
+    "AGENT-BRIEF.md and OUT-OF-SCOPE.md, which the source refers to, were not found in the work folder. What they require of a brief or of an .out-of-scope/ entry is only pointed to here, not drawn."
+  ],
+  "needs": [
+    { "name": "itemContent", "note": "Body, comments, labels, author, dates and, for a PR, the diff; from GatherContext." },
+    { "name": "stateRole", "note": "The item's one state role before the outcome is applied; from GatherContext." },
+    { "name": "labelMapping", "note": "Canonical role names to the tracker's label strings (line 43); known before GatherContext." },
+    { "name": "resolvedQuestions", "note": "Questions already resolved; listed as established, not asked again; from GatherContext." },
+    { "name": "redundancy", "note": "Whether the requested behaviour already exists and where it lives; from GatherContext." },
+    { "name": "priorRejections", "note": "The .out-of-scope/ entries that resemble the request; from GatherContext." },
+    { "name": "codebaseFindings", "note": "What was found in the area of the request; from Recommend." },
+    { "name": "verification", "note": "The verification report: result, code path, missing details; from VerifyClaim." },
+    { "name": "grillingDecisions", "note": "Everything resolved during grilling; may be empty; from Grill." },
+    { "name": "openQuestions", "note": "What is still open; from Grill." },
+    { "name": "direction", "note": "The direction that now counts: category, state and, for wontfix, wontfixReason; from Grill." }
+  ],
+  "gives": [
+    { "name": "appliedOutcome", "note": "What was applied: ready-for-agent, ready-for-human, needs-info, needs-triage, or wontfix as already implemented, rejected bug or rejected enhancement. Set only when the phase ends applied." },
+    { "name": "failure", "note": "What failed and what was already done; set only when the phase ends failed." }
+  ],
+  "start": "CheckDetails",
+  "states": [
+    {
+      "name": "CheckDetails",
+      "actor": "agent",
+      "description": "Check that the direction gives one category (bug or enhancement), one state and, for wontfix, whether the request is already implemented or rejected. Fill in what the item and the findings make clear.",
+      "outcome": "The category, the state and any wontfix reason are known, or it is known what must be asked.",
+      "source": [{ "from": 41, "to": 41 }, { "from": 82, "to": 85 }],
+      "answers": ["q17"],
+      "events": [
+        { "name": "complete", "to": "CheckMove", "note": "Nothing is missing." },
+        { "name": "unclear", "to": "AskDetails", "note": "The category or the wontfix reason cannot be told." }
+      ]
+    },
+    {
+      "name": "AskDetails",
+      "actor": "maintainer",
+      "description": "Ask the maintainer, in one go, for what is missing: which category applies, and whether a wontfix is already implemented or rejected.",
+      "outcome": "The maintainer has given the category and the wontfix reason that were missing.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 41, "to": 41 }, { "from": 82, "to": 85 }],
+      "answers": ["q17"],
+      "events": [
+        { "name": "answered", "to": "CheckMove", "note": "Everything asked is answered." }
+      ]
+    },
+    {
+      "name": "CheckMove",
+      "actor": "agent",
+      "description": "Compare the item's present state role with the directed one, and tell whether the move is among the listed state transitions.",
+      "outcome": "It is known whether the move is ordinary or unusual.",
+      "source": [{ "from": 45, "to": 45 }],
+      "answers": ["q20", "q26"],
+      "events": [
+        { "name": "ordinary", "to": "PickOutcome", "note": "The move is listed, or the state stays the same." },
+        { "name": "unusual", "to": "ConfirmMove", "note": "The move is not listed; the maintainer is asked first." }
+      ]
+    },
+    {
+      "name": "ConfirmMove",
+      "actor": "maintainer",
+      "description": "Show the maintainer the present state, the directed one and why the move is unusual, and ask whether to go ahead. Say so when the item is closed; it is reopened only if the maintainer asks.",
+      "outcome": "The maintainer has confirmed or refused the unusual move.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 45, "to": 45 }],
+      "answers": ["q20"],
+      "events": [
+        { "name": "confirmed", "to": "PickOutcome", "note": "The maintainer wants the move made." },
+        { "name": "refused", "to": "end:unchanged", "note": "The maintainer does not want it; the item is left as it is." }
+      ]
+    },
+    {
+      "name": "PickOutcome",
+      "actor": "agent",
+      "description": "Tell which outcome is to be applied from the directed state and, for wontfix, from its reason and the category.",
+      "outcome": "The one outcome to apply is known.",
+      "source": [{ "from": 78, "to": 86 }],
+      "events": [
+        { "name": "readyForAgent", "to": "WriteAgentBrief", "note": "The item goes to an agent." },
+        { "name": "readyForHuman", "to": "WriteHumanBrief", "note": "The item goes to a human." },
+        { "name": "needsInfo", "to": "WriteTriageNotes", "note": "The reporter is asked for more." },
+        { "name": "needsTriage", "to": "NoteProgress", "note": "The item stays in evaluation." },
+        { "name": "alreadyImplemented", "to": "PointToImplementation", "note": "Wontfix: the change already exists." },
+        { "name": "rejectedBug", "to": "ExplainRejection", "note": "Wontfix: a bug is rejected." },
+        { "name": "rejectedEnhancement", "to": "RecordRejection", "note": "Wontfix: an enhancement is rejected." }
+      ]
+    },
+    {
+      "name": "WriteAgentBrief",
+      "actor": "agent",
+      "description": "Write the agent brief as AGENT-BRIEF.md says, from the item, the findings, the verification report and the grilling decisions. For a PR, brief the next step on the diff.",
+      "outcome": "An agent brief is ready to post.",
+      "source": [{ "from": 39, "to": 39 }, { "from": 79, "to": 79 }],
+      "events": [
+        { "name": "written", "to": "PostComment", "note": "The brief is ready." },
+        { "name": "failed", "to": "ReportFailure", "note": "AGENT-BRIEF.md could not be read." }
+      ]
+    },
+    {
+      "name": "WriteHumanBrief",
+      "actor": "agent",
+      "description": "Write a brief with the structure of an agent brief, and say why the work cannot be delegated: judgment calls, external access, design decisions or manual testing. Do the same for a PR that is ready to merge.",
+      "outcome": "A brief that says why the work needs a human is ready to post.",
+      "source": [{ "from": 39, "to": 39 }, { "from": 80, "to": 80 }],
+      "answers": ["q24"],
+      "events": [
+        { "name": "written", "to": "PostComment", "note": "The brief is ready." },
+        { "name": "failed", "to": "ReportFailure", "note": "AGENT-BRIEF.md could not be read." }
+      ]
+    },
+    {
+      "name": "WriteTriageNotes",
+      "actor": "agent",
+      "description": "Fill in the triage notes template. Put everything resolved so far, grilling included, under 'established so far', and ask the reporter specific, actionable questions about what is still open. Do not ask again what is resolved.",
+      "outcome": "Triage notes with what is established and what the reporter must answer are ready to post.",
+      "source": [{ "from": 81, "to": 81 }, { "from": 92, "to": 108 }],
+      "answers": ["q6"],
+      "events": [
+        { "name": "written", "to": "PostComment", "note": "The notes are ready." }
+      ]
+    },
+    {
+      "name": "NoteProgress",
+      "actor": "agent",
+      "description": "Tell whether this triage made partial progress worth keeping on the item and, if so, write a short comment on it.",
+      "outcome": "A comment on the partial progress is ready to post, or it is known that none is needed.",
+      "source": [{ "from": 86, "to": 86 }],
+      "events": [
+        { "name": "written", "to": "PostComment", "note": "There is partial progress; the comment is ready." },
+        { "name": "nothingToNote", "to": "SetLabels", "note": "There is no partial progress; no comment is posted." }
+      ]
+    },
+    {
+      "name": "PointToImplementation",
+      "actor": "agent",
+      "description": "Write the closing comment that says the change already exists and points to where it lives in the codebase. Write nothing to .out-of-scope/.",
+      "outcome": "A closing comment that points to the existing implementation is ready to post.",
+      "source": [{ "from": 83, "to": 83 }],
+      "answers": ["q25"],
+      "events": [
+        { "name": "written", "to": "PostComment", "note": "The closing comment is ready." }
+      ]
+    },
+    {
+      "name": "ExplainRejection",
+      "actor": "agent",
+      "description": "Write the closing comment that politely explains why the bug will not be actioned.",
+      "outcome": "A polite closing explanation is ready to post.",
+      "source": [{ "from": 84, "to": 84 }],
+      "answers": ["q25"],
+      "events": [
+        { "name": "written", "to": "PostComment", "note": "The closing comment is ready." }
+      ]
+    },
+    {
+      "name": "RecordRejection",
+      "actor": "agent",
+      "description": "Record the rejected enhancement in .out-of-scope/ as OUT-OF-SCOPE.md says, taking account of an earlier entry that resembles it, and write the closing comment that links to the entry.",
+      "outcome": "The rejection is recorded in .out-of-scope/ and a closing comment that links to it is ready to post.",
+      "source": [{ "from": 85, "to": 85 }],
+      "answers": ["q25"],
+      "events": [
+        { "name": "recorded", "to": "PostComment", "note": "The entry is written and the closing comment is ready." },
+        { "name": "failed", "to": "ReportFailure", "note": "OUT-OF-SCOPE.md could not be read or the entry could not be written." }
+      ]
+    },
+    {
+      "name": "PostComment",
+      "actor": "agent",
+      "description": "Post the written comment on the item, starting with the disclaimer '> *This was generated by AI during triage.*'.",
+      "outcome": "The comment is on the item and starts with the AI disclaimer.",
+      "source": [{ "from": 13, "to": 17 }, { "from": 79, "to": 86 }],
+      "events": [
+        { "name": "posted", "to": "SetLabels", "note": "The comment is on the item." },
+        { "name": "failed", "to": "ReportFailure", "note": "The tracker refused the comment." }
+      ]
+    },
+    {
+      "name": "SetLabels",
+      "actor": "agent",
+      "description": "Set the directed category and state on the item, using the mapped label strings, and remove every other category and state label. Reopen a closed item only if the maintainer asked for it when confirming the move.",
+      "outcome": "The item carries exactly one category and one state label, the directed ones, and is reopened if the maintainer asked for it.",
+      "source": [{ "from": 41, "to": 43 }, { "from": 78, "to": 86 }],
+      "answers": ["q17"],
+      "events": [
+        { "name": "set", "to": "end:applied", "note": "The labels are right and nothing has to be closed." },
+        { "name": "closeDue", "to": "CloseItem", "note": "The labels are right and the item is wontfix." },
+        { "name": "failed", "to": "ReportFailure", "note": "The tracker refused a label change or the reopening." }
+      ]
+    },
+    {
+      "name": "CloseItem",
+      "actor": "agent",
+      "description": "Close the issue or the PR.",
+      "outcome": "The item is closed.",
+      "source": [{ "from": 82, "to": 85 }],
+      "answers": ["q25"],
+      "events": [
+        { "name": "closed", "to": "end:applied", "note": "The item is closed." },
+        { "name": "failed", "to": "ReportFailure", "note": "The tracker refused to close the item." }
+      ]
+    },
+    {
+      "name": "ReportFailure",
+      "actor": "agent",
+      "description": "Tell the maintainer what failed and what was already done, such as an .out-of-scope/ entry written, a comment posted or a label set.",
+      "outcome": "The maintainer knows what failed and what was already done.",
+      "source": [],
+      "answers": ["q32"],
+      "events": [
+        { "name": "reported", "to": "end:failed", "note": "The maintainer was told; triage stops." }
+      ]
+    }
+  ],
+  "rules": [
+    { "state": "CheckDetails", "event": "unclear", "when": "The direction, the item and the findings together do not settle one category, or the state is wontfix and they do not settle whether the request is already implemented or rejected.", "basis": "lines 41 and 82-85, q17, assumption on the wontfix reason" },
+    { "state": "CheckDetails", "event": "complete", "when": "In every other case; an item that carries no category label or both is no obstacle when the direction names one.", "basis": "line 41, q17" },
+    { "state": "AskDetails", "event": "answered", "when": "The maintainer has answered everything that was asked; until then the phase waits.", "basis": "q17, q31" },
+    { "state": "CheckMove", "event": "ordinary", "when": "The item is needs-triage and is directed to needs-info, ready-for-agent, ready-for-human or wontfix; or the directed state is the one the item already has.", "basis": "line 45, q20, assumption on an unchanged state" },
+    { "state": "CheckMove", "event": "unusual", "when": "In every other case: any change out of ready-for-agent, ready-for-human or wontfix, and any change out of needs-info while the reporter has not replied.", "basis": "line 45, q20, q26" },
+    { "state": "ConfirmMove", "event": "confirmed", "when": "The maintainer confirms the unusual move; until an answer comes the phase waits.", "basis": "line 45, q20, q31" },
+    { "state": "ConfirmMove", "event": "refused", "when": "The maintainer answers without confirming the move.", "basis": "q20" },
+    { "state": "PickOutcome", "event": "readyForAgent", "when": "The directed state is ready-for-agent.", "basis": "line 79" },
+    { "state": "PickOutcome", "event": "readyForHuman", "when": "The directed state is ready-for-human.", "basis": "line 80" },
+    { "state": "PickOutcome", "event": "needsInfo", "when": "The directed state is needs-info.", "basis": "line 81" },
+    { "state": "PickOutcome", "event": "needsTriage", "when": "The directed state is needs-triage.", "basis": "line 86" },
+    { "state": "PickOutcome", "event": "alreadyImplemented", "when": "The directed state is wontfix and the reason is that the change already exists, whatever the category.", "basis": "line 83, q10" },
+    { "state": "PickOutcome", "event": "rejectedBug", "when": "The directed state is wontfix, the request is rejected and the category is bug, for an issue or a PR.", "basis": "line 84, q25" },
+    { "state": "PickOutcome", "event": "rejectedEnhancement", "when": "The directed state is wontfix, the request is rejected and the category is enhancement, for an issue or a PR.", "basis": "line 85, q25" },
+    { "state": "WriteAgentBrief", "event": "written", "when": "The brief is written as AGENT-BRIEF.md says.", "basis": "line 79" },
+    { "state": "WriteAgentBrief", "event": "failed", "when": "AGENT-BRIEF.md cannot be read.", "basis": "q32" },
+    { "state": "WriteHumanBrief", "event": "written", "when": "The brief is written and says why the work cannot be delegated.", "basis": "line 80, q24" },
+    { "state": "WriteHumanBrief", "event": "failed", "when": "AGENT-BRIEF.md cannot be read.", "basis": "q32" },
+    { "state": "WriteTriageNotes", "event": "written", "when": "Always, once the template is filled in with what is established and at least one specific question.", "basis": "lines 81 and 92-108" },
+    { "state": "NoteProgress", "event": "written", "when": "This triage established something that is not yet on the item.", "basis": "line 86, assumption on partial progress" },
+    { "state": "NoteProgress", "event": "nothingToNote", "when": "This triage established nothing that is not already on the item.", "basis": "line 86, assumption on partial progress" },
+    { "state": "PointToImplementation", "event": "written", "when": "Always, once the comment says where the existing implementation lives.", "basis": "line 83" },
+    { "state": "ExplainRejection", "event": "written", "when": "Always, once the explanation is written.", "basis": "line 84" },
+    { "state": "RecordRejection", "event": "recorded", "when": "The rejection is in .out-of-scope/ and the comment links to it.", "basis": "line 85" },
+    { "state": "RecordRejection", "event": "failed", "when": "OUT-OF-SCOPE.md cannot be read, or the entry cannot be written.", "basis": "q32" },
+    { "state": "PostComment", "event": "posted", "when": "The tracker accepts the comment, which starts with the AI disclaimer.", "basis": "lines 13-17" },
+    { "state": "PostComment", "event": "failed", "when": "The tracker refuses the comment; there is no retry.", "basis": "q32" },
+    { "state": "SetLabels", "event": "failed", "when": "The tracker refuses a label change or a reopening the maintainer asked for; there is no retry.", "basis": "q32" },
+    { "state": "SetLabels", "event": "closeDue", "when": "The labels are set and the directed state is wontfix.", "basis": "line 82, q25" },
+    { "state": "SetLabels", "event": "set", "when": "The labels are set and the directed state is not wontfix.", "basis": "lines 41 and 79-86" },
+    { "state": "CloseItem", "event": "closed", "when": "The issue or PR is closed, or was closed already.", "basis": "line 82, q25" },
+    { "state": "CloseItem", "event": "failed", "when": "The tracker refuses to close it; there is no retry.", "basis": "q32" },
+    { "state": "ReportFailure", "event": "reported", "when": "Always, once the maintainer is told what failed and what was already done.", "basis": "q32" }
+  ],
+  "ends": [
+    { "name": "applied", "note": "The directed outcome is on the item and this triage is finished; an item left in needs-info or needs-triage is taken up again only by a new /triage (q7)." },
+    { "name": "unchanged", "note": "The maintainer did not confirm an unusual move; nothing was changed in this phase." },
+    { "name": "failed", "note": "Something the phase relies on failed; the maintainer was told and triage stops." }
+  ],
+  "loops": [],
+  "assumptions": [
+    "When the direction is wontfix and neither the maintainer's words nor the findings tell whether the request is already implemented or rejected, the maintainer is asked, because the closing comment depends on it.",
+    "A directed state that the item already has is not a state change, so it is not unusual: the comment that goes with it is still written and the category is still corrected.",
+    "The steps are done in this order: the .out-of-scope/ entry, the comment, the labels, the closure. The source gives the order only for a rejected enhancement (entry, comment, close); OverrideState uses the same order.",
+    "On a normal triage outcome of ready-for-agent the brief is always written, grilled or not. The question whether a brief is wanted (line 90) belongs to the quick override.",
+    "The maintainer is not shown the comment for approval before it is posted: only a quick override asks for that (line 90, q21).",
+    "Partial progress on an item left in needs-triage is noted whenever this triage established something not yet on the item; the source only calls the comment optional.",
+    "When a closed item is moved out of wontfix, the confirmation says that it is closed and it is reopened only if the maintainer asks; the source does not mention reopening, and OverrideState assumes the same."
+  ]
+}

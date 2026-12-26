@@ -1,0 +1,254 @@
+{
+  "id": "Assemble",
+  "purpose": "When every section is accepted, join the sections in outline order under the title, with an introduction and a conclusion written by the assistant and the remaining reviewer notes listed in an appendix.",
+  "perItem": false,
+  "needs": ["brief", "approvedOutline", "acceptedSections", "remainingNotes"],
+  "handsOn": ["assembledReport"],
+  "start": "WriteIntroduction",
+  "states": [
+    {
+      "name": "WriteIntroduction",
+      "actor": "assistant",
+      "purpose": "Write the introduction of the report from the brief, the approved outline and the accepted sections. The title and the sections are not changed.",
+      "reads": ["brief", "approvedOutline", "acceptedSections", "retriesUsed"],
+      "writes": ["introduction", "retriesUsed", "failedStep", "failureReason"],
+      "outcome": "The introduction is written, or the failure is recorded.",
+      "events": [
+        {
+          "name": "introductionWritten",
+          "to": "WriteConclusion",
+          "when": "The assistant delivered the introduction. Sets retriesUsed to 0."
+        },
+        {
+          "name": "introductionRetried",
+          "to": "WriteIntroduction",
+          "when": "The assistant failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed."
+        },
+        {
+          "name": "introductionFailed",
+          "to": "AwaitPerson",
+          "when": "The assistant failed to deliver and 3 retries are used. Records failedStep = WriteIntroduction and failureReason."
+        }
+      ]
+    },
+    {
+      "name": "WriteConclusion",
+      "actor": "assistant",
+      "purpose": "Write the conclusion of the report from the brief, the approved outline and the accepted sections. The title, the sections and the introduction are not changed.",
+      "reads": ["brief", "approvedOutline", "acceptedSections", "retriesUsed"],
+      "writes": ["conclusion", "retriesUsed", "failedStep", "failureReason"],
+      "outcome": "The conclusion is written, or the failure is recorded and the introduction is kept.",
+      "events": [
+        {
+          "name": "conclusionWritten",
+          "to": "JoinReport",
+          "when": "The assistant delivered the conclusion. Sets retriesUsed to 0."
+        },
+        {
+          "name": "conclusionRetried",
+          "to": "WriteConclusion",
+          "when": "The assistant failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed."
+        },
+        {
+          "name": "conclusionFailed",
+          "to": "AwaitPerson",
+          "when": "The assistant failed to deliver and 3 retries are used. Records failedStep = WriteConclusion and failureReason."
+        }
+      ]
+    },
+    {
+      "name": "JoinReport",
+      "actor": "automatic",
+      "purpose": "Join the report: the title, the introduction, every accepted section in outline order, the conclusion, and an appendix that lists the remaining reviewer notes. The texts are joined as they are. The result replaces the report assembled the previous time.",
+      "reads": ["approvedOutline", "acceptedSections", "remainingNotes", "introduction", "conclusion"],
+      "writes": ["assembledReport"],
+      "outcome": "The report is assembled.",
+      "events": [
+        {
+          "name": "reportAssembled",
+          "to": "end:reportAssembled",
+          "when": "The parts are joined."
+        }
+      ]
+    },
+    {
+      "name": "AwaitPerson",
+      "actor": "person who steps in",
+      "purpose": "Show which work failed and why, and wait for a person to remove the cause and have the failed work tried again. The person does not supply the introduction or the conclusion themselves. Waits until a person steps in.",
+      "reads": ["failedStep", "failureReason"],
+      "writes": ["retriesUsed"],
+      "timeLimit": null,
+      "outcome": "The cause is removed and the failed work is to be tried again, with up to 3 further retries.",
+      "events": [
+        {
+          "name": "introductionResumed",
+          "to": "WriteIntroduction",
+          "when": "The person says the cause is removed and the introduction had failed. Sets retriesUsed to 0; the approved outline and the accepted sections are kept."
+        },
+        {
+          "name": "conclusionResumed",
+          "to": "WriteConclusion",
+          "when": "The person says the cause is removed and the conclusion had failed. Sets retriesUsed to 0; the approved outline, the accepted sections and the introduction are kept."
+        }
+      ]
+    }
+  ],
+  "data": [
+    {
+      "name": "brief",
+      "fields": ["subject", "audience", "questions"],
+      "note": "Handed on by Brief. Not changed here."
+    },
+    {
+      "name": "approvedOutline",
+      "fields": ["title", "sections[].question", "sections[].heading", "sections[].bulletPoints"],
+      "note": "Handed on by Outline; gives the title and the order of the sections. Not changed here."
+    },
+    {
+      "name": "acceptedSections",
+      "fields": ["[].position", "[].heading", "[].text"],
+      "note": "Handed on by Sections, one entry per section of the approved outline. Not changed here."
+    },
+    {
+      "name": "remainingNotes",
+      "fields": ["[].position", "[].notes"],
+      "note": "Handed on by Sections: the reviewer's notes that remain for each section, none when the reviewer accepted it. Not changed here."
+    },
+    {
+      "name": "introduction",
+      "note": "Written by the assistant each time this phase runs. Used inside this phase only; handed on as part of assembledReport."
+    },
+    {
+      "name": "conclusion",
+      "note": "Written by the assistant each time this phase runs. Used inside this phase only; handed on as part of assembledReport."
+    },
+    {
+      "name": "assembledReport",
+      "fields": ["title", "introduction", "sections[].position", "sections[].heading", "sections[].text", "conclusion", "appendix[].position", "appendix[].heading", "appendix[].notes"],
+      "note": "The joined report; handed on. sections is in outline order; appendix has one entry per section that has remaining notes, in outline order, and is empty when no notes remain."
+    },
+    {
+      "name": "retriesUsed",
+      "initial": 0,
+      "note": "How many times the current piece of the assistant's work was tried again, 0 to 3. The first try is not counted. Starts at 0 each time this phase runs. Used inside this phase only."
+    },
+    {
+      "name": "failedStep",
+      "values": ["WriteIntroduction", "WriteConclusion"],
+      "note": "The step to go on from once the person has removed the cause. Used inside this phase only."
+    },
+    {
+      "name": "failureReason",
+      "note": "Why the assistant's last try failed. Used inside this phase only."
+    }
+  ],
+  "definitions": {
+    "textDelivered": "The assistant handed over a text that is not empty."
+  },
+  "rules": [
+    {
+      "state": "WriteIntroduction",
+      "if": "the assistant delivered the introduction",
+      "then": "introductionWritten",
+      "source": "source.md line 8"
+    },
+    {
+      "state": "WriteIntroduction",
+      "if": "no introduction was delivered and retriesUsed < 3",
+      "then": "introductionRetried",
+      "source": "q8-agent-failure; assumption assemble-empty-text-is-failure"
+    },
+    {
+      "state": "WriteIntroduction",
+      "if": "no introduction was delivered and retriesUsed = 3",
+      "then": "introductionFailed",
+      "source": "q8-agent-failure"
+    },
+    {
+      "state": "WriteConclusion",
+      "if": "the assistant delivered the conclusion",
+      "then": "conclusionWritten",
+      "source": "source.md line 8"
+    },
+    {
+      "state": "WriteConclusion",
+      "if": "no conclusion was delivered and retriesUsed < 3",
+      "then": "conclusionRetried",
+      "source": "q8-agent-failure; assumption assemble-empty-text-is-failure"
+    },
+    {
+      "state": "WriteConclusion",
+      "if": "no conclusion was delivered and retriesUsed = 3",
+      "then": "conclusionFailed",
+      "source": "q8-agent-failure"
+    },
+    {
+      "state": "JoinReport",
+      "if": "always",
+      "then": "reportAssembled",
+      "source": "source.md line 8; assumption assemble-no-notes-no-appendix"
+    },
+    {
+      "state": "AwaitPerson",
+      "if": "the person says the cause is removed and failedStep = WriteIntroduction",
+      "then": "introductionResumed",
+      "source": "q10-after-person-steps-in"
+    },
+    {
+      "state": "AwaitPerson",
+      "if": "the person says the cause is removed and failedStep = WriteConclusion",
+      "then": "conclusionResumed",
+      "source": "q10-after-person-steps-in"
+    }
+  ],
+  "loops": [
+    {
+      "name": "Introduction tried again",
+      "states": ["WriteIntroduction"],
+      "limit": 3,
+      "reason": "Up to 3 retries, then a person steps in (q8-agent-failure)."
+    },
+    {
+      "name": "Conclusion tried again",
+      "states": ["WriteConclusion"],
+      "limit": 3,
+      "reason": "Up to 3 retries, then a person steps in (q8-agent-failure)."
+    },
+    {
+      "name": "Person has the work tried again",
+      "states": ["AwaitPerson", "WriteIntroduction", "WriteConclusion"],
+      "limit": null,
+      "reason": "Each pass needs a person to remove the cause and gives up to 3 further retries (q10-after-person-steps-in); work that still fails waits for a person again (q8-agent-failure)."
+    }
+  ],
+  "ends": [
+    {
+      "name": "reportAssembled",
+      "from": "JoinReport.reportAssembled",
+      "handsOn": ["assembledReport"]
+    }
+  ],
+  "subProcess": "",
+  "assumptions": [
+    {
+      "id": "assemble-empty-text-is-failure",
+      "text": "An empty introduction or conclusion counts as work the assistant failed to deliver, and is tried again like any other failure.",
+      "reason": "Neither the source nor the owner's answers say what happens when the assistant delivers an empty text."
+    },
+    {
+      "id": "assemble-introduction-then-conclusion",
+      "text": "The introduction and the conclusion are two pieces of work, done one after the other, introduction first, each with its own 3 retries.",
+      "reason": "Line 8 says the assistant writes both, and the owner's answer on failures names them separately, but neither says in which order they are written."
+    },
+    {
+      "id": "assemble-rewritten-each-time",
+      "text": "Each time the report is assembled again after changes to sections, the assistant writes the introduction and the conclusion anew from the sections as they now are; the title stays as approved.",
+      "reason": "Line 9 says the report is assembled again, and line 8 makes the introduction and the conclusion part of assembling, but neither says whether the previous ones are kept."
+    },
+    {
+      "id": "assemble-no-notes-no-appendix",
+      "text": "The appendix lists the remaining notes in outline order under the heading of their section; when no notes remain, the report has no appendix.",
+      "reason": "Line 8 says remaining notes are listed in an appendix, but not how they are arranged nor what happens when there are none."
+    }
+  ]
+}

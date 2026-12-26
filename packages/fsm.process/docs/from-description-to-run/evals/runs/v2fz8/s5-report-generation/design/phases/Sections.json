@@ -1,0 +1,520 @@
+{
+  "id": "Sections",
+  "purpose": "Bring every section to accepted, all at the same time, each with its own writer and a reviewer. After changes are requested at final approval, only the named sections run again.",
+  "perItem": true,
+  "needs": ["brief", "approvedOutline", "requestedChanges", "acceptedSections"],
+  "handsOn": ["acceptedSections", "remainingNotes"],
+  "start": "SelectSections",
+  "states": [
+    {
+      "name": "SelectSections",
+      "actor": "automatic",
+      "purpose": "Make the list of sections to run: every section of the approved outline the first time; only the sections named in requestedChanges after changes are requested at final approval, each with its existing text and the change asked for.",
+      "reads": ["approvedOutline", "requestedChanges", "acceptedSections"],
+      "writes": ["sectionsToRun"],
+      "outcome": "The sections to run are listed.",
+      "events": [
+        {
+          "name": "sectionsSelected",
+          "to": "WriteSections",
+          "when": "The list is made."
+        }
+      ]
+    },
+    {
+      "name": "WriteSections",
+      "actor": "automatic",
+      "purpose": "Start the sub-process WriteOneSection once per item of sectionsToRun, all at the same time, and wait until every one of them has ended. A section that waits for a person does not stop the others.",
+      "reads": ["brief", "sectionsToRun"],
+      "writes": ["sectionResults"],
+      "starts": {
+        "subProcess": "WriteOneSection",
+        "oncePer": "item of sectionsToRun",
+        "atTheSameTime": true,
+        "waitsFor": "all"
+      },
+      "timeLimit": null,
+      "outcome": "Every section that was run is accepted.",
+      "events": [
+        {
+          "name": "allSectionsAccepted",
+          "to": "CollectSections",
+          "when": "Every sub-process started has ended with sectionAccepted."
+        }
+      ]
+    },
+    {
+      "name": "CollectSections",
+      "actor": "automatic",
+      "purpose": "Put the result of each section that was run into acceptedSections and remainingNotes at its position, replacing what was there for that section. The sections that were not run keep their text and notes.",
+      "reads": ["sectionResults", "acceptedSections", "remainingNotes"],
+      "writes": ["acceptedSections", "remainingNotes"],
+      "outcome": "acceptedSections holds every section of the approved outline, and remainingNotes the notes that remain for each.",
+      "events": [
+        {
+          "name": "sectionsAccepted",
+          "to": "end:sectionsAccepted",
+          "when": "The results are put in place."
+        }
+      ]
+    }
+  ],
+  "data": [
+    {
+      "name": "brief",
+      "fields": ["subject", "audience", "questions"],
+      "note": "Handed on by Brief. Not changed here."
+    },
+    {
+      "name": "approvedOutline",
+      "fields": ["title", "sections[].question", "sections[].heading", "sections[].bulletPoints"],
+      "note": "Handed on by Outline. Not changed here. A section is identified by its position in the outline."
+    },
+    {
+      "name": "requestedChanges",
+      "fields": ["[].position", "[].change"],
+      "note": "Handed on by FinalApproval: one entry per named section. Empty the first time this phase runs."
+    },
+    {
+      "name": "acceptedSections",
+      "fields": ["[].position", "[].heading", "[].text"],
+      "note": "Empty the first time this phase runs; handed on with one entry per section of the approved outline."
+    },
+    {
+      "name": "remainingNotes",
+      "fields": ["[].position", "[].notes"],
+      "note": "The reviewer's notes that remain for each section, none when the reviewer accepted it; handed on. This phase's own result of the previous time is kept for the sections not run again."
+    },
+    {
+      "name": "sectionsToRun",
+      "fields": ["[].position", "[].question", "[].heading", "[].bulletPoints", "[].existingText", "[].requestedChange"],
+      "note": "existingText and requestedChange are empty the first time. Used inside this phase only."
+    },
+    {
+      "name": "sectionResults",
+      "fields": ["[].position", "[].text", "[].notes"],
+      "note": "What each sub-process handed back. Used inside this phase only."
+    }
+  ],
+  "rules": [
+    {
+      "state": "SelectSections",
+      "if": "always; sectionsToRun = every section of approvedOutline when requestedChanges is empty, otherwise only the sections named in requestedChanges",
+      "then": "sectionsSelected",
+      "source": "source.md lines 7 and 9"
+    },
+    {
+      "state": "WriteSections",
+      "if": "every WriteOneSection started has ended with sectionAccepted",
+      "then": "allSectionsAccepted",
+      "source": "source.md lines 7 and 8"
+    },
+    {
+      "state": "CollectSections",
+      "if": "always",
+      "then": "sectionsAccepted",
+      "source": "source.md lines 8 and 9"
+    }
+  ],
+  "loops": [],
+  "ends": [
+    {
+      "name": "sectionsAccepted",
+      "from": "CollectSections.sectionsAccepted",
+      "handsOn": ["acceptedSections", "remainingNotes"]
+    }
+  ],
+  "subProcess": {
+    "name": "WriteOneSection",
+    "purpose": "Bring one section to accepted: its writer drafts it, or changes the existing text as the requester asked; a reviewer checks it; the writer revises, for at most two rounds of fixes.",
+    "startedBy": "WriteSections",
+    "oncePer": "item of sectionsToRun",
+    "needs": ["brief", "section"],
+    "handsOn": ["text", "notes"],
+    "start": "ChooseStart",
+    "states": [
+      {
+        "name": "ChooseStart",
+        "actor": "automatic",
+        "purpose": "Choose whether the section is drafted or its existing text is changed as the requester asked.",
+        "reads": ["section"],
+        "writes": [],
+        "outcome": "It is known which work the writer starts with.",
+        "events": [
+          {
+            "name": "draftNeeded",
+            "to": "DraftSection",
+            "when": "No change was requested for the section."
+          },
+          {
+            "name": "changeNeeded",
+            "to": "ChangeSection",
+            "when": "The requester asked for a change to the section at final approval."
+          }
+        ]
+      },
+      {
+        "name": "DraftSection",
+        "actor": "writer",
+        "purpose": "Draft the section from its heading and bullet points, for the audience of the brief, so that it answers its question.",
+        "reads": ["brief", "section", "retriesUsed"],
+        "writes": ["text", "retriesUsed", "failedStep", "failureReason"],
+        "outcome": "The section is drafted, or the failure is recorded.",
+        "events": [
+          {
+            "name": "sectionDrafted",
+            "to": "ReviewSection",
+            "when": "The writer delivered the text of the section. Sets retriesUsed to 0."
+          },
+          {
+            "name": "draftRetried",
+            "to": "DraftSection",
+            "when": "The writer failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed."
+          },
+          {
+            "name": "draftFailed",
+            "to": "AwaitPerson",
+            "when": "The writer failed to deliver and 3 retries are used. Records failedStep = DraftSection and failureReason."
+          }
+        ]
+      },
+      {
+        "name": "ChangeSection",
+        "actor": "writer",
+        "purpose": "Change the existing text of the section as the requester asked at final approval. The section is not drafted anew.",
+        "reads": ["brief", "section", "retriesUsed"],
+        "writes": ["text", "retriesUsed", "failedStep", "failureReason"],
+        "outcome": "The existing text is changed as asked, or the failure is recorded and the existing text is kept.",
+        "events": [
+          {
+            "name": "sectionChanged",
+            "to": "ReviewSection",
+            "when": "The writer delivered the changed text. Sets retriesUsed to 0. Does not count as a round of fixes."
+          },
+          {
+            "name": "changeRetried",
+            "to": "ChangeSection",
+            "when": "The writer failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed."
+          },
+          {
+            "name": "changeFailed",
+            "to": "AwaitPerson",
+            "when": "The writer failed to deliver and 3 retries are used. Records failedStep = ChangeSection and failureReason."
+          }
+        ]
+      },
+      {
+        "name": "ReviewSection",
+        "actor": "reviewer",
+        "purpose": "Check the latest text against the section's bullet points and the audience, and either accept it or list what to fix. The reviewer is another agent than the writer.",
+        "reads": ["brief", "section", "text", "fixRoundsUsed", "retriesUsed"],
+        "writes": ["fixes", "notes", "retriesUsed", "failedStep", "failureReason"],
+        "outcome": "The section is accepted, with the notes that remain if any, or what to fix is listed, or the failure is recorded.",
+        "events": [
+          {
+            "name": "reviewerAccepted",
+            "to": "end:sectionAccepted",
+            "when": "The reviewer accepts the section. notes is empty."
+          },
+          {
+            "name": "fixesListed",
+            "to": "ReviseSection",
+            "when": "The reviewer lists what to fix and fewer than 2 rounds of fixes are used. The list replaces the previous one. Sets retriesUsed to 0."
+          },
+          {
+            "name": "fixRoundsUsedUp",
+            "to": "end:sectionAccepted",
+            "when": "The reviewer lists what to fix and 2 rounds of fixes are used. The section is accepted as it is, and the list from this last check becomes notes."
+          },
+          {
+            "name": "reviewRetried",
+            "to": "ReviewSection",
+            "when": "The reviewer failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed."
+          },
+          {
+            "name": "reviewFailed",
+            "to": "AwaitPerson",
+            "when": "The reviewer failed to deliver and 3 retries are used. Records failedStep = ReviewSection and failureReason."
+          }
+        ]
+      },
+      {
+        "name": "ReviseSection",
+        "actor": "writer",
+        "purpose": "Revise the latest text of the section to fix what the reviewer listed.",
+        "reads": ["brief", "section", "text", "fixes", "fixRoundsUsed", "retriesUsed"],
+        "writes": ["text", "fixRoundsUsed", "retriesUsed", "failedStep", "failureReason"],
+        "outcome": "The section is revised, or the failure is recorded and the previous text is kept.",
+        "events": [
+          {
+            "name": "sectionRevised",
+            "to": "ReviewSection",
+            "when": "The writer delivered the revised text. Adds 1 to fixRoundsUsed and sets retriesUsed to 0."
+          },
+          {
+            "name": "revisionRetried",
+            "to": "ReviseSection",
+            "when": "The writer failed to deliver and fewer than 3 retries are used. Adds 1 to retriesUsed; fixRoundsUsed does not change."
+          },
+          {
+            "name": "revisionFailed",
+            "to": "AwaitPerson",
+            "when": "The writer failed to deliver and 3 retries are used. Records failedStep = ReviseSection and failureReason."
+          }
+        ]
+      },
+      {
+        "name": "AwaitPerson",
+        "actor": "person who steps in",
+        "purpose": "Show which section and which work failed and why, and wait for a person to remove the cause and have the failed work tried again. The person does not supply the work themselves. Waits until a person steps in.",
+        "reads": ["section", "failedStep", "failureReason"],
+        "writes": ["retriesUsed"],
+        "timeLimit": null,
+        "outcome": "The cause is removed and the failed work is to be tried again, with up to 3 further retries.",
+        "events": [
+          {
+            "name": "draftResumed",
+            "to": "DraftSection",
+            "when": "The person says the cause is removed and the draft had failed. Sets retriesUsed to 0."
+          },
+          {
+            "name": "changeResumed",
+            "to": "ChangeSection",
+            "when": "The person says the cause is removed and the requested change had failed. Sets retriesUsed to 0; the existing text is kept."
+          },
+          {
+            "name": "reviewResumed",
+            "to": "ReviewSection",
+            "when": "The person says the cause is removed and the review had failed. Sets retriesUsed to 0; the latest text and fixRoundsUsed are kept."
+          },
+          {
+            "name": "revisionResumed",
+            "to": "ReviseSection",
+            "when": "The person says the cause is removed and the revision had failed. Sets retriesUsed to 0; the latest text, the fixes and fixRoundsUsed are kept."
+          }
+        ]
+      }
+    ],
+    "data": [
+      {
+        "name": "brief",
+        "fields": ["subject", "audience", "questions"],
+        "note": "Given at the start. Not changed here."
+      },
+      {
+        "name": "section",
+        "fields": ["position", "question", "heading", "bulletPoints", "existingText", "requestedChange"],
+        "note": "The item of sectionsToRun this sub-process was started for. Not changed here."
+      },
+      {
+        "name": "text",
+        "note": "The latest text of the section; handed back."
+      },
+      {
+        "name": "notes",
+        "note": "The reviewer's notes that remain once the section is accepted, none when the reviewer accepted it; handed back."
+      },
+      {
+        "name": "fixes",
+        "note": "What the reviewer listed to fix at the last check. Used inside the sub-process only."
+      },
+      {
+        "name": "fixRoundsUsed",
+        "initial": 0,
+        "note": "Rounds of fixes the writer has delivered, 0 to 2. Starts at 0 each time the sub-process is started, so a section named at final approval gets two new rounds."
+      },
+      {
+        "name": "retriesUsed",
+        "initial": 0,
+        "note": "How many times the current piece of work was tried again, 0 to 3. The first try is not counted. Used inside the sub-process only."
+      },
+      {
+        "name": "failedStep",
+        "values": ["DraftSection", "ChangeSection", "ReviewSection", "ReviseSection"],
+        "note": "The step to go on from once the person has removed the cause. Used inside the sub-process only."
+      },
+      {
+        "name": "failureReason",
+        "note": "Why the last try failed. Used inside the sub-process only."
+      }
+    ],
+    "definitions": {
+      "textDelivered": "The writer handed over a text that is not empty.",
+      "reviewDelivered": "The reviewer either accepted the section, or did not accept it and listed at least one thing to fix."
+    },
+    "rules": [
+      {
+        "state": "ChooseStart",
+        "if": "section.requestedChange is empty",
+        "then": "draftNeeded",
+        "source": "source.md line 7"
+      },
+      {
+        "state": "ChooseStart",
+        "if": "section.requestedChange is not empty",
+        "then": "changeNeeded",
+        "source": "source.md line 9; q5-rework-draft"
+      },
+      {
+        "state": "DraftSection",
+        "if": "the writer delivered the text",
+        "then": "sectionDrafted",
+        "source": "source.md line 7"
+      },
+      {
+        "state": "DraftSection",
+        "if": "no text was delivered and retriesUsed < 3",
+        "then": "draftRetried",
+        "source": "q8-agent-failure; assumption section-work-incomplete-is-failure"
+      },
+      {
+        "state": "DraftSection",
+        "if": "no text was delivered and retriesUsed = 3",
+        "then": "draftFailed",
+        "source": "q8-agent-failure"
+      },
+      {
+        "state": "ChangeSection",
+        "if": "the writer delivered the changed text",
+        "then": "sectionChanged",
+        "source": "q5-rework-draft"
+      },
+      {
+        "state": "ChangeSection",
+        "if": "no changed text was delivered and retriesUsed < 3",
+        "then": "changeRetried",
+        "source": "q8-agent-failure; assumption section-work-incomplete-is-failure"
+      },
+      {
+        "state": "ChangeSection",
+        "if": "no changed text was delivered and retriesUsed = 3",
+        "then": "changeFailed",
+        "source": "q8-agent-failure"
+      },
+      {
+        "state": "ReviewSection",
+        "if": "a review was delivered and it accepts the section",
+        "then": "reviewerAccepted",
+        "source": "source.md line 7; q3-notes-after-last-round"
+      },
+      {
+        "state": "ReviewSection",
+        "if": "a review was delivered, it lists what to fix and fixRoundsUsed < 2",
+        "then": "fixesListed",
+        "source": "source.md line 7; q4-rounds-on-rework"
+      },
+      {
+        "state": "ReviewSection",
+        "if": "a review was delivered, it lists what to fix and fixRoundsUsed = 2",
+        "then": "fixRoundsUsedUp",
+        "source": "source.md line 7; q3-notes-after-last-round"
+      },
+      {
+        "state": "ReviewSection",
+        "if": "no review was delivered and retriesUsed < 3",
+        "then": "reviewRetried",
+        "source": "q8-agent-failure; assumption section-work-incomplete-is-failure"
+      },
+      {
+        "state": "ReviewSection",
+        "if": "no review was delivered and retriesUsed = 3",
+        "then": "reviewFailed",
+        "source": "q8-agent-failure"
+      },
+      {
+        "state": "ReviseSection",
+        "if": "the writer delivered the revised text",
+        "then": "sectionRevised",
+        "source": "source.md line 7; q3-notes-after-last-round"
+      },
+      {
+        "state": "ReviseSection",
+        "if": "no revised text was delivered and retriesUsed < 3",
+        "then": "revisionRetried",
+        "source": "q8-agent-failure; assumption section-work-incomplete-is-failure"
+      },
+      {
+        "state": "ReviseSection",
+        "if": "no revised text was delivered and retriesUsed = 3",
+        "then": "revisionFailed",
+        "source": "q8-agent-failure"
+      },
+      {
+        "state": "AwaitPerson",
+        "if": "the person says the cause is removed and failedStep = DraftSection",
+        "then": "draftResumed",
+        "source": "q10-after-person-steps-in"
+      },
+      {
+        "state": "AwaitPerson",
+        "if": "the person says the cause is removed and failedStep = ChangeSection",
+        "then": "changeResumed",
+        "source": "q10-after-person-steps-in"
+      },
+      {
+        "state": "AwaitPerson",
+        "if": "the person says the cause is removed and failedStep = ReviewSection",
+        "then": "reviewResumed",
+        "source": "q10-after-person-steps-in"
+      },
+      {
+        "state": "AwaitPerson",
+        "if": "the person says the cause is removed and failedStep = ReviseSection",
+        "then": "revisionResumed",
+        "source": "q10-after-person-steps-in"
+      }
+    ],
+    "loops": [
+      {
+        "name": "Section fixes",
+        "states": ["ReviewSection", "ReviseSection"],
+        "limit": 2,
+        "reason": "At most two rounds of fixes (source.md line 7). The reviewer checks once more after the second round, and that check never leads to a third (q3-notes-after-last-round)."
+      },
+      {
+        "name": "Draft tried again",
+        "states": ["DraftSection"],
+        "limit": 3,
+        "reason": "Up to 3 retries, then a person steps in (q8-agent-failure)."
+      },
+      {
+        "name": "Requested change tried again",
+        "states": ["ChangeSection"],
+        "limit": 3,
+        "reason": "Up to 3 retries, then a person steps in (q8-agent-failure)."
+      },
+      {
+        "name": "Review tried again",
+        "states": ["ReviewSection"],
+        "limit": 3,
+        "reason": "Up to 3 retries for each review, then a person steps in (q8-agent-failure)."
+      },
+      {
+        "name": "Revision tried again",
+        "states": ["ReviseSection"],
+        "limit": 3,
+        "reason": "Up to 3 retries for each revision, then a person steps in (q8-agent-failure)."
+      },
+      {
+        "name": "Person has the work tried again",
+        "states": ["AwaitPerson", "DraftSection", "ChangeSection", "ReviewSection", "ReviseSection"],
+        "limit": null,
+        "reason": "Each pass needs a person to remove the cause and gives up to 3 further retries (q10-after-person-steps-in); work that still fails waits for a person again (q8-agent-failure)."
+      }
+    ],
+    "ends": [
+      {
+        "name": "sectionAccepted",
+        "from": ["ReviewSection.reviewerAccepted", "ReviewSection.fixRoundsUsedUp"],
+        "handsOn": ["text", "notes"]
+      }
+    ]
+  },
+  "assumptions": [
+    {
+      "id": "section-work-incomplete-is-failure",
+      "text": "An empty section text, or a review that neither accepts the section nor lists anything to fix, counts as work the writer or reviewer failed to deliver, and is tried again like any other failure.",
+      "reason": "Line 7 says the reviewer either accepts the section or lists what to fix, but neither the source nor the owner's answers say what happens when the writer or the reviewer delivers something else."
+    }
+  ]
+}

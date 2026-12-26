@@ -49,6 +49,9 @@ const FAILS = "The booking's detail fails.";
 // fz8: the review is a stage of the source (Draft and Review); the first visit leaves it flat (the merge's stage
 // check sends it back), the fix groups the two in a composite ReviewStage.
 const STAGES = "The review is its own stage.";
+const STAGE_ALONE = "The review stage keeps nothing of its own.";
+// v1.3: the first draft's agent rule accepts a claim no event of its table names (Detail's check refuses it once).
+const CLAIM = "The assistant says it finished the note.";
 
 // Events from the states' ways out. The first visit joins two facts in one (the check's lint refuses it); a revise fixes it.
 const camel = (s: string) => {
@@ -127,13 +130,16 @@ const FAULT = "The paths' stage finds the chart wrong once.";
 // fz6: two agent states write one list, required in both on the first visit (the lint: "declared outputs did not change").
 const SHARED_OUTPUT = "Both assistants keep the same task list.";
 // fz7 (tiers): the first chart pins the assistant to a vendor's model and sets no tier or effort (ChartTexts' lint);
-// the fix puts a tier and an effort on the root, which the agent state inherits.
+// the fix (v1.3) puts a tier and an effort on each agent state itself, never left inherited.
 const MODEL = "The assistant runs on a named model.";
 // fz7: the lead's form is pre-filled from the request (defaults vars.reason). Under INVENTED the first chart adds a
 // condition the source does not state (the reason must differ from the one shown, fz6/s1), which the lint refuses;
 // RESUBMIT draws it right at once (its paths' repeat is the test). PROOF names Review's approval approved.
 const INVENTED = "The lead re-edits the reason before sending it on.";
 const RESUBMIT = "The lead may resubmit the reason as it stands.";
+// v1.1: the owner answered states:condition:Review with the stricter reading: Review alone keeps the comparison.
+const STRICT = "The owner says the reason must change.";
+const CONTEST = "The phase contests the pre-fill lint.";
 async function onePhase(call: Call, model: any, source: string, reason: string | undefined, files: Record<string, string>) {
   const states = list(model.states?.states);
   const hours = source.split("\n").includes(HOURS);
@@ -150,18 +156,24 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
   const sharedRequired = has(SHARED_OUTPUT) && !/declared outputs did not change/.test(reason ?? "");
   const pinned = has(MODEL) && !/sets agent\.model|has no agent\.tier/.test(reason ?? "");
   const prefill = has(INVENTED) || has(RESUBMIT);
-  const invented = has(INVENTED) && !/which the form's defaults pre-fill/.test(reason ?? "");
+  // v1.1: CONTEST: the phase contests the lint (contested.json) and keeps the comparison.
+  const invented = has(INVENTED) && (has(CONTEST) || !/which the form's defaults pre-fill/.test(reason ?? ""));
+  if (has(CONTEST) && /which the form's defaults pre-fill/.test(reason ?? ""))
+    files["contested.json"] = pretty({ contested: [{ check: "which the form's defaults pre-fill", reason: "The source says the lead re-edits the reason before sending it on." }] });
   const approvedEvent = has(PROOF) ? "approved" : "done";
+  // v1.2: under STAGES the draft and the review share the count of takers (inside the stage), the items cross it to
+  // the booking: a composite worth its D5. STAGE_ALONE drops the count: the stage shares nothing, so stays flat.
+  const stageShares = has(STAGES) && !has(STAGE_ALONE);
   const leaf = (s: any, i: number) => {
     const events = [
           ...(hours && i === 0 ? [{ event: "withinLimit", when: "vars.hours <= params.hoursLimit", description: hoursEvent }] : []),
           ...(s.kind === "agent"
             ? [{
                 event: "done",
-                when: 'outputs.event == "done" && size(outputs.items) > 0',
+                when: `outputs.event == "${has(CLAIM) && !/is no event of its table/.test(reason ?? "") ? "finished" : "done"}" && size(outputs.items) > 0`,
                 description: "The check found the note naming a taker for each task.",
                 message: "Name a taker for each open task in items.",
-                ...(fanout || mood ? { set: { ...(fanout ? { tasks: "outputs.items" } : {}), ...(mood ? { mood: '"calm"' } : {}) } } : {}),
+                ...(fanout || mood || (stageShares && s.id === "Draft") ? { set: { ...(fanout ? { tasks: "outputs.items" } : {}), ...(mood ? { mood: '"calm"' } : {}), ...(stageShares && s.id === "Draft" ? { takers: "size(outputs.items)" } : {}) } } : {}),
               }]
             : declines
               ? [
@@ -169,7 +181,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
                   { event: "done", when: 'forms.review.status == "answered" && forms.review.value.reason.trim() != ""', description: "The check found the form answered with a reason.", message: "Give a reason that is not blank." },
                 ]
               : prefill
-                ? [{ event: "done", when: `forms.review.status == "answered"${invented ? " && forms.review.value.reason != vars.reason" : ""}`, description: "The check found the form answered.", ...(invented ? { message: "Change the reason." } : {}) }]
+                ? [{ event: "done", when: `forms.review.status == "answered"${invented && (!has(STRICT) || s.id === "Review") ? " && forms.review.value.reason != vars.reason" : ""}`, description: "The check found the form answered.", ...(invented && (!has(STRICT) || s.id === "Review") ? { message: "Change the reason." } : {}) }]
                 : [{ event: approvedEvent, when: 'forms.review.status == "answered"', description: "The check found the form answered." }]),
           ...(computed && s.kind === "agent" ? [{ event: "done", when: 'shared["cover/" + vars.task + ".md"] != ""', description: "The check found the task's line." }] : []),
         ];
@@ -178,6 +190,8 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
       ? { asks: { review: { kind: "questions", message: "Review the leave request.", schema: { type: "object", properties: { reason: { type: "string", description: "The reason, as the employee gave it." } } }, defaults: { reason: "vars.reason" } } } }
       : declines && s.kind === "person"
       ? { asks: { review: { kind: "questions", message: "Review the leave request.", schema: { type: "object", properties: { reason: { type: "string", description: "Why." } } } } } }
+      : stageShares && s.id === "Review"
+      ? { asks: { review: { kind: "questions", message: "Review the coverage note, which names ${vars.takers} takers.", schema: { type: "object", properties: { decision: { type: "string", enum: ["approve", "decline"], description: "Approve or decline the request." } } } } } }
       : has(SHOWS) && s.kind === "person"
         ? {
             asks: {
@@ -195,7 +209,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
       description: s.description,
       outcome: s.outcome,
       ...(s.kind === "agent"
-        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : {}), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }, ...(i === 0 && /tracked in status/.test(reason ?? "") ? [{ name: "status", required: false, schema: { type: "string" } }] : [])] }, rounds: { max: 3, onExhausted: "checkFailed" } }
+        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : { tier: "normal", effort: "medium" }), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event", ...(s.id === "Book" ? { required: false } : {}) }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }, ...(i === 0 && /tracked in status/.test(reason ?? "") ? [{ name: "status", required: false, schema: { type: "string" } }] : [])] }, rounds: { max: 3, onExhausted: "checkFailed" } }
         : {}),
       ...asks,
       events,
@@ -278,7 +292,6 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     description: `Take a request through its states.${reworded ? " (reworded)" : reason ? " (revised)" : ""}`,
     outcome: "The request ends as one of the model's ends.",
     ...(has(FLAT) && !/declares no outputs/.test(reason ?? "") ? {} : { outputs: { files: [{ path: "calendar-entry.md", required: false }] } }),
-    ...(pinned ? {} : { agent: { tier: "normal", effort: "medium" } }),
     // fz8 (small fixes): under ANCESTOR the root declares dates, which the agent state Draft does not: the
     // player keys Draft's row on it all the same (the prompt's "Where this state sits" shows it).
     ...(has(ANCESTOR) ? { inputs: { variables: [{ name: "dates", description: "The leave's dates." }] } } : {}),
@@ -295,13 +308,15 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     ],
     states: phase ? [handle] : leafStates,
   };
-  if (has(STAGES) && /no composite of the phase groups/.test(reason ?? "")) {
+  if (has(STAGES) && /no composite of the phase groups|ReviewStage/.test(reason ?? "")) {
     const inStage = (st: any) => ["Draft", "Review"].includes(String(st?.key));
     const stage = {
       key: "ReviewStage",
       description: "Draft the coverage note and have the lead review it.",
       outcome: "The lead decided on the request and its note.",
       outputs: { variables: [{ name: "items", required: false }] },
+      // v1.3: the D5 send-back's fix (Validate): the cells its children share, declared on the composite
+      ...(/declare in ReviewStage's cells/.test(reason ?? "") ? { cells: { variables: [{ name: "note", description: "The coverage note the lead reviews." }] } } : {}),
       transitions: [["", "*", "Draft"]],
       states: leafStates.filter(inStage),
     };
@@ -363,8 +378,8 @@ async function phaseOf(call: Call, model: any, ctx: any, source: string, reason:
       outcome: s.outcome,
       ...(agent
         ? {
-            agent: { tools: ["read_data", "Read", "Write"] },
-            outputs: { variables: [{ name: "event" }, { name: "items", required: false, schema: { type: "array", items: { type: "string" } } }], ...(s.id === "Book" ? { files: [{ path: "calendar-entry.md", required: false }] } : {}) },
+            agent: { tier: /^Check[A-Z]/.test(String(s.id)) ? "small" : "normal", effort: /^Check[A-Z]/.test(String(s.id)) ? "low" : "medium", tools: ["read_data", "Read", "Write"] },
+            outputs: { variables: [{ name: "event", ...(s.id === "Book" || states.filter((x: any) => x.kind === "agent").length > 2 ? { required: false } : {}) }, { name: "items", required: false, schema: { type: "array", items: { type: "string" } } }], ...(s.id === "Book" ? { files: [{ path: "calendar-entry.md", required: false }] } : {}) },
             rounds: { max: 3, onExhausted: "checkFailed" },
             ...(p.id === "Booking" ? { inputs: { variables: [{ name: "note" }, ...(seam ? [{ name: "dates" }] : [])] } } : {}),
           }
@@ -402,6 +417,9 @@ export async function WritePhase(call: Call) {
   if (ctx.onePhase) await onePhase(call, model, source, reason, files);
   else await phaseOf(call, model, ctx, source, reason, events, files);
   files["events.json"] = pretty({ events });
+  // v1.1: the reason this round's child was given, in its notes (the path stale-reason checks it is the latest one).
+  // Kept across rounds (previous/notes.md is the last fragment's), one line per round.
+  if (call.inputs.reason) files["notes.md"] = `${(await read(call, "/previous/notes.md")) ?? ""}Reason given: ${String(call.inputs.reason)}\n`;
   for (const [p, t] of Object.entries(files)) await put(call, `/${p}`, t);
   return { outputs: { written: Object.keys(files) }, summary: `Detailed ${ctx.phase?.id ?? "the phase"}.` };
 }

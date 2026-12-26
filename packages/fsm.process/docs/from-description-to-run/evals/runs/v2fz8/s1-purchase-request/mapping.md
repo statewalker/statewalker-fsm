@@ -1,0 +1,7 @@
+| Step | States | Paths |
+|---|---|---|
+| The requester fills in what they want to buy, why, and how much it costs (in euros). | FillInRequest, FillIn | decisions-wait.json, order-waits-until-it-can-be-placed.json, ordered-above-1000.json, ordered-up-to-1000.json, rejected-by-finance.json, rejected-by-manager.json, requester-answers-late.json, sent-back-four-times.json |
+| Their manager reviews the request. The manager approves it, rejects it, or sends it back to the requester with a question. | ManagerApproval, ManagerReview | decisions-wait.json, order-waits-until-it-can-be-placed.json, ordered-above-1000.json, ordered-up-to-1000.json, rejected-by-finance.json, rejected-by-manager.json, requester-answers-late.json, sent-back-four-times.json |
+| A request sent back goes to the requester again, who answers the question by editing the request, and then it goes back to the manager. | ManagerApproval, AnswerQuestion, ManagerReview | requester-answers-late.json, sent-back-four-times.json |
+| When the amount is above 1000 euros, the finance team must also approve it after the manager does. Finance can approve or reject; they do not send requests back. | FinanceApproval, FinanceReview | decisions-wait.json, ordered-above-1000.json, rejected-by-finance.json, sent-back-four-times.json |
+| Once approved, the request is ordered: whoever orders records the order number. | OrderRequest, PlaceOrder | order-waits-until-it-can-be-placed.json, ordered-above-1000.json, ordered-up-to-1000.json, requester-answers-late.json, sent-back-four-times.json |

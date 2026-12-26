@@ -1,0 +1,119 @@
+{
+  "id": "Recommend",
+  "description": "Tell the maintainer the category and state the agent recommends, with the reasoning and a brief codebase summary, and wait for the maintainer's direction.",
+  "outcome": "The maintainer has seen the recommendation and has given a direction, or has stopped the triage and the item is left as it is.",
+  "perItem": false,
+  "subProcess": "",
+  "source": [{ "from": 70, "to": 70 }, { "from": 72, "to": 72 }],
+  "unconfirmed": [
+    "design/top-level.json was not in the work folder when this phase was drawn. The phase's dependencies, its inputs and the names of its ends could not be read from it: `needs`, `gives`, `ends` and the boundaries of this phase come from the source, model.json, the owner's answers and design/phases/GatherContext.json, and must be checked against the top level.",
+    "Where an agreed already-implemented `wontfix` goes next is for the top level to settle: line 70 sends it to step 5, while q8 says agreeing continues to verification. This phase ends `directed` in both cases and gives `direction.wontfixReason` so that the top level can tell them apart.",
+    "Asking the maintainer again after verification or grilling (q9, q12, q13) is not drawn here; the top level must show which phase does it."
+  ],
+  "needs": [
+    { "name": "itemContent", "note": "Body, comments, labels, author, dates and, for a PR, the diff; from GatherContext." },
+    { "name": "stateRole", "note": "The item's one state role; from GatherContext." },
+    { "name": "resolvedQuestions", "note": "Questions already resolved; not asked again; from GatherContext." },
+    { "name": "openQuestions", "note": "Questions of earlier triage notes still open; from GatherContext." },
+    { "name": "codebaseFindings", "note": "What was found in the area of the request; from GatherContext." },
+    { "name": "redundancy", "note": "Whether the requested behaviour already exists, where it lives and where the agent looked; from GatherContext." },
+    { "name": "priorRejections", "note": "The .out-of-scope/ entries that resemble the request; may be empty; from GatherContext." }
+  ],
+  "gives": [
+    { "name": "recommendation", "note": "The last recommendation shown: category, state, reasoning, codebase summary." },
+    { "name": "direction", "note": "What the maintainer directed: category, state, the reason when the state is wontfix (`wontfixReason`: already implemented or rejected), and whether grilling was asked for or ruled out (q15). Set only when the phase ends directed." },
+    { "name": "codebaseFindings", "note": "The findings, with what further analysis added." },
+    { "name": "failure", "note": "What failed and what was already done; set only when the phase ends failed." }
+  ],
+  "start": "GiveRecommendation",
+  "states": [
+    {
+      "name": "GiveRecommendation",
+      "actor": "agent",
+      "description": "Work out one category (bug or enhancement) and one state for the item, and tell the maintainer both with the reasoning and a brief codebase summary relevant to the request. Say whether it is already implemented, where it lives and where you looked, and name any earlier rejection that resembles it. Change nothing on the item.",
+      "outcome": "The maintainer has been shown a category and state recommendation with its reasoning and codebase summary.",
+      "source": [{ "from": 70, "to": 70 }, { "from": 72, "to": 72 }],
+      "events": [
+        { "name": "given", "to": "AwaitDirection", "note": "The recommendation was shown and more analysis may still be asked for." },
+        { "name": "givenLast", "to": "AwaitFinalDirection", "note": "The recommendation was shown after the last allowed round of further analysis." }
+      ]
+    },
+    {
+      "name": "AwaitDirection",
+      "actor": "maintainer",
+      "description": "Wait for the maintainer to agree, give a different category or state, ask for more analysis, or stop. The maintainer decides whether an earlier rejection is upheld or reconsidered.",
+      "outcome": "The maintainer has answered the recommendation.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 72, "to": 72 }],
+      "events": [
+        { "name": "agreed", "to": "end:directed", "note": "The maintainer agrees; the recommendation becomes the direction." },
+        { "name": "changed", "to": "end:directed", "note": "The maintainer gives a different category or state; that becomes the direction." },
+        { "name": "moreAnalysis", "to": "AnalyseFurther", "note": "The maintainer asks for more analysis." },
+        { "name": "stopped", "to": "end:stopped", "note": "The maintainer stops; the item is left as it is." }
+      ]
+    },
+    {
+      "name": "AnalyseFurther",
+      "actor": "agent",
+      "description": "Look into what the maintainer asked about, in the item and the codebase, and add what you find to the findings.",
+      "outcome": "What the maintainer asked about is analysed and the findings are ready for a new recommendation.",
+      "source": [{ "from": 72, "to": 72 }],
+      "answers": ["q8"],
+      "events": [
+        { "name": "analysed", "to": "GiveRecommendation", "note": "The findings are extended; the agent recommends again." },
+        { "name": "failed", "to": "ReportFailure", "note": "The item or the codebase could not be read." }
+      ]
+    },
+    {
+      "name": "AwaitFinalDirection",
+      "actor": "maintainer",
+      "description": "Tell the maintainer that no further round of analysis is left in this triage, and wait for them to agree, give a different category or state, or stop.",
+      "outcome": "The maintainer has agreed, chosen otherwise or stopped.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 72, "to": 72 }],
+      "events": [
+        { "name": "agreed", "to": "end:directed", "note": "The maintainer agrees; the recommendation becomes the direction." },
+        { "name": "changed", "to": "end:directed", "note": "The maintainer gives a different category or state; that becomes the direction." },
+        { "name": "stopped", "to": "end:stopped", "note": "The maintainer stops; the item is left as it is." }
+      ]
+    },
+    {
+      "name": "ReportFailure",
+      "actor": "agent",
+      "description": "Tell the maintainer what failed and what was already done, such as a label set while context was gathered.",
+      "outcome": "The maintainer knows what failed and what was already done.",
+      "source": [],
+      "answers": ["q32"],
+      "events": [
+        { "name": "reported", "to": "end:failed", "note": "The maintainer was told; triage stops." }
+      ]
+    }
+  ],
+  "rules": [
+    { "state": "GiveRecommendation", "event": "given", "when": "The recommendation is shown and fewer than 3 rounds of further analysis have been done in this phase.", "basis": "line 72, assumption on the analysis loop" },
+    { "state": "GiveRecommendation", "event": "givenLast", "when": "The recommendation is shown and 3 rounds of further analysis have been done in this phase.", "basis": "defaultLoopLimit, assumption on the analysis loop" },
+    { "state": "AwaitDirection", "event": "agreed", "when": "The maintainer agrees with both the category and the state recommended; an already implemented request becomes wontfix only this way or by the maintainer's own choice.", "basis": "q8, q10" },
+    { "state": "AwaitDirection", "event": "changed", "when": "The maintainer names a category or a state other than the one recommended, including rejecting again or reconsidering an earlier rejection against the recommendation.", "basis": "q8, q11" },
+    { "state": "AwaitDirection", "event": "moreAnalysis", "when": "The maintainer asks for more analysis before deciding.", "basis": "q8" },
+    { "state": "AwaitDirection", "event": "stopped", "when": "The maintainer says to stop.", "basis": "q8" },
+    { "state": "AnalyseFurther", "event": "analysed", "when": "What the maintainer asked about was looked into, whatever was found; counts as one round of further analysis.", "basis": "q8" },
+    { "state": "AnalyseFurther", "event": "failed", "when": "The item or the codebase cannot be read.", "basis": "q32" },
+    { "state": "AwaitFinalDirection", "event": "agreed", "when": "The maintainer agrees with both the category and the state recommended.", "basis": "q8, q10" },
+    { "state": "AwaitFinalDirection", "event": "changed", "when": "The maintainer names a category or a state other than the one recommended.", "basis": "q8, q11" },
+    { "state": "AwaitFinalDirection", "event": "stopped", "when": "The maintainer says to stop.", "basis": "q8" },
+    { "state": "ReportFailure", "event": "reported", "when": "Always, once the maintainer is told what failed and what was already done.", "basis": "q32" }
+  ],
+  "ends": [
+    { "name": "directed", "note": "The maintainer agreed or gave another category or state; the triage continues with that direction." },
+    { "name": "stopped", "note": "The maintainer stopped the triage; the item is left as it is." },
+    { "name": "failed", "note": "Something the phase relies on failed; the maintainer was told and triage stops." }
+  ],
+  "loops": [
+    { "name": "further analysis", "states": ["GiveRecommendation", "AwaitDirection", "AnalyseFurther"], "limit": 3, "limitFrom": "defaultLoopLimit", "after": "The maintainer agrees, chooses another category or state, or stops (AwaitFinalDirection)." }
+  ],
+  "assumptions": [
+    "The maintainer may ask for more analysis at most 3 times in one triage (defaultLoopLimit), because neither the source nor the owner's answers bound this loop; after the third, the maintainer agrees, chooses another category or state, or stops.",
+    "When the maintainer changes only the category or only the state, the other part of the recommendation stands.",
+    "This phase changes nothing on the item. A directed state change that is unusual (q20) is flagged and confirmed where the outcome is applied, because the direction can still change after verification or grilling (q9)."
+  ]
+}

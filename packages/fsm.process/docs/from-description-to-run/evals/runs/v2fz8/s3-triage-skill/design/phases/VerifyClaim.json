@@ -1,0 +1,153 @@
+{
+  "id": "VerifyClaim",
+  "description": "Check that the item's claim holds up before any grilling, report what happened to the maintainer, and have the maintainer choose the outcome when the result changes the picture.",
+  "outcome": "The claim is reported as confirmed (with the code path), failed or lacking detail, and the direction that now counts is known: the earlier one, or the one the maintainer chose after the report.",
+  "perItem": false,
+  "subProcess": "",
+  "source": [{ "from": 74, "to": 74 }],
+  "unconfirmed": [
+    "design/top-level.json was not in the work folder when this phase was drawn. The phase's dependencies, its inputs and the names of its ends could not be read from it: `needs`, `gives`, `ends` and the boundaries of this phase come from the source, model.json, the owner's answers and design/phases/GatherContext.json and Recommend.json, and must be checked against the top level.",
+    "Asking the maintainer again after verification (q9, q12, q13) is drawn in this phase. If the top level gives that to another phase, AwaitOutcome belongs there. Asking again after grilling is not drawn here.",
+    "Whether an agreed already-implemented `wontfix` passes through this phase is for the top level to settle: line 70 sends it to step 5, while q8 says agreeing continues to verification. This phase works in both cases.",
+    "This phase does not decide whether grilling is needed (line 76, q15). It ends `settled` whether or not grilling follows, and gives `direction.grilling` when the maintainer asked for it or ruled it out."
+  ],
+  "needs": [
+    { "name": "itemContent", "note": "Body, comments, labels, author, dates and, for a PR, the diff; from GatherContext." },
+    { "name": "resolvedQuestions", "note": "Questions already resolved; not reported as missing detail; from GatherContext." },
+    { "name": "openQuestions", "note": "Questions of earlier triage notes still open; from GatherContext." },
+    { "name": "redundancy", "note": "Whether the requested behaviour already exists and where it lives; from GatherContext." },
+    { "name": "codebaseFindings", "note": "What was found in the area of the request, with what further analysis added; from Recommend." },
+    { "name": "direction", "note": "What the maintainer directed: category, state, wontfixReason, grilling; from Recommend." }
+  ],
+  "gives": [
+    { "name": "verification", "note": "The report: result (confirmed, refuted or insufficient), what was done and seen, the code path when confirmed, and the missing details when insufficient. Used by the brief or the triage notes." },
+    { "name": "direction", "note": "The direction that now counts: the earlier one, or the maintainer's choice after the report, including whether grilling was asked for or ruled out." },
+    { "name": "failure", "note": "What failed and what was already done; set only when the phase ends failed." }
+  ],
+  "start": "PickCheck",
+  "states": [
+    {
+      "name": "PickCheck",
+      "actor": "agent",
+      "description": "Tell which check fits the item: the diff of a PR, the reporter's steps of a bug, or the described current behaviour of an enhancement issue. Use the category the maintainer directed.",
+      "outcome": "The check that fits the item is known.",
+      "source": [{ "from": 74, "to": 74 }],
+      "answers": ["q14"],
+      "events": [
+        { "name": "pullRequest", "to": "CheckDiff", "note": "The item is a PR." },
+        { "name": "bug", "to": "ReproduceBug", "note": "The item is an issue directed as a bug." },
+        { "name": "enhancement", "to": "CheckCurrentBehaviour", "note": "The item is an issue directed as an enhancement." }
+      ]
+    },
+    {
+      "name": "ReproduceBug",
+      "actor": "agent",
+      "description": "Reproduce the bug from the reporter's steps. Record what you did, what happened and, when it occurs, the code path behind it.",
+      "outcome": "It is known whether the bug occurs as reported, or which details are missing to tell.",
+      "source": [{ "from": 74, "to": 74 }],
+      "events": [
+        { "name": "confirmed", "to": "ReportResult", "note": "The bug occurs as reported; its code path is recorded." },
+        { "name": "refuted", "to": "ReportResult", "note": "The steps were followed and the bug could not be reproduced." },
+        { "name": "insufficient", "to": "ReportResult", "note": "The item does not say enough to reproduce it; the missing details are recorded." },
+        { "name": "failed", "to": "ReportFailure", "note": "Something the check relies on failed, so there is no result." }
+      ]
+    },
+    {
+      "name": "CheckDiff",
+      "actor": "agent",
+      "description": "Check out the PR, run the relevant tests or commands, and confirm that the diff does what it claims. Record what you ran, what happened and the code path.",
+      "outcome": "It is known whether the diff does what it claims, or which details are missing to tell.",
+      "source": [{ "from": 74, "to": 74 }],
+      "events": [
+        { "name": "confirmed", "to": "ReportResult", "note": "The diff does what it claims; the code path is recorded." },
+        { "name": "refuted", "to": "ReportResult", "note": "The diff does not do what it claims, or its tests fail." },
+        { "name": "insufficient", "to": "ReportResult", "note": "The PR does not say enough about what it claims; the missing details are recorded." },
+        { "name": "failed", "to": "ReportFailure", "note": "Something the check relies on failed, so there is no result." }
+      ]
+    },
+    {
+      "name": "CheckCurrentBehaviour",
+      "actor": "agent",
+      "description": "Check the current behaviour the request describes against the codebase, reusing what was found while gathering context. This is a light check: there is nothing to reproduce or run.",
+      "outcome": "It is known whether the codebase behaves today as the request describes, or which details are missing to tell.",
+      "source": [{ "from": 74, "to": 74 }],
+      "answers": ["q14"],
+      "events": [
+        { "name": "confirmed", "to": "ReportResult", "note": "The codebase behaves as described; the code path is recorded." },
+        { "name": "refuted", "to": "ReportResult", "note": "The codebase does not behave as described." },
+        { "name": "insufficient", "to": "ReportResult", "note": "The request does not say enough about the current behaviour; the missing details are recorded." },
+        { "name": "failed", "to": "ReportFailure", "note": "The codebase could not be read, so there is no result." }
+      ]
+    },
+    {
+      "name": "ReportResult",
+      "actor": "agent",
+      "description": "Tell the maintainer what happened: confirmed with the code path, failed with what was seen, or insufficient detail with what is missing. For insufficient detail, recommend needs-info. Tell whether the earlier direction still stands.",
+      "outcome": "The maintainer has the verification report, and it is known whether they must choose the outcome again.",
+      "source": [{ "from": 74, "to": 74 }],
+      "answers": ["q9", "q12", "q13"],
+      "events": [
+        { "name": "stands", "to": "end:settled", "note": "The result does not change the picture; the earlier direction stands and no answer is awaited." },
+        { "name": "choiceDue", "to": "AwaitOutcome", "note": "The result changes the picture; the maintainer must choose." }
+      ]
+    },
+    {
+      "name": "AwaitOutcome",
+      "actor": "maintainer",
+      "description": "Wait for the maintainer to choose the outcome in the light of the report, or to ask for grilling first.",
+      "outcome": "The maintainer has chosen the outcome or asked for grilling.",
+      "waits": "No time limit; nothing is changed until the maintainer answers (q31).",
+      "source": [{ "from": 74, "to": 74 }],
+      "answers": ["q9", "q12", "q13", "q15"],
+      "events": [
+        { "name": "outcomeChosen", "to": "end:settled", "note": "The maintainer names the outcome, the earlier one or another; it becomes the direction." },
+        { "name": "grillingAsked", "to": "end:settled", "note": "The maintainer wants the request grilled first; the direction records that grilling was asked for." }
+      ]
+    },
+    {
+      "name": "ReportFailure",
+      "actor": "agent",
+      "description": "Tell the maintainer what failed and what was already done, such as a label set while context was gathered.",
+      "outcome": "The maintainer knows what failed and what was already done.",
+      "source": [],
+      "answers": ["q32"],
+      "events": [
+        { "name": "reported", "to": "end:failed", "note": "The maintainer was told; triage stops." }
+      ]
+    }
+  ],
+  "rules": [
+    { "state": "PickCheck", "event": "pullRequest", "when": "The item is a PR, whatever its category; comes before the two rules below.", "basis": "line 74, assumption on PRs" },
+    { "state": "PickCheck", "event": "bug", "when": "The item is an issue and the directed category is bug.", "basis": "line 74" },
+    { "state": "PickCheck", "event": "enhancement", "when": "The item is an issue and the directed category is enhancement.", "basis": "q14" },
+    { "state": "ReproduceBug", "event": "failed", "when": "The codebase or a tool the check needs cannot be used, so the check gives no result.", "basis": "q32" },
+    { "state": "ReproduceBug", "event": "insufficient", "when": "The reporter's steps are missing or too incomplete to follow.", "basis": "line 74" },
+    { "state": "ReproduceBug", "event": "confirmed", "when": "The steps were followed and the reported behaviour occurs.", "basis": "line 74" },
+    { "state": "ReproduceBug", "event": "refuted", "when": "The steps were followed and the reported behaviour does not occur.", "basis": "line 74, q12" },
+    { "state": "CheckDiff", "event": "failed", "when": "The PR cannot be checked out, or the tests or commands cannot be started, so the check gives no result.", "basis": "q32" },
+    { "state": "CheckDiff", "event": "insufficient", "when": "The PR does not say clearly enough what the diff is meant to do for it to be checked.", "basis": "line 74" },
+    { "state": "CheckDiff", "event": "confirmed", "when": "The diff does what it claims and the relevant tests or commands pass.", "basis": "line 74" },
+    { "state": "CheckDiff", "event": "refuted", "when": "The diff does not do what it claims, or a relevant test or command ran and failed.", "basis": "line 74, q12" },
+    { "state": "CheckCurrentBehaviour", "event": "failed", "when": "The codebase cannot be read.", "basis": "q32" },
+    { "state": "CheckCurrentBehaviour", "event": "insufficient", "when": "The request does not describe the current behaviour clearly enough to check it.", "basis": "line 74, q14" },
+    { "state": "CheckCurrentBehaviour", "event": "confirmed", "when": "The codebase behaves today as the request describes.", "basis": "q14" },
+    { "state": "CheckCurrentBehaviour", "event": "refuted", "when": "The codebase does not behave today as the request describes.", "basis": "q14, q12" },
+    { "state": "ReportResult", "event": "stands", "when": "The result is confirmed and nothing found speaks against the earlier direction; or the direction is wontfix as already implemented and the result shows only that the behaviour already exists.", "basis": "q9, q10, assumption on already implemented requests" },
+    { "state": "ReportResult", "event": "choiceDue", "when": "In every other case: the result is refuted or insufficient, or it is confirmed but something found speaks against the earlier direction.", "basis": "q9, q12, q13" },
+    { "state": "AwaitOutcome", "event": "outcomeChosen", "when": "The maintainer names the outcome, whether or not it is the one recommended or directed earlier; until an answer comes the phase waits.", "basis": "q9, q12, q13, q31" },
+    { "state": "AwaitOutcome", "event": "grillingAsked", "when": "The maintainer asks for grilling before the outcome is applied.", "basis": "q13, q15" },
+    { "state": "ReportFailure", "event": "reported", "when": "Always, once the maintainer is told what failed and what was already done.", "basis": "q32" }
+  ],
+  "ends": [
+    { "name": "settled", "note": "The result was reported and the direction that now counts is known; grilling, if needed, or the outcome follows." },
+    { "name": "failed", "note": "Something the phase relies on failed; the maintainer was told and triage stops." }
+  ],
+  "loops": [],
+  "assumptions": [
+    "A PR is verified by checking its diff, whether it is a bug fix or an enhancement; the bug's steps are not reproduced separately.",
+    "The verification report is given to the maintainer in the conversation; nothing is posted on the item and no label is changed in this phase.",
+    "When the maintainer already directed wontfix because the request is already implemented, a check that only shows the behaviour exists does not change the picture, so the maintainer is not asked again.",
+    "A test or command that runs and fails is a failed claim, which the maintainer decides on (q12); one that cannot be started is a failed tool, which stops triage (q32).",
+    "When the maintainer names only an outcome state after the report, the category directed earlier stands. When they only ask for grilling, the whole earlier direction stands until grilling ends."
+  ]
+}
