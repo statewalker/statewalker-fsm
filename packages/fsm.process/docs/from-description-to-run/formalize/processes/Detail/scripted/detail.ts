@@ -134,6 +134,9 @@ const MODEL = "The assistant runs on a named model.";
 // RESUBMIT draws it right at once (its paths' repeat is the test). PROOF names Review's approval approved.
 const INVENTED = "The lead re-edits the reason before sending it on.";
 const RESUBMIT = "The lead may resubmit the reason as it stands.";
+// v1.1: the owner answered states:condition:Review with the stricter reading: Review alone keeps the comparison.
+const STRICT = "The owner says the reason must change.";
+const CONTEST = "The phase contests the pre-fill lint.";
 async function onePhase(call: Call, model: any, source: string, reason: string | undefined, files: Record<string, string>) {
   const states = list(model.states?.states);
   const hours = source.split("\n").includes(HOURS);
@@ -150,7 +153,10 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
   const sharedRequired = has(SHARED_OUTPUT) && !/declared outputs did not change/.test(reason ?? "");
   const pinned = has(MODEL) && !/sets agent\.model|has no agent\.tier/.test(reason ?? "");
   const prefill = has(INVENTED) || has(RESUBMIT);
-  const invented = has(INVENTED) && !/which the form's defaults pre-fill/.test(reason ?? "");
+  // v1.1: CONTEST: the phase contests the lint (contested.json) and keeps the comparison.
+  const invented = has(INVENTED) && (has(CONTEST) || !/which the form's defaults pre-fill/.test(reason ?? ""));
+  if (has(CONTEST) && /which the form's defaults pre-fill/.test(reason ?? ""))
+    files["contested.json"] = pretty({ contested: [{ check: "which the form's defaults pre-fill", reason: "The source says the lead re-edits the reason before sending it on." }] });
   const approvedEvent = has(PROOF) ? "approved" : "done";
   const leaf = (s: any, i: number) => {
     const events = [
@@ -169,7 +175,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
                   { event: "done", when: 'forms.review.status == "answered" && forms.review.value.reason.trim() != ""', description: "The check found the form answered with a reason.", message: "Give a reason that is not blank." },
                 ]
               : prefill
-                ? [{ event: "done", when: `forms.review.status == "answered"${invented ? " && forms.review.value.reason != vars.reason" : ""}`, description: "The check found the form answered.", ...(invented ? { message: "Change the reason." } : {}) }]
+                ? [{ event: "done", when: `forms.review.status == "answered"${invented && (!has(STRICT) || s.id === "Review") ? " && forms.review.value.reason != vars.reason" : ""}`, description: "The check found the form answered.", ...(invented && (!has(STRICT) || s.id === "Review") ? { message: "Change the reason." } : {}) }]
                 : [{ event: approvedEvent, when: 'forms.review.status == "answered"', description: "The check found the form answered." }]),
           ...(computed && s.kind === "agent" ? [{ event: "done", when: 'shared["cover/" + vars.task + ".md"] != ""', description: "The check found the task's line." }] : []),
         ];
@@ -195,7 +201,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
       description: s.description,
       outcome: s.outcome,
       ...(s.kind === "agent"
-        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : {}), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event" }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }, ...(i === 0 && /tracked in status/.test(reason ?? "") ? [{ name: "status", required: false, schema: { type: "string" } }] : [])] }, rounds: { max: 3, onExhausted: "checkFailed" } }
+        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : {}), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event", ...(s.id === "Book" ? { required: false } : {}) }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }, ...(i === 0 && /tracked in status/.test(reason ?? "") ? [{ name: "status", required: false, schema: { type: "string" } }] : [])] }, rounds: { max: 3, onExhausted: "checkFailed" } }
         : {}),
       ...asks,
       events,
@@ -364,7 +370,7 @@ async function phaseOf(call: Call, model: any, ctx: any, source: string, reason:
       ...(agent
         ? {
             agent: { tools: ["read_data", "Read", "Write"] },
-            outputs: { variables: [{ name: "event" }, { name: "items", required: false, schema: { type: "array", items: { type: "string" } } }], ...(s.id === "Book" ? { files: [{ path: "calendar-entry.md", required: false }] } : {}) },
+            outputs: { variables: [{ name: "event", ...(s.id === "Book" ? { required: false } : {}) }, { name: "items", required: false, schema: { type: "array", items: { type: "string" } } }], ...(s.id === "Book" ? { files: [{ path: "calendar-entry.md", required: false }] } : {}) },
             rounds: { max: 3, onExhausted: "checkFailed" },
             ...(p.id === "Booking" ? { inputs: { variables: [{ name: "note" }, ...(seam ? [{ name: "dates" }] : [])] } } : {}),
           }
@@ -402,6 +408,9 @@ export async function WritePhase(call: Call) {
   if (ctx.onePhase) await onePhase(call, model, source, reason, files);
   else await phaseOf(call, model, ctx, source, reason, events, files);
   files["events.json"] = pretty({ events });
+  // v1.1: the reason this round's child was given, in its notes (the path stale-reason checks it is the latest one).
+  // Kept across rounds (previous/notes.md is the last fragment's), one line per round.
+  if (call.inputs.reason) files["notes.md"] = `${(await read(call, "/previous/notes.md")) ?? ""}Reason given: ${String(call.inputs.reason)}\n`;
   for (const [p, t] of Object.entries(files)) await put(call, `/${p}`, t);
   return { outputs: { written: Object.keys(files) }, summary: `Detailed ${ctx.phase?.id ?? "the phase"}.` };
 }

@@ -368,3 +368,60 @@ Coordinator, after the engine's data scopes (b07b6ed7, `docs/data-scopes.md`): g
 - **Generated bound/send-back paths**: none are generated any more (above), so none can be based on a path that already sends back.
 - **Small models**: `Plan.md`: about eight states or fewer is one phase, detailed in one call (the one Detail child; the spawn itself stays). Lint: a composite of one state; a spawned child's root with neither outputs nor `exports`.
 - **Checks.** `check.sh .`: 60 PASS, no AMBIGUOUS, no lint, layers ok; `check.sh . scripted real-s1 real-s3`: both PASS, then no REPLAY line; `--mapping`: `MAPPING.md: ok`; `cli validate --strict processes`: clean; the example: 8 PASS, layers ok, `--mapping` ok; `layers.test.sh`: 24 of 24.
+
+## v1.1 (fixes from fz8/s3, v1/s1, v1/s2)
+
+Findings of `evals/runs/fz8/s3-triage-skill/evaluation.md` (13/24: Paths timed out, nothing kept), `evals/runs/v1/s1-purchase-request/evaluation.md` (22/24) and `evals/runs/v1/s2-incident-runbook/evaluation.md` (15/24), fixed in place (real runs use frozen snapshots).
+
+- **A stage failure no longer ends the run with nothing exported.**
+  - Paths: WritePaths keeps its files in `keepDir` (`<target>/.formalize/<key>`, removed by Report's export) as it works. `failed`, `timedOut` and the new `deadlinePassed` (`writeDeadline`, from Formalize's `pathsDeadline`) go to **TimedOut** (`kept`), then **Salvage** (`small` agent: copies `keepDir` back), then CheckPaths, which goes on with what was written (`listed`). Publish marks `salvaged` and `problems`; Build's join returns `built` and records a stage failure.
+  - Formalize: Draw's, Build's, Check's/Verify's and Measure's failures (`checkFailed`, `childFailed`, `failed`, `timedOut`) go to **DrawFailed**, **BuildFailed**, **ProveFailed** and **MeasureFailed**. Each is code that records `{ stage, reason }` in `stageFailures`, sets `verified` false, writes empty placeholders for absent inputs of Measure and Report, and goes on (`stopped`) to Measure, or to Report after MeasureFailed. RESULT.md gets `## Stage failures` (Report's check requires it), and Outcome ends `unverified`.
+  - Intake, Inventory and Model failures still end `checkFailed`: no library exists yet.
+  - Paths: `paths-timeout` (new), `detail-fails`, `paths-bound` and `untraced` now end `unverified` with the work exported.
+- **Path-check limit enforced.** With `CHECK_FROM_STAGE=1`, `check.sh` refuses more than 2 path names per call (`REFUSED: …`, exit 2), defaults `CHECK_LIMIT=30`, and prints one line saying so. `WritePaths.md` asks for the happy path first, alone, then two per call, and shows the keep command.
+- **False IMPURE.** `cases.mjs` strips string literals (`withoutLiterals`) before testing for `now`, `state.enteredAt` and the like. `layers.test.sh` has a new case, `"apply-now"` (25 of 25).
+- **Ends a person decides.**
+  - CheckPaths' code writes `out/paths/ends-<state>-<event>.json` for each top-level form leaf whose table event ends the run and that no path takes. Each is based on the happy path's answers up to that form, then the deciding answer (a decline, or the happy value with the rule's `== literal` fields). It is indexed with `generated: true`, with no agent call. `WritePaths.md` says not to write them, and to fix one only if it fails.
+- **Decision branches.**
+  - `paths-needed.mjs` lists each decision table leaf's events as `branches`, with `untakenBranches` and `BRANCH` lines; `layers.mjs` prints `branches: N decision branches, M taken by a path`.
+  - CheckPaths requires each branch to be taken by a path or listed in `untaken` with `{ pair, reason }`; the brief lists the branches.
+- **Expert answers win over the invented-condition lint.** Validate skips it for a state whose `model/answers.json` holds an answered `states:condition:<State>` naming the stricter reading (not its `recommended`). Record now stores `recommended`. Otherwise the comparison needs a `departure` residue entry. New path: `strict-condition`.
+- **Report quotes the final check.** RESULT.md's layer lines (`routes:`, `cases:`, `paths-needed`) come from `out/logs/check/summary.txt`, and Report's check requires each `routes:`/`cases:` line of the summary (`Report.md`, the stand-in, the `formalized` path).
+- **Engine: `cli sequence` draws one participant per role.** The participant is taken from the form's addressee roles, else the state's `roles`, else the chart's one role; `Person` stays only when no role is declared (`src/definitions/scopes.ts` `askRoles`). Two new tests are in `test/definitions/scopes.test.ts`.
+- **Fewer Detail send-backs.**
+  - `Plan.md`: each output has exactly one writer phase, and Cast roles are never merged.
+  - `GapReview.md`: a phase goes back only for a gap the source names, never for style. GapReview's trigger drops items without `lines`.
+- **Stale Slice reason (v1/s2).** Slice uses `detailReasons[p.id]` only when this round's `detailRedo` is non-empty, and clears `detailReasons` with `detailRedo`. New path: `stale-reason` (a Validate send-back, then a chart fault whose reason must reach Detail); it fails with the old code.
+- **NO_DEFECT (v1/s2).** "as it is", "as they are" and "unchanged" are dropped. Verify refuses only a "no defect" verdict that names no file and no state.
+- **Required-output lint.** `event` counts too, against the writers on routes into the leaf (`leaf.before`, a reachability over the transitions in ChartTexts). The fix is `"required": false`; the Detail stand-ins now declare it on Book.
+- **Advisory checks (ANALYSIS.md's first improvement).**
+  - Lints and heuristics are marked `advisory:`: the invented-condition lint, departure wording, two facts in one event, role subjects, NO_DEFECT and "every path stopped in one state". A stage may contest one with a reason: Detail's `contested.json`, merged by Merge into `out/logs/contested.json`, or Verify's `contested` in `model/verify.json`.
+  - A contested advisory problem, or one still standing alone at the stage's bound, no longer loops. It is recorded in `advisories`, which Verify reads and RESULT.md lists under `## Contested checks`; Report's check requires that section.
+  - Validator errors, unparseable files and missing outputs stay hard refusals. New path: `contested-lint`.
+
+## v1.1 (static verification)
+
+The owner's rule: with deterministic transitions, reachability and triggers are verified statically; no agent writes end-to-end paths. `check.sh --static` (static.mjs, witness.mjs, dataflow.mjs, smoke.mjs) replaces the agent-driven Paths stage.
+
+- **Check** runs `check.sh --static --smoke out` once per round, on the library's code only (charts, tables, triggers, manifests): seconds, where the paths' run took minutes (fz8/s3: Paths timed out; v1/s1: most of the wall time). It writes `logs/check/static.txt` and `static.json` and copies the first as `summary.txt`.
+- **Verify is code** (no agent, no `Verify.md`). It reads the summary and routes each finding by its layer:
+  - REACH, RULE and DATA errors, and a smoke path that did not end, go to Detail of the phase owning the state (`toChart`, through `stateToPhase`).
+  - A `RULE NO CASE` asking for `processes/cases.json` goes to Build once (`toPaths`, `casesAsked`). One still failing after its case goes to the chart; one the check calls unproved is recorded in `advisories` and listed under `## Contested checks`.
+  - The same send-back twice over an unchanged library, a third round, a stage failure or a timeout end the rounds (`roundsOut`).
+- **Validate** runs `check.sh --static out` into `logs/layers.txt` and sends each `ERROR` line but `VALID` to the phase it names.
+- **Build no longer spawns Paths every round.** Draw's `single`/`checked`/`reviewed` go straight to Check. Paths runs only for a hand case: `WritePaths`/`CheckPaths` became `WriteCases`/`CheckCases`, which write and check `out/processes/cases.json` alone (normal tier, low effort). The keepDir/Salvage/TimedOut path of v1.1's first part is kept for it.
+- **Removed**:
+  - generated paths: CheckPaths' ends-per-person-decision paths and the decision-branch requirement;
+  - `WritePaths.md`, `Verify.md`;
+  - the stand-in player (`lib/player.json`, `lib/standins.ts`, `scripted/index.ts`);
+  - `chartSignature`;
+  - the traces and `untraced`;
+  - the NO_DEFECT and "every path stopped in one state" verdict checks;
+  - the `textOnly`/`kept` route;
+  - `fixtures/waits`.
+- Measure's `coverage.json` holds the static counts, the `static:` and `smoke:` lines and the agent states.
+- Report's `## Verification` quotes the `static:` line, each `ERROR`/`warn` line and the `smoke:` line from the final summary, replacing `## Verification layers` and `## Coverage`.
+- **Paths**:
+  - Removed (they tested what the static check now proves, or code that is gone): `answer-proof`, `crossing-sendback`, `declines-generated`, `honest-repeat`, `person-events`, `repeat-cover`, `repeat-sendback`, `rounds-generated`, `sendback-visits`, `standin-player`, `texts-only`, `untraced`, `unverified`, `verify-sendback`, `waits-nothing`.
+  - New: `case-unproved` and `smoke-fails`.
+  - Rewritten for the new routes: `layers-*`, `chart-fault`, `paths-bound`, `paths-timeout`, `stale-reason` and the rest; their old versions are in the run's scratchpad.

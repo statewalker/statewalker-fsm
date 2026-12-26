@@ -13,7 +13,7 @@ Review the merged library **against the source**, as the one call that sees ever
 4. **Data exchanges**: a variable a phase reads that no phase writes on every route into it; a variable a phase writes that nobody reads; a value whose meaning differs on the two sides of a seam (an enum, an empty value).
 5. **Lifecycles**: every transition of each lifecycle made by a step of some phase, and none made twice in conflict.
 
-Name only what the source states: no condition, end or loop the source does not give. A finding the merged library already handles is no finding.
+Name only what the source states: no condition, end or loop the source does not give. A finding the merged library already handles is no finding. **Send a phase back only for a gap the source names** (each item quotes or points at its `lines`): never for style, wording, naming, the order of rules, a description you would phrase otherwise, or a choice the plan or an answer already made. Each item sent back costs a full detail call of its phase; when in doubt, leave the list empty.
 
 ## Write
 

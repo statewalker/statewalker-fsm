@@ -1,4 +1,4 @@
-// Paths' triggers: the check reads the problems CheckPaths gathered.
+// Paths' triggers: the check reads the problems CheckCases gathered.
 import { observe } from "@statewalker/fsm.process/triggers";
 
 const REVISE = "revise";
@@ -26,18 +26,21 @@ function bounded(problems: string[], tries: unknown, ok: string) {
 }
 
 export const Prepare = observe({ watch: ["var:given"] }, (d) => (Array.isArray(d.get("var:given")) ? "prepared" : undefined));
-export const WritePaths = observe({ watch: ["file:/model/paths.json", "var:written"] }, (d) => (d.get("file:/model/paths.json") !== undefined ? "written" : undefined));
-// fz8 (fz7/s3, fz8/s5: a chart fault the formalizer proved was sent back to WritePaths three times and ended the run
-// checkFailed): a chartFault goes on to Publish at once, whatever the paths' problems, so the root sends the chart back
-// (Build chartFault → Draw); the problems are listed once each.
-export const CheckPaths = observe({ watch: ["var:pathProblems", "var:tries", "var:chartFault"] }, (d) => {
+export const WriteCases = observe({ watch: ["var:written"] }, (d) => (Array.isArray(d.get("var:written")) ? "written" : undefined));
+// A chartFault goes on to Publish at once, whatever the cases' problems, so the root sends the chart back (Build
+// chartFault → Draw); the problems are listed once each.
+export const CheckCases = observe({ watch: ["var:caseProblems", "var:tries", "var:chartFault", "var:salvage"] }, (d) => {
   const fault = d.get("var:chartFault") as any;
   if (fault && typeof fault === "object" && norm(fault.reason)) return { event: "listed", assign: { tries: 0 } };
-  const problems = [...new Set(list(d.get("var:pathProblems")).map((p) => norm(p)))].filter(Boolean);
+  // v1.1: after a salvage the kept files go on as they stand (the problems published with them, for RESULT.md): no
+  // writer is left to send them back to, and a second 20-minute round would repeat the stall.
+  if (norm(d.get("var:salvage")) && Array.isArray(d.get("var:caseProblems"))) return { event: "listed", assign: { tries: 0 } };
+  const problems = [...new Set(list(d.get("var:caseProblems")).map((p) => norm(p)))].filter(Boolean);
   return bounded(problems, d.get("var:tries"), "listed");
 });
 
 export const Publish = observe({ watch: ["var:published"] }, (d) => (d.get("var:published") ? "published" : undefined));
 export const Stopped = observe({ watch: ["var:stopped"] }, (d) => (d.get("var:stopped") !== undefined ? "checkFailed" : undefined));
-// timedOut is no failure: to fail the parent, a leaf returns failed at once.
-export const TimedOut = observe({ watch: ["state:visit"] }, () => "failed");
+// v1.1: the writer's timeout (or failure) is recorded and its kept files copied back (Salvage), then checked.
+export const TimedOut = observe({ watch: ["var:salvage"] }, (d) => (norm(d.get("var:salvage")) ? "kept" : undefined));
+export const Salvage = observe({ watch: ["var:salvaged"] }, (d) => (d.get("var:salvaged") !== undefined ? "salvaged" : undefined));

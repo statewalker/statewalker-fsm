@@ -22,6 +22,8 @@ const brief = (problems: string[]) => (problems.length > 8 ? [...problems.slice(
 function bounded(problems: string[], tries: unknown, ok: string) {
   if (!problems.length) return { event: ok, assign: { tries: 0 } };
   const n = Number(tries ?? 0) + 1;
+  // v1.1: advisory problems alone at the bound go on (the parent's Validate records them for Verify and RESULT.md).
+  if (n >= 3 && problems.every((p) => p.startsWith("advisory: "))) return { event: ok, assign: { tries: 0 } };
   const reason = `Check: ${brief(problems).join("; ")}.`;
   return n >= 3 ? { event: "checkFailed", facts: { reason } } : { event: "revise", facts: { reason }, assign: { tries: n } };
 }

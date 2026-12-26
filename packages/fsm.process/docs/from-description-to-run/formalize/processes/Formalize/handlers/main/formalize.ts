@@ -1,7 +1,5 @@
 // Formalize's handlers. Handlers run on every visit and after a reload: set values, never increment; write only through ctx.
-// The fixed stand-in player (the skill's scripts/standins.ts, copied here as text: a handler cannot read host files;
-// fixtures/setup.sh compares the copy with the skill's file before every path).
-import player from "../../lib/player.json";
+// (v1.1, static verification: no stand-in player is copied any more; lib/player.json is gone.)
 import { contextOf, excerpt, mergeLibrary, modelSlice, phasesNamed, phasesOf, seededDeclines, stageSeams } from "../../lib/merge.ts";
 type Shared = { content: string; version: string };
 type Ctx = {
@@ -422,6 +420,12 @@ export async function OwnerForm(ctx: Ctx) {
 }
 
 // One round's answers appended to model/answers.json; rounds counts the rounds (the state's visit: set, never raised).
+// v1.1: the question's recommended choice (the source's own reading) beside its answer, so the Validate lint tells a
+// stricter answer of states:condition:<State> from the source's reading.
+const recommendedOf = (q: any) => {
+  const r = q?.recommended ?? list(q?.options)[0];
+  return r === undefined ? {} : { recommended: String(r) };
+};
 export async function Record(ctx: Ctx) {
   const person = ctx.variables.answerer === "person";
   const open = list(parse(await ctx.files.read("model/questions.json"))?.questions);
@@ -431,13 +435,13 @@ export async function Record(ctx: Ctx) {
     const given = ctx.variables.ownerDeclined ? [] : list(ctx.variables.formAnswers);
     added = open.map((q) => {
       const a = given.find((g) => String(g?.id) === String(q.id));
-      if (a) return { id: String(q.id), question: String(q.question ?? ""), answer: String(a.answer), kind: kindOf(a), round: ctx.visit, by: "expert" };
+      if (a) return { id: String(q.id), question: String(q.question ?? ""), answer: String(a.answer), kind: kindOf(a), ...recommendedOf(q), round: ctx.visit, by: "expert" };
       const choice = q.recommended ?? list(q.options)[0] ?? "the formalizer's own reading of the source";
       return { id: String(q.id), question: String(q.question ?? ""), answer: `assume: ${choice}`, kind: "assume", reason: ctx.variables.ownerDeclined ? "the expert declined the form" : "the expert gave no answer", round: ctx.visit, by: "expert" };
     });
   } else {
     added = list(parse(await ctx.files.read("model/round-answers.json"))?.answers).map((a) => ({
-      id: String(a.id), question: String(open.find((q) => String(q.id) === String(a.id))?.question ?? ""), answer: String(a.answer), kind: kindOf(a), ...(a.reason ? { reason: String(a.reason) } : {}), round: ctx.visit, by: "owner agent",
+      id: String(a.id), question: String(open.find((q) => String(q.id) === String(a.id))?.question ?? ""), answer: String(a.answer), kind: kindOf(a), ...recommendedOf(open.find((q) => String(q.id) === String(a.id))), ...(a.reason ? { reason: String(a.reason) } : {}), round: ctx.visit, by: "owner agent",
     }));
   }
   // A merged question's answer is also the answer of each question merged into it, when that question has no
@@ -489,6 +493,38 @@ function computedReadsOf(rule: any): string[] {
   return exprs.flatMap(([where, e]) => (typeof e === "string" ? computedIndexes(e).map((c) => `${where}: ${c}`) : []));
 }
 
+// The leaves of a chart that can precede each leaf: the transitions of every composite, a composite target entered at
+// its entry leaves, an exit ("") leaving to what follows the composite, followed transitively.
+function leavesBefore(chart: any): Map<string, Set<string>> {
+  const next = new Map<string, Set<string>>();
+  const add = (a: string, b: string) => (next.get(a) ?? next.set(a, new Set()).get(a)!).add(b);
+  const entries = (st: any): string[] => {
+    const kids = list(st?.states);
+    if (!kids.length) return [String(st?.key)];
+    const first = list(st?.transitions).filter((t: any) => t?.[0] === "").map((t: any) => kids.find((k: any) => k?.key === t?.[2])).filter(Boolean);
+    return (first.length ? first : kids.slice(0, 1)).flatMap(entries);
+  };
+  const leavesOf = (st: any): string[] => (list(st?.states).length ? list(st.states).flatMap(leavesOf) : [String(st?.key)]);
+  const walk = (st: any, after: string[]) => {
+    const kids = list(st?.states);
+    for (const k of kids) {
+      const outs = list(st?.transitions).filter((t: any) => t?.[0] === k?.key);
+      const targets = outs.flatMap((t: any) => (t?.[2] === "" ? after : entries(kids.find((x: any) => x?.key === t?.[2]) ?? {})));
+      for (const from of leavesOf(k)) for (const to of targets) add(from, to);
+      if (list(k?.states).length) walk(k, targets);
+    }
+  };
+  walk(chart, []);
+  const before = new Map<string, Set<string>>();
+  for (const from of next.keys()) {
+    const seen = new Set<string>();
+    const todo = [...(next.get(from) ?? [])];
+    while (todo.length) { const x = todo.pop()!; if (seen.has(x)) continue; seen.add(x); todo.push(...(next.get(x) ?? [])); }
+    for (const x of seen) if (x !== from) (before.get(x) ?? before.set(x, new Set()).get(x)!).add(from);
+  }
+  return before;
+}
+
 // The variables an agent prompt reads (fz6, hierarchy): every backticked name in a sentence naming `read_data`, and
 // every `vars.<name>`. ChartTexts keeps those that are the instance's variables and not the state's own outputs; the
 // trigger refuses one that neither the state nor an ancestor declares as an input (the prompt would show no value).
@@ -533,10 +569,14 @@ export async function Slice(ctx: Ctx) {
     const last = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
     // Under previous/: the child writes its fragment afresh (a first visit must change each required output).
     if (chosen.has(p.id) && last?.files) for (const [path, text] of Object.entries(last.files)) files[`previous/${path}`] = String(text);
-    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(reasons[p.id] ?? later ?? "") : "", files });
+    // v1.1 (v1/s2: rounds 3 and 4 of Detail got the first send-back's residue reason, not the Paths or Verify
+    // diagnosis): a phase's own reason only from this round's send-back (detailRedo), else the later stage's.
+    const own = redo.length ? reasons[p.id] : undefined;
+    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(own ?? later ?? "") : "", files });
   }
   ctx.variables.phaseItems = items;
   ctx.variables.detailRedo = [];
+  ctx.variables.detailReasons = {};
 }
 
 // The library from the plan and every phase's last fragment: the charts, manifests and prompts under out/processes
@@ -556,8 +596,13 @@ export async function Merge(ctx: Ctx) {
   // The items' files were the children's; keep the list lean for the rest of the run (and every agent shown it).
   ctx.variables.phaseItems = list(ctx.variables.phaseItems).map(({ files: _files, ...rest }: any) => rest);
   ctx.variables.stateToPhase = merged.stateToPhase;
+  // v1.1: the advisory checks each phase contests (its fragment's contested.json), for Validate's triage.
+  const contested = Object.entries(fragments).flatMap(([id, f]) => list(parse(f?.files?.["contested.json"])?.contested).map((c: any) => ({ phase: id, check: norm(c?.check), reason: norm(c?.reason) })));
+  if (contested.length || (await ctx.files.read("out/logs/contested.json")) !== undefined) await ctx.files.write("out/logs/contested.json", pretty({ contested }));
   await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, stateToPhase: merged.stateToPhase, notes: merged.notes, phases: phasesOf(plan).map((p) => ({ id: p.id, round: fragments[p.id]?.round ?? null })) }));
   await chartTexts(ctx);
+  // v1.1 (static verification): the library's digest, which Verify compares two send-backs by.
+  ctx.variables.libraryDigest = await libraryDigest(ctx, []);
 }
 
 // The texts and tables of the charts for the chart's check (ChartTexts' trigger cannot read a file at a computed path):
@@ -683,6 +728,10 @@ async function chartTexts(ctx: Ctx) {
     for (const name of Object.keys(manifest?.parameters?.properties ?? {})) known.add(name);
     walk(chart, true);
     procs.push({ proc, params: Object.keys(manifest?.parameters?.properties ?? {}), required: list(manifest?.parameters?.required).map(String), rootInputs: list(chart?.inputs?.variables).map((v: any) => String(v?.name)), exports: list(manifest?.exports?.shared).length > 0 });
+    // v1.1 (v1/s2: PageBackup required event, which PageOnCall before it had set): the leaves that can come before
+    // each leaf on some route (its incoming routes), for the required-output lint.
+    const before = leavesBefore(chart);
+    for (const leaf of found) leaf.before = [...(before.get(String(leaf.state)) ?? [])];
     for (const leaf of found) {
       if (leaf.agent) {
         const text = await ctx.files.read(`out/processes/${proc}/prompts/${leaf.state}.md`);
@@ -701,139 +750,64 @@ async function chartTexts(ctx: Ctx) {
 
 // The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
 // and what earlier rounds wrote (no out/logs/ file but the residue: a child writes its logs afresh).
-async function buildFiles(ctx: Ctx, extra: string[]) {
+// v1.1 (static verification): the hand cases' writer gets the source, the model, the charts, the static check's
+// output and the hand cases so far; no stand-in player, no paths.
+async function buildFiles(ctx: Ctx) {
   const files: Record<string, string> = {};
   const add = async (p: string) => {
     const t = await ctx.files.read(p);
     if (t !== undefined) files[p] = t;
   };
-  // v1 final (layered verification): what layers 1 and 2 proved and the crossings no path checks (Validate's check.sh
-  // --routes --cases --paths-needed), which Paths' brief lists so that it writes only the paths no layer proves.
-  for (const p of ["source.md", "model/model.json", "model/events.json", "out/logs/check/summary.txt", "out/logs/residue.json", "out/logs/layers.txt", "out/logs/check/routes.json", "out/logs/check/paths-needed.json", "out/processes/cases.json"]) await add(p);
+  for (const p of ["source.md", "model/model.json", "out/logs/check/static.txt", "out/processes/cases.json"]) await add(p);
   for (const n of list(ctx.variables.processes)) {
     await add(`out/processes/${n}/process.fsm.json`);
     await add(`out/processes/${n}/process.json`);
-    const chart = parse(files[`out/processes/${n}/process.fsm.json`]);
-    for (const leaf of agentLeaves(chart)) await add(`out/processes/${n}/prompts/${leaf}.md`);
   }
-  for (const p of extra) if (!String(p).startsWith("out/logs/")) await add(String(p));
   return files;
 }
-function agentLeaves(chart: any): string[] {
-  const out: string[] = [];
-  const walk = (st: any, top: boolean) => {
-    const children = list(st?.states);
-    if (!top && !children.length && st?.agent) out.push(String(st.key));
-    children.forEach((c) => walk(c, false));
-  };
-  if (chart) walk(chart, true);
-  return out;
-}
-
-// What the paths depend on in the charts: the transitions and, per state, its asks, rules, spawn, write and rounds
-// (not its texts, prompts or output flags). A chart change keeping it keeps the paths (fz5/s3 finding 1); one changing
-// it names the states it changed, so the paths' child reruns only the paths through them.
-async function chartSignature(ctx: Ctx): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const n of list(ctx.variables.processes).map(String)) {
-    const chart = parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`));
-    const walk = (st: any, path: string) => {
-      if (!st) return;
-      const key = `${n}/${path}${st.key}`;
-      out[key] = JSON.stringify([st.transitions ?? null, st.asks ?? null, st.events ?? null, st.spawn ?? null, st.write ?? null, st.rounds ?? null, st.after ?? null]);
-      for (const k of list(st.states)) walk(k, `${path}${st.key}/`);
-    };
-    walk(chart, "");
-  }
-  return out;
-}
-// v1 final (tables only): the Paths child alone. A chart change that keeps every route, ask and rule keeps the last
-// round's paths (no child runs); Verify sending the paths back reruns them whatever the chart.
+// v1.1 (static verification, the owner's rule: with deterministic transitions, reachability and triggers are proved
+// from the definitions, with no agent-written end-to-end path): Build runs only when Verify finds a rule the static
+// check could not prove (a cross-field rule), and starts the Paths child as the writer of its hand cases.
 export async function Build(ctx: Ctx) {
-  let reason = ctx.previousReason ?? ctx.enteredReason ?? "";
-  const pathsOnly = list(ctx.variables.redo).map(String).join() === "paths";
-  const signature = await chartSignature(ctx);
-  const before: Record<string, string> = ctx.variables.chartSignature ?? {};
-  const changed = [...new Set([...Object.keys(signature), ...Object.keys(before)])].filter((k) => signature[k] !== before[k]);
-  let run = true;
-  if (ctx.visit > 1 && !pathsOnly && Object.keys(before).length && Object.keys(parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {}).length) {
-    if (!changed.length) run = false; // the paths of the last round stand
-    else reason = `${reason ? `${reason} ` : ""}The chart changed only ${changed.map((k) => k.split("/").pop()).join(", ")}: rerun only the paths through those states, and keep the others.`;
-  }
-  ctx.variables.chartSignature = signature;
-  const keys: string[] = [];
-  if (run) {
-    keys.push(`paths-r${ctx.visit}`);
-    await spawnPaths(ctx, keys[0], reason, ctx.visit);
-  }
-  ctx.variables.buildPending = keys;
-}
-
-// The Paths child of a round: the source, the model, the charts, what the last round wrote and, so that its own
-// check runs the paths it writes, the stand-in player. On a later round, what the last round wrote and why the paths
-// run again.
-async function spawnPaths(ctx: Ctx, key: string, reason: string, round: number) {
-  const written = list(ctx.variables.pathFiles).map(String);
-  const previous = round > 1 ? { result: written, reason } : undefined;
-  const files = { ...(await buildFiles(ctx, written)), ...(await playerFiles(ctx)) };
+  const reason = ctx.previousReason ?? ctx.enteredReason ?? "";
+  const key = `paths-r${ctx.visit}`;
   ctx.spawn(key, {
     process: "Paths",
-    parameters: { files, reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round, ...(previous ? { previous } : {}) },
+    // keepDir, a host folder the writer mirrors its file into as it works, so a timeout keeps it (Salvage copies it
+    // back); writeDeadline, the caller's deadline for the writer (the path paths-timeout).
+    parameters: {
+      files: await buildFiles(ctx), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+      keepDir: `${String(ctx.variables.target ?? ".").replace(/\/+$/, "")}/.formalize/${key}`,
+      ...(typeof ctx.variables.pathsDeadline === "number" ? { writeDeadline: ctx.variables.pathsDeadline } : {}),
+    },
   });
-}
-
-// The stand-in player for every process with agent states: lib/standins.ts (the skill's player, verbatim) and
-// scripted/index.ts (one export per agent state), as a map of files. The player is fixed code; what the stand-ins do
-// is data (scripted/standins.json, written by the Paths child).
-async function playerFiles(ctx: Ctx): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const n of list(ctx.variables.processes).map(String)) {
-    const played = agentLeaves(parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`)));
-    if (!played.length) continue;
-    out[`out/processes/${n}/lib/standins.ts`] = String((player as any).text);
-    out[`out/processes/${n}/scripted/index.ts`] = [
-      "// The agent states' stand-ins: the fixed player (lib/standins.ts) plays scripted/standins.json. Written by Formalize.",
-      'import { play } from "../lib/standins.ts";',
-      ...played.map((s) => `export const ${s} = play(${JSON.stringify(s)});`),
-      "",
-    ].join("\n");
-  }
-  return out;
+  ctx.variables.buildPending = [key];
 }
 
 async function removeStale(ctx: Ctx, before: string[], now: string[]) {
   const kept = new Set(now);
   for (const p of before) if (!kept.has(p) && /^out\/(?!logs\/)/.test(p) && !p.includes("..")) await ctx.files.remove(p);
 }
-// What Verify compares two send-backs by: the library and its paths as out/ holds them (charts, manifests, prompts,
-// paths, fixtures, stand-in rows). The same send-back over the same library twice means the stage sent back changed
-// nothing: Verify ends the run unverified rather than spend another round on it.
+// What Verify compares two send-backs by: the library and its hand cases as out/ holds them (charts, manifests,
+// prompts, cases.json). The same send-back over the same library twice means the stage sent back changed nothing:
+// Verify ends the run unverified rather than spend another round on it.
 async function libraryDigest(ctx: Ctx, files: string[]): Promise<string> {
-  const names = [...new Set([...files, ...list(ctx.variables.processes).flatMap((n) => [`out/processes/${n}/process.fsm.json`, `out/processes/${n}/process.json`])])].sort();
+  const names = [...new Set([...files, "out/processes/cases.json", ...list(ctx.variables.processes).flatMap((n) => [`out/processes/${n}/process.fsm.json`, `out/processes/${n}/process.json`])])].sort();
   let h = 0x811c9dc5;
   for (const p of names) for (const c of `${p}\n${(await ctx.files.read(p)) ?? ""}\n`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
   return h.toString(16).padStart(8, "0");
 }
-// The paths' files into out/, then the stand-in player; what the previous round wrote and this one no longer names
-// goes (a first world's fixtures, fz3/s3 finding 1).
+// The hand cases into out/ (the writer publishes out/processes/cases.json alone).
 export async function Assemble(ctx: Ctx) {
-  const before = list(ctx.variables.pathFiles).map(String);
   const written: string[] = [];
   const files = parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {};
   for (const [p, t] of Object.entries(files)) {
-    if (!/^out\/(?!\.home\/|logs\/)/.test(p) || p.includes("..")) continue;
+    if (p !== "out/processes/cases.json") continue;
     await ctx.files.write(p, String(t));
     written.push(p);
   }
-  for (const [p, t] of Object.entries(await playerFiles(ctx))) {
-    await ctx.files.write(p, t);
-    written.push(p);
-  }
-  // Kept from the last round when no Paths child ran: the files out/ already holds.
-  const kept = Object.keys(files).length ? written : [...new Set([...before, ...written])];
-  if (Object.keys(files).length) await removeStale(ctx, before, written);
-  ctx.variables.pathFiles = kept;
-  ctx.variables.libraryDigest = await libraryDigest(ctx, kept);
+  ctx.variables.pathFiles = [...new Set([...list(ctx.variables.pathFiles).map(String), ...written])];
+  ctx.variables.libraryDigest = await libraryDigest(ctx, written);
 }
 
 // Check ran out of time (its 30-minute timeout, or the caller's checkDeadline): the summary so far is kept, its first
@@ -851,14 +825,34 @@ export async function CheckTimedOut(ctx: Ctx) {
 // features (${} in form texts, spawn, write) per process, and the state:event pairs of every passing path's trace
 // (written by the check beside each path's log, kept as Verify's outputs). A passing path with no trace is named in
 // untraced: the coverage would be wrong, so the trigger fails the run (fz4/s1 finding 1: an empty coverage.json).
+// v1.1 (fz8/s3: WritePaths timed out and the run ended with nothing exported): a stage that fails (a check bound, a
+// child's failure, a timeout, an agent failure) no longer ends the run. Its state records the failure as CheckTimedOut
+// records the check's timeout: the summary's first line names it, stageFailures lists it for RESULT.md, verified is
+// false, and the run goes on to Measure and Report, which export the work so far unverified. (Intake, Inventory and
+// Model end the run as before: no library exists yet to export.)
+async function stageFailed(ctx: Ctx, stage: string) {
+  const reason = norm(ctx.enteredReason ?? ctx.previousReason ?? "") || "no reason given (a timeout or an engine failure)";
+  const line = `STAGE FAILED (${stage}: ${reason.slice(0, 600)})`;
+  const summary = (await ctx.files.read("out/logs/check/summary.txt")) ?? "";
+  await ctx.files.write("out/logs/check/summary.txt", `${line}\n${summary}`);
+  // The files Report reads that a stage failing before them never wrote, written empty (no library, no coverage).
+  const empty: Record<string, unknown> = { "model/events.json": { events: [] }, "out/logs/chart-texts.json": { events: [], leaves: [], parameters: [] }, "out/logs/residue.json": { states: [] } };
+  if (stage === "Measure") Object.assign(empty, { "out/logs/coverage.json": { static: null, line: "", smoke: "", errors: 0, warnings: 0, events: 0, agentStates: [] }, "out/logs/size.json": { processes: {}, tableLeaves: 0, rules: 0 } });
+  for (const [p, v] of Object.entries(empty)) if ((await ctx.files.read(p)) === undefined) await ctx.files.write(p, pretty(v));
+  ctx.variables.stageFailures = [...list(ctx.variables.stageFailures), { stage, reason: reason.slice(0, 600) }];
+  ctx.variables.verified = false;
+}
+export const DrawFailed = (ctx: Ctx) => stageFailed(ctx, "Draw");
+export const BuildFailed = (ctx: Ctx) => stageFailed(ctx, "Build");
+export const ProveFailed = (ctx: Ctx) => stageFailed(ctx, "Prove");
+export const MeasureFailed = (ctx: Ctx) => stageFailed(ctx, "Measure");
 export async function Measure(ctx: Ctx) {
   const size: Record<string, any> = {};
   const declared = new Set<string>();
   const agents: string[] = [];
-  const files = list(ctx.variables.pathFiles).map(String);
   for (const n of list(ctx.variables.processes).map(String)) {
     // v1 final (tables only): no code lines to count; a leaf without a table is counted (the validator refuses it).
-    const s = { tableLeaves: 0, untabledLeaves: 0, rules: 0, standinRows: 0, interpolations: 0, spawns: 0, writes: 0, byTier: {} as Record<string, number>, byEffort: {} as Record<string, number> };
+    const s = { tableLeaves: 0, untabledLeaves: 0, rules: 0, interpolations: 0, spawns: 0, writes: 0, byTier: {} as Record<string, number>, byEffort: {} as Record<string, number> };
     const chart = parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`));
     // fz7 (tiers): the agent states by the tier and the effort that apply (nearest agent block; "none" when unset).
     const walk = (st: any, top: boolean, above: { tier?: string; effort?: string } = {}) => {
@@ -886,8 +880,6 @@ export async function Measure(ctx: Ctx) {
       children.forEach((c) => walk(c, false, applies));
     };
     if (chart) walk(chart, true);
-    const rows = parse(await ctx.files.read(`out/processes/${n}/scripted/standins.json`)) ?? {};
-    s.standinRows = Object.values(rows).reduce((k: number, r) => k + list(r).length, 0);
     size[n] = s;
   }
   const sum = (k: string) => Object.values(size).reduce((n: number, s: any) => n + s[k], 0);
@@ -895,30 +887,22 @@ export async function Measure(ctx: Ctx) {
     "out/logs/size.json",
     pretty({ processes: size, tableLeaves: sum("tableLeaves"), rules: sum("rules"), interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
   );
-  const paths: Record<string, string[]> = {};
-  const real = files
-    .filter((f) => /^out\/paths\/real-[^/]+\.json$/.test(f) && !f.endsWith(".params.json"))
-    .map((f) => f.slice("out/paths/".length, -".json".length));
-  // The passing paths, from the check's summary (a PASS line each; real-* paths run only with a real agent).
-  const passing = ((await ctx.files.read("out/logs/check/summary.txt")) ?? "")
-    .split("\n")
-    .map((l) => /^PASS\s+(\S+)/.exec(l)?.[1])
-    .filter((n): n is string => !!n && !n.startsWith("real-"));
-  const untraced: string[] = [];
-  for (const name of passing) {
-    const trace = parse(await ctx.files.read(`out/logs/check/${name}.trace.json`));
-    if (!trace) { untraced.push(name); continue; }
-    const pairs = new Set<string>();
-    for (const steps of [list(trace.steps), ...Object.values(trace.instances ?? {}).map(list)])
-      for (const st of steps) if (list(st?.from).length && st?.event) pairs.add(`${st.from[0]}/${st.from[st.from.length - 1]}:${st.event}`);
-    paths[name] = [...pairs];
-  }
-  const taken = new Set(Object.values(paths).flat());
-  const untaken = [...declared].filter((p) => !taken.has(p));
-  // fz8 (small fixes): the reasons the paths' stage gave for person events no path takes (model/paths.json untaken).
-  const index = parse(await ctx.files.read("model/paths.json"));
-  const reasons = Object.fromEntries(list(index?.untaken).filter((u: any) => u?.pair && u?.reason).map((u: any) => [String(u.pair), String(u.reason)]));
-  await ctx.files.write("out/logs/coverage.json", pretty({ paths, untaken, ...(Object.keys(reasons).length ? { reasons } : {}), agentStates: agents, realPaths: real, untraced }));
-  ctx.variables.untraced = untraced;
+  // v1.1 (static verification): what the static check proved (its counts and findings, static.json) and the smoke
+  // path's line; no path trace any more.
+  const summary = (await ctx.files.read("out/logs/check/summary.txt")) ?? "";
+  const line = /^static: .*$/m.exec(summary)?.[0] ?? "";
+  const count = (re: RegExp) => Number(re.exec(line)?.[1] ?? 0);
+  await ctx.files.write(
+    "out/logs/coverage.json",
+    pretty({
+      static: line ? { reached: /(\d+\/\d+) states reached/.exec(line)?.[1] ?? "", ends: count(/(\d+) ends witnessed/), cases: count(/(\d+) cases/), reads: count(/(\d+) reads checked/) } : null,
+      line,
+      smoke: /^smoke: .*$/m.exec(summary)?.[0] ?? "",
+      errors: count(/(\d+) error\(s\)/),
+      warnings: count(/(\d+) warning\(s\)/),
+      events: [...declared].length,
+      agentStates: agents,
+    }),
+  );
   ctx.variables.measured = true;
 }
