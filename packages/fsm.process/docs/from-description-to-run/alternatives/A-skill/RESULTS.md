@@ -1,0 +1,79 @@
+# Alternative A: results
+
+**A** (the skill plus a deterministic checker): one agent session (**skill**: one session following written instructions) follows `skill/SKILL.md` end to end; code checks (`check.sh`, the **layers**: route and rule checks) are evidence it judges. Compared with **i16/i17** (the shared skill's last iterations, sessions in the cloud, cost unmeasured) and **Formalize v1** (**Formalize**: the formalizer as an HFSM).
+
+Terms: **score** is C1–C8 out of 24 (rubric criteria, `evals/criteria.md`); **C9** is a real-agent run (pass/fail, not in the total); **machine time** is the session's own duration (`machineSec` in `logs/metrics.json`: the sum of its turns' durations, the owner's waits taken out); **cost** is the session's last running `total_cost_usd` plus the owner calls (the expert) plus the real-agent runs inside `check.sh`; **calls** are one session plus its owner calls; **reworks** do not exist in a single session (0 by construction): `check.sh` runs stand in for them. Machine: 4 CPUs, two sessions at a time, `CHECK_JOBS=1`, evaluators running beside them.
+
+<!-- A3 and the variance runs are filled in below when they land. -->
+
+## Iterations
+
+| tag | skill | what changed | total (of 192) | cost | machine time (sum) |
+| --- | --- | --- | --- | --- | --- |
+| A1 | v20 | tables only; static proof (routes, rule cases, data flow, proof per end); one generated smoke path; advisory checks; lints; owner through the expert | **169** | $37.69 | 109 min |
+| A2 | v21 | route walk with the data (proof and smoke); the shared per-end path generator plus per-end walk paths; harness and doc fixes from A1's evaluations | **174** | $37.88 | 113 min |
+| A3 | v22 | join waits for every child; send-back variable shown; outputs flow up; tier examples; shared generator b0479f66; stable generated params | pending | | |
+
+Baselines: i16 180, i17 180 (out of 192).
+
+## Per scenario (A1, A2)
+
+| scenario | i16 | i17 | Formalize v1 | A1 | A1 C9 | A1 time | A1 cost | A2 | A2 C9 | A2 time | A2 cost | A2 check runs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| s1 purchase request | 23 | 23 | 22 (7.2 min, $2.35) | 21 | n/a | 3.4 min | $1.71 | 23 | n/a | 4.5 min | $1.74 | 5 |
+| s2 incident runbook | 24 | 23 | 15 (30 min, $7.49) | 22 | pass | 5.5 min | $2.66 | 23 | pass | 7.4 min | $2.56 | 10 |
+| s3 triage skill | 21 | 22 | – | 20 | pass* | 14.1 min | $5.46 | 23 | pass | 21.8 min | $6.68 | 7 |
+| s4 code review skill | 23 | 22 | – | 22 | pass | 9.3 min | $3.29 | 22 | pass | 9.8 min | $3.83 | 7 |
+| s5 report generation | 23 | 24 | – | 23 | pass* | 11.0 min | $3.95 | 21 | pass | 8.6 min | $3.45 | 7 |
+| s6 to-tickets skill | 22 | 23 | – | 22 | pass* | 9.4 min | $4.56 | 22 | pass | 13.2 min | $5.23 | 15 |
+| s7 follow-up skill | 24 | 21 | – | 19 | pass | 43.2 min | $11.03 | 21 | pass | 32.6 min | $9.65 | 11 |
+| s8 onboarding | 20 | 22 | – | 20 | pass | 13.3 min | $5.03 | 19 | n/a (no agent) | 14.8 min | $4.74 | 7 |
+| **total** | 180 | 180 | | **169** | | 109 min | $37.69 | **174** | | 113 min | $37.88 | |
+
+\* passed only after the evaluator added `"started"` to `trace.mjs`'s live job states (a harness bug the session's own real run hit too; fixed in v21).
+
+Every run: one session, 0 reworks, at most one owner call (1–4 questions to the expert, 10–18 s each), no failed or timed-out run. Real-agent runs inside the sessions cost $0.03–$1.88 of each total. The model was Opus for every session (the driver's `--model opus`); the expert ran on Sonnet.
+
+### Where the points went
+
+| criterion | A1 lost | A2 lost | why |
+| --- | --- | --- | --- |
+| C2 every path runs | 14 | 4 | A1 ran one generated smoke path per scenario: the layers proved the other ends, which the rubric does not count. A2's generated paths (shared generator plus walk paths) and the session's own paths ran most ends; the generators stall at agent checks, fan-out joins and timers. |
+| C4 right primitives | 4 | 5 | flat roots of 9–22 states (the validator's D5 refuses most groupings), the root's `outputs` missing what the outcome names, a few tiers off. |
+| C3 fidelity | 3 | 2 | an invented re-ask (s1), an invented `incomplete` end (s5, s8), skipped verification (s3). |
+| C5 goals and events | 1 | 3 | a composite's or state's description not an imperative; an outcome naming a route. |
+| C6, C7 | 0 | 3 | A2 s5: a join that cancels siblings on the first failure (the rule came from v21's `children.md`); A2 s8: answers to parallel forms race. |
+| C8 effort | 1 | 1 | |
+
+## Variance (s1, s3, s5 run again)
+
+Pending.
+
+## Size
+
+| | v20 (A1) | v22 (A3) |
+| --- | --- | --- |
+| prompt words (SKILL.md + reference) | 8,615 | 9,573 |
+| words read for a simple source (SKILL.md, chart, tables, testing) | 4,489 | 5,214 |
+| own script lines (`scripts/*.mjs`, `check.sh`, `standins.ts`, `ask-owner.sh`) | 2,490 | 2,715 (of which `static.mjs` 418) |
+| shared scripts (`scripts/shared/`, the parent's `check.sh --static --paths`) | – | 4,267 |
+| driver (`run.sh`, `expert.sh`, `metrics.mjs`, prompts) | 581 lines | 581 lines |
+| states | none: one session | none: one session |
+
+## Lessons
+
+1. **One session keeps its record: no run failed.** 16 of 16 sessions ended with a library that validates strictly and builds, at $1.6–$11 each. Cost and time follow the source's size, not rework: s7 (two lanes, a gate, releases) is the outlier at 33–43 min.
+2. **Static proof is cheap and catches real faults, but the rubric scores runs.** `check.sh --static` takes seconds; walking each route with the rule cases (A2) caught impossible sequences that a walk over events alone "proved" (A1 s2, s3). But an end proved and not run costs C2 points, so A2 added code-generated paths per end, and C2's loss fell from 14 points to 4.
+3. **Generated paths stall where the data is hardest.** The generators get past forms and decisions, not past an agent check that compares several fields, a fan-out join, or a timer; sessions on s3, s5, s7 and s8 wrote 5–10 paths by hand, against the skill's rule, and scored well doing it. A skill rule the tool cannot carry is ignored when it blocks the work, which is the judgment the brief wanted.
+4. **A checker that is wrong is costly even when it only advises.** False `FLOW UNSET` lines (guarded reads), generated cases with impossible values (lists of `"x"`, absent required outputs), and a proof that ignored earlier `set`s each sent sessions to contest findings in RESULT.md (up to 20 lines on s7). Each fix removed one class; the remaining noise is the next target.
+5. **My own reference rules caused two losses.** v21's join failure rule cancelled siblings (s5, −2), and `shapes.md`'s withdraw form on every waiting leaf keeps a form pending, which turns off the engine's re-ask (s8). Rules for the engine's semantics need an example that `check.sh` runs.
+6. **Measure from the stream, carefully.** `claude -p` emits one result per turn (a background task's wake-up starts another) with a running `total_cost_usd`: summing them overstated cost by up to 4×. A leftover `tail -f` kept one session open 5 min after its answer.
+7. **Owner questions are rare.** Sessions asked at most once (0–4 questions), mostly about ends the source leaves open; every other choice was an assumption recorded in RESULT.md.
+
+## Failures and their causes
+
+- **Real-agent runs killed while working** (A1 s3, s5, s6, s7): `trace.mjs` did not count a `started` job as live. Fixed in v21 (and in the shared skill by the parent).
+- **The smoke path did not reproduce** (A2 s4): a run of named paths regenerated it, with a parameter pointing into another path's run home. Fixed in v22.
+- **Generated paths failing in the session's own folder** (A2 s2, s4, s8): the walk guessed an agent's value its stand-in decides from inputs; v21 told sessions to take such paths over or delete them.
+- **Contamination** (A1 s1): a grep over `docs/` returned lines of earlier runs' evaluations. The session prompt now restricts searches (from A1 s2 on).
+- **Hang after the answer** (A1 s8): a background `tail -f`. The session prompt now asks to stop background commands; metrics use the session's own duration.
