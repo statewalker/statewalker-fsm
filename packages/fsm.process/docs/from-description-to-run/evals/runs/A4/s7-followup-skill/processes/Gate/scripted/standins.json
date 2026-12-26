@@ -1,0 +1,86 @@
+{
+  "Review": [
+    {
+      "when": { "subject": { "matches": "^acme/core#11:" } },
+      "outputs": {
+        "commitReviewed": "{{inputs.currentSha}}",
+        "findings": [{ "id": "F{{inputs.pass}}.1", "title": "A revoked token still reads", "detail": "Revoke a token, then read with it: 200.", "suggestedSeverity": "medium" }],
+        "evidence": [{ "claim": "Revocation holds", "command": "curl the running server", "result": "200 after the revocation", "productionPath": true }],
+        "outOfScope": []
+      }
+    },
+    {
+      "when": { "subject": { "matches": "^acme/core#(1|2):" }, "pass": 1 },
+      "outputs": {
+        "commitReviewed": "{{inputs.currentSha}}",
+        "findings": [{ "id": "F1.1", "title": "The check is skipped for an empty value", "detail": "Send an empty value: it is accepted.", "suggestedSeverity": "low" }],
+        "evidence": [{ "claim": "The value is checked", "command": "curl the running server", "result": "200 for an empty value", "productionPath": true }],
+        "outOfScope": []
+      }
+    },
+    {
+      "attempt": 1,
+      "when": { "subject": { "matches": "^acme/api#5:" } },
+      "outputs": {
+        "commitReviewed": "{{inputs.currentSha}}",
+        "findings": [],
+        "evidence": [{ "claim": "The header is kept", "command": "node --test route.test.js", "result": "passes, calling the handler directly", "productionPath": false }],
+        "outOfScope": [{ "title": "The docs name an old route", "detail": "docs/api.md still names /v0." }]
+      }
+    },
+    {
+      "outputs": {
+        "commitReviewed": "{{inputs.currentSha}}",
+        "findings": [],
+        "evidence": [{ "claim": "The change does what its title says", "command": "curl the running server", "result": "as expected", "productionPath": true }],
+        "outOfScope": []
+      }
+    }
+  ],
+  "Judge": [
+    {
+      "when": { "subject": { "matches": "^acme/core#13:" } },
+      "outputs": { "event": "needsHuman", "humanSteps": "Decide whether the old session format may be dropped, then say so on the pull request.", "verdicts": [], "gateLine": "<!-- gate: pass=1 decision=waiting -->" }
+    },
+    {
+      "when": { "subject": { "matches": "^acme/core#(2|11):" }, "findings": { "absent": false }, "pass": 1 },
+      "outputs": {
+        "event": "criticalFound",
+        "verdicts": [{ "id": "F1.1", "severity": "critical", "rubricClass": "d", "grantsAuthority": true, "failsOpen": true, "fix": true, "reason": "It newly lets requests through that had no authority.", "record": "| F1.1 | critical | d | fix, then review again |" }],
+        "gateLine": "<!-- gate: pass=1 decision=reverify -->"
+      }
+    },
+    {
+      "when": { "subject": { "matches": "^acme/core#11:" } },
+      "outputs": {
+        "event": "criticalFound",
+        "verdicts": [{ "id": "F{{inputs.pass}}.1", "severity": "critical", "rubricClass": "d", "grantsAuthority": true, "failsOpen": true, "fix": true, "reason": "A revoked token still reads.", "record": "| F{{inputs.pass}}.1 | critical | d | still open |" }],
+        "gateLine": "<!-- gate: pass={{inputs.pass}} decision=reverify -->"
+      }
+    },
+    {
+      "when": { "subject": { "matches": "^acme/core#1:" } },
+      "outputs": {
+        "event": "fixesNeeded",
+        "verdicts": [{ "id": "F1.1", "severity": "high", "rubricClass": "none", "grantsAuthority": false, "failsOpen": true, "fix": true, "reason": "The check fails open.", "record": "| F1.1 | high | - | fixed |" }],
+        "gateLine": "<!-- gate: pass=1 decision=merge-after-fix -->"
+      }
+    },
+    {
+      "when": { "subject": { "matches": "^acme/api#5:" }, "reproductionAsked": false },
+      "outputs": { "event": "reproduce", "request": "Reproduce the fix through the running server with its shipped dependencies." }
+    },
+    {
+      "outputs": { "event": "noFixNeeded", "verdicts": [], "gateLine": "<!-- gate: pass={{inputs.pass}} decision=merge -->" }
+    }
+  ],
+  "FixFindings": [
+    {
+      "when": { "currentSha": { "matches": "^aaaa" } },
+      "outputs": { "newSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "fixedIds": ["F1.1"], "ciGreen": true }
+    },
+    {
+      "outputs": { "newSha": "cccccccccccccccccccccccccccccccccccccccc", "fixedIds": ["{{inputs.verdicts.0.id}}"], "ciGreen": true }
+    }
+  ]
+}
