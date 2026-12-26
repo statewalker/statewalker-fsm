@@ -1,0 +1,98 @@
+{
+  "key": "PrepareRepository",
+  "description": "Prepare one repository of the lanes: its checkout, its deferred bugs, its release mechanics.",
+  "outcome": "The run's shared data holds repositories/<repository>.md with the checkout, the deferred bugs and the release mechanics.",
+  "roles": ["session"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "inputs": {
+    "variables": [
+      { "name": "repository", "description": "The repository, as owner/repo." },
+      { "name": "inCloud", "description": "Whether the session runs in the cloud." }
+    ]
+  },
+  "cells": {
+    "variables": [
+      { "name": "checkout", "description": "The path of the repository's checkout." },
+      { "name": "deferredBugs", "description": "The repository's deferred bugs, one line each." },
+      { "name": "releaseMechanics", "description": "The version pull request, the publish job, how a first publish works." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "CheckoutRepository"],
+    ["CheckoutRepository", "repositoryReady", "PublishRepository"],
+    ["CheckoutRepository", "revise", "CheckoutRepository"],
+    ["CheckoutRepository", "checkFailed", ""],
+    ["CheckoutRepository", "failed", ""],
+    ["CheckoutRepository", "timedOut", ""],
+    ["PublishRepository", "prepared", ""]
+  ],
+  "states": [
+    {
+      "key": "CheckoutRepository",
+      "description": "Get the repository's checkout, list its deferred bugs, note its release mechanics from its own PUBLISHING.md or ci.yml.",
+      "outcome": "The repository has a checkout, its list of deferred bugs and its release mechanics; in the cloud it is attached with push access, cloned and registered.",
+      "agent": { "tools": ["read_data", "Read", "Bash", "add_repo"] },
+      "timeout": "20m",
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "repositoryReady once the checkout, the deferred bugs and the release mechanics are reported.",
+            "schema": { "type": "string", "enum": ["repositoryReady"] }
+          },
+          { "name": "checkout", "description": "The path of the repository's checkout.", "schema": { "type": "string" } },
+          {
+            "name": "registered",
+            "description": "true when this cloud session attached the repository with push access and registered the clone; false outside the cloud.",
+            "schema": { "type": "boolean" }
+          },
+          {
+            "name": "deferredBugs",
+            "description": "The repository's deferred bugs, one line each: reference and title. [] when none.",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "The version pull request, the publish job, how a first publish works.",
+            "schema": { "type": "string" }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "repositoryReady",
+          "description": "The check found the repository's preparation complete.",
+          "when": "outputs.event == \"repositoryReady\" && trim(outputs.checkout) != \"\" && (!params.inCloud || outputs.registered) && containsLoose(outputs.releaseMechanics, \"version pull request\") && containsLoose(outputs.releaseMechanics, \"publish job\") && containsLoose(outputs.releaseMechanics, \"first publish\")",
+          "message": "Needed: checkout holds the checkout's path; in the cloud, registered = true (attached with push access, cloned, registered); releaseMechanics covers the version pull request, the publish job and the first publish, each under those words (write none where the repository has none)."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "PublishRepository",
+      "description": "Publish the repository's preparation to the run's shared data.",
+      "outcome": "repositories/<repository>.md in the shared data holds the checkout, the deferred bugs and the release mechanics.",
+      "inputs": {
+        "variables": [
+          { "name": "checkout" },
+          { "name": "deferredBugs" },
+          { "name": "releaseMechanics" }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"repositories/\" + slug(params.repository) + \".md\"",
+          "content": "\"## \" + params.repository + \"\\n\\nCheckout: \" + vars.checkout + \"\\n\\n### Deferred bugs\\n\\n\" + (size(vars.deferredBugs) > 0 ? join(vars.deferredBugs.map(b, \"- \" + b), \"\\n\") : \"none\") + \"\\n\\n### Release mechanics\\n\\n\" + vars.releaseMechanics + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "prepared",
+          "description": "The handler wrote the repository's preparation to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

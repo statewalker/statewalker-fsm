@@ -1,0 +1,206 @@
+{
+  "states": [
+    {
+      "id": "PageOnCall",
+      "process": "incident runbook",
+      "from": ["I2", "I5"],
+      "kind": "code",
+      "role": "paging service",
+      "description": "Page the on-call engineer: write the page as a message file to send.",
+      "holds": { "label": "alerted", "facts": ["the alert monitoring raised is present as a file, handed over at start"] },
+      "outcome": "the page to the on-call engineer is written as a message file, with the time of the page recorded.",
+      "next": [{ "when": "the on-call engineer is paged", "to": "AcknowledgeOnCall" }],
+      "reads": ["the alert"]
+    },
+    {
+      "id": "AcknowledgeOnCall",
+      "process": "incident runbook",
+      "from": ["I7", "I8"],
+      "kind": "person",
+      "role": "on-call engineer",
+      "description": "Acknowledge the page within 15 minutes.",
+      "holds": { "label": "on-call paged", "facts": ["the page to the on-call engineer is written as a message file, with the time of the page recorded"] },
+      "outcome": "acknowledgedBy names the on-call engineer when they acknowledged within 15 minutes, and is empty when they did not.",
+      "next": [
+        { "when": "acknowledged within 15 minutes", "to": "Diagnose" },
+        { "when": "not acknowledged within 15 minutes", "to": "PageBackup" },
+        { "when": "declined", "to": "PageBackup" }
+      ],
+      "reads": ["the alert", "the time since the page: 15 minutes"]
+    },
+    {
+      "id": "PageBackup",
+      "process": "incident runbook",
+      "from": ["I8", "I9"],
+      "kind": "code",
+      "role": "paging service",
+      "description": "Page the backup engineer instead: write the page as a message file to send.",
+      "holds": { "label": "on-call unavailable", "facts": ["the on-call engineer has not acknowledged the page"] },
+      "outcome": "the page to the backup engineer is written as a message file, with the time of the page recorded.",
+      "next": [{ "when": "the backup engineer is paged", "to": "AcknowledgeBackup" }],
+      "reads": ["the alert"]
+    },
+    {
+      "id": "AcknowledgeBackup",
+      "process": "incident runbook",
+      "from": ["I11"],
+      "kind": "person",
+      "role": "backup engineer",
+      "description": "Acknowledge the page within 15 minutes.",
+      "holds": { "label": "backup paged", "facts": ["the on-call engineer has not acknowledged the page", "the page to the backup engineer is written as a message file, with the time of the page recorded"] },
+      "outcome": "acknowledgedBy names the backup engineer when they acknowledged within 15 minutes, and is empty when they did not.",
+      "next": [
+        { "when": "acknowledged within 15 minutes", "to": "Diagnose" },
+        { "when": "not acknowledged within 15 minutes", "to": "Escalate" },
+        { "when": "declined", "to": "Escalate" }
+      ],
+      "reads": ["the alert", "the time since the page: 15 minutes"]
+    },
+    {
+      "id": "Escalate",
+      "process": "incident runbook",
+      "from": ["I12"],
+      "kind": "code",
+      "role": "paging service",
+      "description": "Escalate the incident to the engineering manager: write the escalation as a message file to send.",
+      "holds": { "label": "without engineer", "facts": [] },
+      "outcome": "the escalation to the engineering manager is written as a message file, and escalatedTo names the engineering manager.",
+      "next": [{ "when": "the incident is escalated", "to": "escalated" }],
+      "reads": ["the alert"]
+    },
+    {
+      "id": "Diagnose",
+      "process": "incident runbook",
+      "from": ["I16"],
+      "kind": "agent",
+      "role": "assistant",
+      "description": "Read the alert and write diagnosis.md; when sent back, take the engineer's reason into account.",
+      "holds": { "label": "acknowledged", "facts": ["acknowledgedBy names the on-call engineer or the backup engineer", "when the diagnosis was sent back, reason says why it is wrong"] },
+      "outcome": "diagnosis.md holds the probable cause, the affected services and a severity that is SEV1, SEV2 or SEV3.",
+      "next": [
+        { "when": "diagnosis.md passed its check", "to": "Decide" },
+        { "when": "diagnosis.md failed its check", "to": "Diagnose" }
+      ],
+      "reads": ["the alert", "reason, when the diagnosis was sent back"]
+    },
+    {
+      "id": "Decide",
+      "process": "incident runbook",
+      "from": ["I19", "I20", "I22"],
+      "kind": "person",
+      "role": "on-call engineer / backup engineer",
+      "description": "Read the diagnosis and choose to mitigate, to close the incident as a false alarm, or, while fewer than two rediagnoses were made, to have it rediagnosed.",
+      "holds": { "label": "diagnosed", "facts": ["acknowledgedBy names the on-call engineer or the backup engineer", "diagnosis.md holds the probable cause, the affected services and a severity that is SEV1, SEV2 or SEV3"] },
+      "outcome": "decision is mitigate, falseAlarm or rediagnose, and only mitigate or falseAlarm when two rediagnoses were already made; when it is rediagnose, reason says why the diagnosis is wrong.",
+      "next": [
+        { "when": "mitigate", "to": "Mitigate" },
+        { "when": "false alarm", "to": "falseAlarm" },
+        { "when": "rediagnose, offered only while fewer than two rediagnoses were made", "to": "Diagnose" },
+        { "when": "declined", "to": "Escalate" }
+      ],
+      "reads": ["acknowledgedBy: the engineer who acknowledged", "diagnosis.md", "the number of rediagnoses made: at most two"]
+    },
+    {
+      "id": "Mitigate",
+      "process": "incident runbook",
+      "from": ["I25", "I26"],
+      "kind": "person",
+      "role": "on-call engineer / backup engineer",
+      "description": "Fix the problem and record what you did; when the service was not confirmed back, continue the fix and add to the record.",
+      "holds": { "label": "mitigating", "facts": ["acknowledgedBy names the on-call engineer or the backup engineer", "diagnosis.md holds the probable cause, the affected services and a severity that is SEV1, SEV2 or SEV3", "decision is mitigate", "when the confirmation was declined, the mitigation notes record what the engineer did so far"] },
+      "outcome": "the mitigation notes record what the engineer did; when the confirmation was declined before, what they did since is added to the earlier record.",
+      "next": [
+        { "when": "what they did is recorded", "to": "ChooseConfirmer" },
+        { "when": "declined", "to": "Escalate" }
+      ],
+      "reads": ["acknowledgedBy: the engineer who acknowledged", "diagnosis.md", "the mitigation notes, when the confirmation was declined"]
+    },
+    {
+      "id": "ChooseConfirmer",
+      "process": "incident runbook",
+      "from": ["I28"],
+      "kind": "decision",
+      "description": "Route the confirmation by severity: the incident commander for SEV1, the engineer for SEV2 and SEV3.",
+      "holds": { "label": "mitigated", "facts": ["the mitigation notes record what the engineer did"] },
+      "outcome": "severity, read from diagnosis.md, is SEV1 (the incident commander confirms) or is SEV2 or SEV3 (the engineer confirms).",
+      "next": [
+        { "when": "severity is SEV1", "to": "ConfirmByCommander" },
+        { "when": "severity is SEV2 or SEV3", "to": "ConfirmByEngineer" }
+      ],
+      "reads": ["severity in diagnosis.md: SEV1, or SEV2 and SEV3"]
+    },
+    {
+      "id": "ConfirmByCommander",
+      "process": "incident runbook",
+      "from": ["I30"],
+      "kind": "person",
+      "role": "incident commander",
+      "description": "Confirm that the service is back, or decline to send the incident back to mitigation.",
+      "holds": { "label": "awaiting the commander's confirmation", "facts": ["the mitigation notes record what the engineer did", "severity is SEV1"] },
+      "outcome": "serviceBack is confirmed by the incident commander, or the confirmation is declined.",
+      "next": [
+        { "when": "the service is confirmed back", "to": "CheckPostmortemNeeded" },
+        { "when": "declined", "to": "Mitigate" }
+      ],
+      "reads": ["diagnosis.md", "the mitigation notes"]
+    },
+    {
+      "id": "ConfirmByEngineer",
+      "process": "incident runbook",
+      "from": ["I31"],
+      "kind": "person",
+      "role": "on-call engineer / backup engineer",
+      "description": "Confirm that the service is back, or decline to return to mitigation.",
+      "holds": { "label": "awaiting the engineer's confirmation", "facts": ["the mitigation notes record what the engineer did", "severity is SEV2 or SEV3"] },
+      "outcome": "serviceBack is confirmed by the engineer who acknowledged, or the confirmation is declined.",
+      "next": [
+        { "when": "the service is confirmed back", "to": "CheckPostmortemNeeded" },
+        { "when": "declined", "to": "Mitigate" }
+      ],
+      "reads": ["acknowledgedBy: the engineer who acknowledged", "diagnosis.md", "the mitigation notes"]
+    },
+    {
+      "id": "CheckPostmortemNeeded",
+      "process": "incident runbook",
+      "from": ["I32"],
+      "kind": "decision",
+      "description": "Route by severity: a postmortem for SEV1 and SEV2, none for SEV3.",
+      "holds": { "label": "service back", "facts": ["the mitigation notes record what the engineer did", "serviceBack is confirmed, by the incident commander when severity is SEV1, by the engineer who acknowledged when it is SEV2 or SEV3"] },
+      "outcome": "severity, read from diagnosis.md, is SEV1 or SEV2 (a postmortem is drafted) or is SEV3 (none is needed).",
+      "next": [
+        { "when": "severity is SEV1 or SEV2", "to": "DraftPostmortem" },
+        { "when": "severity is SEV3", "to": "resolved" }
+      ],
+      "reads": ["severity in diagnosis.md: SEV1 and SEV2, or SEV3"]
+    },
+    {
+      "id": "DraftPostmortem",
+      "process": "incident runbook",
+      "from": ["I33"],
+      "kind": "agent",
+      "role": "assistant",
+      "description": "Draft postmortem.md from the alert, the diagnosis and the mitigation notes.",
+      "holds": { "label": "postmortem due", "facts": ["the mitigation notes record what the engineer did", "serviceBack is confirmed", "severity is SEV1 or SEV2"] },
+      "outcome": "postmortem.md holds a postmortem drafted from the alert, diagnosis.md and the mitigation notes.",
+      "next": [
+        { "when": "postmortem.md passed its check", "to": "resolved" },
+        { "when": "postmortem.md failed its check", "to": "DraftPostmortem" }
+      ],
+      "reads": ["the alert", "diagnosis.md", "the mitigation notes"]
+    }
+  ],
+  "ends": [
+    { "name": "resolved", "from": ["I36"], "requires": "serviceBack is confirmed, by the incident commander when severity is SEV1, by the engineer who acknowledged when it is SEV2 or SEV3; when severity is SEV1 or SEV2, postmortem.md is drafted" },
+    { "name": "falseAlarm", "from": ["I21"], "requires": "decision is falseAlarm, chosen by the engineer who acknowledged" },
+    { "name": "escalated", "from": ["I14"], "requires": "the escalation to the engineering manager is written as a message file, and escalatedTo names the engineering manager" }
+  ],
+  "loops": [
+    { "from": "Decide", "back": "Diagnose", "bound": 3, "item": "I22" },
+    { "from": "Diagnose", "back": "Diagnose", "bound": 3, "item": null },
+    { "from": "ConfirmByCommander", "back": "Mitigate", "bound": null, "item": null },
+    { "from": "ConfirmByEngineer", "back": "Mitigate", "bound": null, "item": null },
+    { "from": "DraftPostmortem", "back": "DraftPostmortem", "bound": 3, "item": null }
+  ],
+  "conflicts": [],
+  "questions": []
+}

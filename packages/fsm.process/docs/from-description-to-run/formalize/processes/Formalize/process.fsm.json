@@ -1628,8 +1628,8 @@
     },
     {
       "key": "Assemble",
-      "description": "Copy the hand cases into out/.",
-      "outcome": "out/processes/cases.json holds the hand cases the writer published; pathFiles lists the files copied.",
+      "description": "Copy the paths' writer's files into out/: the hand cases, the hand paths and the stand-in rows they play.",
+      "outcome": "out/ holds what the writer published (out/processes/cases.json, out/paths/<name>.json, out/processes/<Process>/scripted/standins.json), exported with the library; pathFiles lists the files copied.",
       "outputs": {
         "variables": [
           {
@@ -1661,8 +1661,8 @@
         "formalizer"
       ],
       "timeout": "15m",
-      "description": "Run the static check (check.sh --static --smoke) over the work folder once and keep its output.",
-      "outcome": "out/logs/check/static.txt and out/logs/check/summary.txt hold this round's static check (validate --strict, reachability with witnesses, triggers, data flow, the smoke path), out/logs/check/static.json its findings and out/logs/check/exit.txt its exit status.",
+      "description": "Run the check the receiver of the export runs, on the work folder Report exports: check.sh --static --paths, the players of every agent state, then check.sh with its default layers over every path; keep the output and both exit codes.",
+      "outcome": "out/logs/check/summary.txt holds this round's static check and the default run over every path of out/paths/, out/logs/check/exits.txt both exit codes and out/logs/check/exit.txt the static check's; out/paths/ holds the generated paths and each process with agent states its players (scripted/index.ts, standins.json, standins.gen.json, lib/standins.ts).",
       "agent": {
         "tier": "small",
         "effort": "low",
@@ -1690,6 +1690,11 @@
             "path": "out/logs/check/exit.txt"
           },
           {
+            "path": "out/logs/check/exits.txt",
+            "required": false,
+            "description": "The exit code of each command (static --paths, default)."
+          },
+          {
             "path": "out/logs/check/static.txt",
             "required": false
           },
@@ -1700,12 +1705,32 @@
           {
             "path": "out/logs/check/*.txt",
             "required": false,
-            "description": "The smoke path's log."
+            "description": "The runs' logs, one per path."
+          },
+          {
+            "path": "out/logs/check/*.json",
+            "required": false,
+            "description": "The layers' findings (routes, cases)."
+          },
+          {
+            "path": "out/paths/*.json",
+            "required": false,
+            "description": "The generated paths (gen-*), exported with the hand-written ones."
+          },
+          {
+            "path": "out/processes/*/scripted/*",
+            "required": false,
+            "description": "The players' rows and index: standins.json, standins.gen.json, index.ts."
+          },
+          {
+            "path": "out/processes/*/lib/standins.ts",
+            "required": false,
+            "description": "The stand-in player, copied from the skill."
           }
         ]
       },
       "events": {
-        "checked": "The check found the static output and the exit status written.",
+        "checked": "The check found the summary, the default run and both exit codes written.",
         "revise": "The check found an output of the run missing.",
         "checkFailed": "The check found an output missing a third time.",
         "deadlinePassed": "The clock found the caller's check deadline passed."
@@ -1949,6 +1974,18 @@
         "files": [
           {
             "path": "out/logs/check/summary.txt"
+          },
+          {
+            "path": "out/logs/check/exits.txt",
+            "required": false
+          },
+          {
+            "path": "out/logs/check/static.json",
+            "required": false
+          },
+          {
+            "path": "out/logs/chart-texts.json",
+            "required": false
           }
         ],
         "variables": [
@@ -2040,8 +2077,8 @@
         "formalizer"
       ],
       "timeout": "20m",
-      "description": "Write MAPPING.md and RESULT.md, lint the mapping, and export out/ to target.",
-      "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md quotes the static check (its counts, findings and smoke line, or the check's timeout, and every stage failure under ## Stage failures), the assumptions, the questions and their answers, the departures, and what is unproved; out/logs/mapping.txt holds MAPPING.md: ok, and out/logs/check/summary.txt holds it in place of the check's MAPPING.md lines; exportedTo is target.",
+      "description": "Write MAPPING.md and RESULT.md, lint the mapping, export out/ to target, and run on the export the three commands its receiver runs.",
+      "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md quotes the static check (its counts, findings and smoke line, or the check's timeout, and every stage failure under ## Stage failures), the assumptions, the questions and their answers, the departures, and what is unproved; out/logs/mapping.txt holds MAPPING.md: ok, and out/logs/check/summary.txt holds it in place of the check's MAPPING.md lines; exportedTo is target, and out/logs/export-check.txt holds the exit code of check.sh <target>, check.sh --static --paths <target> and check.sh --mapping <target> run on the export (quoted under ## Export check, a non-zero one named under ## Unverified).",
       "agent": {
         "tools": [
           "read_data",
@@ -2117,6 +2154,11 @@
           },
           {
             "path": "out/logs/check/summary.txt"
+          },
+          {
+            "path": "out/logs/export-check.txt",
+            "required": false,
+            "description": "The exit code of each command the receiver runs, run on the export: check.sh <target> (default), --static --paths, --mapping."
           }
         ],
         "variables": [
@@ -2133,8 +2175,8 @@
     },
     {
       "key": "Outcome",
-      "description": "End by whether every path passed.",
-      "outcome": "The end follows verified and stageFailures: formalized when verified is true and no stage failed, unverified otherwise.",
+      "description": "End by whether the check verified the library and every command its receiver runs passed on the export.",
+      "outcome": "The end follows verified, stageFailures and out/logs/export-check.txt: formalized when verified is true, no stage failed and every command run on the export exited 0, unverified otherwise.",
       "inputs": {
         "variables": [
           {
@@ -2145,11 +2187,17 @@
             "name": "stageFailures",
             "required": false
           }
+        ],
+        "files": [
+          {
+            "path": "out/logs/export-check.txt",
+            "required": false
+          }
         ]
       },
       "events": {
-        "formalized": "The decision read every path as passed.",
-        "unverified": "The decision read paths still failing."
+        "formalized": "The decision read the library verified and every command on the export passed.",
+        "unverified": "The decision read the run as not proved: Verify's verdict, a failed stage and the export's check each can leave it so."
       }
     }
   ],
@@ -2176,12 +2224,20 @@
         "description": "Absent when Merge did not run."
       },
       {
+        "path": "out/logs/check/*.json",
+        "description": "The check's findings: static.json (with the reachable ends of the root) and the layers' JSON."
+      },
+      {
         "path": "out/logs/check/*.txt",
         "description": "The static check's output (static.txt) and the smoke path's log."
       },
       {
         "path": "out/logs/coverage.json",
         "description": "The static check's counts: states reached, ends witnessed, cases, reads checked, and the smoke path's line."
+      },
+      {
+        "path": "out/logs/export-check.txt",
+        "description": "The exit codes of the receiver's commands, run by Report on the export; absent when Report did not run."
       },
       {
         "path": "out/logs/residue.json",

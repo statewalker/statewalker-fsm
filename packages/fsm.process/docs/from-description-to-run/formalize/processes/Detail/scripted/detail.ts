@@ -50,6 +50,8 @@ const FAILS = "The booking's detail fails.";
 // check sends it back), the fix groups the two in a composite ReviewStage.
 const STAGES = "The review is its own stage.";
 const STAGE_ALONE = "The review stage keeps nothing of its own.";
+// v1.3: the first draft's agent rule accepts a claim no event of its table names (Detail's check refuses it once).
+const CLAIM = "The assistant says it finished the note.";
 
 // Events from the states' ways out. The first visit joins two facts in one (the check's lint refuses it); a revise fixes it.
 const camel = (s: string) => {
@@ -128,7 +130,7 @@ const FAULT = "The paths' stage finds the chart wrong once.";
 // fz6: two agent states write one list, required in both on the first visit (the lint: "declared outputs did not change").
 const SHARED_OUTPUT = "Both assistants keep the same task list.";
 // fz7 (tiers): the first chart pins the assistant to a vendor's model and sets no tier or effort (ChartTexts' lint);
-// the fix puts a tier and an effort on the root, which the agent state inherits.
+// the fix (v1.3) puts a tier and an effort on each agent state itself, never left inherited.
 const MODEL = "The assistant runs on a named model.";
 // fz7: the lead's form is pre-filled from the request (defaults vars.reason). Under INVENTED the first chart adds a
 // condition the source does not state (the reason must differ from the one shown, fz6/s1), which the lint refuses;
@@ -168,7 +170,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
           ...(s.kind === "agent"
             ? [{
                 event: "done",
-                when: 'outputs.event == "done" && size(outputs.items) > 0',
+                when: `outputs.event == "${has(CLAIM) && !/is no event of its table/.test(reason ?? "") ? "finished" : "done"}" && size(outputs.items) > 0`,
                 description: "The check found the note naming a taker for each task.",
                 message: "Name a taker for each open task in items.",
                 ...(fanout || mood || (stageShares && s.id === "Draft") ? { set: { ...(fanout ? { tasks: "outputs.items" } : {}), ...(mood ? { mood: '"calm"' } : {}), ...(stageShares && s.id === "Draft" ? { takers: "size(outputs.items)" } : {}) } } : {}),
@@ -207,7 +209,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
       description: s.description,
       outcome: s.outcome,
       ...(s.kind === "agent"
-        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : {}), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event", ...(s.id === "Book" ? { required: false } : {}) }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }, ...(i === 0 && /tracked in status/.test(reason ?? "") ? [{ name: "status", required: false, schema: { type: "string" } }] : [])] }, rounds: { max: 3, onExhausted: "checkFailed" } }
+        ? { agent: { ...(pinned ? { model: "claude-sonnet-5-6" } : { tier: "normal", effort: "medium" }), tools: ["read_data", "Read", "Write"] }, outputs: { variables: [{ name: "event", ...(s.id === "Book" ? { required: false } : {}) }, { name: "items", ...(sharedRequired ? {} : { required: false }), schema: { type: "array", items: { type: "string" } } }, ...(i === 0 && /tracked in status/.test(reason ?? "") ? [{ name: "status", required: false, schema: { type: "string" } }] : [])] }, rounds: { max: 3, onExhausted: "checkFailed" } }
         : {}),
       ...asks,
       events,
@@ -290,7 +292,6 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     description: `Take a request through its states.${reworded ? " (reworded)" : reason ? " (revised)" : ""}`,
     outcome: "The request ends as one of the model's ends.",
     ...(has(FLAT) && !/declares no outputs/.test(reason ?? "") ? {} : { outputs: { files: [{ path: "calendar-entry.md", required: false }] } }),
-    ...(pinned ? {} : { agent: { tier: "normal", effort: "medium" } }),
     // fz8 (small fixes): under ANCESTOR the root declares dates, which the agent state Draft does not: the
     // player keys Draft's row on it all the same (the prompt's "Where this state sits" shows it).
     ...(has(ANCESTOR) ? { inputs: { variables: [{ name: "dates", description: "The leave's dates." }] } } : {}),
@@ -307,13 +308,15 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     ],
     states: phase ? [handle] : leafStates,
   };
-  if (has(STAGES) && /no composite of the phase groups/.test(reason ?? "")) {
+  if (has(STAGES) && /no composite of the phase groups|ReviewStage/.test(reason ?? "")) {
     const inStage = (st: any) => ["Draft", "Review"].includes(String(st?.key));
     const stage = {
       key: "ReviewStage",
       description: "Draft the coverage note and have the lead review it.",
       outcome: "The lead decided on the request and its note.",
       outputs: { variables: [{ name: "items", required: false }] },
+      // v1.3: the D5 send-back's fix (Validate): the cells its children share, declared on the composite
+      ...(/declare in ReviewStage's cells/.test(reason ?? "") ? { cells: { variables: [{ name: "note", description: "The coverage note the lead reviews." }] } } : {}),
       transitions: [["", "*", "Draft"]],
       states: leafStates.filter(inStage),
     };
@@ -375,8 +378,8 @@ async function phaseOf(call: Call, model: any, ctx: any, source: string, reason:
       outcome: s.outcome,
       ...(agent
         ? {
-            agent: { tools: ["read_data", "Read", "Write"] },
-            outputs: { variables: [{ name: "event", ...(s.id === "Book" ? { required: false } : {}) }, { name: "items", required: false, schema: { type: "array", items: { type: "string" } } }], ...(s.id === "Book" ? { files: [{ path: "calendar-entry.md", required: false }] } : {}) },
+            agent: { tier: /^Check[A-Z]/.test(String(s.id)) ? "small" : "normal", effort: /^Check[A-Z]/.test(String(s.id)) ? "low" : "medium", tools: ["read_data", "Read", "Write"] },
+            outputs: { variables: [{ name: "event", ...(s.id === "Book" || states.filter((x: any) => x.kind === "agent").length > 2 ? { required: false } : {}) }, { name: "items", required: false, schema: { type: "array", items: { type: "string" } } }], ...(s.id === "Book" ? { files: [{ path: "calendar-entry.md", required: false }] } : {}) },
             rounds: { max: 3, onExhausted: "checkFailed" },
             ...(p.id === "Booking" ? { inputs: { variables: [{ name: "note" }, ...(seam ? [{ name: "dates" }] : [])] } } : {}),
           }

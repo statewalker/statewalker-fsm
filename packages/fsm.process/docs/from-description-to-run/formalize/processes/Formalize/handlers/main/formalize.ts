@@ -1,6 +1,7 @@
 // Formalize's handlers. Handlers run on every visit and after a reload: set values, never increment; write only through ctx.
 // (v1.1, static verification: no stand-in player is copied any more; lib/player.json is gone.)
 import { contextOf, excerpt, mergeLibrary, modelSlice, phasesNamed, phasesOf, seededDeclines, stageSeams } from "../../lib/merge.ts";
+import { ENGINE_EVENTS } from "../../lib/checks.ts";
 type Shared = { content: string; version: string };
 type Ctx = {
   variables: Record<string, any>;
@@ -702,7 +703,7 @@ async function chartTexts(ctx: Ctx) {
               }))
             : null,
           agent: !!st?.agent,
-          ...(st?.agent ? { tier: applies.tier ?? null, effort: applies.effort ?? null } : {}),
+          ...(st?.agent ? { tier: applies.tier ?? null, effort: applies.effort ?? null, ownTier: own.tier ?? null, ownEffort: own.effort ?? null } : {}),
           outputs: list(st?.outputs?.variables).map((v: any) => ({ name: String(v?.name), schema: v?.schema !== undefined, required: v?.required !== false })),
           fileOutputs: list(st?.outputs?.files).map((f: any) => ({ path: String(f?.path), required: f?.required !== false })),
           rounds: st?.rounds ?? null,
@@ -743,9 +744,13 @@ async function chartTexts(ctx: Ctx) {
     for (const [name, schema] of Object.entries(manifest?.parameters?.properties ?? {}))
       if ((schema as any)?.default !== undefined) parameters.push({ proc, name, default: (schema as any).default });
   }
+  // v1.3: the root's ends (its top transitions to "", the engine's left out), the ends Verify needs a passing path for
+  // when the static check names none.
+  const rootChart = parse(await ctx.files.read(`out/processes/${String(list(ctx.variables.processes)[0] ?? "")}/process.fsm.json`));
+  const ends = [...new Set(list(rootChart?.transitions).filter((t: any) => Array.isArray(t) && t[2] === "" && t[0] !== "").map((t: any) => String(t[1])))].filter((e) => !ENGINE_EVENTS.includes(e) && e !== "checkFailed");
   const residueText = await ctx.files.read("out/logs/residue.json");
   const residue = residueText === undefined ? null : (parse(residueText) ?? { unreadable: true });
-  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, models, sets, reads, spawned, procs, residue, unreadable }));
+  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, models, sets, reads, spawned, procs, ends, residue, unreadable }));
 }
 
 // The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
@@ -762,7 +767,11 @@ async function buildFiles(ctx: Ctx) {
   for (const n of list(ctx.variables.processes)) {
     await add(`out/processes/${n}/process.fsm.json`);
     await add(`out/processes/${n}/process.json`);
+    // v1.3: the stand-in rows the paths play, and each agent state's prompt (what its rows stand in for)
+    await add(`out/processes/${n}/scripted/standins.json`);
   }
+  // v1.3: the hand paths written before, kept and extended by the next round
+  for (const p of list(ctx.variables.pathFiles).map(String)) if (HAND_FILE.test(p)) await add(p);
   return files;
 }
 // v1.1 (static verification, the owner's rule: with deterministic transitions, reachability and triggers are proved
@@ -797,12 +806,15 @@ async function libraryDigest(ctx: Ctx, files: string[]): Promise<string> {
   for (const p of names) for (const c of `${p}\n${(await ctx.files.read(p)) ?? ""}\n`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
   return h.toString(16).padStart(8, "0");
 }
-// The hand cases into out/ (the writer publishes out/processes/cases.json alone).
+// v1.3 (v12/s3, v12/s4: an export with no path and no stand-in, so the receiver's check ran none): the writer's files
+// into out/, which Report exports: the hand cases, the hand paths (out/paths/<name>.json, never a generated gen-* one,
+// which the check writes) and the stand-in rows they play (out/processes/<Process>/scripted/standins.json).
+const HAND_FILE = /^out\/(processes\/cases\.json|paths\/(?!gen-)[A-Za-z0-9_.-]+\.json|processes\/[A-Za-z0-9_]+\/scripted\/standins\.json)$/;
 export async function Assemble(ctx: Ctx) {
   const written: string[] = [];
   const files = parse((await ctx.shared.read("build/paths.json"))?.content)?.files ?? {};
   for (const [p, t] of Object.entries(files)) {
-    if (p !== "out/processes/cases.json") continue;
+    if (!HAND_FILE.test(p) || p.includes("..")) continue;
     await ctx.files.write(p, String(t));
     written.push(p);
   }

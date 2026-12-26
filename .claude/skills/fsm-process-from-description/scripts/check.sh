@@ -6,7 +6,7 @@
 #   check.sh --static [--witness] [--smoke] [--paths] <work>   the static verification (static.mjs), no run: validate --strict,
 #                     reachability with witnesses, triggers, data flow along routes; --smoke adds one generated path, run once;
 #                     --paths writes paths/gen-<end>[-<n>].json (one per reachable end, uncovered decision branch, loop
-#                     through a person), merges their stand-in rows (gated to them) into scripted/standins.json, and runs
+#                     through a person), writes their stand-in rows (gated to them) to scripted/standins.gen.json, and runs
 #                     each once (CHECK_LIMIT=30, 2 at a time) in a copy (<work>/.home/_paths)
 #   check.sh --routes|--cases|--paths-needed <work>   only those layers (layers.mjs; several flags together), no run:
 #     --routes        layer 1 (routes.mjs): every state reachable, every configuration with a way to an end, every event
@@ -35,20 +35,42 @@
 # (no form open, no job running, no timer armed on its active states: trace.mjs waits; NOT ENDED: waits on nothing: <state>,
 # inspect's lines indented below it in the summary). FSM_CLI: the CLI, when the script is
 # copied (a CLI run from source is bundled once, into <work>/.home/_cli). CHECK_JOBS: paths run at once (the CPUs less one).
+# Flags go in any position (check.sh <work> --static is check.sh --static <work>); an unknown --flag is a usage error (exit 2).
 # CHECK_FROM_STAGE=1: a Formalize stage's call: 1 or 2 named paths (else REFUSED, exit 2), CHECK_LIMIT 30 by default.
 set -u
-[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --static [--witness] [--smoke] [--paths] <work> | check.sh --mapping <work> | check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
-if [ "$1" = --mapping ]; then [ $# -ge 2 ] || { echo "usage: check.sh --mapping <work>"; exit 2; }
-  node "$(cd "$(dirname "$0")" && pwd)/mapping.mjs" "$(cd "$2" && pwd)" && echo "MAPPING.md: ok"; exit; fi
-if [ "$1" = --static ]; then shift; sflags=(); while [ $# -gt 0 ] && case "$1" in --witness|--smoke|--paths) true;; *) false;; esac; do sflags+=("$1"); shift; done
-  [ $# -ge 1 ] || { echo "usage: check.sh --static [--witness] [--smoke] [--paths] <work>"; exit 2; }
-  sw=$(cd "$1" && pwd); mkdir -p "$sw/.home/_cli" "$sw/logs/check"
+usage_line="usage: check.sh <work> [scripted|claude|codex|<command>] [<path name>…] | check.sh --static [--witness] [--smoke] [--paths] <work> | check.sh --mapping <work> | check.sh --routes|--cases|--paths-needed <work>  (flags in any position)"
+usage() { [ $# -gt 0 ] && echo "check.sh: $*"; echo "$usage_line"; exit 2; }
+[ $# -ge 1 ] || usage
+# The flags in any position (check.sh <work> --static as check.sh --static <work>); an unknown --flag is a usage error,
+# never an agent (an agent "--x" waited on a run that never started); "--" ends the flags.
+mapping=; static=; sflags=(); layer_flags=(); pos=(); dashdash=
+for a in "$@"; do
+  if [ -n "$dashdash" ]; then pos+=("$a"); continue; fi
+  case "$a" in
+    --) dashdash=1;;
+    --mapping) mapping=1;;
+    --static) static=1;;
+    --witness|--smoke|--paths) static=1; sflags+=("$a");;   # each implies --static
+    --routes|--cases|--paths-needed) layer_flags+=("$a");;
+    --*) usage "unknown flag $a (an agent is scripted, claude, codex or a command, never a --flag)";;
+    *) pos+=("$a");;
+  esac
+done
+modes=$(( ${mapping:+1}+0 + ${static:+1}+0 + (${#layer_flags[@]} > 0 ? 1 : 0) ))
+[ "$modes" -le 1 ] || usage "--mapping, --static (--witness, --smoke, --paths) and --routes/--cases/--paths-needed do not go together"
+[ ${#pos[@]} -ge 1 ] || usage "no work folder"
+[ -d "${pos[0]}" ] || usage "no work folder ${pos[0]}"
+if [ "$modes" = 1 ] && [ ${#pos[@]} -gt 1 ]; then usage "one work folder only with --mapping, --static or a layer flag (got: ${pos[*]})"; fi
+if [ -n "$mapping" ]; then
+  node "$(cd "$(dirname "$0")" && pwd)/mapping.mjs" "$(cd "${pos[0]}" && pwd)" && echo "MAPPING.md: ok"; exit; fi
+if [ -n "$static" ]; then
+  sw=$(cd "${pos[0]}" && pwd); mkdir -p "$sw/.home/_cli" "$sw/logs/check"
   FSM_CLI=${FSM_CLI:-"$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"} ENGINE_CACHE="$sw/.home/_cli" \
     node "$(cd "$(dirname "$0")" && pwd)/static.mjs" "$sw" ${sflags[@]+"${sflags[@]}"} --json "$sw/logs/check/static.json" | tee "$sw/logs/check/static.txt"; exit "${PIPESTATUS[0]}"; fi
-layer_flags=(); while [ $# -gt 0 ] && case "$1" in --routes|--cases|--paths-needed) true;; *) false;; esac; do layer_flags+=("$1"); shift; done
-if [ ${#layer_flags[@]} -gt 0 ]; then [ $# -ge 1 ] || { echo "usage: check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
-  lw=$(cd "$1" && pwd); lcli=${FSM_CLI:-"$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}; mkdir -p "$lw/.home/_cli" "$lw/logs/check"
+if [ ${#layer_flags[@]} -gt 0 ]; then
+  lw=$(cd "${pos[0]}" && pwd); lcli=${FSM_CLI:-"$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}; mkdir -p "$lw/.home/_cli" "$lw/logs/check"
   FSM_CLI="$lcli" ENGINE_CACHE="$lw/.home/_cli" node "$(cd "$(dirname "$0")" && pwd)/layers.mjs" "$lw" "${layer_flags[@]}" --out "$lw/logs/check"; exit; fi
+set -- "${pos[@]}"
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 [ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
 # CHECK_FROM_STAGE=1 (a Formalize stage's agent: WritePaths): at most 2 named paths a call, CHECK_LIMIT 30 unless given
@@ -65,9 +87,17 @@ limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo $((600 + 300 
 # Build once: a CLI run from source (scripts/cli.mjs bundles itself on every call) is bundled here, and every call runs the bundle.
 mkdir -p "$work/.home/_cli"; bin=$(CLI="$cli" OUT="$work/.home/_cli/bin.mjs" node --input-type=module -e 'const m=await import(process.env.CLI);if(typeof m.bundleCli==="function")console.log(await m.bundleCli(process.env.OUT))' 2>/dev/null) && [ -f "$bin" ] && cli=$bin
 node "$cli" validate "$work/processes" > "$logs/validate.txt" 2>&1
-if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^(error|warning)" "$logs/validate.txt"; then
+# Errors stop here; a warning (a strict D or X finding, such as D5) is printed and the paths still run.
+if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^error" "$logs/validate.txt"; then
   echo "VALIDATE FAILED (logs/check/validate.txt):"; grep -E "^(error|warning)" "$logs/validate.txt" | head -20; exit 1
 fi
+grep -qE "^warning" "$logs/validate.txt" && { echo "VALIDATE WARNINGS (logs/check/validate.txt; the paths still run):"; grep -E "^warning" "$logs/validate.txt" | head -20; }
+# lib/standins.ts plays scripted/standins.gen.json (the --paths rows) before standins.json: an empty one where none is
+for d in "$work"/processes/*/scripted; do
+  [ -f "$d/standins.json" ] && [ ! -f "$d/standins.gen.json" ] && echo '{}' > "$d/standins.gen.json"
+  [ -f "$d/../lib/standins.ts" ] && [ -s "$d/standins.gen.json" ] && [ "$(tr -d ' \n' < "$d/standins.gen.json")" != "{}" ] && ! grep -q "standins.gen.json" "$d/../lib/standins.ts" \
+    && echo "STALE PLAYER  ${d%/scripted}/lib/standins.ts does not play scripted/standins.gen.json: copy scripts/standins.ts there again"
+done
 rm -rf "$work/.home/_build"
 node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.txt" 2>&1 || {
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }

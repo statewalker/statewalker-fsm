@@ -86,7 +86,7 @@ by a computed name. `state.*`, `forms`, `children` and `constants` are not cells
 | D2 | warning | a composite's `cells` entry is used by two or more of its children: one child (or none) using it means "declare it lower" |
 | D3 | error, or warning | a cell read is written by some state, or is a parameter or an import. An error for a variable of a process with a parameter schema; a warning for a file (a person may upload it) and in a process without a parameter schema (any start value may come in). Lenient where code names the cell: code may write it unseen |
 | D4 | warning | at most one state `creates` a cell |
-| D5 | warning | a composite groups states that share cells: one whose states share no cell scoped at it (while cells cross it), or whose contract (cells read from outside plus cells written up, at least 4) is more than twice the cells it shares |
+| D5 | warning | a composite groups states that share cells: one whose states share no cell scoped at it (while cells cross it), or whose contract (cells read from outside plus cells written up, at least 4) is more than twice the cells it shares. A cell it declares in its own `outputs` and its leaves write (a phase composite's result) counts as shared, not as crossing |
 
 D5 follows the evidence of the Formalize grouping experiments (formalize/GROUPING.md): grouping
 at every level made libraries 1.2 to 2 times larger, with more cross-group transitions and no gain

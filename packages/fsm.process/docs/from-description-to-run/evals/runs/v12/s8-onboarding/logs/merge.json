@@ -1,0 +1,73 @@
+{
+  "seams": [],
+  "stateToPhase": {
+    "Request": "Request",
+    "FillRequest": "Request",
+    "CheckRequest": "Request",
+    "ReturnRequest": "Request",
+    "Preparation": "Preparation",
+    "PrepareArrival": "Preparation",
+    "AwaitConfirmations": "Preparation",
+    "DecideStartDate": "Preparation",
+    "PreparationTask/PreparationTask": "Preparation",
+    "PreparationTask/RoutePreparationTask": "Preparation",
+    "PreparationTask/OrderLaptop": "Preparation",
+    "PreparationTask/ChooseLaptopOrWait": "Preparation",
+    "PreparationTask/AwaitNextWorkingDay": "Preparation",
+    "PreparationTask/CreateAccounts": "Preparation",
+    "PreparationTask/PrepareBadgeAndDesk": "Preparation",
+    "PreparationTask/CheckContract": "Preparation",
+    "PreparationTask/ProvideContract": "Preparation",
+    "PreparationTask/RegisterContract": "Preparation",
+    "PreparationTask/ReportPreparationTask": "Preparation",
+    "Welcome": "Welcome",
+    "WriteWelcomeEmail": "Welcome",
+    "ReviewWelcomeEmail": "Welcome",
+    "AwaitSendDay": "Welcome",
+    "SendWelcomeEmail": "Welcome",
+    "FirstWeek": "FirstWeek",
+    "DayOneWithBuddy": "FirstWeek",
+    "CheckBuddy": "FirstWeek",
+    "AssignBuddy": "FirstWeek",
+    "AwaitDayOne": "FirstWeek",
+    "MeetNewHire": "FirstWeek",
+    "EndOfWeekSurvey": "FirstWeek",
+    "AwaitEndOfWeek": "FirstWeek",
+    "AnswerSurvey": "FirstWeek",
+    "CheckRating": "FirstWeek",
+    "HoldFollowUp": "FirstWeek",
+    "OrderLaptop": "Preparation",
+    "ChooseLaptopOrWait": "Preparation",
+    "AwaitNextWorkingDay": "Preparation",
+    "CreateAccounts": "Preparation",
+    "PrepareBadgeAndDesk": "Preparation",
+    "CheckContract": "Preparation",
+    "ProvideContract": "Preparation",
+    "RegisterContract": "Preparation"
+  },
+  "notes": {
+    "Request": "- The plan's stage shares `missing-fields-note.md`, but it is not in the composite's `cells`: ReturnRequest writes it and only FillRequest's optional input reads it, which the strict check counts as one user (D2).\n- The plan's outputs for Request omit `requestEndCause` and `onboarding-request.md`, which its purpose names: both are declared as optional outputs of the composite for the run's result.\n- FillRequest's `cancelled` covers two initiators (the hiring manager's decline, People Ops's record of a withdrawal) under one event, since both leave on the same exit; `requestEndCause` tells them apart.\n",
+    "Preparation": "- Children: a state spawns one literal process, so the plan's LaptopAndAccounts, BadgeAndDesk and ContractRegistration cannot be three processes spawned in one wave. They are one child, PreparationTask, routed by its `task` parameter: its states are flat (the IT and Payroll stages share too little to be composites; entry is by the router's events), and BadgeAndDesk is its single leaf PrepareBadgeAndDesk. Added states: RoutePreparationTask, ReportPreparationTask.\n- PrepareArrival only sets up the tasks; the model's \"at once\" wave is AwaitConfirmations' spawn, so that the spawn and its join sit in one state.\n- Engine assumption, not provable by the validator: children still running when AwaitConfirmations is left for DecideStartDate keep running, and the same spawn key on re-entry takes up the existing child (no second one). The plan's \"the unfinished teams' work goes on while the Head of People decides\" rests on it. A declined task gets a new key (its round counts up).\n- Withdrawn offer: People Ops' form sits in AwaitConfirmations and DecideStartDate. The first is open the whole time any team's form or the retry wait is, so the child states offer no second copy.\n- A team still working when the start date moves keeps the date its form was given with (its text says \"start date when this task was given\").\n- No exit for a child failing in the engine (the plan's exits are confirmed and cancelled): the child holds only forms, decisions and writes. People Ops can still escalate.\n- DecideStartDate's seeded `declined` is the event `cancelled` (the end's own name); AwaitConfirmations has its own `declined` (People Ops declines the watch form, the wait goes on).\n- The variables assetTag, contractRegistration, escalationDecision and preparationEndCause are outputs of the phase for the run's result, beyond the plan's listed output deskNumber; startDate is updated here.\n- events.json names the model's states and targets only. The child's two helper states (RoutePreparationTask, ReportPreparationTask) have their rules in the child's tables alone; a team state's `confirmed` or `declined` passes through ReportPreparationTask in the chart, and events.json gives the model's target (AwaitConfirmations or DecideStartDate).\n- Round 4: the check does not count a timer (`after`) as producing an event, so AwaitNextWorkingDay has no timer now: IT reports the retry day in a form (sender IT, not the clock), with its own decline, which goes the way of the other IT order declines.\n- Round 4, beyond the reason: with sample inputs the harness's static check also found AwaitConfirmations `confirmed` and `taskDeclined` produced by no child end (the `confirmed` exit unreached). Their rules now also state the join over `children` (`taskDeclined` only while every task is in its first round), next to the shared-file test, so they hold whether or not `children` lists an earlier visit's child.\n- Left as warnings of that check: DecideStartDate `moved` gets no generated case (it needs a new date in YYYY-MM-DD form), and the read of shared teams/contract/file.md, guarded by `in shared`, is reported as read before write.\n",
+    "Welcome": "- Stage 3 (WriteWelcomeEmail, ReviewWelcomeEmail) is not a composite: it shares 2 cells and 7 cross it (validate D5), so its states sit in Welcome, which declares welcome-email.md, requestedChanges and changeRounds in its cells.\n- The plan gives Welcome no outputs, but its purpose keeps results: welcome-email.md, welcomeEmailSent, sentAsItStandsNotice and welcomeEndCause are declared as Welcome outputs (required false) for the root to declare.\n- The send day cannot be computed in CEL: People Ops records it (form in AwaitSendDay; closeWelcomeReview in ReviewWelcomeEmail). No parameter is added.\n- The withdrawal forms and the send-day forms have no decline rule: declining one records nothing, so the engine asks it again.\n- The model gives WriteWelcomeEmail no send-day cut-off: an email still being changed on the send day is cut off only once it is back in review, or goes on the send day's record after the last round.\n",
+    "FirstWeek": "- The plan lists no outputs for FirstWeek, yet its purpose keeps buddy, surveyRating, surveyComment, followUpHeld and firstWeekEndCause for the run's result: the composite declares them as optional outputs (none is in the plan's variables).\n- AwaitDayOne and AwaitEndOfWeek are waits in the model but forms to People Ops here (see residue.json); their decline goes on without the answer, as the plan's notCompleted exit names only the buddy assignment, the meeting, the survey and the follow-up.\n"
+  },
+  "declaredCells": [],
+  "phases": [
+    {
+      "id": "Request",
+      "round": 1
+    },
+    {
+      "id": "Preparation",
+      "round": 4
+    },
+    {
+      "id": "Welcome",
+      "round": 4
+    },
+    {
+      "id": "FirstWeek",
+      "round": 1
+    }
+  ]
+}

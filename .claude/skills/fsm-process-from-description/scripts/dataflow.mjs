@@ -17,10 +17,37 @@
 //                               on a route where the event it must claim for a transition is already the value an
 //                               earlier agent left (the engine fails: declared outputs did not change)
 //   UNCHANGED OUTPUT   warning  another required output an earlier state may already have written on the way in
-//   MISSING OUTPUT     error    a table leaf (no agent, no code) leaving by an event without writing a required output
+//   MISSING OUTPUT     error    a table leaf (no agent, no code: a handler beside a table writes before it) leaving by an event without writing a required output
 //   COMPOSITE OUTPUT   warning  a composite left by a route on which one of its required outputs is never written
 //   SCHEMA CONFLICT    warning  two states declaring one cell they write with different schemas
 import { witnessText } from "./witness.mjs";
+
+/** The top-level `&&` conjuncts of a CEL expression (parentheses, brackets and strings respected). */
+function conjuncts(e) {
+  const out = [];
+  let depth = 0;
+  let start = 0;
+  let str = null;
+  for (let i = 0; i < e.length; i++) {
+    const ch = e[i];
+    if (str) {
+      if (ch === "\\") i++;
+      else if (ch === str) str = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") str = ch;
+    else if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) depth--;
+    else if (depth === 0 && ch === "&" && e[i + 1] === "&") {
+      out.push(e.slice(start, i));
+      start = i + 2;
+      i++;
+    }
+  }
+  out.push(e.slice(start));
+  // an expression wholly in parentheses is one conjunct of its own `&&`s
+  return out.length === 1 && /^\s*\(.*\)\s*$/s.test(out[0]) && depth === 0 ? conjuncts(out[0].trim().slice(1, -1)).filter(Boolean) : out;
+}
 
 const ENGINE_FAILURES = new Set(["failed", "timedOut", "childFailed"]);
 const SEND_BACKS = new Set(["revise", "reask", "checkFailed"]);
@@ -77,13 +104,14 @@ function leafFacts(name, p, scopes, libScopes) {
       accounted.add(varCell(v.name));
       // an agent returns its declared outputs (a required one always); a table leaf only through its rules' sets
       // code (a trigger's assign, a handler) is read leniently: its declared outputs count as written on its exits
+      // (a table leaf's handler too: it runs before the table, so what it declares is there on every exit)
       if (agent) (v.required === false ? mayAll : mustAll).add(varCell(v.name));
-      else if (code && !s.table) mustAll.add(varCell(v.name));
+      else if (code) mustAll.add(varCell(v.name));
       else mayAll.add(varCell(v.name));
     }
     for (const f of outFiles) {
       accounted.add(fileCell(f.path));
-      ((agent || (code && !s.table)) && f.required !== false ? mustAll : mayAll).add(fileCell(f.path));
+      ((agent || code) && f.required !== false ? mustAll : mayAll).add(fileCell(f.path));
     }
     const writeCells = [];
     for (const w of s.write ?? []) {
@@ -122,10 +150,27 @@ function leafFacts(name, p, scopes, libScopes) {
     const ownWrites = new Set([...mustAll, ...mayAll].filter((c) => !Object.values(setOn).some((o) => o.may.has(c)) || codeWrites.has(c) || writeCells.includes(c)));
     // required declared outputs: must on every event they are checked on
     const required = [...outVars.filter((v) => v.required !== false).map((v) => varCell(v.name)), ...outFiles.filter((f) => f.required !== false).map((f) => fileCell(f.path))];
+    // an optional output the event's rule requires (a top-level conjunct `size(outputs.tickets) > 0`,
+    // `has(outputs.sourceIssue)`, `"notes.md" in files`): written whenever the event is taken (v1.3, B2/s6)
+    const optionalOut = new Set([...outVars.filter((v) => v.required === false).map((v) => v.name)]);
+    const optionalFiles = new Set(outFiles.filter((f) => f.required === false).map((f) => f.path.replace(/^\/+/, "")));
+    const requiredBy = {};
+    for (const r of s.table ?? []) {
+      const got = new Set();
+      for (const part of conjuncts(String(r.when ?? ""))) {
+        if (/\|\||!\s*has\(|\?/.test(part)) continue;
+        for (const m of part.matchAll(/\boutputs\.([A-Za-z_]\w*)/g)) if (optionalOut.has(m[1])) got.add(varCell(m[1]));
+        for (const m of part.matchAll(/"([^"]+)"\s+in\s+files\b|files\["([^"]+)"\]/g)) {
+          const f = (m[1] ?? m[2]).replace(/^\/+/, "");
+          if (optionalFiles.has(f)) got.add(fileCell(f));
+        }
+      }
+      requiredBy[r.event] = requiredBy[r.event] ? new Set([...requiredBy[r.event]].filter((x) => got.has(x))) : got;
+    }
     const writesOn = (ev) => {
       if (ENGINE_FAILURES.has(ev) || SEND_BACKS.has(ev) || ev === s.rounds?.onExhausted) return { must: new Set(), may: new Set([...mustAll, ...mayAll]) };
       const o = setOn[ev] ?? { must: new Set(), may: new Set() };
-      const must = new Set([...mustAll, ...o.must, ...required]);
+      const must = new Set([...mustAll, ...o.must, ...required, ...(agent ? (requiredBy[ev] ?? []) : [])]);
       return { must, may: new Set([...must, ...mayAll, ...o.may]) };
     };
     // guards: the reads that hold when the cell is absent
@@ -140,7 +185,7 @@ function leafFacts(name, p, scopes, libScopes) {
       return new RegExp(`"${e}"\\s+in\\s+shared`).test(text);
     };
     const reads = [...a.reads.filter((c) => !engine.has(c)), ...(a.sharedReads ?? []).map((x) => `shared:${x}`)].filter((c) => !ownWrites.has(c));
-    facts[key] = { s, parent: parentOf[key], agent, code: code && !s.table, table: !!s.table, writesOn, reads: [...new Set(reads)], guarded, required, setOn, outVars, codeWrites };
+    facts[key] = { s, parent: parentOf[key], agent, code, table: !!s.table, writesOn, reads: [...new Set(reads)], guarded, required, setOn, outVars, codeWrites };
   }
   const imports = new Set([
     ...Object.keys(manifest.parameters?.properties ?? {}).map(varCell),
