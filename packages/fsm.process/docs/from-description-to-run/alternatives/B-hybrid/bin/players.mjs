@@ -112,6 +112,7 @@ async function Trial({ vars, dir }) {
     return { event: "noTrial", trialLine: "no path to run" };
   }
   const copy = join(process.env.B_RUN_DIR ?? dirname(work), `trial-${Date.now()}`);
+  mkdirSync(dirname(copy), { recursive: true });
   sh("cp", ["-R", work, copy]);
   sh("rm", ["-rf", join(copy, ".home"), join(copy, "logs")]);
   const r = sh("bash", [checkScript, copy, "claude", name], { env: { ...process.env, FSM_CLI: cli, CHECK_LIMIT: "1200", CHECK_JOBS: "1" }, timeout: 22 * 60 * 1000 });
