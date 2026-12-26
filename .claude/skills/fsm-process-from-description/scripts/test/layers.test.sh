@@ -3,7 +3,8 @@
 #   bash scripts/test/layers.test.sh            FSM_CLI: the CLI (default: the repository's packages/fsm.process/scripts/cli.mjs)
 # Rule faults (layer 2, cases.mjs) on test/purchase (a tables-only library: Formalize's fz7 export of a purchase
 # request); route faults (layer 1, routes.mjs) on the skill's example; a replay fault on test/purchase's trace; the
-# data-flow picker (paths-needed.mjs); and check.sh stopping before any path on a layer finding.
+# data-flow picker (paths-needed.mjs); check.sh stopping before any path on a layer finding; and the static check
+# (static.mjs: an unreachable state, a read before write, an event no input produces, a missing required output).
 # Prints one line per case (ok or FAIL) and exits 1 when any fails.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"; scripts="$here/.."
@@ -39,6 +40,10 @@ fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("FinanceReview").events.find(r=>r.
 expect "a decline no rule takes (re-asked forever)" "$tmp/p" --cases 'RULE +DECLINE +PurchaseRequest/FinanceReview'
 fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("Order").events[0];r.when+=` && state.enteredAt > 0`'
 expect "a rule reading the clock" "$tmp/p" --cases 'RULE +IMPURE +PurchaseRequest/Order'
+fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("Order").events[0];r.when=`(${r.when}) || vars.request.what == "apply-now"`'
+noline() { local out; n=$((n + 1)); out=$(node "$scripts/layers.mjs" "$2" $3 2>&1)
+  if ! grep -qE "$4" <<<"$out"; then echo "ok    $1"; else echo "FAIL  $1 (a line matches /$4/)"; grep -E "$4" <<<"$out" | sed 's/^/        /' | head -4; fails=$((fails + 1)); fi; }
+noline "a literal holding \"now\" (\"apply-now\") is no clock" "$tmp/p" --cases 'IMPURE'
 fresh p "$P"; edit "$tmp/p/$PR" 'const o=leaf("Order");o.events=o.events.filter(r=>r.event!=="ordered")'
 expect "an event the chart routes and no rule sends" "$tmp/p" --cases 'NO CASE +PurchaseRequest/Order: ordered: no rule'
 fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("CheckAmount").events.find(r=>r.event==="withinThreshold");r.when="vars.request.amount <= params.financeThresholdEur - 1"'
@@ -92,6 +97,44 @@ n=$((n + 1)); out=$(bash "$scripts/check.sh" "$tmp/p" 2>&1); st=$?
 if [ $st -ne 0 ] && grep -q "^LAYERS FAILED" <<<"$out" && ! grep -qE "^(PASS|FAIL) " <<<"$out"; then echo "ok    check.sh stops on a layer finding"; else echo "FAIL  check.sh: exit $st"; sed 's/^/        /' <<<"$out" | tail -8; fails=$((fails + 1)); fi
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --routes --cases "$tmp/p" 2>&1); st=$?
 if [ $st -ne 0 ] && grep -q "^RULE  NO CASE" <<<"$out" && grep -q "^routes: ok" <<<"$out"; then echo "ok    check.sh --routes --cases"; else echo "FAIL  check.sh --routes --cases: exit $st"; sed 's/^/        /' <<<"$out" | tail -8; fails=$((fails + 1)); fi
+
+# The static check (static.mjs, check.sh --static): reachability with witnesses, triggers, data flow; no run.
+# sexpect <label> <work> <exit> <pattern>: static.mjs exits <exit> and prints a line matching the pattern
+sexpect() { local out; n=$((n + 1)); out=$(node "$scripts/static.mjs" "$2" 2>&1); local st=$?
+  if [ $st -eq "$3" ] && grep -qE "$4" <<<"$out"; then echo "ok    $1"; else echo "FAIL  $1 (exit $st, wanted $3 and /$4/)"; sed 's/^/        /' <<<"$out" | head -8; fails=$((fails + 1)); fi; }
+fresh p "$P"; sexpect "static: purchase clean" "$tmp/p" 0 '^static: ok, 0 warning'
+fresh e "$E"; sexpect "static: example clean" "$tmp/e" 0 '^static: ok, 0 warning'
+fresh p "$P"; n=$((n + 1)); out=$(node "$scripts/static.mjs" "$tmp/p" --witness)
+if grep -q "witness PurchaseRequest/Order: FillIn:submitted ManagerReview:approved CheckAmount:withinThreshold" <<<"$out" && grep -q "witness PurchaseRequest end ordered:" <<<"$out"; then echo "ok    static --witness: a shortest event sequence per state and end"; else echo "FAIL  static --witness"; sed 's/^/        /' <<<"$out" | head -12; fails=$((fails + 1)); fi
+# an event no input produces: its rule can never hold (an error), and the state only it leads to is unreachable
+fresh p "$P"; edit "$tmp/p/$PR" 'for(const t of c.transitions) if(t[0]==="ManagerReview"&&t[1]==="sendBack") t[2]="FillIn"; leaf("CheckAmount").events.unshift({event:"exactlyAt",when:"vars.request.amount > 10 && vars.request.amount < 5"}); c.transitions.push(["CheckAmount","exactlyAt","AnswerQuestion"])'
+sexpect "static: an event no input produces" "$tmp/p" 1 '^ERROR RULE +NO CASE +PurchaseRequest/CheckAmount: exactlyAt: .*nor with the data its witness route leaves'
+sexpect "  and an unreachable state (reached only through it)" "$tmp/p" 1 '^warn +REACH +UNREACHABLE +PurchaseRequest/AnswerQuestion: reached only through an event no input produces \(CheckAmount:exactlyAt\)'
+# a cell read before any write on every route (an error), and on one branch only (a warning)
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("FillIn").inputs={variables:[{name:"orderNumber"}]}'
+sexpect "static: a read before any write" "$tmp/p" 1 '^ERROR DATA +READ BEFORE WRITE +PurchaseRequest/FillIn orderNumber: .*\(route: \(start\)\)'
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("Order").inputs.variables.push({name:"managerQuestion"})'
+sexpect "static: a read before write on one branch" "$tmp/p" 0 '^warn +DATA +READ BEFORE WRITE +PurchaseRequest/Order managerQuestion: .*\(route: FillIn:submitted ManagerReview:approved CheckAmount:withinThreshold\)'
+edit "$tmp/p/$PR" 'leaf("Order").inputs.variables.at(-1).required=false'
+sexpect "  and quiet once the read is guarded (required: false)" "$tmp/p" 0 '^static: ok, 0 warning'
+# a required output a table leaf leaves without writing
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").outputs={variables:[{name:"route",schema:{type:"string"}}]}'
+sexpect "static: a missing required output" "$tmp/p" 1 '^ERROR DATA +MISSING OUTPUT +PurchaseRequest/CheckAmount route: a required output that withinThreshold leaves without writing'
+edit "$tmp/p/$PR" 'leaf("CheckAmount").events.forEach(r=>r.set={route:JSON.stringify(r.event)})'
+sexpect "  and quiet once every rule sets it" "$tmp/p" 0 '^static: ok, 0 warning'
+fresh p "$P"; n=$((n + 1)); out=$(bash "$scripts/check.sh" --static "$tmp/p" 2>&1); st=$?
+if [ $st -eq 0 ] && grep -q "^static: ok" <<<"$out" && [ -f "$tmp/p/logs/check/static.json" ]; then echo "ok    check.sh --static (logs/check/static.json)"; else echo "FAIL  check.sh --static: exit $st"; sed 's/^/        /' <<<"$out" | tail -6; fails=$((fails + 1)); fi
+# v1/s2's known fault: PageBackup and Escalate declare `event` required, already set by the agent before them, so their
+# first visits fail (declared outputs did not change: event); four of its paths failed on it in the evaluation
+S2="$here/../../../../../packages/fsm.process/docs/from-description-to-run/evals/runs/v1/s2-incident-runbook"
+if [ -d "$S2/processes" ]; then
+  rm -rf "${tmp:?}/s2"; mkdir -p "$tmp/s2"; cp -r "$S2/processes" "$S2/paths" "$tmp/s2/"
+  sexpect "static: v1/s2's unchanged required output (PageBackup)" "$tmp/s2" 1 '^ERROR DATA +UNCHANGED OUTPUT +IncidentResponse/PageBackup event: to take notSent on its first visit .*PageOnCall'
+  sexpect "  and Escalate" "$tmp/s2" 1 '^ERROR DATA +UNCHANGED OUTPUT +IncidentResponse/Escalate event: '
+  node -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));const w=(s)=>{if(["PageBackup","Escalate"].includes(s.key))for(const v of s.outputs.variables)if(v.name==="event")v.required=false;(s.states??[]).forEach(w)};w(c);fs.writeFileSync(f,JSON.stringify(c,null,1))' "$tmp/s2/processes/IncidentResponse/process.fsm.json"
+  n=$((n + 1)); out=$(node "$scripts/static.mjs" "$tmp/s2" 2>&1)
+  if ! grep -q "UNCHANGED OUTPUT" <<<"$out"; then echo "ok    s2: quiet once \"event\" is optional there (the evaluation's fix)"; else echo "FAIL  s2 fixed"; grep "UNCHANGED" <<<"$out" | head -3 | sed 's/^/        /'; fails=$((fails + 1)); fi
+fi
 
 echo "$((n - fails)) of $n passed"
 [ $fails -eq 0 ]

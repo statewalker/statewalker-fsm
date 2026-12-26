@@ -10,7 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { casesOf } from "./cases.mjs";
-import { crossingLine, pathsNeeded } from "./paths-needed.mjs";
+import { branchLine, crossingLine, pathsNeeded } from "./paths-needed.mjs";
 import { findingLine, loadLibrary, routesOf } from "./routes.mjs";
 
 const argv = process.argv.slice(2);
@@ -64,6 +64,8 @@ if (want("--paths-needed")) {
   const pn = pathsNeeded(work, loaded, routes);
   console.log(`  paths-needed: ${pn.crossings.length} crossings, ${pn.crossings.length - pn.needed.length} covered, ${pn.needed.length} no path checks; keep ${pn.keep.length} of ${pn.paths.length} paths: ${pn.keep.join(", ")}`);
   for (const c of pn.needed) console.log(`  ${crossingLine(c)}`);
+  console.log(`  branches: ${pn.branches.length} decision branches, ${pn.branches.length - pn.untakenBranches.length} taken by a path`);
+  for (const b of pn.untakenBranches) console.log(`  ${branchLine(b)}`);
   save("paths-needed.json", pn);
 }
 process.exit(status);
