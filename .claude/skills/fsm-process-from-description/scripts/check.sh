@@ -7,9 +7,11 @@
 # "$NOW" or "$NOW+<ms>" (with its quotes) in a path file becomes the epoch milliseconds when the path starts: absolute dates.
 # "$FIXTURES" anywhere in a path file is replaced by a fresh copy of <work>/fixtures made for that run (<home>/world: a neutral name, since an agent sees the path)
 # (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker; fixtures/bin/ is first on the run's PATH).
-# Prints one line per path (PASS, FAIL or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose
-# checks pass on another path with the same end. Exits 1 when any line is not PASS.
+# Prints a "MAPPING.md lacks" line naming the chart keys (states, events) MAPPING.md does not hold (a warning), then one line
+# per path (PASS, FAIL, REFUSED or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose checks pass on another
+# path with the same end. Exits 1 when any path line is not PASS.
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
+# Runs set GIT_CEILING_DIRECTORIES to the work folder's parent, so no agent finds a git repository around the work folder.
 # CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); FSM_CLI: the CLI, when the script is copied.
 set -u
 [ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…]"; exit 2; }
@@ -26,8 +28,8 @@ fi
 rm -rf "$work/.home/_build"
 node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.txt" 2>&1 || {
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }
-for f in "$work"/processes/*/process.fsm.json; do   # validate does not check prompts: a leaf with an agent and no prompt runs nothing useful
-  node -e 'const fs=require("fs"),p=require("path");const d=p.dirname(process.argv[1]);const walk=(s)=>{if(s.agent&&!fs.existsSync(p.join(d,"prompts",s.key+".md")))console.log(`MISSING PROMPT  ${p.basename(d)}/prompts/${s.key}.md`);(s.states??[]).forEach(walk)};walk(require(process.argv[1]))' "$f"
+for f in "$work"/processes/*/process.fsm.json; do   # A3 again, naming the file: a leaf with an agent block and no prompt (a composite's agent block only gives defaults)
+  node -e 'const fs=require("fs"),p=require("path");const d=p.dirname(process.argv[1]);const walk=(s)=>{if(s.agent&&!s.states&&!fs.existsSync(p.join(d,"prompts",s.key+".md")))console.log(`MISSING PROMPT  ${p.basename(d)}/prompts/${s.key}.md`);(s.states??[]).forEach(walk)};walk(require(process.argv[1]))' "$f"
 done | tee -a "$logs/validate.txt" | grep -q . && { grep "^MISSING PROMPT" "$logs/validate.txt"; exit 1; }
 echo "validate: ok; build: ok"
 real_homes=()
@@ -35,6 +37,8 @@ kill_left() { for d in /proc/[0-9]*; do   # an agent left running in a home (an 
   case "$(readlink "$d/cwd" 2>/dev/null)" in "$1"|"$1"/*) kill "${d#/proc/}" 2>/dev/null;; esac; done; }
 summary=$([ "$agent" != scripted ] && echo "summary-$agent${1:+-$1}.txt" || { [ $# -gt 0 ] && echo summary-some.txt || echo summary.txt; })   # a scripted run of some paths keeps the full summary
 exec > >(tee "$logs/$summary")
+# Every state and event key of the charts must appear in MAPPING.md under the same name (a warning line, not a failure).
+node -e 'const fs=require("fs"),p=require("path");const w=process.argv[1];const m=fs.existsSync(p.join(w,"MAPPING.md"))?fs.readFileSync(p.join(w,"MAPPING.md"),"utf8"):"";const keys=new Set();const walk=(s,n)=>{keys.add(`${n}/${s.key}`);Object.keys(s.events??{}).forEach((e)=>keys.add(`${n}/${e}`));(s.states??[]).forEach((c)=>walk(c,n))};for(const d of fs.readdirSync(p.join(w,"processes"))){const f=p.join(w,"processes",d,"process.fsm.json");if(fs.existsSync(f))walk(JSON.parse(fs.readFileSync(f,"utf8")),d)}const has=(k)=>new RegExp(`(^|[^A-Za-z0-9_])${k}([^A-Za-z0-9_]|$)`).test(m);const lack=[...keys].filter((k)=>!has(k.split("/")[1]));if(lack.length)console.log(`MAPPING.md lacks: ${lack.join(" ")}`)' "$work"
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
 else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*) ;; *) files+=("$f");; esac; done   # real-*: agent runs only
   find "$logs" -maxdepth 1 \( -name "*.trace.json" -o -name "*.path.json" \) ! -name "real-*" -delete; fi
@@ -53,7 +57,7 @@ for file in "${files[@]}"; do
   read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$path")
   params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$path")
   ( for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5; done; echo quit ) \
-    | PATH="$home/world/bin:$PATH" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
+    | PATH="$home/world/bin:$PATH" GIT_CEILING_DIRECTORIES="$(dirname "$work")" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   kill_left "$home"
   got=$(grep -oE "^run [0-9a-f-]+: ended \([a-zA-Z]*\)" "$out" | tail -1 | sed 's/.*ended (\(.*\))/\1/')   # the CLI's own line, never an agent's text
   if [ -z "$got" ] && grep -qE "^ *refused:" "$out"; then

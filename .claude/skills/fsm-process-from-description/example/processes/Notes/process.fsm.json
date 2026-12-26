@@ -1,0 +1,41 @@
+{
+  "key": "Notes",
+  "roles": ["summariser"],
+  "description": "Summarise one talk's notes for the programme.",
+  "outcome": "shared notes/<slot>.md holds a one-sentence summary of the talk's notes; or the summary failed.",
+  "transitions": [
+    ["", "*", "Summarise"],
+    ["Summarise", "summarised", "Publish"],
+    ["Summarise", "failed", ""],
+    ["Summarise", "timedOut", "TimedOut"],
+    ["TimedOut", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Summarise",
+      "roles": ["summariser"],
+      "description": "Summarise the talk's notes in one sentence.",
+      "outcome": "summary.md holds one sentence drawn from the notes.",
+      "timeout": "10m",
+      "agent": {"tools": ["read_data", "Read", "Write"]},
+      "inputs": {"variables": [{"name": "title"}, {"name": "notesDir"}]},
+      "events": {"summarised": "The summariser's summary passed the check."},
+      "outputs": {"files": [{"path": "summary.md"}]}
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the summary, so the parent does not read a timed-out child as done.",
+      "outcome": "The child ended failed.",
+      "events": {"failed": "The work ran out of time."}
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the summary to the run's shared data for the parent.",
+      "outcome": "shared notes/<slot>.md holds summary.md.",
+      "inputs": {"files": [{"path": "summary.md"}], "variables": [{"name": "slot"}]},
+      "events": {"published": "The handler copied the summary to the shared data."},
+      "outputs": {"variables": [{"name": "published"}]}
+    }
+  ]
+}

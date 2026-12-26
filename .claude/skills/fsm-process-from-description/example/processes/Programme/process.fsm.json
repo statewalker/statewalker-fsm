@@ -1,0 +1,51 @@
+{
+  "key": "Programme",
+  "roles": ["organiser", "summariser"],
+  "description": "List the day's talks, summarise each one's notes at the same time, and compose the programme.",
+  "outcome": "programme.md lists every talk with its summary; or a talk's summary failed, or the organiser cancelled.",
+  "transitions": [
+    ["", "*", "Lineup"],
+    ["Lineup", "listed", "Summaries"],
+    ["Lineup", "cancelled", ""],
+    ["Summaries", "summarised", "Compose"],
+    ["Summaries", "childFailed", ""],
+    ["Compose", "composed", ""]
+  ],
+  "states": [
+    {
+      "key": "Lineup",
+      "roles": ["organiser"],
+      "description": "Ask the organiser for the names of the day's talks, one per line.",
+      "outcome": "items lists at least one title.",
+      "events": {"listed": "The organiser listed the talks.", "cancelled": "The organiser declined the form."},
+      "outputs": {"variables": [{"name": "items", "required": false}, {"name": "status", "required": false}]},
+      "asks": {
+        "talks": {
+          "kind": "questions",
+          "addressee": {"roles": ["organiser"]},
+          "message": "List the day's talk names, one per line.",
+          "schema": {"type": "object", "properties": {"names": {"type": "string", "minLength": 1}}, "required": ["names"]}
+        }
+      }
+    },
+    {
+      "key": "Summaries",
+      "roles": ["summariser"],
+      "description": "Start one summary per talk and wait for all of them.",
+      "outcome": "shared notes/<n>.md holds the summary of every listed talk.",
+      "spawns": ["Notes"],
+      "inputs": {"variables": [{"name": "items"}, {"name": "notesDir"}]},
+      "events": {"summarised": "The join found every summary done."},
+      "outputs": {"variables": [{"name": "pending"}]}
+    },
+    {
+      "key": "Compose",
+      "roles": ["organiser"],
+      "description": "Compose the programme from the summaries.",
+      "outcome": "programme.md lists every talk with its summary.",
+      "inputs": {"variables": [{"name": "items"}]},
+      "events": {"composed": "The handler wrote programme.md."},
+      "outputs": {"files": [{"path": "programme.md"}]}
+    }
+  ]
+}
