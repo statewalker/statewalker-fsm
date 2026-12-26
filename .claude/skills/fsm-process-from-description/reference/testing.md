@@ -11,9 +11,9 @@ All optional, checked after the end; the end of `logs/check/<path>.txt` prints `
 - `children`: spawns per process.
 - `files`: a root file, `shared/<path>`, `root.1/<path>`, `fixtures/<path>`, containing a text or each of several; `""`: written; `"!draft.md": ""`: never written. A text matches anywhere; one starting with `!` must be absent. Anchor a heading on its line with a newline (`"\n# Why"`, also matching the first line; `"# Why"` would match `## Why`); `"!\n# Why"` checks it is absent. Check what the outcome promises and the inputs drive, not the stand-in's wording, as the run left the file.
 - `forms`: an opened form by ask id (`"abstract#2"`: the second), whose message or pre-filled value contains a text the chart's message does not hold; `"!text"`: opened without it (`"abstract#1": "!Give the talk a title."`), the `!` on the text, never the key.
-- `vars`: a root variable at the end, by dotted path, equal as JSON.
+- `vars`: a root variable at the end, by dotted path, equal as JSON (on a `real-*` path, never a stand-in's value).
 
-**Tell paths apart.** Two paths ending on one event by different ways each need a check the other fails, or `check.sh` prints `AMBIGUOUS`: name the inner state making the difference; paths of one route with other data assert results with `vars` or `files` only they pass (an empty note every same-end path holds tells nothing apart); a path whose route is part of a loop path's uses `visits` plus a refused step (`!Manager:sendBack`). Leave out what the end implies. A path reaching a state whose outcome names a file checks that file's required parts; every route into an end checks what the source requires of it.
+**Tell paths apart.** Two paths ending on one event by different ways each need a check the other fails, or `check.sh` prints `AMBIGUOUS`: name the inner state making the difference; paths of one route with other data assert results with `vars` or `files` only they pass; a path whose route is part of a loop path's uses `visits` plus a refused step (`!Manager:sendBack`). Leave out what the end implies. A path reaching a state whose outcome names a file checks that file's required parts; every route into an end checks what the source requires of it.
 
 ## Paths to write
 
@@ -21,6 +21,4 @@ In this order, one path serving several rules where it shows each: every end; ev
 - Each branch of a "done when" with alternatives, by that branch's own mark; a variant the source treats differently shows the difference on one path.
 - Data gathered across rounds: a two-round path pins the first round's rows.
 
-A path fails on any code error in any instance (a trigger or handler that threw, outputs or events the chart does not allow), even if its end matches.
-
-`check.sh` runs each path on a fresh home (`.home/<path>`), its log in `logs/check/`. Set `FSM_CLI` when running a copy of the script from elsewhere.
+Set `FSM_CLI` when running a copy of `check.sh` from elsewhere.

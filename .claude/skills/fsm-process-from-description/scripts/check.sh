@@ -8,7 +8,7 @@
 # "$NOW" or "$NOW+<ms>" (with its quotes) in a path file becomes the epoch milliseconds when the path starts: absolute dates.
 # "$FIXTURES" anywhere in a path file is replaced by a fresh copy of <work>/fixtures made for that run (<home>/world: a neutral name, since an agent sees the path)
 # (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker; fixtures/bin/ is first on the run's PATH).
-# Prints the MAPPING.md lint's lines (a warning: chart keys MAPPING.md lacks, rows whose path check the path file lacks), then one line
+# Prints the lint's lines (mapping.mjs, a warning: its header lists the checks), then one line
 # per path (PASS, FAIL, REFUSED or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose checks pass on another
 # path with the same end. Exits 1 when any path line is not PASS.
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
@@ -67,7 +67,9 @@ for file in "${files[@]}"; do
   if [ -z "$got" ]; then
     run=$(grep -o "run [0-9a-f-]\{36\}" "$out" | head -1 | cut -d" " -f2)
     [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"
-    echo "NOT ENDED  $name (expected $expect; no end within ${limit}s: a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect)"; status=1; continue; fi
+    unanswered=$(node -e 'const fs=require("fs");const [p,o]=process.argv.slice(1);const log=fs.readFileSync(o,"utf8");const given=require(p).answers??[];
+      for(const m of log.matchAll(/^ +open: (\S+)/gm)){const ask=m[1].split("/").pop();const n=given.filter(a=>a.request===ask).length;const played=log.split("\n").filter(l=>/^answers\[\d+\] answers /.test(l)&&l.endsWith("/"+ask)).length;if(played>=n)console.log(`form ${ask} (${m[1]}) is open and the path has no answer left for it`)}' "$path" "$out" | paste -sd ';')
+    echo "NOT ENDED  $name (expected $expect; no end within ${limit}s: ${unanswered:-a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect})"; status=1; continue; fi
   node "$here/trace.mjs" record "$home" "$logs/$name.trace.json" "$home/world" >> "$out" 2>&1
   if [ "$got" != "$expect" ]; then echo "FAIL       $name (expected $expect, got $got)"; status=1
   elif ! node "$here/trace.mjs" check "$path" "$logs/$name.trace.json" >> "$out" 2>&1; then

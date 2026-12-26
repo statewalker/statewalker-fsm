@@ -37,17 +37,17 @@ The example's source, as its rows quote it: "A speaker proposes a talk (title, a
 
 | role | states | sends |
 | --- | --- | --- |
-| speaker | `Propose`, `Confirm` | `submitted`, `unusable`, `decline`, `confirmed` |
+| speaker (starts the run: `Talk`) | `Propose`, `Confirm` | `submitted`, `unusable`, `decline`, `confirmed` |
 | chair | `Chair` | `accept`, `decline`, `sendBack` |
 | committee | `Committee` | `accept`, `decline` |
 | writer | `Blurb` | `written` |
-| organiser | `Schedule`, `Lineup`, `Compose` | `scheduled`, `decline`, `cancelled`, `listed` |
+| organiser (starts the run: `Programme`) | `Schedule`, `Lineup`, `Compose` | `scheduled`, `decline`, `cancelled`, `listed` |
 | summariser | `Summaries`, `Summarise`, `Publish`, `TimedOut` | `summarised` (`Summarise`), `failed` (engine) |
 | (check, decision, clock) | `Length`, `Accepted`, `Blurb`, `Confirm` | `short`, `long`, `accepted`, `revise`, `checkFailed`, `expired` |
 | (handler, join) | `Compose`, `Publish`, `Summaries` | `composed`, `published`, `summarised` (`Summaries`) |
 
 ## Goals
 
-- `Talk`'s outcome "the talk has a slot": `Schedule`; "blurb.md names its level": `Blurb`; each other end: the row above leading to it.
+- `Talk`'s outcome "the talk has a slot" (`scheduled`): `Schedule`; "blurb.md names its level": `Blurb`; "declined, status naming who" (`decline`): the rows above; "did not confirm in time" (`expired`): `Confirm`; "the blurb failed" (`checkFailed`, `failed`, `timedOut`): `Blurb`.
 - `Selection`'s outcome: `Chair`, `Length`, `Committee`, `Accepted`.
-- `Programme`'s outcome "programme.md lists every talk with its summary": `Lineup` (the list), `Summaries` and `Notes` (each summary in shared data), `Compose` (the file).
+- `Programme`'s outcome "programme.md lists every talk with its summary" (`composed`): `Lineup` (the list), `Summaries` and `Notes` (each summary in shared data), `Compose` (the file); "a talk's summary failed" (`childFailed`): `Summaries`; "the organiser cancelled" (`cancelled`): `Lineup`.
