@@ -109,8 +109,14 @@ const about = (description: string | undefined) => (description ? ` — ${descri
 export function outputSchema(outputs: DataSpecs | undefined): JsonSchema {
   const variables = outputs?.variables ?? [];
   const properties: Record<string, JsonSchema> = {};
-  for (const v of variables)
-    properties[v.name] = v.description ? { description: v.description } : {};
+  // A variable's own schema when the chart gives one (an events table's `event` is an enum of its
+  // events, chart.ts).
+  for (const v of variables) {
+    properties[v.name] = {
+      ...(v.schema ?? {}),
+      ...(v.description ? { description: v.description } : {}),
+    };
+  }
   const required = variables.filter((v) => v.required !== false).map((v) => v.name);
   return {
     type: "object",

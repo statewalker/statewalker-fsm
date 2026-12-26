@@ -84,6 +84,75 @@ action's run are data the trigger reads; the step it proposes assigns what it ne
   `shared:/gate/<name>.json`. Read a file whose name is computed in a handler.
 - Triggers are synchronous and pure; a trigger exported as a function is a build error (P8).
 
+## Events tables: no trigger code
+
+A leaf may list its events in the chart instead of exporting a trigger: `events` as an ordered
+list of rules, each with a condition in [CEL](https://cel.dev) (the Common Expression Language,
+evaluated by `@marcbachmann/cel-js` in the host engine). The built-in table trigger fires the
+first event whose `when` holds. This is how agent states, form states and decisions over
+variables are written without `triggers/` code ([the Proposal example](../examples/processes/Proposal/README.md)
+has none):
+
+```json
+{
+  "key": "Draft",
+  "outputs": {
+    "files": [{ "path": "proposal.md" }],
+    "variables": [
+      { "name": "event" },
+      { "name": "amount", "schema": { "type": "integer" } },
+      { "name": "risks", "schema": { "type": "array", "items": { "type": "string" } } }
+    ]
+  },
+  "events": [
+    {
+      "event": "drafted",
+      "when": "outputs.event == \"drafted\" && hasHeading(files[\"proposal.md\"], \"Risks\") && size(outputs.risks) > 0",
+      "message": "proposal.md needs a section ## Risks naming at least one risk.",
+      "set": { "label": "string(outputs.amount) + \" \" + constants.currency" }
+    },
+    { "event": "declined", "when": "outputs.event == \"declined\"" }
+  ],
+  "rounds": { "max": 3, "onExhausted": "stuck" }
+}
+```
+
+- **A rule** is `{ event, when, message?, reason?, set?, description? }`. `when` is a bool
+  expression (`"true"` for always); `set` assigns variables with the step (each value an
+  expression of the variable's type, where the chart types it); `reason` is a string expression
+  given as the step's `facts.reason` (the next agent prompt shows it); `message` is what the agent
+  is told when it is sent back. The rules' events are the leaf's events: each needs a transition
+  from the leaf. A leaf has a table or a trigger export, not both.
+- **What an expression reads:** `vars` (the variables), `params` (the process's parameters, typed
+  by `process.json`), `outputs` (the agent's declared output variables, typed by their `schema`),
+  `files["<path>"]` (the text of a declared input or output file), `forms.<id>` (`status`: `none`
+  until opened, then `open`, `answered`, `declined`, `expired`, `withdrawn`; `value`, the answer;
+  `reason`, the decline's), `children` (this visit's jobs: `{ key, status, end }`, `end` being the
+  child's end event), `state` (`visit`, `enteredAt`, `key`) and `constants` (the chart root's
+  `constants` map; CEL reserves `const`). JSON Schema `integer` is CEL `int`: `vars.amount >
+  params.threshold` compares integers, and an assigned `int` is stored as a number. Values with no
+  declared type are `dyn`.
+- **Functions** besides CEL's own: `normalize(s)` (lower case, punctuation and whitespace runs
+  collapsed to one space), `containsLoose(a, b)` (`normalize(a)` contains `normalize(b)`),
+  `parse(s)` (a JSON text's value), `lines(s)`, `hasHeading(markdown, heading)` (a heading of that
+  text at any level, compared loosely), `trim(s)`.
+- **Watches** are derived from the expressions: the variables and parameters they name
+  (`var:*` when one is computed), the agent's outputs, the state's forms, the files when `files`
+  is read, `job:*` when `children` is.
+- **Agent states.** If the agent's outputs declare `event`, its schema becomes an enum of the
+  table's events: the agent names the event it claims, and `when` checks the evidence. When no
+  rule holds, `rounds` sends the agent back (the event `rounds.event`, default `revise`, a
+  transition from the state to itself), with the `message` of the first rule for the event it
+  claimed (else the first message) as the reason; after `max` calls it fires `onExhausted`. The
+  calls are counted in `rounds.counter` (default `<State>_rounds`), reset when an event fires.
+  Without `rounds`, an agent state where nothing holds fails. Any other state waits for its data
+  to change.
+- **Form states.** A table leaf with `asks` and no handler opens each ask as the chart words it.
+- **Errors.** A run-time error (a missing output, a bad `parse`) counts as "does not hold", and
+  its text joins the reason the agent is sent back with. `fsm-process validate` type-checks every
+  expression against the state's declarations and reports it under the chart path (rule E1:
+  `Draft/events[0].when: No such key: amout`).
+
 ## Jobs and children
 
 `ctx.job(key, { kind, input, idempotent?, dedupe?, recovery? })` returns the job as recorded

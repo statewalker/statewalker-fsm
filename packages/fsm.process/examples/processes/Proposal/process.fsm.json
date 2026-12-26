@@ -1,0 +1,129 @@
+{
+  "key": "Proposal",
+  "description": "Turn a purchase request into an approved proposal, routed by its cost.",
+  "outcome": "An approved proposal, sent to finance or ordered directly.",
+  "constants": { "currency": "EUR" },
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Approve"],
+    ["Draft", "revise", "Draft"],
+    ["Draft", "declined", ""],
+    ["Draft", "stuck", ""],
+    ["Draft", "failed", ""],
+    ["Approve", "approved", "Route"],
+    ["Approve", "rejected", "Draft"],
+    ["Approve", "withdrawn", ""],
+    ["Route", "finance", ""],
+    ["Route", "direct", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Draft a purchase proposal for the request: what to buy, why, what it costs and what could go wrong.",
+      "outcome": "proposal.md holds the proposal with a section ## Risks; amount is its cost and risks its risks.",
+      "inputs": {
+        "variables": [{ "name": "request", "description": "What is to be bought, and why." }]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "outputs": {
+        "files": [
+          {
+            "path": "proposal.md",
+            "description": "The proposal in Markdown, with a section ## Risks."
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "drafted when the proposal is written; declined when the request cannot be proposed."
+          },
+          {
+            "name": "amount",
+            "description": "The total cost in whole euros.",
+            "schema": { "type": "integer", "minimum": 0 }
+          },
+          {
+            "name": "risks",
+            "description": "The risks the proposal names, one sentence each.",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The proposal is written, with its risks and its cost.",
+          "when": "outputs.event == \"drafted\" && hasHeading(files[\"proposal.md\"], \"Risks\") && size(outputs.risks) > 0 && outputs.amount > 0",
+          "message": "proposal.md needs a section \"## Risks\" naming at least one risk (also returned in risks), and amount must be the cost in whole euros.",
+          "set": { "label": "string(outputs.amount) + \" \" + constants.currency" }
+        },
+        {
+          "event": "declined",
+          "description": "The request cannot be proposed.",
+          "when": "outputs.event == \"declined\""
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "stuck" }
+    },
+    {
+      "key": "Approve",
+      "description": "A person reads the proposal and approves it or sends it back.",
+      "outcome": "Approved, or sent back with a reason.",
+      "inputs": {
+        "files": [{ "path": "proposal.md", "description": "The proposal." }],
+        "variables": [{ "name": "label", "description": "The proposal's cost, with its currency." }]
+      },
+      "outputs": {
+        "variables": [{ "name": "decision", "description": "The reviewer's decision." }]
+      },
+      "asks": {
+        "review": {
+          "kind": "approval",
+          "message": "Approve the purchase proposal?",
+          "addressee": { "kinds": ["person"] }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The reviewer approved the proposal.",
+          "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"approve\"",
+          "set": { "decision": "\"approve\"" }
+        },
+        {
+          "event": "rejected",
+          "description": "The reviewer sent the proposal back, with a reason.",
+          "when": "forms.review.status == \"answered\" && forms.review.value.decision == \"reject\"",
+          "reason": "has(forms.review.value.comment) && trim(forms.review.value.comment) != \"\" ? forms.review.value.comment : \"The reviewer gave no reason.\"",
+          "set": { "decision": "\"reject\"" }
+        },
+        {
+          "event": "withdrawn",
+          "description": "The request was declined or expired.",
+          "when": "forms.review.status in [\"declined\", \"expired\"]",
+          "set": { "decision": "\"withdrawn\"" }
+        }
+      ]
+    },
+    {
+      "key": "Route",
+      "description": "Route the approved purchase by its cost.",
+      "outcome": "Sent to finance, or ordered directly.",
+      "inputs": {
+        "variables": [{ "name": "amount", "description": "The total cost in whole euros." }]
+      },
+      "events": [
+        {
+          "event": "finance",
+          "description": "The cost is above the finance threshold.",
+          "when": "vars.amount > params.financeThreshold"
+        },
+        {
+          "event": "direct",
+          "description": "The cost is within the threshold.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

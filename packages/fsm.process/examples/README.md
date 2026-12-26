@@ -12,6 +12,7 @@ it, what the user sees) and `examples/answers.json`, its scripted answers.
 | [Trip](processes/Trip/README.md) | sub-processes: two different children in parallel, then a decision |
 | [Summarize](processes/Summarize/README.md) | an LLM through a CLI agent writes a file, a person sends it back with a reason |
 | [Triage](processes/Triage/README.md) | an LLM through a CLI agent asks the user a question in the middle of its call |
+| [Proposal](processes/Proposal/README.md) | no process code: an agent state, a form and a decision, each an events table in the chart (CEL conditions, a bounded send-back) |
 | [DocSite](processes/DocSite/README.md) | a documentation site from a source folder: agents plan it, one sub-process per section (three at a time), a link check, a review that sends sections back, an approval; with debugger screenshots |
 
 `Ballot`, `Travel` and `Stay` are the children TeamPoll and Trip spawn; `DocSection`, DocSite's.

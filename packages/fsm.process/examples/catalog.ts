@@ -77,6 +77,12 @@ export const EXAMPLES: ExampleSpec[] = [
     variables: { severity: "high", component: "billing" },
   },
   {
+    name: "Proposal",
+    kind: "agents",
+    ends: { status: "completed", event: "finance" },
+    variables: { decision: "approve", amount: 1240, label: "1240 EUR", Draft_rounds: 0 },
+  },
+  {
     name: "DocSite",
     kind: "agents",
     children: ["DocSection"],

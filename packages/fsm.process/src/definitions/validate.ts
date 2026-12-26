@@ -6,11 +6,13 @@ import {
   INDIRECT_WRITING_TOOLS,
   indexStates,
   normalizeChart,
+  type StateNode,
   toValidatorConfig,
 } from "./chart.ts";
 import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
 import { continuationProblems } from "./continuation.ts";
 import { ENGINE_EVENTS } from "./engine-events.ts";
+import { chartVariableSchemas, compileTable, roundsEventOf, tableFires } from "./event-tables.ts";
 import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
 import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
@@ -90,6 +92,73 @@ const variableNames = (specs: DataSpecs | undefined): string[] =>
 
 /** The folders whose code `ctx.files` and display blocks are written in (P5's literal paths). */
 const INSTANCE_CODE = /^(handlers|exits|cleanups|lib)\//;
+
+/** The transitions that leave `node` (its parent's `[from, event, to]`, `from` its key or `*`). */
+function transitionsFrom(node: StateNode): Array<[string, string, string]> {
+  const parent = node.ancestors[0];
+  return (parent?.transitions ?? []).filter(([from]) => from === node.config.key || from === "*");
+}
+
+/** E1: what is wrong with a leaf's events table. */
+function tableProblems(
+  chart: ProcessState,
+  manifest: ProcessManifest | undefined,
+  node: StateNode,
+  agent: boolean,
+  exported: boolean,
+): Array<{ where?: string; message: string }> {
+  const c = node.config;
+  const out: Array<{ where?: string; message: string }> = [];
+  if (!node.isLeaf) {
+    out.push({ message: `"${c.key}" is not a leaf: only a leaf has an events table` });
+    return out;
+  }
+  if (exported) {
+    out.push({
+      message: `leaf "${c.key}" has an events table and a trigger in triggers/: keep one of them`,
+    });
+  }
+  const { problems } = compileTable({
+    state: c,
+    agent,
+    ...(manifest?.parameters ? { parameters: manifest.parameters } : {}),
+    variables: chartVariableSchemas(chart),
+    ...(chart.constants ? { constants: chart.constants } : {}),
+  });
+  for (const p of problems) out.push({ where: p.where, message: p.message });
+  const leaving = transitionsFrom(node);
+  const leaves = (event: string) => leaving.some(([, e]) => e === event || e === "*");
+  (c.table ?? []).forEach((rule, i) => {
+    if (!leaves(rule.event)) {
+      out.push({
+        where: `events[${i}]`,
+        message: `the event "${rule.event}" has no transition from ${c.key}`,
+      });
+    }
+  });
+  if (c.rounds) {
+    if (!agent) {
+      out.push({
+        where: "rounds",
+        message: `"${c.key}" is not an agent state (no prompt): rounds send an agent back`,
+      });
+    }
+    const back = roundsEventOf(c.rounds);
+    if (!leaving.some(([, e, to]) => e === back && to === c.key)) {
+      out.push({
+        where: "rounds",
+        message: `rounds send the agent back with "${back}": add the transition ["${c.key}", "${back}", "${c.key}"]`,
+      });
+    }
+    if (!leaves(c.rounds.onExhausted)) {
+      out.push({
+        where: "rounds",
+        message: `the event "${c.rounds.onExhausted}" (onExhausted) has no transition from ${c.key}`,
+      });
+    }
+  }
+  return out;
+}
 
 /**
  * Validates a whole process library: every process's manifest, chart (fsm-validator's rules),
@@ -347,11 +416,16 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     ]) {
       const c = node.config;
       if (node.isLeaf) {
-        // P1: a trigger per leaf.
-        if (!triggers.has(c.key))
-          add("P1", name, node.path, `leaf "${c.key}" has no trigger in triggers/`);
+        // P1: a trigger per leaf, or its events table.
+        if (!triggers.has(c.key) && !c.table)
+          add(
+            "P1",
+            name,
+            node.path,
+            `leaf "${c.key}" has no trigger in triggers/ and no events table`,
+          );
         // P2: only declared events.
-        const proposed = triggerEvents.get(c.key)?.events;
+        const proposed = c.table ? new Set(tableFires(c)) : triggerEvents.get(c.key)?.events;
         if (proposed) {
           const declared = new Set<string>();
           for (const s of [c, ...node.ancestors])
@@ -369,7 +443,9 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         // P10: the leaf's own events are ones its trigger returns (statewalker-fsm#427), when
         // every value the trigger returns is known; a timer's events and the engine's are not
         // the trigger's to return.
-        const returns = triggerEvents.get(c.key);
+        const returns = c.table
+          ? { complete: true, events: new Set(tableFires(c)) }
+          : triggerEvents.get(c.key);
         if (returns?.complete) {
           const sent = new Set<string>(Object.values(ENGINE_EVENTS));
           for (const timers of [c.after, c.at]) {
@@ -437,7 +513,9 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         // A2: the agent does not get, as an output, a variable the state's trigger assigns
         // (statewalker-fsm#324): the agent can write it, and a guard on it may never pass.
         if (prompts[c.key] !== undefined) {
-          const assigned = triggerAssigns.get(c.key) ?? new Set<string>();
+          const assigned = new Set<string>(triggerAssigns.get(c.key) ?? []);
+          for (const rule of c.table ?? [])
+            for (const v of Object.keys(rule.set ?? {})) assigned.add(v);
           for (const output of c.outputs?.variables ?? []) {
             if (!assigned.has(output.name)) continue;
             add(
@@ -527,6 +605,18 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         for (const p of normalized.problems) add("H1", name, node.path, p);
         if (normalized.asks) c.asks = normalized.asks;
         else delete c.asks;
+      }
+      // E1: the events table against the chart.
+      if (c.table) {
+        for (const p of tableProblems(
+          chart,
+          manifest,
+          node,
+          prompts[c.key] !== undefined,
+          triggers.has(c.key),
+        )) {
+          add("E1", name, [...node.path, ...(p.where ? [p.where] : [])], p.message);
+        }
       }
     }
 

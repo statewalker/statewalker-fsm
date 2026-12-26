@@ -1,0 +1,154 @@
+// The built-in trigger of a leaf with an events table (definitions/event-tables.ts): a leaf that
+// lists its events in the chart and exports no trigger gets this one. It runs in the host engine,
+// never in the isolate that runs the process's code (a Worker Loader's), so the CEL evaluator is
+// never shipped as source: the trigger reads the same snapshot of its watches as any trigger does,
+// and the instance gives it the records of its jobs (which visit requested each, of what kind).
+import {
+  type CompiledTable,
+  chartVariableSchemas,
+  compileTable,
+  dataKey,
+  evaluateTable,
+  type ProcessBundle,
+  type ProcessState,
+  parseKey,
+  type TableData,
+  type TriggerInput,
+} from "../definitions/index.ts";
+import { AGENT_JOB } from "./agent-jobs.ts";
+import type { LoadedTrigger } from "./triggers.ts";
+
+/** Who requested a job, and of what kind: what a table's `children` keeps. */
+export type JobOrigin = { kind: string; by: { state: string; visit: number } };
+
+const compiled = new WeakMap<ProcessBundle, Map<string, CompiledTable | string>>();
+
+/**
+ * The compiled table of a leaf of `bundle`, or why it does not compile (the validator reports
+ * that before a build, so it shows only for a bundle built otherwise). Compiled once per bundle.
+ */
+export function bundleTable(
+  bundle: ProcessBundle,
+  state: ProcessState,
+): CompiledTable | string | undefined {
+  if (!state.table) return undefined;
+  let tables = compiled.get(bundle);
+  if (!tables) {
+    tables = new Map();
+    compiled.set(bundle, tables);
+  }
+  const known = tables.get(state.key);
+  if (known !== undefined) return known;
+  const { table, problems } = compileTable({
+    state,
+    agent: !state.key.startsWith("_") && typeof bundle.prompts[state.key] === "string",
+    ...(bundle.manifest.parameters ? { parameters: bundle.manifest.parameters } : {}),
+    variables: chartVariableSchemas(bundle.chart),
+    ...(bundle.chart.constants ? { constants: bundle.chart.constants } : {}),
+  });
+  const out =
+    table && !problems.length
+      ? table
+      : `the events table of ${state.key} does not compile: ${problems
+          .map((p) => `${p.where}: ${p.message}`)
+          .join("; ")}`;
+  tables.set(state.key, out);
+  return out;
+}
+
+/** One evaluation's data for `table`, from a trigger's input. */
+export function tableData(
+  table: CompiledTable,
+  input: TriggerInput,
+  jobOf?: (key: string) => JobOrigin | undefined,
+): TableData {
+  const vars: Record<string, unknown> = {};
+  const files: Record<string, string> = {};
+  const forms: TableData["forms"] = {};
+  for (const [key, value] of Object.entries(input.values)) {
+    let parsed: { kind: string; path: string };
+    try {
+      parsed = parseKey(key);
+    } catch {
+      continue;
+    }
+    if (parsed.kind === "var" && parsed.path.indexOf(".") < 0 && value !== undefined) {
+      vars[parsed.path] = value;
+    }
+  }
+  for (const path of table.files) {
+    const value = input.values[dataKey("file", path)];
+    if (typeof value === "string") files[path] = value;
+  }
+  for (const id of table.asks) {
+    const record = input.values[dataKey("form", id)] as
+      | { status?: string; answer?: { value?: unknown; reason?: unknown } }
+      | undefined;
+    if (!record || typeof record.status !== "string") continue;
+    forms[id] = {
+      status: record.status,
+      value: record.answer?.value ?? {},
+      reason: typeof record.answer?.reason === "string" ? record.answer.reason : "",
+    };
+  }
+  const visit = Number(input.state.visit ?? 0);
+  const children: TableData["children"] = [];
+  if (table.roots.has("children")) {
+    for (const { name } of input.lists[dataKey("job", "*")] ?? []) {
+      const origin = jobOf?.(name);
+      if (!origin || origin.kind === AGENT_JOB) continue;
+      if (origin.by.state !== table.state || origin.by.visit !== visit) continue;
+      const view = input.values[dataKey("job", name)] as
+        | { status?: string; outcome?: unknown; error?: string }
+        | undefined;
+      if (!view) continue;
+      const outcome = view.outcome as { event?: unknown } | undefined;
+      children.push({
+        key: name,
+        status: view.status ?? "pending",
+        end: typeof outcome?.event === "string" ? outcome.event : "",
+        ...(view.outcome !== undefined ? { outcome: view.outcome } : {}),
+        ...(view.error !== undefined ? { error: view.error } : {}),
+      });
+    }
+  }
+  return {
+    vars,
+    files,
+    forms,
+    children,
+    state: {
+      visit,
+      enteredAt: Number(input.state.enteredAt ?? 0),
+      key: String(input.state.key ?? table.state),
+    },
+  };
+}
+
+/**
+ * The built-in trigger of a leaf with a table: an observation over the table's watches that
+ * proposes what {@link evaluateTable} gives. An agent state with nothing holding and no rounds
+ * fails: the evaluation throws, and the engine fails the visit with the reason.
+ */
+export function tableTrigger(
+  table: CompiledTable | string,
+  jobOf?: (key: string) => JobOrigin | undefined,
+): LoadedTrigger {
+  if (typeof table === "string") {
+    return {
+      watch: [],
+      kind: "observe",
+      problem: table,
+      evaluate: () => Promise.reject(new Error(table)),
+    };
+  }
+  return {
+    watch: table.watch,
+    kind: "observe",
+    evaluate: async (input) => {
+      const outcome = evaluateTable(table, tableData(table, input, jobOf));
+      if (outcome.failure) throw new Error(`no event of the table holds: ${outcome.failure}`);
+      return { ...(outcome.proposal ? { proposal: outcome.proposal } : {}), wakes: [] };
+    },
+  };
+}

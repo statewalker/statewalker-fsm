@@ -60,6 +60,27 @@ export {
   ENGINE_EVENTS,
   type EngineEvent,
 } from "./engine-events.ts";
+export {
+  type CompiledTable,
+  chartVariableSchemas,
+  compileTable,
+  DEFAULT_ROUNDS_EVENT,
+  evaluateTable,
+  fromCel,
+  hasMarkdownHeading,
+  normalizeText,
+  roundsCounterOf,
+  roundsEventOf,
+  TABLE_FUNCTIONS,
+  TABLE_ROOTS,
+  type TableData,
+  type TableOutcome,
+  type TableProblem,
+  type TableSource,
+  tableEvents,
+  tableFires,
+  toCel,
+} from "./event-tables.ts";
 export { canonicalJson, sha256Hex } from "./hash.ts";
 export {
   INSTANCE_PATH_RULE,

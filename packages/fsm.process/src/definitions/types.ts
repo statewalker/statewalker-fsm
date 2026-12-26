@@ -26,8 +26,47 @@ export type FileSpec = {
    */
   commit?: "on-write";
 };
-export type VariableSpec = { name: string; required?: boolean; description?: string };
+export type VariableSpec = {
+  name: string;
+  required?: boolean;
+  description?: string;
+  /**
+   * The variable's JSON Schema, when the chart types it: an agent's output schema carries it, and
+   * an events table's expressions see the variable typed by it (`integer` as CEL `int`).
+   */
+  schema?: JsonSchema;
+};
 export type DataSpecs = { files?: FileSpec[]; variables?: VariableSpec[] };
+
+/**
+ * A rule of a leaf's events table (the chart's `events` given as a list): the event fires when
+ * `when`, a CEL expression, holds; the first rule that holds wins (event-tables.ts).
+ */
+export type EventRule = {
+  event: string;
+  /** A CEL expression of type bool over the state's environment. */
+  when: string;
+  /** What the agent is told when no rule holds and it is sent back (`rounds`). */
+  message?: string;
+  /** A CEL string expression: the step's reason when the rule fires (the next visit's prompt). */
+  reason?: string;
+  /** Variables the step assigns, each a CEL expression. */
+  set?: Record<string, string>;
+  /** The event's description in the chart; by default its condition. */
+  description?: string;
+};
+
+/** An agent state's bounded send-back: how often the table sends the agent back before giving up. */
+export type RoundsSpec = {
+  /** The agent calls the state gets in a row: after the last one fails, `onExhausted` fires. */
+  max: number;
+  /** The event fired once the rounds are spent. */
+  onExhausted: string;
+  /** The event that sends the agent back: a transition from the state to itself (`revise`). */
+  event?: string;
+  /** The variable that counts the rounds sent back (`<State>_rounds` by default). */
+  counter?: string;
+};
 
 /** A sub-process a state may spawn, with the parameters it passes when they are fixed in the chart. */
 export type SpawnSpec = { process: string; parameters?: Record<string, unknown> };
@@ -47,6 +86,12 @@ export type ProcessState = {
   asks?: Record<string, AskSpec>;
   /** `on-exit`: the step that leaves the state is a run commit (statewalker-fsm#381). */
   commit?: "on-exit";
+  /** A leaf's events table, in order: the chart's `events` given as a list (event-tables.ts). */
+  table?: EventRule[];
+  /** An agent state's bounded send-back, beside its table. */
+  rounds?: RoundsSpec;
+  /** The root's constants, which a table's expressions read as `constants`. */
+  constants?: Record<string, unknown>;
 } & Record<string, unknown>;
 
 export type ProcessLimits = {

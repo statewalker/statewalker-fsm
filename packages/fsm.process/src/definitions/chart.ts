@@ -1,5 +1,18 @@
 import { ENGINE_EVENT_DESCRIPTIONS } from "./engine-events.ts";
-import type { ChartEvent, ChartEventInput, DataSpecs, ProcessState, SpawnSpec } from "./types.ts";
+import {
+  normalizeEventTable,
+  normalizeRounds,
+  roundsEventOf,
+  tableEvents,
+} from "./event-tables.ts";
+import type {
+  ChartEvent,
+  ChartEventInput,
+  DataSpecs,
+  ProcessState,
+  SpawnSpec,
+  VariableSpec,
+} from "./types.ts";
 
 const EVENT_FIELDS = new Set(["description", "label", "source", "condition"]);
 
@@ -104,7 +117,13 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
     const key = typeof state.key === "string" ? state.key : "";
     const here = [...path, key];
     const out = { ...state } as ProcessState;
-    if (state.events !== undefined) {
+    if (Array.isArray(state.events)) {
+      // An events table: its rules declare the events (event-tables.ts).
+      const normalized = normalizeEventTable(state.events);
+      for (const message of normalized.problems) problems.push({ path: here, message });
+      out.table = normalized.table;
+      out.events = normalized.events;
+    } else if (state.events !== undefined) {
       const events: Record<string, ChartEvent> = {};
       if (
         typeof state.events !== "object" ||
@@ -145,6 +164,7 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
       for (const message of found) problems.push({ path: here, message });
       out[side] = specs;
     }
+    normalizeTableState(out, here, problems);
     if (Array.isArray(state.states)) {
       const states: ProcessState[] = [];
       state.states.forEach((child, i) => {
@@ -184,6 +204,76 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
     return out;
   };
   return { chart: walk(raw as Record<string, unknown>, []), problems };
+}
+
+/**
+ * The rest of a table state (event-tables.ts): its `rounds` and their events, its timers' events
+ * declared, and an output variable `event` typed as an enum of the table's events, so the agent
+ * names the event it claims. `constants` belong to the root.
+ */
+function normalizeTableState(out: ProcessState, here: string[], problems: ChartProblem[]) {
+  if (out.constants !== undefined) {
+    if (here.length > 1) {
+      problems.push({ path: here, message: "'constants' belong to the chart's root" });
+      delete out.constants;
+    } else if (
+      typeof out.constants !== "object" ||
+      out.constants === null ||
+      Array.isArray(out.constants)
+    ) {
+      problems.push({ path: here, message: "'constants' must be an object" });
+      delete out.constants;
+    }
+  }
+  if (out.rounds !== undefined) {
+    const { rounds, problem } = normalizeRounds(out.rounds);
+    if (!out.table) {
+      problems.push({ path: here, message: "'rounds' needs an events table ('events' as a list)" });
+      delete out.rounds;
+    } else if (problem || !rounds) {
+      problems.push({ path: here, message: problem ?? "'rounds' is malformed" });
+      delete out.rounds;
+    } else out.rounds = rounds;
+  }
+  if (!out.table) return;
+  out.events ??= {};
+  const events = out.events;
+  if (out.rounds) {
+    events[roundsEventOf(out.rounds)] ??= {
+      description: "Sent back to the agent: no event's condition held",
+    };
+    events[out.rounds.onExhausted] ??= {
+      description: `The agent's ${out.rounds.max} rounds were spent and no event's condition held`,
+    };
+  }
+  for (const timers of [out.after, out.at]) {
+    if (typeof timers !== "object" || timers === null || Array.isArray(timers)) continue;
+    for (const [when, event] of Object.entries(timers)) {
+      if (typeof event === "string" && event) {
+        events[event] ??= { description: `The timer ${when} fired` };
+      }
+    }
+  }
+  const outputs = out.outputs?.variables as VariableSpec[] | undefined;
+  const claim = outputs?.findIndex((v) => v.name === "event") ?? -1;
+  if (outputs && claim >= 0) {
+    const spec = outputs[claim];
+    out.outputs = {
+      ...out.outputs,
+      variables: outputs.map((v, i) =>
+        i === claim
+          ? {
+              ...spec,
+              schema: {
+                ...(spec.schema ?? {}),
+                type: "string",
+                enum: tableEvents(out.table ?? []),
+              },
+            }
+          : v,
+      ),
+    };
+  }
 }
 
 /**

@@ -2,7 +2,7 @@
 export const buildRules = {
   F1: "The manifest (process.json) exists and is valid: name equal to its folder, integer version, description, parameter schema, a known bundle format",
   F2: "The chart (process.fsm.json) parses, and its events are objects with a description (or sentences), its spawns are well formed, its states a list of objects and its transitions a list of [from, event, to], and each state's inputs and outputs list files by path and variables by name",
-  P1: "Every leaf has a trigger",
+  P1: "Every leaf has a trigger, or an events table (its `events` as a list)",
   P2: "A trigger proposes only events its state (or an ancestor) declares",
   P3: "Triggers, handlers, scripted stand-ins and prompts are named after states, one trigger per state",
   P4: "A leaf with a handler or a prompt declares at least one output",
@@ -19,6 +19,7 @@ export const buildRules = {
   A4: "An agent state that can be visited again (on a cycle of its parent's transitions, or inside a state that is) with file outputs lists Claude Code's Read: its Write refuses to overwrite a file the agent has not read in its session, and the earlier visit's file is there; a warning, since other adapters write without it and the visit may not rewrite the file",
   A5: "An agent block's timeout is a duration (like 30s, 5m, 1h30m), as a leaf's timeout takes it, or a whole number of milliseconds, up to about 24 days (the call's signal takes no more)",
   H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
+  E1: "A leaf's events table checks against the chart: every `when` type-checks as a bool, every `set` as the variable's type (where the chart types it) and every `reason` as a string, over the state's environment (vars, params, outputs, files, forms, children, state, constants); `files[...]` names declared files; each rule's event leaves the leaf by a transition; `rounds` belong to an agent state, send it back to itself and leave it when spent; the leaf exports no trigger of its own",
   C1: "A chart's `continue` lists end events of its root, and only the root has one (continuation)",
   R1: 'Run commits a chart asks for: a state\'s `commit` is "on-exit", a declared file\'s `commit` is "on-write"',
   T1: "A state's timers are well formed: after maps durations to declared events, at maps paths in the instance's variables to declared events, only a leaf has a timeout, a duration",

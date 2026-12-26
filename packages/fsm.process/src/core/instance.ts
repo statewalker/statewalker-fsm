@@ -91,6 +91,7 @@ import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnJob } from "./spawn-jobs.ts";
 import { STEP_HOST, type StepHost } from "./step-host.ts";
 import { loadStepJournal, type StepJournal } from "./step-journal.ts";
+import { bundleTable, tableTrigger } from "./table-trigger.ts";
 import {
   byFireAt,
   deadlineRequest,
@@ -1934,7 +1935,17 @@ export class Instance {
   /** The leaf's trigger, if it has one. */
   private triggerOf(visit: Visit): LoadedTrigger | undefined {
     if (!visit.info.isLeaf) return undefined;
-    return this.options.process.module.triggers[visit.info.key];
+    const exported = this.options.process.module.triggers[visit.info.key];
+    if (exported) return exported;
+    // A leaf with an events table and no trigger export: the built-in table trigger, evaluated
+    // here, in the host engine (table-trigger.ts).
+    const config = visit.chain[visit.chain.length - 1];
+    const table = bundleTable(this.options.process.bundle, config);
+    if (table === undefined) return undefined;
+    return tableTrigger(table, (key) => {
+      const record = this.jobTable?.record(key);
+      return record ? { kind: record.kind, by: record.by } : undefined;
+    });
   }
 
   /**
@@ -2219,10 +2230,12 @@ export class Instance {
     const layers = this.options.layers ?? Object.keys(handlers);
     this.runningHandlers++;
     try {
+      let handled = false;
       for (const layer of layers) {
         if (!visit.active) return;
         const handler = handlers[layer]?.[visit.info.key];
         if (!handler) continue;
+        handled = true;
         const result: unknown = await handler(ctx);
         this.variablesChanged();
         if (typeof result === "function") {
@@ -2230,6 +2243,12 @@ export class Instance {
             "it returned a function: a handler returns nothing, and records what its state's exit undoes with ctx.onExit",
           );
         }
+      }
+      // A table leaf without a handler opens the forms it declares, as the chart words them: its
+      // table reads them as `forms.<id>` (event-tables.ts).
+      const config = visit.chain[visit.chain.length - 1];
+      if (!handled && visit.info.isLeaf && config.table && config.asks && visit.active) {
+        for (const id of Object.keys(config.asks)) ctx.form(id);
       }
     } catch (error) {
       if (isStepBudgetError(error)) return this.failBudget(visit, "handler", error);
