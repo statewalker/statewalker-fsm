@@ -34,7 +34,13 @@ Plan ─▶ Sections ─▶ Assemble ─▶ Overview ─▶ CheckLinks ─▶ Re
   reviewed again. One round of send-backs at most.
 - **Approve** asks a person to publish the site, showing the overview page.
 
-Agents use `haiku` (`agent.model` in the charts), a fast model.
+The charts ask for kinds of model, not vendor models ([Model tiers and effort](../../../docs/authoring.md#model-tiers-and-effort)):
+both processes default to `"agent": { "tier": "small", "effort": "low" }` at their root, for
+reading and extraction (Gather) and the overview (Overview); Plan, which designs the site, asks
+for `big` at `high` effort; Review, which judges the site, and Draft, which writes a section
+against its prompt, ask for `normal` at `medium`. With `--agent claude` these are
+claude-haiku-5-5, claude-opus-5-6 and claude-sonnet-5-6 (`--tier small=<model>` and the like
+override them).
 
 ## How to run it
 
@@ -78,7 +84,7 @@ material by `packages/fsm.process/examples/docsite-agent.ts`.
 
 [`examples/sample/`](examples/sample/index.md) is the site a real run wrote about
 [webrun-vcs](https://github.com/statewalker/webrun-vcs) (a shallow checkout of `main`, 2026-12-15),
-every agent `claude` (haiku) through the CLI agent adapter:
+every agent `claude` (haiku, when the charts still pinned `"model": "haiku"`) through the CLI agent adapter:
 
 | | |
 | --- | --- |

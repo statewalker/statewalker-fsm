@@ -8,7 +8,7 @@ import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
 import { clientText, surfaceText } from "@statewalker/webrun-views";
 import { serveEngineApi } from "../adapters/wire/index.ts";
-import { createAgents, scriptedAdapter } from "../agents/index.ts";
+import { createAgents, parseTierOverrides, scriptedAdapter } from "../agents/index.ts";
 import {
   type Actor,
   type AgentStates,
@@ -18,7 +18,12 @@ import {
   singleUserPolicy,
 } from "../core/index.ts";
 import type { RunControlState } from "../debug/index.ts";
-import { type BuildIssue, buildLibrary, validateLibrary } from "../definitions/index.ts";
+import {
+  type BuildIssue,
+  buildLibrary,
+  type TierModels,
+  validateLibrary,
+} from "../definitions/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
 import {
   type AnswerScript,
@@ -83,6 +88,10 @@ options:
                   preset), scripted (the processes' scripted/ stand-ins, the default) or a
                   command template ("my-agent --model {model} {promptFile}"; the prompt goes on
                   stdin unless it names {promptFile})
+  --tier <t=m>    start, answer, run: the model of a tier (edge, small, normal, big) for agent
+                  states that ask for one (agent.tier), over the preset's (claude: small
+                  claude-haiku-5-5, normal claude-sonnet-5-6, big claude-opus-5-6; edge falls back
+                  to small); repeatable: --tier small=my-model --tier edge=local-model
   --answers <f>   run: answers open requests from a scripted answer file, in its order
                   ({"answers": [{"request", "value"} | {"request", "decline"}]})
   --forms         run: asks each open request field by field in the terminal (an empty line
@@ -104,6 +113,7 @@ const options = {
   history: { type: "boolean" },
   stdio: { type: "boolean" },
   agent: { type: "string" },
+  tier: { type: "string", multiple: true },
   answers: { type: "string" },
   forms: { type: "boolean" },
   strict: { type: "boolean" },
@@ -152,24 +162,41 @@ function positiveMs(text: string | undefined, what: string): number | undefined 
   return ms;
 }
 
-/** The agent states of the CLI's host: scripted stand-ins, and the agent `--agent` names. */
+/**
+ * The agent states of the CLI's host: scripted stand-ins, and the agent `--agent` names; `tiers`
+ * (`--tier t=m`) map model tiers over the adapter's own.
+ */
 export function cliAgents(
   agent: string | undefined,
+  tiers: TierModels = {},
 ): (loader: ProcessLoader, host: HostAgents) => AgentStates {
   const name = agent ?? "scripted";
+  const withTiers = Object.keys(tiers).length ? { tiers } : {};
   return (loader, { recorded }) => {
     const scripted = scriptedAdapter({ loader });
     // `recorded`: Restart from here replays the original run's agent calls.
     if (name === "scripted") {
-      return createAgents({ adapters: { scripted, recorded }, default: "scripted" });
+      return createAgents({ adapters: { scripted, recorded }, default: "scripted", ...withTiers });
     }
     const adapter =
       name in PRESETS
         ? cliAdapter(name as PresetName)
         : cliAdapter({ cmd: name, stdin: !name.includes("{promptFile}") });
     const key = name in PRESETS ? name : "cli";
-    return createAgents({ adapters: { scripted, recorded, [key]: adapter }, default: key });
+    return createAgents({
+      adapters: { scripted, recorded, [key]: adapter },
+      default: key,
+      ...withTiers,
+    });
   };
+}
+
+function tierOverrides(items: string[] | undefined): TierModels {
+  try {
+    return parseTierOverrides(items ?? []);
+  } catch (error) {
+    throw new UsageError((error as Error).message);
+  }
 }
 
 async function readAnswerScript(cwd: string, file: string): Promise<AnswerScript> {
@@ -212,13 +239,14 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
   try {
     const ttl = positiveMs(values.lease, "--lease");
+    const tiers = tierOverrides(values.tier);
     const newHost = (resumeRuns = false) =>
       createNodeHost({
         home,
         actor,
         policy: singleUserPolicy(actor),
         resumeRuns,
-        agents: cliAgents(values.agent),
+        agents: cliAgents(values.agent, tiers),
         ...(ttl !== undefined ? { lease: { ttl } } : {}),
       });
     switch (command) {

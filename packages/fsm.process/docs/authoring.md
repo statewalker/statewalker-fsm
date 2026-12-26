@@ -308,6 +308,55 @@ Within one process, grouping `Compose` and `Review` in a composite `Finish` with
 call inside it, have O1 check that `Compose` declares (or writes) `newsletter.md`, and fail a
 proposal that leaves `Finish` while `newsletter.md` is missing.
 
+## Model tiers and effort
+
+An agent state asks for a **kind of model** and an **effort**, not a vendor's model:
+
+```json
+{
+  "key": "Proposal",
+  "agent": { "tier": "small", "effort": "low" },
+  "states": [
+    { "key": "Extract", "agent": { "tools": ["Read"] } },
+    { "key": "Design", "agent": { "tier": "big", "effort": "high" } },
+    { "key": "Judge", "agent": { "tier": "normal", "effort": "medium" } },
+    { "key": "Legal", "agent": { "model": "claude-opus-5-6" } }
+  ]
+}
+```
+
+- `agent.tier` is `edge`, `small`, `normal` or `big`; `agent.effort` is `low`, `medium` or
+  `high`. The build refuses other values (A6).
+- Like every agent option they apply along the state's path: the root (or a composite) sets the
+  default for the states inside it, and a nearer state overrides it (`Extract` above runs small
+  at low effort).
+- `agent.model` pins a concrete model (or a host alias of one) and wins over a tier: the nearest
+  block that sets either decides, so a leaf's `tier` overrides a model its process pins. A block
+  setting both is a warning (A6): the model wins.
+- A state that sets none of them runs on the host's default model and effort. That is not a
+  warning.
+
+**Which tier.**
+
+| Tier | For |
+| --- | --- |
+| `edge`, `small` | extraction, classification, copying, formatting, checks with clear rules |
+| `normal` | writing, and judging against rules |
+| `big` | design, modelling, code across several files |
+
+**Which effort.** `low` for mechanical work, `medium` by default for writing and judging, `high`
+for design and hard judgement.
+
+**How the host resolves them.** The host maps tiers to concrete models (`createAgents({ tiers })`,
+over the adapter's own, then through the `models` aliases). The claude preset maps `small` to
+claude-haiku-5-5, `normal` to claude-sonnet-5-6 and `big` to claude-opus-5-6. `edge` means a small
+local or on-device model a host may provide; Claude has none, so without an `edge` model the
+engine uses the small tier's and records a note. The CLI overrides the mapping with
+`--tier <tier>=<model>` (repeatable). The effort reaches claude as `--effort` (codex as
+`model_reasoning_effort`); an adapter without effort support ignores it, with a note. The agent
+call's record keeps the tier and effort asked for, the model that ran and the notes, so usage
+reports group by them.
+
 ## Jobs and children
 
 `ctx.job(key, { kind, input, idempotent?, dedupe?, recovery? })` returns the job as recorded

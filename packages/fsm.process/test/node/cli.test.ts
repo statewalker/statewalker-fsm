@@ -199,6 +199,16 @@ describe("fsm-process CLI", { timeout: 20_000 }, () => {
     expect(result.err).toMatch(/--lease/);
   });
 
+  it("--tier takes tier=model items, refusing an unknown tier or a missing model", async () => {
+    const dir = await workspace();
+    const unknown = await cli(dir, ["start", "Expense", "--tier", "tiny=m"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toMatch(/"tiny" is not a tier/);
+    const bare = await cli(dir, ["start", "Expense", "--tier", "small"]);
+    expect(bare.code).toBe(2);
+    expect(bare.err).toMatch(/give the model/);
+  });
+
   it("refuses an unknown command and prints the usage", async () => {
     const dir = await workspace();
     const result = await cli(dir, ["frobnicate"]);

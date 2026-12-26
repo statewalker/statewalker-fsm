@@ -2,6 +2,17 @@
 // Portable: no `node:` imports (see modules.json).
 
 export {
+  AGENT_EFFORTS,
+  AGENT_TIERS,
+  type AgentEffort,
+  type AgentTier,
+  agentModelChoiceOf,
+  agentModelProblems,
+  isAgentEffort,
+  isAgentTier,
+  type TierModels,
+} from "./agent-models.ts";
+export {
   type BuildOptions,
   type BuildResult,
   buildLibrary,

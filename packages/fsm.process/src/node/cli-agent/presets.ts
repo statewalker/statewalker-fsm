@@ -5,7 +5,7 @@
 // Tool calls the agent makes on the call's own MCP server are not reported here: the adapter
 // reports them as it serves them.
 import type { AgentEvent } from "../../agents/index.ts";
-import type { AgentUsage } from "../../core/index.ts";
+import type { AgentUsage, TierModels } from "../../core/index.ts";
 import { AGENT_ENV, isServedTool, MCP_SERVER, placeholder } from "./contract.ts";
 
 export type CliLineEvent =
@@ -31,7 +31,19 @@ export type Preset = {
   stdin: boolean;
   parser: CliParserFactory;
   env?: Record<string, string>;
+  /** The preset's model for each tier it serves (`agent.tier`); a host's `tiers` win. */
+  tiers?: TierModels;
 };
+
+/**
+ * Claude's models by tier. `edge` has no Claude counterpart (it means a small local or on-device
+ * model a host provides): without one, the engine uses the small tier's model and records a note.
+ */
+export const CLAUDE_TIERS = {
+  small: "claude-haiku-5-5",
+  normal: "claude-sonnet-5-6",
+  big: "claude-opus-5-6",
+} as const satisfies TierModels;
 
 /** How long one MCP tool call may take (an `ask` waits for a person): a day. */
 const TOOL_TIMEOUT_SECONDS = 24 * 60 * 60;
@@ -254,7 +266,8 @@ export const PRESETS = {
    * Claude Code in print mode: the prompt on stdin, the call's MCP server only, the state's own
    * tools as the whole built-in set (`--tools`: the others do not exist for the agent, #307), the
    * call's tools allowed (`dontAsk` refuses anything else without asking), structured output by
-   * the outputs' schema.
+   * the outputs' schema; the model and effort (`--model`, `--effort`) when the call has them, the
+   * tiers' models from `CLAUDE_TIERS`.
    */
   claude: {
     cmd: [
@@ -274,6 +287,7 @@ export const PRESETS = {
       "--permission-mode",
       "dontAsk",
       ["--model", placeholder("model")],
+      ["--effort", placeholder("effort")],
       ["--append-system-prompt", placeholder("system")],
       "--json-schema",
       placeholder("outputsSchema"),
@@ -281,11 +295,13 @@ export const PRESETS = {
     stdin: true,
     parser: claudeParser,
     env: { MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_SECONDS * 1000) },
+    tiers: CLAUDE_TIERS,
   },
   /**
    * Codex non-interactive: the prompt on stdin (`-`), writes allowed in its directory only, the
    * call's MCP server by `-c` overrides (the token from its environment), the final message by
-   * the outputs' schema.
+   * the outputs' schema; the effort as `model_reasoning_effort`. Codex has no tier models: a host
+   * gives them (`tiers`).
    */
   codex: {
     cmd: [
@@ -299,6 +315,7 @@ export const PRESETS = {
       "-C",
       placeholder("dir"),
       ["-m", placeholder("model")],
+      ["-c", `model_reasoning_effort="${placeholder("effort")}"`],
       "--output-schema",
       placeholder("outputsSchemaFile"),
       "-c",

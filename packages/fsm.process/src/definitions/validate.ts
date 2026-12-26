@@ -1,4 +1,5 @@
 import { validate as validateChart } from "@statewalker/fsm-validator";
+import { agentModelProblems } from "./agent-models.ts";
 import {
   agentBlockOf,
   FILE_READING_TOOL,
@@ -691,6 +692,10 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         (c.agent as { timeout?: unknown } | undefined)?.timeout,
       );
       if (timeoutProblem) add("A5", name, node.path, timeoutProblem);
+      // A6: an agent block's tier, effort and model are ones the engine knows.
+      for (const problem of agentModelProblems(c.agent)) {
+        add("A6", name, node.path, problem.message, problem.warning ? "warning" : undefined);
+      }
       // P9: a stand-in reads only the inputs its state declares.
       const reads = standInReads.get(c.key);
       if (reads) {
