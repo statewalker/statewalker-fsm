@@ -135,6 +135,45 @@ describe("scope rules", () => {
     ]);
   });
 
+  it("D5: a phase composite that declares the outputs its leaves write hides them; one declaring nothing does not", () => {
+    const phase = (declared: Record<string, unknown>) => ({
+      "P/process.json": json({ name: "P", version: 1, description: "A test." }),
+      "P/process.fsm.json": json({
+        key: "P",
+        cells: { variables: [{ name: "x" }] },
+        transitions: [
+          ["", "*", "G"],
+          ["G", "done", "B"],
+          ["B", "done", ""],
+        ],
+        states: [
+          {
+            key: "G",
+            ...declared,
+            transitions: [
+              ["", "*", "A"],
+              ["A", "done", ""],
+            ],
+            states: [writer],
+            events: { done: "Done." },
+          },
+          reader,
+        ],
+      }),
+    });
+    expect(issues(phase({}))).toEqual([
+      'warning D5 P/G: "G" groups states that share no cell (1 cross it): ungroup them, or group the states that share data',
+    ]);
+    expect(issues(phase({ outputs: { variables: [{ name: "x" }] } }))).toEqual([]);
+    // an output it declares that no leaf of it writes hides nothing
+    expect(issues(phase({ outputs: { variables: [{ name: "y" }] } }))).toEqual([
+      'warning D5 P/G: "G" groups states that share no cell (1 cross it): ungroup them, or group the states that share data',
+    ]);
+    const { processes } = validateLibrary(phase({ outputs: { variables: [{ name: "x" }] } }));
+    const g = analyzeLibrary(processes).get("P")?.contracts.find((c) => c.path.join("/") === "P/G");
+    expect(g?.outputs).toEqual(["var:x"]);
+  });
+
   it("D2: a cell declared where only one child uses it", () => {
     expect(
       issues(process([writer, { key: "C" }], { cells: { variables: [{ name: "x" }] } })),
