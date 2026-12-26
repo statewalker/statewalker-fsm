@@ -53,9 +53,9 @@ Pending.
 
 | | v20 (A1) | v22 (A3) |
 | --- | --- | --- |
-| prompt words (SKILL.md + reference) | 8,615 | 9,573 |
-| words read for a simple source (SKILL.md, chart, tables, testing) | 4,489 | 5,214 |
-| own script lines (`scripts/*.mjs`, `check.sh`, `standins.ts`, `ask-owner.sh`) | 2,490 | 2,715 (of which `static.mjs` 418) |
+| prompt words (SKILL.md + reference) | 8,617 | 9,573 |
+| words read for a simple source (SKILL.md, chart, tables, testing) | 4,574 | 5,214 |
+| own script lines (`scripts/*.mjs`, `check.sh`, `standins.ts`, `ask-owner.sh`) | 2,560 (includes `scripts/test`) | 2,715 (of which `static.mjs` 418) |
 | shared scripts (`scripts/shared/`, the parent's `check.sh --static --paths`) | – | 4,267 |
 | driver (`run.sh`, `expert.sh`, `metrics.mjs`, prompts) | 581 lines | 581 lines |
 | states | none: one session | none: one session |
