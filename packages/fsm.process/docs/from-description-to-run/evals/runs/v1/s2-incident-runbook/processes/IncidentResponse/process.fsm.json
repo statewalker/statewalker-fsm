@@ -1,0 +1,1318 @@
+{
+  "key": "IncidentResponse",
+  "description": "Handle one incident from its monitoring alert to its end.",
+  "outcome": "The incident is resolved, closed as a false alarm, or escalated to the engineering manager.",
+  "roles": [
+    "pager",
+    "on-call engineer / backup engineer",
+    "assistant",
+    "incident commander"
+  ],
+  "agent": {
+    "tier": "small",
+    "effort": "low"
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "diagnosis.md",
+        "description": "The probable cause, the affected services and the severity of the incident."
+      }
+    ],
+    "variables": [
+      {
+        "name": "alert",
+        "description": "The alert monitoring raised."
+      },
+      {
+        "name": "pageCommand",
+        "description": "The command that sends one page."
+      },
+      {
+        "name": "acknowledgedBy",
+        "description": "The engineer who acknowledged the page."
+      },
+      {
+        "name": "ackDeadline",
+        "description": "When the current acknowledgement window ends, in epoch milliseconds."
+      },
+      {
+        "name": "severity",
+        "description": "The severity of the incident, SEV1 to SEV3."
+      },
+      {
+        "name": "rediagnoseReason",
+        "description": "Why the engineer found the diagnosis wrong."
+      },
+      {
+        "name": "mitigationNotes",
+        "description": "What the engineer did to fix the incident."
+      },
+      {
+        "name": "status",
+        "description": "How the incident ended."
+      },
+      {
+        "name": "commanderComment",
+        "description": "Why the incident commander did not confirm the service."
+      },
+      {
+        "name": "probableCause",
+        "description": "The probable cause of the incident, as the assistant words it."
+      },
+      {
+        "name": "affectedServices",
+        "description": "The services the incident affects, as the assistant words them."
+      },
+      {
+        "name": "alertSection",
+        "description": "The postmortem's account of the alert."
+      },
+      {
+        "name": "diagnosisSection",
+        "description": "The postmortem's account of the diagnosis."
+      },
+      {
+        "name": "mitigationSection",
+        "description": "The postmortem's account of the mitigation."
+      }
+    ]
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "alert",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "files": [
+      {
+        "path": "diagnosis.md",
+        "required": false
+      },
+      {
+        "path": "postmortem.md",
+        "required": false
+      }
+    ],
+    "variables": [
+      {
+        "name": "mitigationNotes",
+        "required": false
+      },
+      {
+        "name": "status",
+        "required": false
+      },
+      {
+        "name": "escalatedTo",
+        "required": false
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "PageOnCall"
+    ],
+    [
+      "PageOnCall",
+      "sent",
+      "AcknowledgeOnCall"
+    ],
+    [
+      "PageOnCall",
+      "notSent",
+      "PageOnCall"
+    ],
+    [
+      "PageOnCall",
+      "unreached",
+      "PageBackup"
+    ],
+    [
+      "PageOnCall",
+      "revise",
+      "PageOnCall"
+    ],
+    [
+      "AcknowledgeOnCall",
+      "acknowledged",
+      "Diagnose"
+    ],
+    [
+      "AcknowledgeOnCall",
+      "expired",
+      "PageBackup"
+    ],
+    [
+      "AcknowledgeOnCall",
+      "declined",
+      "PageBackup"
+    ],
+    [
+      "PageBackup",
+      "sent",
+      "AcknowledgeBackup"
+    ],
+    [
+      "PageBackup",
+      "notSent",
+      "PageBackup"
+    ],
+    [
+      "PageBackup",
+      "unreached",
+      "Escalate"
+    ],
+    [
+      "PageBackup",
+      "revise",
+      "PageBackup"
+    ],
+    [
+      "AcknowledgeBackup",
+      "acknowledged",
+      "Diagnose"
+    ],
+    [
+      "AcknowledgeBackup",
+      "expired",
+      "Escalate"
+    ],
+    [
+      "AcknowledgeBackup",
+      "declined",
+      "Escalate"
+    ],
+    [
+      "Escalate",
+      "escalated",
+      ""
+    ],
+    [
+      "Escalate",
+      "notSent",
+      "Escalate"
+    ],
+    [
+      "Escalate",
+      "revise",
+      "Escalate"
+    ],
+    [
+      "Diagnose",
+      "diagnosed",
+      "Decide"
+    ],
+    [
+      "Diagnose",
+      "revise",
+      "Diagnose"
+    ],
+    [
+      "Decide",
+      "mitigate",
+      "Mitigate"
+    ],
+    [
+      "Decide",
+      "falseAlarm",
+      ""
+    ],
+    [
+      "Decide",
+      "rediagnose",
+      "Diagnose"
+    ],
+    [
+      "Decide",
+      "declined",
+      "Escalate"
+    ],
+    [
+      "Mitigate",
+      "mitigated",
+      "RouteBySeverity"
+    ],
+    [
+      "Mitigate",
+      "declined",
+      "Escalate"
+    ],
+    [
+      "RouteBySeverity",
+      "critical",
+      "ConfirmService"
+    ],
+    [
+      "RouteBySeverity",
+      "major",
+      "Postmortem"
+    ],
+    [
+      "RouteBySeverity",
+      "resolved",
+      ""
+    ],
+    [
+      "ConfirmService",
+      "confirmed",
+      "Postmortem"
+    ],
+    [
+      "ConfirmService",
+      "sendBack",
+      "Mitigate"
+    ],
+    [
+      "ConfirmService",
+      "declined",
+      "Mitigate"
+    ],
+    [
+      "Postmortem",
+      "drafted",
+      "IncidentResponsePostmortemFile"
+    ],
+    [
+      "Postmortem",
+      "revise",
+      "Postmortem"
+    ],
+    [
+      "IncidentResponsePostmortemFile",
+      "resolved",
+      ""
+    ],
+    [
+      "PageOnCall",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PageOnCall",
+      "failed",
+      ""
+    ],
+    [
+      "PageOnCall",
+      "timedOut",
+      ""
+    ],
+    [
+      "PageBackup",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PageBackup",
+      "failed",
+      ""
+    ],
+    [
+      "PageBackup",
+      "timedOut",
+      ""
+    ],
+    [
+      "Escalate",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Escalate",
+      "failed",
+      ""
+    ],
+    [
+      "Escalate",
+      "timedOut",
+      ""
+    ],
+    [
+      "Diagnose",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Diagnose",
+      "failed",
+      ""
+    ],
+    [
+      "Diagnose",
+      "timedOut",
+      ""
+    ],
+    [
+      "Postmortem",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Postmortem",
+      "failed",
+      ""
+    ],
+    [
+      "Postmortem",
+      "timedOut",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "PageOnCall",
+      "description": "Page the on-call engineer for the alert.",
+      "outcome": "onCallPageExit holds the exit status of the page sent to the on-call engineer, with onCallPagedAt holding the time of a sent page.",
+      "roles": [
+        "pager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "pageCommand",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Write",
+          "Bash"
+        ]
+      },
+      "timeout": "5m",
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "sent when the paging command succeeded, notSent when it failed."
+          },
+          {
+            "name": "onCallPageExit",
+            "description": "The exit status of the paging command for the on-call engineer.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "onCallPagedAt",
+            "required": false,
+            "description": "When the page to the on-call engineer was sent, in epoch milliseconds.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "sent",
+          "description": "The check found the page to the on-call engineer sent.",
+          "when": "outputs.event == \"sent\" && outputs.onCallPageExit == 0 && has(outputs.onCallPagedAt) && outputs.onCallPagedAt > 1000000000000",
+          "message": "sent needs onCallPageExit 0, the exit status of the paging command, with onCallPagedAt, the time of sending in epoch milliseconds. Return notSent when the command failed.",
+          "set": {
+            "ackDeadline": "outputs.onCallPagedAt + params.ackWindowMs"
+          }
+        },
+        {
+          "event": "unreached",
+          "description": "The check found the page to the on-call engineer not sent on the last try.",
+          "when": "outputs.event == \"notSent\" && outputs.onCallPageExit > 0 && (has(vars.onCallPageFailures) ? int(vars.onCallPageFailures) : 0) >= 2",
+          "message": "notSent needs onCallPageExit, the non-zero exit status of the paging command."
+        },
+        {
+          "event": "notSent",
+          "description": "The check found the page to the on-call engineer not sent.",
+          "when": "outputs.event == \"notSent\" && outputs.onCallPageExit > 0",
+          "message": "notSent needs onCallPageExit, the non-zero exit status of the paging command. Return sent when the command succeeded.",
+          "set": {
+            "onCallPageFailures": "(has(vars.onCallPageFailures) ? int(vars.onCallPageFailures) : 0) + 1"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AcknowledgeOnCall",
+      "description": "As the on-call engineer, acknowledge the page for the alert within the ackWindowMs window.",
+      "outcome": "acknowledgedBy names the on-call engineer when they acknowledged in time.",
+      "roles": [
+        "on-call engineer / backup engineer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "ackDeadline"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "acknowledgedBy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "acknowledgeOnCall": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "on-call engineer / backup engineer"
+            ]
+          },
+          "message": "On-call engineer: you are paged for this alert. Acknowledge within ${string(params.ackWindowMs / 60000)} minutes, or decline when you cannot take it.\n\n${vars.alert}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "acknowledge"
+                ]
+              }
+            },
+            "required": [
+              "answer"
+            ]
+          }
+        }
+      },
+      "at": {
+        "ackDeadline": "expired"
+      },
+      "events": [
+        {
+          "event": "expired",
+          "description": "The clock passed the acknowledgement window of the on-call engineer.",
+          "when": "forms.acknowledgeOnCall.status == \"expired\""
+        },
+        {
+          "event": "acknowledged",
+          "description": "The on-call engineer acknowledged the page.",
+          "when": "forms.acknowledgeOnCall.status == \"answered\"",
+          "set": {
+            "acknowledgedBy": "\"on-call engineer\""
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The on-call engineer declined the page.",
+          "when": "forms.acknowledgeOnCall.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "PageBackup",
+      "description": "Page the backup engineer for the alert, instead of the on-call engineer.",
+      "outcome": "backupPageExit holds the exit status of the page sent to the backup engineer, with backupPagedAt holding the time of a sent page.",
+      "roles": [
+        "pager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "pageCommand",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Write",
+          "Bash"
+        ]
+      },
+      "timeout": "5m",
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "sent when the paging command succeeded, notSent when it failed."
+          },
+          {
+            "name": "backupPageExit",
+            "description": "The exit status of the paging command for the backup engineer.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "backupPagedAt",
+            "required": false,
+            "description": "When the page to the backup engineer was sent, in epoch milliseconds.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "sent",
+          "description": "The check found the page to the backup engineer sent.",
+          "when": "outputs.event == \"sent\" && outputs.backupPageExit == 0 && has(outputs.backupPagedAt) && outputs.backupPagedAt > 1000000000000",
+          "message": "sent needs backupPageExit 0, the exit status of the paging command, with backupPagedAt, the time of sending in epoch milliseconds. Return notSent when the command failed.",
+          "set": {
+            "ackDeadline": "outputs.backupPagedAt + params.ackWindowMs"
+          }
+        },
+        {
+          "event": "unreached",
+          "description": "The check found the page to the backup engineer not sent on the last try.",
+          "when": "outputs.event == \"notSent\" && outputs.backupPageExit > 0 && (has(vars.backupPageFailures) ? int(vars.backupPageFailures) : 0) >= 2",
+          "message": "notSent needs backupPageExit, the non-zero exit status of the paging command."
+        },
+        {
+          "event": "notSent",
+          "description": "The check found the page to the backup engineer not sent.",
+          "when": "outputs.event == \"notSent\" && outputs.backupPageExit > 0",
+          "message": "notSent needs backupPageExit, the non-zero exit status of the paging command. Return sent when the command succeeded.",
+          "set": {
+            "backupPageFailures": "(has(vars.backupPageFailures) ? int(vars.backupPageFailures) : 0) + 1"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AcknowledgeBackup",
+      "description": "As the backup engineer, acknowledge the page for the alert within the ackWindowMs window.",
+      "outcome": "acknowledgedBy names the backup engineer when they acknowledged in time.",
+      "roles": [
+        "on-call engineer / backup engineer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "ackDeadline"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "acknowledgedBy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "acknowledgeBackup": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "on-call engineer / backup engineer"
+            ]
+          },
+          "message": "Backup engineer: the on-call engineer did not take this alert. Acknowledge within ${string(params.ackWindowMs / 60000)} minutes, or decline when you cannot take it.\n\n${vars.alert}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "acknowledge"
+                ]
+              }
+            },
+            "required": [
+              "answer"
+            ]
+          }
+        }
+      },
+      "at": {
+        "ackDeadline": "expired"
+      },
+      "events": [
+        {
+          "event": "expired",
+          "description": "The clock passed the acknowledgement window of the backup engineer.",
+          "when": "forms.acknowledgeBackup.status == \"expired\""
+        },
+        {
+          "event": "acknowledged",
+          "description": "The backup engineer acknowledged the page.",
+          "when": "forms.acknowledgeBackup.status == \"answered\"",
+          "set": {
+            "acknowledgedBy": "\"backup engineer\""
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The backup engineer declined the page.",
+          "when": "forms.acknowledgeBackup.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Diagnose",
+      "description": "Read the alert, with the engineer's reason when the diagnosis was sent back, then word the diagnosis.",
+      "outcome": "probableCause and affectedServices are worded, with a severity from SEV1 to SEV3.",
+      "roles": [
+        "assistant"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "diagnosis.md",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "rediagnoseReason",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "timeout": "10m",
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "diagnosed when the diagnosis is worded."
+          },
+          {
+            "name": "probableCause",
+            "description": "The probable cause, in Markdown.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "affectedServices",
+            "description": "The affected services, in Markdown.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "severity",
+            "description": "The severity of the incident.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SEV1",
+                "SEV2",
+                "SEV3"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "diagnosed",
+          "description": "The assistant's diagnosis passed the check.",
+          "when": "outputs.event == \"diagnosed\" && trim(outputs.probableCause) != \"\" && trim(outputs.affectedServices) != \"\"",
+          "message": "A diagnosis needs: probableCause saying the probable cause; affectedServices naming the affected services; severity SEV1, SEV2 or SEV3."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Decide",
+      "description": "As the engineer who acknowledged, read the diagnosis, then choose mitigate, false alarm or rediagnose, saying why for a rediagnosis. After maxRediagnoses rediagnoses, choose only mitigate or false alarm.",
+      "outcome": "The engineer's choice is recorded, with the reason when the diagnosis is sent back.",
+      "roles": [
+        "on-call engineer / backup engineer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "severity"
+          },
+          {
+            "name": "acknowledgedBy"
+          },
+          {
+            "name": "rediagnoses",
+            "required": false
+          },
+          {
+            "name": "probableCause"
+          },
+          {
+            "name": "affectedServices"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "rediagnoseReason",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rediagnoses",
+            "required": false,
+            "description": "How many times the diagnosis was sent back.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "files": [
+          {
+            "path": "diagnosis.md",
+            "description": "The probable cause, the affected services and the severity of the incident."
+          }
+        ]
+      },
+      "asks": {
+        "decide": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "on-call engineer / backup engineer"
+            ]
+          },
+          "message": "${vars.acknowledgedBy}: read diagnosis.md (severity ${vars.severity}). Choose mitigate (you fix it now), falseAlarm (close the incident) or rediagnose (the diagnosis is wrong). Rediagnoses used: ${string(has(vars.rediagnoses) ? int(vars.rediagnoses) : 0)} of ${string(params.maxRediagnoses)}.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "mitigate",
+                  "falseAlarm",
+                  "rediagnose"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "description": "For rediagnose: why the diagnosis is wrong."
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "rediagnose",
+          "description": "The acknowledging engineer sent the diagnosis back.",
+          "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"rediagnose\" && (has(vars.rediagnoses) ? int(vars.rediagnoses) : 0) < params.maxRediagnoses && has(forms.decide.value.reason) && trim(forms.decide.value.reason) != \"\"",
+          "message": "To rediagnose, say why the diagnosis is wrong. Once every rediagnosis is used, choose mitigate or falseAlarm.",
+          "reason": "forms.decide.value.reason",
+          "set": {
+            "rediagnoseReason": "forms.decide.value.reason",
+            "rediagnoses": "(has(vars.rediagnoses) ? int(vars.rediagnoses) : 0) + 1"
+          }
+        },
+        {
+          "event": "mitigate",
+          "description": "The acknowledging engineer chose to mitigate the incident.",
+          "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"mitigate\""
+        },
+        {
+          "event": "falseAlarm",
+          "description": "The acknowledging engineer closed the incident as a false alarm.",
+          "when": "forms.decide.status == \"answered\" && forms.decide.value.decision == \"falseAlarm\"",
+          "set": {
+            "status": "\"falseAlarm\""
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The acknowledging engineer stepped back from the decision.",
+          "when": "forms.decide.status == \"declined\""
+        }
+      ],
+      "write": [
+        {
+          "path": "\"diagnosis.md\"",
+          "content": "\"# Diagnosis\\n\\n## Probable cause\\n\\n\" + vars.probableCause + \"\\n\\n## Affected services\\n\\n\" + vars.affectedServices + \"\\n\\n## Severity\\n\\n\" + vars.severity + \"\\n\""
+        }
+      ]
+    },
+    {
+      "key": "Mitigate",
+      "description": "As the engineer who acknowledged, fix the incident, then record what you did. For SEV2 and SEV3, confirm that the service is back.",
+      "outcome": "mitigationNotes say what the engineer did; for SEV2 and SEV3 the engineer confirmed the service.",
+      "roles": [
+        "on-call engineer / backup engineer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "severity"
+          },
+          {
+            "name": "acknowledgedBy"
+          },
+          {
+            "name": "commanderComment",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "mitigationNotes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "mitigate": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "on-call engineer / backup engineer"
+            ]
+          },
+          "message": "${vars.acknowledgedBy}: fix the ${vars.severity} incident, then record what you did.${has(vars.commanderComment) ? \" The incident commander did not confirm the service: \" + vars.commanderComment : \"\"}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "notes": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What you did."
+              },
+              "serviceBack": {
+                "type": "boolean",
+                "description": "For SEV2 and SEV3: true once you confirmed the service is back. For SEV1 the incident commander confirms it."
+              }
+            },
+            "required": [
+              "notes"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "mitigated",
+          "description": "The acknowledging engineer recorded the mitigation.",
+          "when": "forms.mitigate.status == \"answered\" && trim(forms.mitigate.value.notes) != \"\" && (vars.severity == \"SEV1\" || (has(forms.mitigate.value.serviceBack) && forms.mitigate.value.serviceBack == true))",
+          "message": "Say what you did. For SEV2 and SEV3, also set serviceBack to true once the service is back.",
+          "set": {
+            "mitigationNotes": "forms.mitigate.value.notes"
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The acknowledging engineer stepped back from the mitigation.",
+          "when": "forms.mitigate.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "RouteBySeverity",
+      "description": "Route on the severity: the incident commander's confirmation for SEV1, the postmortem for SEV2, the end for SEV3.",
+      "outcome": "The route of the severity is taken.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "severity"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "critical",
+          "description": "The decision read the severity as SEV1.",
+          "when": "vars.severity == \"SEV1\""
+        },
+        {
+          "event": "major",
+          "description": "The decision read the severity as SEV2.",
+          "when": "vars.severity == \"SEV2\""
+        },
+        {
+          "event": "resolved",
+          "description": "The decision read the severity as SEV3.",
+          "when": "true",
+          "set": {
+            "status": "\"resolved\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ConfirmService",
+      "description": "As the incident commander, confirm that the service is back, else send the incident back to be mitigated again.",
+      "outcome": "The incident commander's answer on the service is recorded.",
+      "roles": [
+        "incident commander"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "severity"
+          },
+          {
+            "name": "mitigationNotes"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "commanderComment",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "confirmService": {
+          "kind": "approval",
+          "addressee": {
+            "roles": [
+              "incident commander"
+            ]
+          },
+          "message": "Is the service back after this ${vars.severity} incident? The engineer did: ${vars.mitigationNotes}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "confirm",
+                  "sendBack"
+                ]
+              },
+              "comment": {
+                "type": "string",
+                "description": "For sendBack: what is still wrong."
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The incident commander confirmed the service is back.",
+          "when": "forms.confirmService.status == \"answered\" && forms.confirmService.value.decision == \"confirm\""
+        },
+        {
+          "event": "sendBack",
+          "description": "The incident commander sent the incident back.",
+          "when": "forms.confirmService.status == \"answered\" && forms.confirmService.value.decision == \"sendBack\"",
+          "set": {
+            "commanderComment": "has(forms.confirmService.value.comment) && trim(forms.confirmService.value.comment) != \"\" ? forms.confirmService.value.comment : \"no reason given\""
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The incident commander declined the form.",
+          "when": "forms.confirmService.status == \"declined\"",
+          "set": {
+            "commanderComment": "\"no reason given\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Postmortem",
+      "description": "Draft the postmortem's sections from the alert, the diagnosis and the mitigation notes.",
+      "outcome": "alertSection, diagnosisSection and mitigationSection hold a draft made from the alert, the diagnosis and the mitigation notes.",
+      "roles": [
+        "assistant"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "diagnosis.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "severity"
+          },
+          {
+            "name": "mitigationNotes"
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "timeout": "20m",
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "drafted when the sections are worded."
+          },
+          {
+            "name": "alertSection",
+            "description": "What monitoring raised, in Markdown.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "diagnosisSection",
+            "description": "The diagnosis, in Markdown.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "mitigationSection",
+            "description": "What the engineer did, in Markdown.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The assistant's postmortem passed the check.",
+          "when": "outputs.event == \"drafted\" && trim(outputs.alertSection) != \"\" && trim(outputs.diagnosisSection) != \"\" && trim(outputs.mitigationSection) != \"\"",
+          "message": "A postmortem needs: alertSection saying what monitoring raised; diagnosisSection giving the diagnosis; mitigationSection saying what the engineer did."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "IncidentResponsePostmortemFile",
+      "description": "Compose postmortem.md from the drafted sections with the severity.",
+      "outcome": "postmortem.md holds the alert, the diagnosis and the mitigation sections with the severity.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "alertSection"
+          },
+          {
+            "name": "diagnosisSection"
+          },
+          {
+            "name": "mitigationSection"
+          },
+          {
+            "name": "severity"
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"postmortem.md\"",
+          "content": "\"# Postmortem (\" + vars.severity + \")\\n\\n## Alert\\n\\n\" + vars.alertSection + \"\\n\\n## Diagnosis\\n\\n\" + vars.diagnosisSection + \"\\n\\n## Mitigation\\n\\n\" + vars.mitigationSection + \"\\n\""
+        }
+      ],
+      "outputs": {
+        "files": [
+          {
+            "path": "postmortem.md",
+            "description": "The postmortem draft in Markdown."
+          }
+        ],
+        "variables": [
+          {
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "resolved",
+          "description": "The handler wrote postmortem.md.",
+          "when": "true",
+          "set": {
+            "status": "\"resolved\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Escalate",
+      "description": "Escalate the incident to the engineering manager: page them, without waiting for an acknowledgement.",
+      "outcome": "The page to the engineering manager is sent, status is escalated and escalatedTo names the engineering manager.",
+      "roles": [
+        "pager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "pageCommand",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "acknowledgedBy",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Write",
+          "Bash"
+        ]
+      },
+      "timeout": "5m",
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "escalated when the paging command succeeded, notSent when it failed."
+          },
+          {
+            "name": "managerPageExit",
+            "description": "The exit status of the paging command for the engineering manager.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "escalated",
+          "description": "The check found the page to the engineering manager sent.",
+          "when": "outputs.event == \"escalated\" && outputs.managerPageExit == 0",
+          "message": "escalated needs managerPageExit 0, the exit status of the paging command. Return notSent when the command failed.",
+          "set": {
+            "status": "\"escalated\"",
+            "escalatedTo": "\"engineering manager\""
+          }
+        },
+        {
+          "event": "failed",
+          "description": "The work failed.",
+          "when": "outputs.event == \"notSent\" && outputs.managerPageExit > 0 && (has(vars.managerPageFailures) ? int(vars.managerPageFailures) : 0) >= 2",
+          "message": "notSent needs managerPageExit, the non-zero exit status of the paging command."
+        },
+        {
+          "event": "notSent",
+          "description": "The check found the page to the engineering manager not sent.",
+          "when": "outputs.event == \"notSent\" && outputs.managerPageExit > 0",
+          "message": "notSent needs managerPageExit, the non-zero exit status of the paging command. Return escalated when the command succeeded.",
+          "set": {
+            "managerPageFailures": "(has(vars.managerPageFailures) ? int(vars.managerPageFailures) : 0) + 1"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    }
+  ]
+}
