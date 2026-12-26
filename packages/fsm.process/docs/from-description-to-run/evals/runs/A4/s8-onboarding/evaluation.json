@@ -1,0 +1,58 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "A4",
+  "skill": "alternative A, v23 (frozen copy skill-v23b/scripts)",
+  "scores": { "C1": 3, "C2": 2, "C3": 2, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 20,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "No way to test `at` timers whose times come from real dates. The session put start dates in the past (2026-01-12) so that every timer fires at once. Because of that, the IT retry wait (`WaitForStock`, armed for the next working day) never fires in any path, and the deadline timer races the teams' answers: on reruns the Head of People's form text changed between copies, once reading 'these teams have not confirmed: .' (an escalation with every team confirmed). FRICTION: 'no guidance for showing a process whose dates are real. waits.md says the smoke \"avoids timers\", but every route to `complete` passes three. Used a past start date, so each `at` fires at once.'",
+      "fix": "reference/waits.md: every computed `at` time gets a test parameter (e.g. `params.dayMs`, default 86400000, or a `leadScale`), so that a path's `params` brings 'next working day' and 'five working days before' down to seconds. Never use past dates to fire timers. reference/testing.md: a path through an `at` timer sets that parameter and pins the timer's event in its route. Also: a deadline watch's escalation form re-checks its condition (it lists the teams still missing and is skipped when there are none)."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The skill's own pattern for different parallel steps (children.md: one child with a `kind` parameter and a routing decision, spawned with forEach) defeats its generators and proofs. The shared generator made only `cancelled` paths ('no child end makes its join take allConfirmed ... ChooseStrand: the simulated data takes deadline, not payroll'). The proof counts an `at` event as unproved (Onboarding 1/5 ends). So the session wrote 9 `own-*` paths by hand, against 'write no path files from scratch'. FRICTION: 'the shared generator cannot build a join of children that differ by a `kind` parameter (children.md's own pattern ...)'; 'the proof per end marks an `at` timer's event ✗ ... every end behind an `at` timer is unprovable'.",
+      "fix": "scripts (paths-needed/static.mjs): simulate each spawned child with the parameters of its forEach item (so ChooseStrand takes each kind), and count `at`/`after` events as the engine's. SKILL.md / testing.md: until then, say that hand paths are expected for every end the generator reports 'not generated', with the reason quoted in RESULT.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Path checks inside children cannot be pinned, and the AMBIGUOUS finding was contested rather than fixed: `own-wait-for-stock` and `own-head-cancels` have the same root route (`Request:submitted, CheckRequest:accepted, Prepare:cancelled`) and the same `vars.status`, so nothing checks that the 'out of stock then wait' loop happened (check.sh: 'AMBIGUOUS own-wait-for-stock: its checks also pass on own-head-cancels'). The session's RESULT.md: 'they differ inside the children, which a route check in the root does not see'.",
+      "fix": "reference/testing.md: show how to pin a child's route (an `instances`/`children` check such as `{\"Preparation\": {\"route\": [\"ChooseLaptop:wait\", \"PlanRetry:planned\"]}}`, or a shared file a child writes) and say that an AMBIGUOUS finding is fixed, never contested. If check.sh has no such check, add one (trace.json already holds `instances`)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "tables.md's date recipe does not work in the engine's CEL: `int(timestamp(...))` and `string(timestamp)` are refused (2 of the 3 validate attempts), `constants` numbers are doubles (`int + dyn<double>` fails at run time; only layer 2 caught it), and layer 2 then reports every `timestamp(` parse as IMPURE. FRICTION: 'The engine's CEL has neither `int(timestamp)` nor `string(timestamp)` ... Used `(timestamp(x) - timestamp(\"1970-01-01T00:00:00Z\")).getHours() * 3600000`.'",
+      "fix": "reference/tables.md: give the working epoch-ms expression, say to wrap `constants` numbers in `int(...)`, and give a pure way to get 'now' for 'the next working day' (`state.enteredAt`). scripts/cases.mjs: flag IMPURE only for reads of the clock (`now`), not for `timestamp(<string>)`."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Withdrawal 'at any point before day one' is a form on each waiting leaf (shapes.md). Declining it closes it for the rest of that visit, so after one decline in `Prepare` or `ReviewEmail` the offer cannot be withdrawn while that state lasts (RESULT.md Departures). No form exists during `WriteEmail`. The smoke generator also answers every form of a leaf, so it withdrew the offer. FRICTION: 'shapes.md asks for a withdraw form on every waiting leaf; the smoke generator answers every form of a leaf'.",
+      "fix": "reference/shapes.md: for a cancel that applies across a whole phase, use one form on the phase's composite (BeforeStart) with a `cancelled` transition there, kept open while any child runs. If the engine does not allow forms on composites, say so and give the per-leaf pattern with a decline that reopens the form. scripts: the smoke generator leaves 'answer only if…' forms open."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Many state descriptions are declarative third-person sentences, not imperatives ('The hiring manager picks the other laptop model…', 'People Ops checks that the request…', 'The buddy meets the new hire on day one.'), and one outcome is the banned 'is known' form ('contract is known to name a file, or to be empty'). The mapping lint passed them.",
+      "fix": "scripts/mapping.mjs (or static.mjs): lint a `description` that starts with a role or 'The' and an `outcome` containing 'is known'. Add these examples to SKILL.md step 2."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Answers to different open forms are played at once, not in order (testing.md says 'in order'), so a path that orders two people needs decline padding (own-moved-as-is: four `laptop` declines). cases.mjs wants `\"WAIT\"` where testing.md says `\"wait\"`. Layer 2 reports DECLINE on `Prepare` ('the engine asks it again') when the engine does not ask again.",
+      "fix": "check.sh / run-path: play answers strictly in order (wait for each answer's form to settle), or document the concurrency in testing.md. Accept `wait` case-insensitively. Correct the DECLINE message for forms whose rules read only `status`."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md says 'three different children (IT, Facilities, Payroll) ... Not one child type per item', but `spawn.process` cannot be an expression, and the skill's children.md prescribes exactly one child type with a `kind` parameter. The session followed that pattern, plus a fourth `deadline` kind. Scored as acceptable.",
+      "fix": "expectations.md: say whether one `kind`-dispatched child process (each kind with its own outcome) meets 'three different children', or require three processes spawned by three leaves of a parallel composite."
+    }
+  ]
+}
