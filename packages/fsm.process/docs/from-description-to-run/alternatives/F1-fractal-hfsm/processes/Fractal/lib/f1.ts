@@ -252,7 +252,11 @@ export function flattenD5(root: any, params: Set<string>): string[] {
       for (const x of exits) if (!pts.some((t) => t[0] === x[0] && t[1] === x[1])) pts.push([x[0], x[1], ""]);
       parent.transitions = [...pts, ...inner];
       const at = list(parent.states).indexOf(c);
-      parent.states.splice(at, 1, ...list(c.states));
+      // The lifted states keep what they inherited from the composite: its agent block (tools, tier, effort) under
+      // their own (F1i3r/s3: Publish lost its tools).
+      const kids = list(c.states).map((k: any) => (c.agent ? { ...k, agent: { ...c.agent, ...(k.agent ?? {}), tools: k.agent?.tools ?? c.agent.tools } } : k));
+      for (const k of kids) if (k.agent && !k.agent.tools) delete k.agent.tools;
+      parent.states.splice(at, 1, ...kids);
       lifted.push(String(c.key));
     }
   };

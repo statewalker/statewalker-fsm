@@ -1,0 +1,883 @@
+{
+  "process": "Triage",
+  "description": "Move issues and external pull requests on the project issue tracker through the triage roles: show what needs attention, assess, verify, grill if needed and apply the outcome, or move an item directly when the maintainer says so.",
+  "outcome": "The item the maintainer chose carries one category role and one state role with its comment posted, and is closed if it will not be actioned; or the maintainer was shown the list asked for, was told to run the setup, declined the move, or gave no direction.",
+  "roles": [
+    "maintainer",
+    "triage agent",
+    "reporter"
+  ],
+  "parts": [
+    {
+      "id": "Request",
+      "purpose": "Interpret what the maintainer asked in natural language and act on it: check that the label mapping for the canonical roles was provided (else tell the maintainer to run /setup-matt-pocock-skills), resolve a named item to an issue or PR, or query the tracker and show what was asked for (what needs attention: three buckets, oldest first, with counts and a one-line summary per item; or a list such as what is ready for agents) and let the maintainer pick an item.",
+      "outcome": "Either item names one issue or PR to triage or to move (overrideState then holds the state role asked for), or the maintainer was shown the list asked for and picked nothing, or was told to run the setup.",
+      "sourceLines": [
+        [
+          7,
+          11
+        ],
+        [
+          24,
+          43
+        ],
+        [
+          47,
+          66
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": [
+        "request",
+        "trackerConfig"
+      ],
+      "outputs": [
+        "item",
+        "overrideState"
+      ],
+      "exits": [
+        {
+          "event": "itemChosen",
+          "meaning": "the maintainer named or picked one item to triage",
+          "to": "Assess"
+        },
+        {
+          "event": "overrideAsked",
+          "meaning": "the maintainer asked to move a named item straight to a state role",
+          "to": "Override"
+        },
+        {
+          "event": "listShown",
+          "meaning": "the maintainer saw the list asked for and picked no item",
+          "to": ""
+        },
+        {
+          "event": "setupMissing",
+          "meaning": "the label mapping was not provided and the maintainer was told to run the setup",
+          "to": ""
+        }
+      ]
+    },
+    {
+      "id": "Assess",
+      "purpose": "Gather the item's context and recommend: ask the maintainer first when state roles conflict; bring an unlabeled item, or a needs-info item whose reporter replied, to needs-triage; read the whole item and any prior triage notes (check which outstanding questions the reporter answered, do not re-ask resolved ones); explore the codebase; check for redundancy and prior rejection; then tell the maintainer the category and state recommendation with reasoning, a codebase summary and an updated picture, flag unusual transitions, and wait for direction.",
+      "outcome": "assessment holds the item's context, both checks' results and the recommendation, and direction holds the category and state the maintainer directed; or the maintainer declined to answer, and the item is left as it stands with no direction.",
+      "sourceLines": [
+        [
+          9,
+          17
+        ],
+        [
+          21,
+          45
+        ],
+        [
+          70,
+          72
+        ],
+        [
+          110,
+          112
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent",
+        "reporter"
+      ],
+      "inputs": [
+        "item",
+        "trackerConfig",
+        "repository"
+      ],
+      "outputs": [
+        "assessment",
+        "direction"
+      ],
+      "exits": [
+        {
+          "event": "directionGiven",
+          "meaning": "the maintainer gave a direction after the recommendation",
+          "to": "Verify"
+        },
+        {
+          "event": "withdrawn",
+          "meaning": "the maintainer declined to answer before giving a direction, and the item gets no further change",
+          "to": ""
+        }
+      ]
+    },
+    {
+      "id": "Verify",
+      "purpose": "Verify the item's claim before any grilling and report what happened: reproduce a bug from the reporter's steps, or check out a PR and run the relevant tests or commands; report confirmed (with code path), failed, or insufficient detail. When the check failed or detail is insufficient, recommend needs-info or wontfix to the maintainer (insufficient detail is a strong needs-info signal) and wait for their choice. Skip the check when the direction leaves no claim to verify (such as an already-implemented wontfix).",
+      "outcome": "verification holds the result reported to the maintainer (confirmed, failed, insufficientDetail or notNeeded), its evidence and, when the claim was not confirmed, the state the maintainer chose.",
+      "sourceLines": [
+        [
+          11,
+          17
+        ],
+        [
+          74,
+          74
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": [
+        "item",
+        "assessment",
+        "direction",
+        "repository"
+      ],
+      "outputs": [
+        "verification"
+      ],
+      "exits": [
+        {
+          "event": "claimReported",
+          "meaning": "the check's result was reported to the maintainer",
+          "to": "Settle"
+        },
+        {
+          "event": "verificationNotNeeded",
+          "meaning": "the direction left no claim to verify",
+          "to": "Settle"
+        }
+      ]
+    },
+    {
+      "id": "Settle",
+      "purpose": "Settle the final outcome: when the request needs fleshing out, grill it into shape with the maintainer a round of questions at a time (skills grilling and domain-modeling), updating GLOSSARY.md and ADRs inline as decisions land; then fix the category, the state and any reason for closing. Ask the maintainer to confirm only when verification or grilling changed the category, state or reason for closing from the latest direction they gave (a choice made after verification counts as one).",
+      "outcome": "outcome holds exactly one category role and one state role, the reason for closing when the state is wontfix, and everything the comment needs; the maintainer confirmed it if it differs from their direction.",
+      "sourceLines": [
+        [
+          26,
+          45
+        ],
+        [
+          76,
+          76
+        ],
+        [
+          108,
+          108
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": [
+        "item",
+        "assessment",
+        "direction",
+        "verification",
+        "repository"
+      ],
+      "outputs": [
+        "outcome"
+      ],
+      "exits": [
+        {
+          "event": "outcomeSettled",
+          "meaning": "the category, state and any reason for closing are final",
+          "to": "Apply"
+        }
+      ]
+    },
+    {
+      "id": "Apply",
+      "purpose": "Apply the settled outcome to the item: write the comment its state calls for (agent brief, the same structure with why it cannot be delegated, triage notes, or the explanation for closing), every comment starting with the AI disclaimer; record a rejected enhancement in .out-of-scope/ and link to it; set exactly one category label and one state label; close a wontfix item. A needs-info item stays so, with no timer, until its reporter replies or the maintainer overrides: a later run takes it up.",
+      "outcome": "The item carries outcome's category and state labels and no other role label, its comment is posted where the state calls for one, and it is closed when the state is wontfix.",
+      "sourceLines": [
+        [
+          13,
+          45
+        ],
+        [
+          78,
+          86
+        ],
+        [
+          92,
+          108
+        ]
+      ],
+      "roles": [
+        "triage agent"
+      ],
+      "inputs": [
+        "item",
+        "outcome",
+        "trackerConfig",
+        "repository"
+      ],
+      "outputs": [],
+      "exits": [
+        {
+          "event": "readyForAgent",
+          "meaning": "the item carries ready-for-agent",
+          "to": ""
+        },
+        {
+          "event": "readyForHuman",
+          "meaning": "the item carries ready-for-human",
+          "to": ""
+        },
+        {
+          "event": "needsInfo",
+          "meaning": "the item carries needs-info and waits on its reporter",
+          "to": ""
+        },
+        {
+          "event": "needsTriage",
+          "meaning": "the item carries needs-triage",
+          "to": ""
+        },
+        {
+          "event": "closedAsImplemented",
+          "meaning": "the item is closed as wontfix because the change already exists",
+          "to": ""
+        },
+        {
+          "event": "closedAsRejected",
+          "meaning": "the item is closed as wontfix because the request is rejected (a bug, or an enhancement recorded in .out-of-scope/)",
+          "to": ""
+        }
+      ]
+    },
+    {
+      "id": "Override",
+      "purpose": "Move the item directly to the state role the maintainer asked for, trusting them, without assessment or grilling: when it is moved to ready-for-agent, ask whether they want an agent brief; flag conflicting state roles or an unusual transition; confirm what is about to be done (role changes, comment, close); then post any comment (starting with the AI disclaimer), set the labels and close a wontfix item, by the same rules as for an applied outcome.",
+      "outcome": "The item carries overrideState as its only state role, with the confirmed comment posted and the item closed when the state is wontfix; or the maintainer did not confirm and the item is unchanged.",
+      "sourceLines": [
+        [
+          13,
+          45
+        ],
+        [
+          78,
+          86
+        ],
+        [
+          88,
+          90
+        ],
+        [
+          92,
+          108
+        ]
+      ],
+      "roles": [
+        "maintainer",
+        "triage agent"
+      ],
+      "inputs": [
+        "item",
+        "overrideState",
+        "trackerConfig",
+        "repository"
+      ],
+      "outputs": [],
+      "exits": [
+        {
+          "event": "readyForAgent",
+          "meaning": "the item carries ready-for-agent",
+          "to": ""
+        },
+        {
+          "event": "readyForHuman",
+          "meaning": "the item carries ready-for-human",
+          "to": ""
+        },
+        {
+          "event": "needsInfo",
+          "meaning": "the item carries needs-info and waits on its reporter",
+          "to": ""
+        },
+        {
+          "event": "needsTriage",
+          "meaning": "the item carries needs-triage",
+          "to": ""
+        },
+        {
+          "event": "closedAsImplemented",
+          "meaning": "the item is closed as wontfix because the change already exists",
+          "to": ""
+        },
+        {
+          "event": "closedAsRejected",
+          "meaning": "the item is closed as wontfix because the request is rejected (a bug, or an enhancement recorded in .out-of-scope/)",
+          "to": ""
+        },
+        {
+          "event": "overrideDeclined",
+          "meaning": "the maintainer did not confirm the change, and the item is unchanged",
+          "to": ""
+        }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      {
+        "name": "request",
+        "schema": {
+          "type": "string"
+        },
+        "description": "What the maintainer wants, in natural language, as typed after /triage.",
+        "examples": [
+          "Show me anything that needs my attention",
+          "Let's look at #42",
+          "Move #42 to ready-for-agent",
+          "What's ready for agents to pick up?"
+        ]
+      },
+      {
+        "name": "trackerConfig",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "tracker": {
+              "type": "string"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "pullRequests": {
+              "type": "boolean"
+            },
+            "externalAuthors": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "The issue-tracker config: where the tracker is (tracker), the label string of each canonical role (labels), whether external pull requests are a request surface (pullRequests) and who counts as external (externalAuthors). Without labels the run asks for the setup.",
+        "examples": [
+          {
+            "tracker": "GitHub issues of example/project, by the gh CLI",
+            "labels": {
+              "bug": "bug",
+              "enhancement": "enhancement",
+              "needs-triage": "needs-triage",
+              "needs-info": "needs-info",
+              "ready-for-agent": "ready-for-agent",
+              "ready-for-human": "ready-for-human",
+              "wontfix": "wontfix"
+            },
+            "pullRequests": true,
+            "externalAuthors": "authors who are not collaborators of the repository"
+          }
+        ]
+      },
+      {
+        "name": "repository",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Path of the project's checkout: its code, GLOSSARY.md, ADRs and the .out-of-scope/ knowledge base.",
+        "examples": [
+          "/work/project"
+        ]
+      }
+    ],
+    "variables": [
+      {
+        "name": "item",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "pr"
+              ]
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "number",
+            "kind"
+          ]
+        },
+        "description": "The one issue or pull request this run works on; its body, comments and labels are read from the tracker.",
+        "producedBy": "Request",
+        "usedBy": [
+          "Assess",
+          "Verify",
+          "Settle",
+          "Apply",
+          "Override"
+        ]
+      },
+      {
+        "name": "overrideState",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "needs-triage",
+            "needs-info",
+            "ready-for-agent",
+            "ready-for-human",
+            "wontfix"
+          ]
+        },
+        "description": "The canonical state role the maintainer asked to move the item to; written only when a direct move was asked for.",
+        "producedBy": "Request",
+        "usedBy": [
+          "Override"
+        ]
+      },
+      {
+        "name": "assessment",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "currentLabels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "context": {
+              "type": "string"
+            },
+            "resolved": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "openQuestions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "existingImplementation": {
+              "type": "string"
+            },
+            "searched": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "priorRejections": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "closeReason": {
+              "type": "string",
+              "enum": [
+                "alreadyImplemented",
+                "rejected"
+              ]
+            },
+            "reasoning": {
+              "type": "string"
+            },
+            "codebaseSummary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "context",
+            "category",
+            "state",
+            "reasoning",
+            "codebaseSummary"
+          ]
+        },
+        "description": "The item's context (reporter's steps or the PR's claim included), what prior notes and replies resolved or left open, where an existing implementation was searched for and found, resembling prior rejections, and the recommendation (category, state, closeReason, reasoning).",
+        "producedBy": "Assess",
+        "usedBy": [
+          "Verify",
+          "Settle"
+        ]
+      },
+      {
+        "name": "direction",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "closeReason": {
+              "type": "string",
+              "enum": [
+                "alreadyImplemented",
+                "rejected"
+              ]
+            },
+            "notes": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "category",
+            "state"
+          ]
+        },
+        "description": "The maintainer's direction after the recommendation: the category and state to go for, the reason for closing when it is wontfix, and any notes.",
+        "producedBy": "Assess",
+        "usedBy": [
+          "Verify",
+          "Settle"
+        ]
+      },
+      {
+        "name": "verification",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string",
+              "enum": [
+                "confirmed",
+                "failed",
+                "insufficientDetail",
+                "notNeeded"
+              ]
+            },
+            "evidence": {
+              "type": "string"
+            },
+            "codePath": {
+              "type": "string"
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "choice": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "needs-triage",
+                    "needs-info",
+                    "ready-for-agent",
+                    "ready-for-human",
+                    "wontfix"
+                  ]
+                },
+                "closeReason": {
+                  "type": "string",
+                  "enum": [
+                    "alreadyImplemented",
+                    "rejected"
+                  ]
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            }
+          },
+          "required": [
+            "result"
+          ]
+        },
+        "description": "The check's result as reported to the maintainer: evidence, the code path when confirmed, the missing details when insufficient, and, when the claim was not confirmed, the maintainer's choice of state.",
+        "producedBy": "Verify",
+        "usedBy": [
+          "Settle"
+        ]
+      },
+      {
+        "name": "outcome",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "bug",
+                "enhancement"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "needs-triage",
+                "needs-info",
+                "ready-for-agent",
+                "ready-for-human",
+                "wontfix"
+              ]
+            },
+            "closeReason": {
+              "type": "string",
+              "enum": [
+                "alreadyImplemented",
+                "rejected"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "established": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "openQuestions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "brief": {
+              "type": "string"
+            },
+            "notDelegable": {
+              "type": "string"
+            },
+            "implementedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "category",
+            "state"
+          ]
+        },
+        "description": "The final outcome to apply: category, state, closeReason when wontfix with its explanation (reason) or where the change already lives (implementedAt), what is established, specific open questions for the reporter, the facts for a brief (brief) and why it cannot be delegated (notDelegable).",
+        "producedBy": "Settle",
+        "usedBy": [
+          "Apply"
+        ]
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Request"
+    ],
+    [
+      "Request",
+      "itemChosen",
+      "Assess"
+    ],
+    [
+      "Request",
+      "overrideAsked",
+      "Override"
+    ],
+    [
+      "Request",
+      "listShown",
+      ""
+    ],
+    [
+      "Request",
+      "setupMissing",
+      ""
+    ],
+    [
+      "Assess",
+      "directionGiven",
+      "Verify"
+    ],
+    [
+      "Assess",
+      "withdrawn",
+      ""
+    ],
+    [
+      "Verify",
+      "claimReported",
+      "Settle"
+    ],
+    [
+      "Verify",
+      "verificationNotNeeded",
+      "Settle"
+    ],
+    [
+      "Settle",
+      "outcomeSettled",
+      "Apply"
+    ],
+    [
+      "Apply",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "Apply",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "Apply",
+      "needsInfo",
+      ""
+    ],
+    [
+      "Apply",
+      "needsTriage",
+      ""
+    ],
+    [
+      "Apply",
+      "closedAsImplemented",
+      ""
+    ],
+    [
+      "Apply",
+      "closedAsRejected",
+      ""
+    ],
+    [
+      "Override",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "Override",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "Override",
+      "needsInfo",
+      ""
+    ],
+    [
+      "Override",
+      "needsTriage",
+      ""
+    ],
+    [
+      "Override",
+      "closedAsImplemented",
+      ""
+    ],
+    [
+      "Override",
+      "closedAsRejected",
+      ""
+    ],
+    [
+      "Override",
+      "overrideDeclined",
+      ""
+    ]
+  ],
+  "ends": [
+    {
+      "name": "readyForAgent",
+      "requires": "The item carries ready-for-agent, with an agent brief comment posted (after a direct move, only if the maintainer wanted one)."
+    },
+    {
+      "name": "readyForHuman",
+      "requires": "The item carries ready-for-human, with a brief comment that notes why it cannot be delegated."
+    },
+    {
+      "name": "needsInfo",
+      "requires": "The item carries needs-info, with triage notes posted: what is established and specific questions for the reporter. It stays so until the reporter replies or the maintainer overrides; no timer."
+    },
+    {
+      "name": "needsTriage",
+      "requires": "The item carries needs-triage, with a comment only if there is partial progress."
+    },
+    {
+      "name": "closedAsImplemented",
+      "requires": "The item carries wontfix and is closed, with a comment pointing to where the change lives and nothing written to .out-of-scope/."
+    },
+    {
+      "name": "closedAsRejected",
+      "requires": "The item carries wontfix and is closed, with a polite explanation for a bug, or a comment linking to its .out-of-scope/ record for an enhancement."
+    },
+    {
+      "name": "overrideDeclined",
+      "requires": "The maintainer did not confirm the direct move and the item is unchanged."
+    },
+    {
+      "name": "withdrawn",
+      "requires": "The maintainer declined to answer before giving a direction: no comment is posted and the item is not closed; its labels are as they were, or needs-triage if the assessment had already brought it there."
+    },
+    {
+      "name": "listShown",
+      "requires": "The maintainer was shown the list asked for and picked no item."
+    },
+    {
+      "name": "setupMissing",
+      "requires": "The label mapping was not provided and the maintainer was told to run /setup-matt-pocock-skills."
+    }
+  ],
+  "outputs": {
+    "variables": [
+      {
+        "name": "item"
+      },
+      {
+        "name": "outcome"
+      }
+    ],
+    "files": []
+  },
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  }
+}
