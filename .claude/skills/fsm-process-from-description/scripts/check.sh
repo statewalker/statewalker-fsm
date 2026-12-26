@@ -6,7 +6,7 @@
 #   check.sh --static [--witness] [--smoke] [--paths] <work>   the static verification (static.mjs), no run: validate --strict,
 #                     reachability with witnesses, triggers, data flow along routes; --smoke adds one generated path, run once;
 #                     --paths writes paths/gen-<end>[-<n>].json (one per reachable end, uncovered decision branch, loop
-#                     through a person), merges their stand-in rows (gated to them) into scripted/standins.json, and runs
+#                     through a person), writes their stand-in rows (gated to them) to scripted/standins.gen.json, and runs
 #                     each once (CHECK_LIMIT=30, 2 at a time) in a copy (<work>/.home/_paths)
 #   check.sh --routes|--cases|--paths-needed <work>   only those layers (layers.mjs; several flags together), no run:
 #     --routes        layer 1 (routes.mjs): every state reachable, every configuration with a way to an end, every event
@@ -87,9 +87,17 @@ limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo $((600 + 300 
 # Build once: a CLI run from source (scripts/cli.mjs bundles itself on every call) is bundled here, and every call runs the bundle.
 mkdir -p "$work/.home/_cli"; bin=$(CLI="$cli" OUT="$work/.home/_cli/bin.mjs" node --input-type=module -e 'const m=await import(process.env.CLI);if(typeof m.bundleCli==="function")console.log(await m.bundleCli(process.env.OUT))' 2>/dev/null) && [ -f "$bin" ] && cli=$bin
 node "$cli" validate "$work/processes" > "$logs/validate.txt" 2>&1
-if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^(error|warning)" "$logs/validate.txt"; then
+# Errors stop here; a warning (a strict D or X finding, such as D5) is printed and the paths still run.
+if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^error" "$logs/validate.txt"; then
   echo "VALIDATE FAILED (logs/check/validate.txt):"; grep -E "^(error|warning)" "$logs/validate.txt" | head -20; exit 1
 fi
+grep -qE "^warning" "$logs/validate.txt" && { echo "VALIDATE WARNINGS (logs/check/validate.txt; the paths still run):"; grep -E "^warning" "$logs/validate.txt" | head -20; }
+# lib/standins.ts plays scripted/standins.gen.json (the --paths rows) before standins.json: an empty one where none is
+for d in "$work"/processes/*/scripted; do
+  [ -f "$d/standins.json" ] && [ ! -f "$d/standins.gen.json" ] && echo '{}' > "$d/standins.gen.json"
+  [ -f "$d/../lib/standins.ts" ] && [ -s "$d/standins.gen.json" ] && [ "$(tr -d ' \n' < "$d/standins.gen.json")" != "{}" ] && ! grep -q "standins.gen.json" "$d/../lib/standins.ts" \
+    && echo "STALE PLAYER  ${d%/scripted}/lib/standins.ts does not play scripted/standins.gen.json: copy scripts/standins.ts there again"
+done
 rm -rf "$work/.home/_build"
 node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.txt" 2>&1 || {
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }

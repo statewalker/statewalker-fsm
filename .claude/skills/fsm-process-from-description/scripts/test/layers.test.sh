@@ -199,7 +199,7 @@ cat > "$QS" <<'EOF'
 { "Quote": [ { "outputs": { "event": "quoted", "lines": [ { "item": "{{inputs.request.what}}", "amount": "{{inputs.request.amount}}" }, { "item": "Delivery", "amount": 0 } ] } } ] }
 EOF
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1); st=$?
-gen=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).Quote.filter((r)=>r.when?.path)))' "$QS")
+gen=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).Quote.filter((r)=>r.when?.path)))' "${QS%.json}.gen.json")
 if [ $st -eq 0 ] && grep -q "^paths: 13 generated for PurchaseRequest (13 pass, 0 fail), 1 not generated; ends 2/2, decision branches 15/15" <<<"$out" \
   && ! grep "not generated" <<<"$out" | grep -q Quote && grep -q '"item":"Delivery"' <<<"$gen" && ! grep -q '{{' <<<"$gen"; then
   echo "ok    --paths: a cross-field agent rule only a stand-in row meets, the row filled from the route's inputs"
@@ -208,6 +208,76 @@ echo '{}' > "$QS"; rm -f "$tmp/p/paths"/gen-*.json
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1)
 if grep -q "not generated end ordered (PurchaseRequest/Quote: no output of its agent takes quoted" <<<"$out"; then echo "ok      and named when no row meets it"
 else echo "FAIL  cross-field rule without a row"; grep -E "^paths|not generated" <<<"$out" | sed 's/^/        /' | head -4; fails=$((fails + 1)); fi
+# v1.3 regressions from the evaluations of alternative B (B2/s3, s4, s6, s7):
+# (1) both check modes give a rule finding one severity: a set that fails is an error to the layers and to static
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("FillIn").events[0].set={...leaf("FillIn").events[0].set,n:"int(forms.fillIn.value.what)"}'
+expect "a set that fails at run time (int of a text)" "$tmp/p" --cases 'RULE +SET FAILS +PurchaseRequest/FillIn: submitted'
+sexpect "static: a set that fails is an error there too (as in the layers)" "$tmp/p" 1 '^ERROR RULE +SET FAILS +PurchaseRequest/FillIn: submitted'
+# (1) a set is evaluated only where the engine reaches it: a catch-all after rules that hold first is not blamed
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("CheckAmount").events.push({event:"withinThreshold",description:"Fallback.",when:"true",set:{route:"vars.nothing[0]"}})'
+noline "a catch-all's set the engine never reaches is no SET FAILS" "$tmp/p" --cases 'SET FAILS'
+# (1) the cases take the values the routes leave: a list FillIn sets, appended to by Order
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("FillIn").events[0].set={...leaf("FillIn").events[0].set,log:"[]"};leaf("FillIn").outputs={variables:[...(leaf("FillIn").outputs?.variables??[]),{name:"log",required:false}]};const r=leaf("Order").events.find(r=>r.event==="ordered");r.set={...(r.set??{}),log:"vars.log + [1]"};leaf("Order").inputs.variables.push({name:"log"})'
+clean "a variable every route sets is seeded with the value it gets (a list, not \"\")" "$tmp/p" --cases
+n=$((n + 1)); out=$(CASES_NO_SEEDS=1 node "$scripts/layers.mjs" "$tmp/p" --cases 2>&1)
+if grep -qE "SET FAILS +PurchaseRequest/Order: ordered" <<<"$out"; then echo "ok      and without the route seeds the typed default fails (the regression)"; else echo "FAIL  seeds: no SET FAILS without them"; fails=$((fails + 1)); fi
+# (6) a list of objects is filled from its items' schema, not with "x"
+fresh p "$P"; edit "$tmp/p/$PR" 'const fi=leaf("FillIn");fi.outputs={variables:[...(fi.outputs?.variables??[]),{name:"lines",required:false,schema:{type:"array",items:{type:"object",properties:{qty:{type:"integer",minimum:1},item:{type:"string"}},required:["qty","item"]}}}]};fi.events[0].set={...fi.events[0].set,lines:"[{\"qty\": 1, \"item\": \"a\"}]"};const o=leaf("Order");o.inputs.variables.push({name:"lines"});const r=o.events.find(r=>r.event==="ordered");r.when+=" && vars.lines.all(l, l.qty > 0 && l.item != \"\")"'
+clean "a list of objects gets items built from its schema (no false NO CASE)" "$tmp/p" --cases
+# (2) the generated paths start from fixtures/smoke-params.json, never from a hand path's params
+fresh p "$P"; mkdir -p "$tmp/p/fixtures"; echo '{ "params": { "financeThresholdEur": 777 }, "expect": "ordered" }' > "$tmp/p/fixtures/smoke-params.json"
+edit "$tmp/p/paths/blank-answers.json" 'c.params={financeThresholdEur:4242}'
+bash "$scripts/check.sh" --static --paths "$tmp/p" >/dev/null 2>&1
+n=$((n + 1)); if node -e 'const fs=require("fs"),d=process.argv[1];const ps=fs.readdirSync(d).filter(f=>f.startsWith("gen-")).map(f=>require(d+"/"+f));
+    process.exit(ps.length&&ps.some(p=>p.params?.financeThresholdEur===777)&&!ps.some(p=>p.params?.financeThresholdEur===4242)?0:1)' "$tmp/p/paths"
+then echo "ok    --paths: start parameters from fixtures/smoke-params.json, none from a hand path"; else echo "FAIL  --paths start parameters"; grep -h financeThreshold "$tmp"/p/paths/gen-*.json | sort | uniq -c | sed 's/^/        /'; fails=$((fails + 1)); fi
+# (2) a refused route is repaired: the other events into the refused state, nearest first
+n=$((n + 1)); out=$(node --input-type=module -e '
+  const [scripts, work] = process.argv.slice(1);
+  const { repairRoutes } = await import(`${scripts}/smoke.mjs`); const { processGraph } = await import(`${scripts}/witness.mjs`); const { loadLibrary } = await import(`${scripts}/routes.mjs`);
+  const loaded = await loadLibrary(work); const g = processGraph(loaded.lib.PurchaseRequest.chart).g;
+  const route = ["PurchaseRequest/FillIn:submitted", "PurchaseRequest/ManagerReview:approved", "PurchaseRequest/CheckAmount:withinThreshold", "PurchaseRequest/Order:ordered"];
+  for (const r of repairRoutes(g, route, 1)) console.log(r.map((p) => p.split("/").at(-1)).join(" "));' "$scripts" "$P" 2>&1)
+if grep -q "^FillIn:submitted ManagerReview:sendBack AnswerQuestion:submitted ManagerReview:approved CheckAmount:withinThreshold Order:ordered$" <<<"$out"; then echo "ok    repairRoutes: another way into the refused state (the send-back's answer into ManagerReview)"
+else echo "FAIL  repairRoutes"; sed 's/^/        /' <<<"$out" | head -6; fails=$((fails + 1)); fi
+# (5) a join's children each walked to their own ends: a rule over a mix of ends is reached
+n=$((n + 1)); out=$(node --input-type=module -e '
+  const [scripts, work] = process.argv.slice(1);
+  const { loadLibrary, routesOf } = await import(`${scripts}/routes.mjs`); const { Walker } = await import(`${scripts}/smoke.mjs`); const { loadStaticEngine } = await import(`${scripts}/static-engine.mjs`);
+  const engine = await loadStaticEngine(); const loaded = await loadLibrary(work, engine); const routes = routesOf(work, loaded, { replay: false });
+  const r = routes.processes.Parent.routes.find((x) => x.end === "mixed");
+  try { Walker(loaded, engine, routes, work).walkRoute("Parent", r.route, {}); console.log("walked"); } catch (e) { console.log(e.message); }' "$scripts" "$here/join" 2>&1)
+if [ "$out" = walked ]; then echo "ok    a join over children at different ends (one ok, one bad) is walked"; else echo "FAIL  join over mixed ends: $out"; fails=$((fails + 1)); fi
+# (4) an agent rule reading an optional output its empty value satisfies, with no has() guard (UNGUARDED, an error)
+fresh p "$P"; edit "$tmp/p/$PR" 'const i=c.states.findIndex(s=>s.key==="CheckAmount");
+  c.states.splice(i,0,{key:"Pick",roles:["assistant"],description:"Pick the items taken.",outcome:"taken lists the items taken.",
+    inputs:{variables:[{name:"request"}]},
+    outputs:{variables:[{name:"event",description:"picked."},{name:"taken",required:false,description:"The items taken.",schema:{type:"array",items:{type:"string"}}}]},
+    agent:{tools:["read_data"]},rounds:{max:3,onExhausted:"checkFailed"},
+    events:[{event:"picked",description:"Picked.",message:"Pick.",when:"outputs.event == \"picked\" && outputs.taken.all(t, t != \"\")"}]});
+  c.transitions=c.transitions.map(t=>t[0]==="ManagerReview"&&t[1]==="approved"?[t[0],t[1],"Pick"]:t);
+  c.transitions.push(["Pick","picked","CheckAmount"],["Pick","revise","Pick"],["Pick","checkFailed",""],["Pick","failed",""])'
+mkdir -p "$tmp/p/processes/PurchaseRequest/prompts"; echo 'Pick the items taken; return `taken` and `event`: `picked`.' > "$tmp/p/processes/PurchaseRequest/prompts/Pick.md"
+echo 'You are one worker of a purchase process.' > "$tmp/p/processes/PurchaseRequest/prompts/_system.md"
+expect "an optional output read with no has() guard (UNGUARDED)" "$tmp/p" --cases 'RULE +UNGUARDED +PurchaseRequest/Pick: picked: .*optional output taken'
+sexpect "  an error in static too" "$tmp/p" 1 '^ERROR RULE +UNGUARDED +PurchaseRequest/Pick'
+edit "$tmp/p/$PR" 'leaf("Pick").events[0].when="outputs.event == \"picked\" && (!has(outputs.taken) || outputs.taken.all(t, t != \"\"))"'
+noline "  and quiet once guarded" "$tmp/p" --cases 'UNGUARDED'
+# (5) a shared prompt (prompts/_system.md) is no state: no stand-in export, and the generated rows go to
+# scripted/standins.gen.json, never into the hand rows of standins.json
+QS="$tmp/p/processes/PurchaseRequest/scripted/standins.json"; mkdir -p "$(dirname "$QS")"
+echo '{ "Pick": [ { "outputs": { "event": "picked", "taken": ["a"] } } ] }' > "$QS"; cp "$QS" "$tmp/qs-before.json"
+n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1)
+if grep -qE "^paths: [0-9]+ generated for PurchaseRequest \([0-9]+ pass, 0 fail\)" <<<"$out" && cmp -s "$QS" "$tmp/qs-before.json" \
+  && grep -q '"matches": "\^(gen-' "${QS%.json}.gen.json" && ! grep -q "_system" "$tmp/p/.home/_paths/processes/PurchaseRequest/scripted/index.ts"; then
+  echo "ok    --paths with a _system.md prompt: no _system stand-in, rows in standins.gen.json, standins.json untouched"
+else echo "FAIL  --paths: _system prompt or standins.gen.json"; grep -E "^paths|^  " <<<"$out" | sed 's/^/        /' | head -8; fails=$((fails + 1)); fi
+# (7) a validate warning (strict: a D5) is printed and the paths still run
+fresh p "$P"; edit "$tmp/p/$PR" 'const i=c.states.findIndex(s=>s.key==="Order");c.states[i]={key:"G",description:"Ordering.",outcome:"Ordered.",transitions:[["","*","Order"],["Order","ordered",""],["Order","rejected",""]],states:[c.states[i]]};c.transitions=c.transitions.map(t=>t[2]==="Order"?[t[0],t[1],"G"]:t[0]==="Order"?["G",t[1],t[2]]:t)'
+n=$((n + 1)); out=$(bash "$scripts/check.sh" "$tmp/p" blank-answers 2>&1)
+if grep -q "^VALIDATE WARNINGS" <<<"$out" && grep -q "^PASS .*blank-answers" <<<"$out"; then echo "ok    check.sh: a validate warning is printed and the paths still run"
+else echo "FAIL  check.sh with a validate warning"; grep -E "^(VALIDATE|PASS|FAIL|warning|LAYERS)" <<<"$out" | sed 's/^/        /' | head -6; fails=$((fails + 1)); fi
+
 # v1/s2's known fault: PageBackup and Escalate declare `event` required, already set by the agent before them, so their
 # first visits fail (declared outputs did not change: event); four of its paths failed on it in the evaluation
 S2="$here/../../../../../packages/fsm.process/docs/from-description-to-run/evals/runs/v1/s2-incident-runbook"
@@ -220,11 +290,16 @@ if [ -d "$S2/processes" ]; then
   if ! grep -q "UNCHANGED OUTPUT" <<<"$out"; then echo "ok    s2: quiet once \"event\" is optional there (the evaluation's fix)"; else echo "FAIL  s2 fixed"; grep "UNCHANGED" <<<"$out" | head -3 | sed 's/^/        /'; fails=$((fails + 1)); fi
   n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/s2" 2>&1)
   if grep -q "^paths: 14 generated for IncidentResponse (14 pass, 0 fail), 3 not generated; ends 3/3, decision branches 24/26" <<<"$out" && grep -q "not generated branch AcknowledgeOnCall:expired (a timer's event" <<<"$out" \
-    && grep -q '"when": {' "$tmp/s2/processes/IncidentResponse/scripted/standins.json" && grep -c '"matches": "\^(gen-' "$tmp/s2/processes/IncidentResponse/scripted/standins.json" >/dev/null; then echo "ok    s2 --paths: every end and solvable branch, passing; timers named; rows gated beside the hand rows"
+    && grep -q '"when": {' "$tmp/s2/processes/IncidentResponse/scripted/standins.gen.json" && grep -q '"matches": "\^(gen-' "$tmp/s2/processes/IncidentResponse/scripted/standins.gen.json" \
+    && ! grep -q '"matches": "\^(gen-' "$tmp/s2/processes/IncidentResponse/scripted/standins.json"; then echo "ok    s2 --paths: every end and solvable branch, passing; timers named; rows gated beside the hand rows"
   else echo "FAIL  s2 --paths"; grep -E "^paths|^  " <<<"$out" | sed 's/^/        /' | head -24; fails=$((fails + 1)); fi
   # the generated paths pin their routes: none is AMBIGUOUS against s2's hand paths (some hand paths, which give no
   # visits, still pass on a generated path's trace: their own checks are too weak, which the hand files must fix)
   [ -d "$S2/fixtures" ] && cp -r "$S2/fixtures" "$tmp/s2/"
+  # s2's lib/standins.ts predates standins.gen.json: check.sh names it (STALE PLAYER), and a fresh copy plays the rows
+  n=$((n + 1)); out=$(CHECK_LAYERS=0 timeout 120 bash "$scripts/check.sh" "$tmp/s2" scripted no-such-path 2>&1)
+  if grep -q "^STALE PLAYER .*IncidentResponse/lib/standins.ts" <<<"$out"; then echo "ok    s2: an old stand-in player is named (STALE PLAYER)"; else echo "FAIL  s2 stale player"; fails=$((fails + 1)); fi
+  cp "$scripts/standins.ts" "$tmp/s2/processes/IncidentResponse/lib/standins.ts"
   n=$((n + 1)); out=$(bash "$scripts/check.sh" "$tmp/s2" 2>&1)
   if ! grep -qE "^(FAIL|NOT ENDED|REFUSED) +gen-" <<<"$out" && grep -q "^PASS .*gen-" <<<"$out" && ! grep -qE "^AMBIGUOUS +gen-" <<<"$out"; then echo "ok    s2: generated paths pass and none is AMBIGUOUS"
   else echo "FAIL  s2 generated paths in check.sh"; grep -E "^(FAIL|NOT|REFUSED|AMBIGUOUS)" <<<"$out" | sed 's/^/        /' | head -8; fails=$((fails + 1)); fi

@@ -4,7 +4,7 @@
 // export condition, which only a bundle resolves).
 //   FSM_CLI: the CLI (packages/fsm.process/scripts/cli.mjs; the sources are its ../src). ENGINE_CACHE: the folder for
 //   the bundle (check.sh passes <work>/.home/_cli; default: the CLI package's tmp/layers).
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -17,17 +17,16 @@ export async function loadEngine() {
   const cache = resolve(process.env.ENGINE_CACHE ?? join(dirname(cli), "../tmp/layers"));
   const out = join(cache, "engine.mjs");
   const newest = Math.max(statSync(join(src, "event-tables.ts")).mtimeMs, statSync(join(src, "index.ts")).mtimeMs);
-  if (!existsSync(out) || statSync(out).mtimeMs < newest) {
+  const entry = join(cache, "engine-entry.ts");
+  // evaluateEntry: cases.mjs walks routes (smoke.mjs's walker) for the data each route leaves at a leaf
+  const text = [
+    `export { normalizeChart, compileTable, chartVariableSchemas } from ${JSON.stringify(join(src, "index.ts"))};`,
+    `export { evaluateTable, evaluateEntry, tableContext } from ${JSON.stringify(join(src, "event-tables.ts"))};`,
+    "",
+  ].join("\n");
+  if (!existsSync(out) || statSync(out).mtimeMs < newest || !existsSync(entry) || readFileSync(entry, "utf8") !== text) {
     mkdirSync(cache, { recursive: true });
-    const entry = join(cache, "engine-entry.ts");
-    writeFileSync(
-      entry,
-      [
-        `export { normalizeChart, compileTable, chartVariableSchemas } from ${JSON.stringify(join(src, "index.ts"))};`,
-        `export { evaluateTable, tableContext } from ${JSON.stringify(join(src, "event-tables.ts"))};`,
-        "",
-      ].join("\n"),
-    );
+    writeFileSync(entry, text);
     const { bundleCli } = await import(pathToFileURL(cli).href);
     await bundleCli(out, entry);
   }

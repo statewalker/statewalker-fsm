@@ -1,0 +1,4128 @@
+{
+  "key": "RunLane",
+  "description": "Work one repository's ordered issues strictly in sequence, then release the repository.",
+  "outcome": "Every issue of the lane is merged and closed, or waiting on human with the exact steps; the repository's release has ended, or had nothing to release; lanes/<repository>.md in the run's shared data records it.",
+  "roles": [
+    "session",
+    "lane",
+    "reviewer",
+    "human"
+  ],
+  "agent": {
+    "tier": "normal",
+    "effort": "medium"
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "repository",
+        "description": "The lane's repository."
+      },
+      {
+        "name": "checkout",
+        "description": "The lane's checkout."
+      },
+      {
+        "name": "branchName",
+        "description": "The session branch."
+      },
+      {
+        "name": "issues",
+        "description": "The lane's issues, in order."
+      },
+      {
+        "name": "notes",
+        "description": "Per-issue notes."
+      },
+      {
+        "name": "releaseMechanics",
+        "description": "How the repository releases."
+      },
+      {
+        "name": "lanePrompt",
+        "description": "The lane's prompt."
+      },
+      {
+        "name": "laneBrief",
+        "description": "The lane brief."
+      },
+      {
+        "name": "lowerRepositories",
+        "description": "The repositories in a lower layer."
+      },
+      {
+        "name": "processReadmeDoc",
+        "description": "The landing order and the release."
+      },
+      {
+        "name": "mergingDoc",
+        "description": "The merge gate and its rubric."
+      },
+      {
+        "name": "preventionDoc",
+        "description": "The tests-first rule."
+      },
+      {
+        "name": "issueTrackerDoc",
+        "description": "Claims and checkpoints."
+      },
+      {
+        "name": "skillFolder",
+        "description": "The skill's folder."
+      },
+      {
+        "name": "reviewerBrief",
+        "description": "The reviewer brief's file."
+      },
+      {
+        "name": "maxGatePasses",
+        "description": "Gate passes on one pull request."
+      },
+      {
+        "name": "maxCiFixes",
+        "description": "CI fixes on one pull request."
+      },
+      {
+        "name": "maxCheckRounds",
+        "description": "Rounds of checks on flakes."
+      },
+      {
+        "name": "maxVersionChecks",
+        "description": "npm view checks."
+      },
+      {
+        "name": "maxIssuesPerLane",
+        "description": "Issues one lane takes."
+      }
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "currentIssue",
+        "description": "The issue in work; empty for the version pull request."
+      },
+      {
+        "name": "recordedIssues",
+        "description": "The issues whose end is recorded."
+      },
+      {
+        "name": "issueRecords",
+        "description": "One line per recorded issue: its end, its pull request."
+      },
+      {
+        "name": "blockedBranches",
+        "description": "Branches holding an open pull request."
+      },
+      {
+        "name": "activeBranch",
+        "description": "The branch the lane works on."
+      },
+      {
+        "name": "branchOpen",
+        "description": "Whether an open pull request blocks the active branch."
+      },
+      {
+        "name": "mergedPullRequest",
+        "description": "The previous pull request merged from the active branch; empty when none."
+      },
+      {
+        "name": "unstartedReason",
+        "description": "Why the remaining issues are not started."
+      },
+      {
+        "name": "filedIssues",
+        "description": "The issues filed along the way."
+      },
+      {
+        "name": "fixedFindings",
+        "description": "Gate findings fixed before merging."
+      },
+      {
+        "name": "releaseResult",
+        "description": "The release's outcome."
+      },
+      {
+        "name": "prKind",
+        "description": "issue or version: which pull request is landing."
+      },
+      {
+        "name": "pullRequest",
+        "description": "The pull request that is landing."
+      },
+      {
+        "name": "headSha",
+        "description": "Its head SHA."
+      },
+      {
+        "name": "checkRounds",
+        "description": "Runs of the checks on this head."
+      },
+      {
+        "name": "ciFixes",
+        "description": "Fixes made to get CI green on this pull request."
+      },
+      {
+        "name": "failingChecks",
+        "description": "The checks that fail."
+      },
+      {
+        "name": "gatePass",
+        "description": "Gate passes run on this pull request."
+      },
+      {
+        "name": "lastReviewedCommit",
+        "description": "The head the last pass reviewed."
+      },
+      {
+        "name": "verdictDecision",
+        "description": "merge, reverify or waitingOnHuman; empty before a verdict."
+      },
+      {
+        "name": "gateRecord",
+        "description": "The verdicts of this pull request, with their record rows."
+      },
+      {
+        "name": "prFixes",
+        "description": "Findings fixed on this pull request."
+      },
+      {
+        "name": "leftOpenReason",
+        "description": "Why the pull request is left open."
+      },
+      {
+        "name": "versionPullRequest",
+        "description": "The repository's version pull request."
+      },
+      {
+        "name": "versionHeadSha",
+        "description": "Its head SHA at the handback."
+      },
+      {
+        "name": "versionGate",
+        "description": "What the gate ended with on the version pull request: cleared, leftOpen, empty before."
+      },
+      {
+        "name": "missingVersions",
+        "description": "New versions npm does not serve."
+      },
+      {
+        "name": "notFoundPackages",
+        "description": "Existing packages whose publish got a 404."
+      },
+      {
+        "name": "packages",
+        "description": "The packages the version pull request releases."
+      },
+      {
+        "name": "publishConclusion",
+        "description": "success or failure."
+      },
+      {
+        "name": "publishError",
+        "description": "The error of a failed publish job."
+      },
+      {
+        "name": "publishRuns",
+        "description": "Runs of the publish job on the merge commit."
+      },
+      {
+        "name": "versionChecks",
+        "description": "npm view checks made."
+      },
+      {
+        "name": "versionMergeCommit",
+        "description": "The merge commit of the version pull request."
+      },
+      {
+        "name": "lowerResultPaths",
+        "description": "Each lower-layer repository with the shared path its lane publishes."
+      },
+      {
+        "name": "issueIndex",
+        "description": "How many of the lane's issues are taken."
+      }
+    ],
+    "files": [
+      {
+        "path": "merge-turn.txt",
+        "description": "The shared paths showing a lower layer's merge ready."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "LanesOpenLane"
+    ],
+    [
+      "LanesOpenLane",
+      "laneStarted",
+      "WorkIssue"
+    ],
+    [
+      "WorkIssue",
+      "branchBlocked",
+      "AskBranchName"
+    ],
+    [
+      "WorkIssue",
+      "issueTaken",
+      "PrepareBranch"
+    ],
+    [
+      "WorkIssue",
+      "issueLimitReached",
+      "ListUnstarted"
+    ],
+    [
+      "WorkIssue",
+      "issuesDone",
+      "HandBackVersion"
+    ],
+    [
+      "PrepareBranch",
+      "branchReady",
+      "FixIssue"
+    ],
+    [
+      "PrepareBranch",
+      "revise",
+      "PrepareBranch"
+    ],
+    [
+      "PrepareBranch",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "PrepareBranch",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "PrepareBranch",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "FixIssue",
+      "fixed",
+      "LandPullRequest"
+    ],
+    [
+      "FixIssue",
+      "revise",
+      "FixIssue"
+    ],
+    [
+      "FixIssue",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "FixIssue",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "FixIssue",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "LandPullRequest",
+      "clearedToMerge",
+      "LanesMarkMergeReady"
+    ],
+    [
+      "LanesMarkMergeReady",
+      "mergeMarked",
+      "MergePullRequest"
+    ],
+    [
+      "LandPullRequest",
+      "leftOpen",
+      "LeavePullRequestOpen"
+    ],
+    [
+      "LandPullRequest",
+      "versionCleared",
+      "GateVersionPullRequest"
+    ],
+    [
+      "LandPullRequest",
+      "versionLeftOpen",
+      "GateVersionPullRequest"
+    ],
+    [
+      "LandPullRequest",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "LandPullRequest",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "LandPullRequest",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "MergePullRequest",
+      "mergedAndClosed",
+      "WorkIssue"
+    ],
+    [
+      "MergePullRequest",
+      "revise",
+      "MergePullRequest"
+    ],
+    [
+      "MergePullRequest",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "MergePullRequest",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "MergePullRequest",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "LeavePullRequestOpen",
+      "waitingOnHuman",
+      "WorkIssue"
+    ],
+    [
+      "LeavePullRequestOpen",
+      "revise",
+      "LeavePullRequestOpen"
+    ],
+    [
+      "LeavePullRequestOpen",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "LeavePullRequestOpen",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "LeavePullRequestOpen",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "AskBranchName",
+      "branchNamed",
+      "WorkIssue"
+    ],
+    [
+      "AskBranchName",
+      "declined",
+      "ListUnstarted"
+    ],
+    [
+      "ListUnstarted",
+      "unstartedListed",
+      "HandBackVersion"
+    ],
+    [
+      "ListUnstarted",
+      "revise",
+      "ListUnstarted"
+    ],
+    [
+      "ListUnstarted",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "ListUnstarted",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "ListUnstarted",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "HandBackVersion",
+      "versionHandedBack",
+      "AwaitLowerReleases"
+    ],
+    [
+      "HandBackVersion",
+      "noVersionPullRequest",
+      "LanesPublishResult"
+    ],
+    [
+      "HandBackVersion",
+      "revise",
+      "HandBackVersion"
+    ],
+    [
+      "HandBackVersion",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "HandBackVersion",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "HandBackVersion",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitLowerReleases",
+      "lowerReleasesEnded",
+      "GateVersionPullRequest"
+    ],
+    [
+      "AwaitLowerReleases",
+      "revise",
+      "AwaitLowerReleases"
+    ],
+    [
+      "AwaitLowerReleases",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitLowerReleases",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitLowerReleases",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "GateVersionPullRequest",
+      "versionSubmitted",
+      "LandPullRequest"
+    ],
+    [
+      "GateVersionPullRequest",
+      "versionGatePassed",
+      "CheckNewPackage"
+    ],
+    [
+      "GateVersionPullRequest",
+      "releaseWaitingOnHuman",
+      "LanesPublishResult"
+    ],
+    [
+      "CheckNewPackage",
+      "newPackageFound",
+      "CommentFirstPublish"
+    ],
+    [
+      "CheckNewPackage",
+      "noNewPackage",
+      "MergeVersionPullRequest"
+    ],
+    [
+      "CheckNewPackage",
+      "revise",
+      "CheckNewPackage"
+    ],
+    [
+      "CheckNewPackage",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "CheckNewPackage",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "CheckNewPackage",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentFirstPublish",
+      "releaseWaitingOnHuman",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentFirstPublish",
+      "revise",
+      "CommentFirstPublish"
+    ],
+    [
+      "CommentFirstPublish",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentFirstPublish",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentFirstPublish",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "MergeVersionPullRequest",
+      "versionMerged",
+      "AwaitPublish"
+    ],
+    [
+      "MergeVersionPullRequest",
+      "revise",
+      "MergeVersionPullRequest"
+    ],
+    [
+      "MergeVersionPullRequest",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "MergeVersionPullRequest",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "MergeVersionPullRequest",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitPublish",
+      "publishConcluded",
+      "RoutePublish"
+    ],
+    [
+      "AwaitPublish",
+      "revise",
+      "AwaitPublish"
+    ],
+    [
+      "AwaitPublish",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitPublish",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitPublish",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "RoutePublish",
+      "publishGreen",
+      "ConfirmVersions"
+    ],
+    [
+      "RoutePublish",
+      "publisherMissing",
+      "CommentTrustedPublisher"
+    ],
+    [
+      "RoutePublish",
+      "publishFailed",
+      "HandleFailedPublish"
+    ],
+    [
+      "HandleFailedPublish",
+      "publishRerun",
+      "AwaitPublish"
+    ],
+    [
+      "HandleFailedPublish",
+      "releaseWaitingOnHuman",
+      "LanesPublishResult"
+    ],
+    [
+      "HandleFailedPublish",
+      "revise",
+      "HandleFailedPublish"
+    ],
+    [
+      "HandleFailedPublish",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "HandleFailedPublish",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "HandleFailedPublish",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "ConfirmVersions",
+      "released",
+      "LanesPublishResult"
+    ],
+    [
+      "ConfirmVersions",
+      "registryBehind",
+      "AwaitRegistry"
+    ],
+    [
+      "ConfirmVersions",
+      "versionsMissing",
+      "CommentMissingVersions"
+    ],
+    [
+      "ConfirmVersions",
+      "revise",
+      "ConfirmVersions"
+    ],
+    [
+      "ConfirmVersions",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "ConfirmVersions",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "ConfirmVersions",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitRegistry",
+      "registryWaitPassed",
+      "ConfirmVersions"
+    ],
+    [
+      "AwaitRegistry",
+      "revise",
+      "AwaitRegistry"
+    ],
+    [
+      "AwaitRegistry",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitRegistry",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "AwaitRegistry",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentMissingVersions",
+      "releaseWaitingOnHuman",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentMissingVersions",
+      "revise",
+      "CommentMissingVersions"
+    ],
+    [
+      "CommentMissingVersions",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentMissingVersions",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentMissingVersions",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentTrustedPublisher",
+      "releaseWaitingOnHuman",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentTrustedPublisher",
+      "revise",
+      "CommentTrustedPublisher"
+    ],
+    [
+      "CommentTrustedPublisher",
+      "checkFailed",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentTrustedPublisher",
+      "failed",
+      "LanesPublishResult"
+    ],
+    [
+      "CommentTrustedPublisher",
+      "timedOut",
+      "LanesPublishResult"
+    ],
+    [
+      "LanesPublishResult",
+      "laneDone",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "LanesOpenLane",
+      "description": "Start the lane's record.",
+      "outcome": "The lane's counters, records and pull request fields hold their starting values.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "issueIndex",
+            "creates": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "currentIssue",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recordedIssues",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "issueRecords",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "blockedBranches",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "activeBranch",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branchOpen",
+            "creates": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "mergedPullRequest",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unstartedReason",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "fixedFindings",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "releaseResult",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "leftOpenReason",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionGate",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequest",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionPullRequest",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionHeadSha",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "gateRecord",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prFixes",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "laneStarted",
+          "description": "The decision read the lane's start parameters.",
+          "when": "true",
+          "set": {
+            "issueIndex": "0",
+            "currentIssue": "\"\"",
+            "recordedIssues": "[]",
+            "issueRecords": "[]",
+            "blockedBranches": "[]",
+            "activeBranch": "params.branchName",
+            "branchOpen": "false",
+            "mergedPullRequest": "\"\"",
+            "unstartedReason": "\"\"",
+            "filedIssues": "[]",
+            "fixedFindings": "[]",
+            "releaseResult": "\"\"",
+            "leftOpenReason": "\"\"",
+            "versionGate": "\"\"",
+            "pullRequest": "\"\"",
+            "headSha": "\"\"",
+            "versionPullRequest": "\"\"",
+            "versionHeadSha": "\"\"",
+            "gateRecord": "\"\"",
+            "prFixes": "[]"
+          }
+        }
+      ]
+    },
+    {
+      "key": "WorkIssue",
+      "description": "Take the lane's next issue in order.",
+      "outcome": "The next issue is in work, or the lane's branch is blocked, or no issue is left to take.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issueIndex"
+          },
+          {
+            "name": "branchOpen"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "issueIndex",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false
+          },
+          {
+            "name": "currentIssue",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "unstartedReason",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "pullRequest",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "prKind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "checkRounds",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "ciFixes",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "failingChecks",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "gatePass",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "lastReviewedCommit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "verdictDecision",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "gateRecord",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prFixes",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "branchBlocked",
+          "description": "The decision read the lane's branch blocked with issues remaining.",
+          "when": "vars.branchOpen == true && int(vars.issueIndex) < size(params.issues) && int(vars.issueIndex) < params.maxIssuesPerLane"
+        },
+        {
+          "event": "issueTaken",
+          "description": "The decision read an issue of the lane still to be worked, within the lane's limit.",
+          "when": "int(vars.issueIndex) < size(params.issues) && int(vars.issueIndex) < params.maxIssuesPerLane",
+          "set": {
+            "currentIssue": "params.issues[int(vars.issueIndex)]",
+            "issueIndex": "int(vars.issueIndex) + 1",
+            "pullRequest": "\"\"",
+            "headSha": "\"\"",
+            "prKind": "\"issue\"",
+            "checkRounds": "1",
+            "ciFixes": "0",
+            "failingChecks": "[]",
+            "gatePass": "0",
+            "lastReviewedCommit": "\"\"",
+            "verdictDecision": "\"\"",
+            "gateRecord": "\"\"",
+            "prFixes": "[]"
+          }
+        },
+        {
+          "event": "issueLimitReached",
+          "description": "The decision read the lane's issue limit reached with issues remaining.",
+          "when": "int(vars.issueIndex) < size(params.issues)",
+          "set": {
+            "unstartedReason": "\"the lane reached its limit of \" + string(params.maxIssuesPerLane) + \" issues; start another run for this issue\""
+          }
+        },
+        {
+          "event": "issuesDone",
+          "description": "The decision read no issue of the lane remaining.",
+          "when": "true"
+        }
+      ],
+      "write": [
+        {
+          "path": "\"merging/\" + slug(params.repository) + \".txt\"",
+          "content": "\"idle\"",
+          "shared": true
+        }
+      ]
+    },
+    {
+      "key": "PrepareBranch",
+      "description": "Get the lane's branch ready for the issue: restart it from origin/main once the previous pull request has merged.",
+      "outcome": "The branch is ready for the issue; after a merged pull request it was restarted from origin/main and pushed with --force-with-lease, or holds the merge of that pull request's squashed head when the push was refused; no open pull request is on it.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentIssue"
+          },
+          {
+            "name": "activeBranch"
+          },
+          {
+            "name": "mergedPullRequest"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "branchReady"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "branchHead",
+            "creates": true,
+            "description": "The head of the branch as prepared.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "branchReady",
+          "description": "The lane's branch passed the check for the issue.",
+          "when": "outputs.event == \"branchReady\" && trim(outputs.branchHead) != \"\"",
+          "message": "Report branchHead: the commit the lane's branch now points at, after it was made ready."
+        }
+      ]
+    },
+    {
+      "key": "FixIssue",
+      "description": "Fix the issue, tests first, then open its pull request.",
+      "outcome": "An open pull request holds the fix of the issue and its tests, written first as the tests-first rule requires; a problem outside the issue's scope is a new issue in the project's tracker, not part of the pull request.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentIssue"
+          },
+          {
+            "name": "activeBranch"
+          },
+          {
+            "name": "filedIssues"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fixed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "pullRequest",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headSha",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "testsFirst",
+            "creates": true,
+            "description": "How the tests failed before the fix.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixFiled",
+            "creates": true,
+            "description": "Issues filed for problems outside the issue's scope.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "timeout": "90m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "fixed",
+          "description": "The lane's pull request for the issue passed the check.",
+          "when": "outputs.event == \"fixed\" && trim(outputs.pullRequest) != \"\" && trim(outputs.headSha) != \"\" && trim(outputs.testsFirst) != \"\"",
+          "message": "Needed: pullRequest (the open pull request's reference); headSha (its head commit); testsFirst (which tests you wrote first, how they failed before the fix); fixFiled ([] when nothing was filed).",
+          "set": {
+            "filedIssues": "vars.filedIssues + outputs.fixFiled"
+          }
+        }
+      ]
+    },
+    {
+      "key": "LandPullRequest",
+      "description": "Take the pull request through green checks, the gate and the fixes its verdicts ask for.",
+      "outcome": "The pull request is cleared to merge with the verdicts' record rows, or is to be left open with the reason.",
+      "cells": {
+        "variables": [
+          {
+            "name": "fixFor",
+            "description": "verdict or checks: what the fixes answer."
+          },
+          {
+            "name": "priorHeadSha",
+            "description": "The head before the fixes asked for."
+          },
+          {
+            "name": "checkRuns",
+            "description": "Each check run on the head with its conclusion."
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings of this pass."
+          },
+          {
+            "name": "reproduction",
+            "description": "The reviewer's reproduction report."
+          },
+          {
+            "name": "reproductionAsked",
+            "description": "Whether this pass asked for a reproduction."
+          },
+          {
+            "name": "failureNote",
+            "description": "What the failed checks show."
+          },
+          {
+            "name": "judgedFindings",
+            "description": "Each finding with its judged severity."
+          },
+          {
+            "name": "verdictFixes",
+            "description": "The ids of the findings the verdict asks to fix."
+          },
+          {
+            "name": "reproduceAsk",
+            "description": "The fixes to reproduce."
+          }
+        ],
+        "files": [
+          {
+            "path": "review-request.md",
+            "description": "The request to this pass's reviewer."
+          }
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest"
+          },
+          {
+            "name": "headSha"
+          },
+          {
+            "name": "currentIssue"
+          },
+          {
+            "name": "activeBranch"
+          },
+          {
+            "name": "prKind"
+          },
+          {
+            "name": "gatePass"
+          },
+          {
+            "name": "lastReviewedCommit"
+          },
+          {
+            "name": "gateRecord"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "headSha",
+            "required": false
+          },
+          {
+            "name": "gateRecord",
+            "required": false
+          },
+          {
+            "name": "prFixes",
+            "required": false
+          },
+          {
+            "name": "leftOpenReason",
+            "required": false
+          },
+          {
+            "name": "failingChecks",
+            "required": false
+          },
+          {
+            "name": "filedIssues",
+            "required": false
+          },
+          {
+            "name": "versionGate",
+            "required": false
+          },
+          {
+            "name": "gatePass",
+            "required": false
+          },
+          {
+            "name": "lastReviewedCommit",
+            "required": false
+          },
+          {
+            "name": "verdictDecision",
+            "required": false
+          },
+          {
+            "name": "verdictFixes",
+            "required": false
+          },
+          {
+            "name": "judgedFindings",
+            "required": false
+          },
+          {
+            "name": "fixFor",
+            "required": false
+          },
+          {
+            "name": "priorHeadSha",
+            "required": false
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "AwaitChecks"
+        ],
+        [
+          "AwaitChecks",
+          "versionCleared",
+          ""
+        ],
+        [
+          "AwaitChecks",
+          "clearedToMerge",
+          ""
+        ],
+        [
+          "AwaitChecks",
+          "handedBack",
+          "PrepareReview"
+        ],
+        [
+          "AwaitChecks",
+          "checksFailed",
+          "HandleFailedChecks"
+        ],
+        [
+          "AwaitChecks",
+          "revise",
+          "AwaitChecks"
+        ],
+        [
+          "AwaitChecks",
+          "checkFailed",
+          ""
+        ],
+        [
+          "AwaitChecks",
+          "failed",
+          ""
+        ],
+        [
+          "AwaitChecks",
+          "timedOut",
+          ""
+        ],
+        [
+          "HandleFailedChecks",
+          "versionLeftOpen",
+          ""
+        ],
+        [
+          "HandleFailedChecks",
+          "leftOpen",
+          ""
+        ],
+        [
+          "HandleFailedChecks",
+          "changeFailed",
+          "ApplyFixes"
+        ],
+        [
+          "HandleFailedChecks",
+          "flakeRerun",
+          "AwaitChecks"
+        ],
+        [
+          "HandleFailedChecks",
+          "revise",
+          "HandleFailedChecks"
+        ],
+        [
+          "HandleFailedChecks",
+          "checkFailed",
+          ""
+        ],
+        [
+          "HandleFailedChecks",
+          "failed",
+          ""
+        ],
+        [
+          "HandleFailedChecks",
+          "timedOut",
+          ""
+        ],
+        [
+          "PrepareReview",
+          "reviewRequested",
+          "ReviewChange"
+        ],
+        [
+          "PrepareReview",
+          "revise",
+          "PrepareReview"
+        ],
+        [
+          "PrepareReview",
+          "checkFailed",
+          ""
+        ],
+        [
+          "PrepareReview",
+          "failed",
+          ""
+        ],
+        [
+          "PrepareReview",
+          "timedOut",
+          ""
+        ],
+        [
+          "ReviewChange",
+          "reviewed",
+          "JudgeFindings"
+        ],
+        [
+          "ReviewChange",
+          "revise",
+          "ReviewChange"
+        ],
+        [
+          "ReviewChange",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ReviewChange",
+          "failed",
+          ""
+        ],
+        [
+          "ReviewChange",
+          "timedOut",
+          ""
+        ],
+        [
+          "JudgeFindings",
+          "reproductionAsked",
+          "ReproduceFix"
+        ],
+        [
+          "JudgeFindings",
+          "judged",
+          "SendVerdict"
+        ],
+        [
+          "JudgeFindings",
+          "revise",
+          "JudgeFindings"
+        ],
+        [
+          "JudgeFindings",
+          "checkFailed",
+          ""
+        ],
+        [
+          "JudgeFindings",
+          "failed",
+          ""
+        ],
+        [
+          "JudgeFindings",
+          "timedOut",
+          ""
+        ],
+        [
+          "ReproduceFix",
+          "reproductionReported",
+          "JudgeFindings"
+        ],
+        [
+          "ReproduceFix",
+          "revise",
+          "ReproduceFix"
+        ],
+        [
+          "ReproduceFix",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ReproduceFix",
+          "failed",
+          ""
+        ],
+        [
+          "ReproduceFix",
+          "timedOut",
+          ""
+        ],
+        [
+          "SendVerdict",
+          "verdictSent",
+          "RouteVerdict"
+        ],
+        [
+          "SendVerdict",
+          "revise",
+          "SendVerdict"
+        ],
+        [
+          "SendVerdict",
+          "checkFailed",
+          ""
+        ],
+        [
+          "SendVerdict",
+          "failed",
+          ""
+        ],
+        [
+          "SendVerdict",
+          "timedOut",
+          ""
+        ],
+        [
+          "RouteVerdict",
+          "versionCleared",
+          ""
+        ],
+        [
+          "RouteVerdict",
+          "clearedToMerge",
+          ""
+        ],
+        [
+          "RouteVerdict",
+          "mergeAfterFix",
+          "ApplyFixes"
+        ],
+        [
+          "RouteVerdict",
+          "reverifyAsked",
+          "ApplyFixes"
+        ],
+        [
+          "RouteVerdict",
+          "versionLeftOpen",
+          ""
+        ],
+        [
+          "RouteVerdict",
+          "leftOpen",
+          ""
+        ],
+        [
+          "ApplyFixes",
+          "fixesPushed",
+          "AwaitChecks"
+        ],
+        [
+          "ApplyFixes",
+          "revise",
+          "ApplyFixes"
+        ],
+        [
+          "ApplyFixes",
+          "checkFailed",
+          ""
+        ],
+        [
+          "ApplyFixes",
+          "failed",
+          ""
+        ],
+        [
+          "ApplyFixes",
+          "timedOut",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "AwaitChecks",
+          "description": "Wait for CI on the pull request's head.",
+          "outcome": "Every check run on the head SHA has a conclusion.",
+          "roles": [
+            "lane"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "verdictDecision"
+              },
+              {
+                "name": "prKind"
+              },
+              {
+                "name": "headSha"
+              },
+              {
+                "name": "pullRequest"
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "handedBack",
+                    "checksFailed"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "checkRuns",
+                "creates": true,
+                "description": "Each check run on the head with its conclusion.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "conclusion": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "conclusion"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "checkedHead",
+                "creates": true,
+                "description": "The head SHA the check runs belong to.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash"
+            ],
+            "tier": "small",
+            "effort": "low"
+          },
+          "timeout": "60m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "versionCleared",
+              "description": "The check found CI green on the version pull request's head after a merge verdict.",
+              "when": "outputs.event == \"handedBack\" && vars.prKind == \"version\" && vars.verdictDecision == \"merge\" && outputs.checkedHead == vars.headSha && size(outputs.checkRuns) > 0 && outputs.checkRuns.all(c, c.conclusion in [\"success\", \"neutral\", \"skipped\"])",
+              "message": "For green checks claim handedBack, with: checkedHead equal to headSha; checkRuns listing every check run on that head; every conclusion success, neutral or skipped.",
+              "set": {
+                "versionGate": "\"cleared\""
+              }
+            },
+            {
+              "event": "clearedToMerge",
+              "description": "The check found CI green on the head after a merge verdict.",
+              "when": "outputs.event == \"handedBack\" && vars.verdictDecision == \"merge\" && outputs.checkedHead == vars.headSha && size(outputs.checkRuns) > 0 && outputs.checkRuns.all(c, c.conclusion in [\"success\", \"neutral\", \"skipped\"])",
+              "message": "For green checks claim handedBack, with: checkedHead equal to headSha; checkRuns listing every check run on that head; every conclusion success, neutral or skipped."
+            },
+            {
+              "event": "handedBack",
+              "description": "The check found CI green on a head still to be gated.",
+              "when": "outputs.event == \"handedBack\" && outputs.checkedHead == vars.headSha && size(outputs.checkRuns) > 0 && outputs.checkRuns.all(c, c.conclusion in [\"success\", \"neutral\", \"skipped\"])",
+              "message": "For green checks claim handedBack, with: checkedHead equal to headSha; checkRuns listing every check run on that head; every conclusion success, neutral or skipped."
+            },
+            {
+              "event": "checksFailed",
+              "description": "The check found a failed check run on the head.",
+              "when": "outputs.event == \"checksFailed\" && outputs.checkedHead == vars.headSha && outputs.checkRuns.exists(c, !(c.conclusion in [\"success\", \"neutral\", \"skipped\"]))",
+              "message": "checksFailed needs: checkedHead equal to headSha; checkRuns listing every check run, at least one with a failed conclusion."
+            }
+          ]
+        },
+        {
+          "key": "HandleFailedChecks",
+          "description": "Tell a CI flake from a failure of the change; for a flake re-run only the failed jobs, then file it.",
+          "outcome": "The failure is a filed flake with only its failed jobs re-run, or a failure of the change with the failing checks named.",
+          "roles": [
+            "lane"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "checkRuns"
+              },
+              {
+                "name": "checkRounds"
+              },
+              {
+                "name": "ciFixes"
+              },
+              {
+                "name": "prKind"
+              },
+              {
+                "name": "headSha"
+              },
+              {
+                "name": "filedIssues"
+              },
+              {
+                "name": "pullRequest"
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "flakeRerun",
+                    "changeFailed"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "failingChecks",
+                "required": false,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "failureNote",
+                "schema": {
+                  "type": "string"
+                },
+                "creates": true
+              },
+              {
+                "name": "flakeFiled",
+                "creates": true,
+                "description": "The flake issues filed or raised.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ]
+          },
+          "timeout": "30m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "versionLeftOpen",
+              "description": "The check found CI still failing on the version pull request after the last allowed fix.",
+              "when": "vars.prKind == \"version\" && (outputs.event == \"changeFailed\" || (outputs.event == \"flakeRerun\" && int(vars.checkRounds) >= params.maxCheckRounds)) && int(vars.ciFixes) >= params.maxCiFixes && size(outputs.failingChecks) > 0",
+              "message": "Name every failing check in failingChecks.",
+              "set": {
+                "leftOpenReason": "\"CI still fails after \" + string(int(vars.ciFixes)) + \" fixes: \" + join(outputs.failingChecks, \", \")",
+                "versionGate": "\"leftOpen\""
+              }
+            },
+            {
+              "event": "leftOpen",
+              "description": "The check found CI still failing after the last allowed fix.",
+              "when": "(outputs.event == \"changeFailed\" || (outputs.event == \"flakeRerun\" && int(vars.checkRounds) >= params.maxCheckRounds)) && int(vars.ciFixes) >= params.maxCiFixes && size(outputs.failingChecks) > 0",
+              "message": "Name every failing check in failingChecks.",
+              "set": {
+                "leftOpenReason": "\"CI still fails after \" + string(int(vars.ciFixes)) + \" fixes: \" + join(outputs.failingChecks, \", \")"
+              }
+            },
+            {
+              "event": "changeFailed",
+              "description": "The check found a failure of the change with fixes still allowed.",
+              "when": "(outputs.event == \"changeFailed\" || (outputs.event == \"flakeRerun\" && int(vars.checkRounds) >= params.maxCheckRounds)) && size(outputs.failingChecks) > 0 && trim(outputs.failureNote) != \"\"",
+              "message": "changeFailed needs: every failing check named in failingChecks; failureNote saying what each failure shows.",
+              "set": {
+                "fixFor": "\"checks\"",
+                "priorHeadSha": "vars.headSha"
+              }
+            },
+            {
+              "event": "flakeRerun",
+              "description": "The check found a flake with its failed jobs re-run.",
+              "when": "outputs.event == \"flakeRerun\" && size(outputs.failingChecks) > 0 && size(outputs.flakeFiled) > 0",
+              "message": "flakeRerun needs: the failed checks named in failingChecks; flakeFiled naming the flake's issue in the project's tracker.",
+              "set": {
+                "checkRounds": "int(vars.checkRounds) + 1",
+                "filedIssues": "vars.filedIssues + outputs.flakeFiled"
+              }
+            }
+          ]
+        },
+        {
+          "key": "PrepareReview",
+          "description": "Write the request for one fresh reviewer from the reviewer brief, naming the risk the change carries.",
+          "outcome": "review-request.md holds the reviewer brief, names the risk and asks the reviewer to try to break it; a re-verification names only the fix diff since the last reviewed commit, with the earlier records attached.",
+          "roles": [
+            "session"
+          ],
+          "outputs": {
+            "files": [
+              {
+                "path": "review-request.md",
+                "description": "The request to this pass's reviewer.",
+                "creates": true
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "reviewRequested"
+                  ]
+                },
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ]
+          },
+          "timeout": "20m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "reviewRequested",
+              "description": "The session's review request passed the check.",
+              "when": "outputs.event == \"reviewRequested\" && hasHeading(files[\"review-request.md\"], \"Risk\") && containsLoose(files[\"review-request.md\"], \"try to break\") && files[\"review-request.md\"].contains(vars.headSha) && (int(vars.gatePass) == 0 || (files[\"review-request.md\"].contains(vars.lastReviewedCommit) && hasHeading(files[\"review-request.md\"], \"Earlier records\")))",
+              "message": "review-request.md needs: the reviewer brief; the head SHA; a `## Risk` heading naming the risk; the words \"try to break\"; on a re-verification the last reviewed commit, with a `## Earlier records` heading."
+            }
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "headSha"
+              },
+              {
+                "name": "gatePass"
+              },
+              {
+                "name": "lastReviewedCommit"
+              },
+              {
+                "name": "pullRequest"
+              },
+              {
+                "name": "currentIssue"
+              },
+              {
+                "name": "prKind"
+              },
+              {
+                "name": "gateRecord"
+              }
+            ]
+          }
+        },
+        {
+          "key": "ReviewChange",
+          "description": "Review the change in an own scratch clone, try to break it at the named risk, then return the findings as text.",
+          "outcome": "The reviewer's findings of this pass are listed, none when there are none.",
+          "roles": [
+            "reviewer"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "review-request.md",
+                "description": "The request to this pass's reviewer."
+              }
+            ],
+            "variables": [
+              {
+                "name": "gatePass"
+              },
+              {
+                "name": "headSha"
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "reviewed"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "findings",
+                "creates": true,
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "evidence": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "summary",
+                      "evidence"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ],
+            "tier": "big",
+            "effort": "high"
+          },
+          "timeout": "60m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "reviewed",
+              "description": "The reviewer's findings passed the check.",
+              "when": "outputs.event == \"reviewed\" && outputs.findings.all(f, trim(f.id) != \"\" && trim(f.summary) != \"\")",
+              "message": "findings lists each finding with an id, a summary and its evidence; [] when there are none.",
+              "set": {
+                "gatePass": "int(vars.gatePass) + 1",
+                "lastReviewedCommit": "vars.headSha",
+                "reproductionAsked": "false",
+                "reproduction": "\"\""
+              }
+            }
+          ]
+        },
+        {
+          "key": "JudgeFindings",
+          "description": "Judge every finding by the rubric, asking once for a reproduction where a test skips the production path.",
+          "outcome": "Every finding has a judged severity with a reason: a change that newly grants authority is class d, a \"below the gate\" note that fails open is high, a fix whose reproduction did not come is unproven.",
+          "roles": [
+            "session"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "findings"
+              },
+              {
+                "name": "reproductionAsked"
+              },
+              {
+                "name": "reproduction"
+              },
+              {
+                "name": "pullRequest"
+              },
+              {
+                "name": "headSha"
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "judged",
+                    "reproductionAsked"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "judgedFindings",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "type": "string",
+                        "enum": [
+                          "critical",
+                          "high",
+                          "medium",
+                          "low"
+                        ]
+                      },
+                      "rubricClass": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "fix": {
+                        "type": "boolean"
+                      },
+                      "grantsAuthority": {
+                        "type": "boolean"
+                      },
+                      "failsOpen": {
+                        "type": "boolean"
+                      },
+                      "belowGate": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "severity",
+                      "rubricClass",
+                      "reason",
+                      "fix",
+                      "grantsAuthority",
+                      "failsOpen",
+                      "belowGate"
+                    ]
+                  }
+                },
+                "creates": true
+              },
+              {
+                "name": "reproduceAsk",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "creates": true
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ],
+            "effort": "high"
+          },
+          "timeout": "30m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "reproductionAsked",
+              "description": "The check found a reproduction through the shipped dependencies asked for.",
+              "when": "outputs.event == \"reproductionAsked\" && vars.reproductionAsked == false && size(outputs.reproduceAsk) > 0",
+              "message": "A reproduction is asked for once a pass: name the fixes in reproduceAsk. When this pass already asked, judge the findings, the fix unproven where no reproduction came.",
+              "set": {
+                "reproductionAsked": "true"
+              }
+            },
+            {
+              "event": "judged",
+              "description": "The session's judgement of every finding passed the check.",
+              "when": "outputs.event == \"judged\" && vars.findings.all(f, outputs.judgedFindings.exists(j, j.id == f.id && trim(j.reason) != \"\")) && outputs.judgedFindings.all(j, (!j.grantsAuthority || j.rubricClass == \"d\") && (!(j.belowGate && j.failsOpen) || j.severity in [\"high\", \"critical\"]))",
+              "message": "judgedFindings needs: one entry per finding id with a reason; rubricClass \"d\" where grantsAuthority is true; severity high or critical where a below-the-gate note fails open."
+            }
+          ]
+        },
+        {
+          "key": "ReproduceFix",
+          "description": "Reproduce the fix through the shipped dependencies.",
+          "outcome": "The reviewer says for each fix asked about whether it was reproduced through the shipped dependencies, with what was seen.",
+          "roles": [
+            "reviewer"
+          ],
+          "inputs": {
+            "files": [
+              {
+                "path": "review-request.md",
+                "description": "The request to this pass's reviewer."
+              }
+            ],
+            "variables": [
+              {
+                "name": "findings"
+              },
+              {
+                "name": "reproduceAsk"
+              },
+              {
+                "name": "pullRequest"
+              },
+              {
+                "name": "headSha"
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "reproductionReported"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "reproduction",
+                "required": false,
+                "creates": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash"
+            ],
+            "tier": "big",
+            "effort": "high"
+          },
+          "timeout": "45m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "reproductionReported",
+              "description": "The reviewer's reproduction report passed the check.",
+              "when": "outputs.event == \"reproductionReported\" && trim(outputs.reproduction) != \"\"",
+              "message": "reproduction says, for each fix asked about, whether it was reproduced through the shipped dependencies and what was seen."
+            }
+          ]
+        },
+        {
+          "key": "SendVerdict",
+          "description": "Send the lane the verdict: the judged findings, the record rows, the decision.",
+          "outcome": "verdict.md holds each finding with its judged severity and reason, for each fix the exact record row and the <!-- gate: ... --> line, and the decision; a problem outside the issue's scope is a new issue in the project's tracker.",
+          "roles": [
+            "session"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "judgedFindings"
+              },
+              {
+                "name": "gateRecord"
+              },
+              {
+                "name": "filedIssues"
+              },
+              {
+                "name": "currentIssue"
+              },
+              {
+                "name": "pullRequest"
+              },
+              {
+                "name": "headSha"
+              },
+              {
+                "name": "gatePass"
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "verdict.md",
+                "description": "The verdict of this pass.",
+                "creates": true
+              }
+            ],
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "verdictSent"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "verdictDecision",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "merge",
+                    "reverify",
+                    "waitingOnHuman",
+                    ""
+                  ]
+                }
+              },
+              {
+                "name": "verdictFixes",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "creates": true
+              },
+              {
+                "name": "verdictFiled",
+                "creates": true,
+                "description": "Issues filed for problems outside the issue's scope.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ]
+          },
+          "timeout": "20m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "verdictSent",
+              "description": "The session's verdict passed the check.",
+              "when": "outputs.event == \"verdictSent\" && outputs.verdictDecision != \"\" && vars.judgedFindings.all(j, files[\"verdict.md\"].contains(j.id)) && vars.judgedFindings.all(j, !j.fix || j.id in outputs.verdictFixes) && (size(outputs.verdictFixes) == 0 || files[\"verdict.md\"].contains(\"<!-- gate:\")) && (outputs.verdictDecision != \"reverify\" || size(outputs.verdictFixes) > 0) && (outputs.verdictDecision != \"merge\" || !vars.judgedFindings.exists(j, j.severity == \"critical\"))",
+              "message": "Needed: verdictDecision; verdict.md naming every finding id; verdictFixes holding every finding judged to fix; a `<!-- gate:` line when there is a fix; reverify only with a fix; never merge with a critical finding.",
+              "set": {
+                "gateRecord": "vars.gateRecord + files[\"verdict.md\"] + \"\\n\"",
+                "filedIssues": "vars.filedIssues + outputs.verdictFiled"
+              }
+            }
+          ]
+        },
+        {
+          "key": "RouteVerdict",
+          "description": "Route on the verdict's decision and the number of passes run, the first review included.",
+          "outcome": "The route follows the verdict's decision and the passes run, against maxGatePasses.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "verdictDecision"
+              },
+              {
+                "name": "verdictFixes"
+              },
+              {
+                "name": "prKind"
+              },
+              {
+                "name": "headSha"
+              },
+              {
+                "name": "gatePass"
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "fixFor",
+                "required": false,
+                "creates": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "priorHeadSha",
+                "required": false,
+                "creates": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "leftOpenReason",
+                "required": false
+              },
+              {
+                "name": "failingChecks",
+                "required": false
+              },
+              {
+                "name": "versionGate",
+                "required": false
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "versionCleared",
+              "description": "The decision read a merge verdict asking no fix on the version pull request.",
+              "when": "vars.prKind == \"version\" && vars.verdictDecision == \"merge\" && size(vars.verdictFixes) == 0",
+              "set": {
+                "versionGate": "\"cleared\""
+              }
+            },
+            {
+              "event": "clearedToMerge",
+              "description": "The decision read a merge verdict asking no fix.",
+              "when": "vars.verdictDecision == \"merge\" && size(vars.verdictFixes) == 0"
+            },
+            {
+              "event": "mergeAfterFix",
+              "description": "The decision read a merge verdict asking a fix.",
+              "when": "vars.verdictDecision == \"merge\"",
+              "set": {
+                "fixFor": "\"verdict\"",
+                "priorHeadSha": "vars.headSha"
+              }
+            },
+            {
+              "event": "reverifyAsked",
+              "description": "The decision read a re-verify verdict with gate passes left.",
+              "when": "vars.verdictDecision == \"reverify\" && int(vars.gatePass) < params.maxGatePasses",
+              "set": {
+                "fixFor": "\"verdict\"",
+                "priorHeadSha": "vars.headSha"
+              }
+            },
+            {
+              "event": "versionLeftOpen",
+              "description": "The decision read a verdict leaving the version pull request to the human.",
+              "when": "vars.prKind == \"version\"",
+              "set": {
+                "leftOpenReason": "vars.verdictDecision == \"reverify\" ? \"a critical finding is still open after \" + string(int(vars.gatePass)) + \" gate passes\" : \"the gate's verdict is Waiting on human\"",
+                "failingChecks": "[]",
+                "versionGate": "\"leftOpen\""
+              }
+            },
+            {
+              "event": "leftOpen",
+              "description": "The decision read a verdict leaving the pull request to the human.",
+              "when": "true",
+              "set": {
+                "leftOpenReason": "vars.verdictDecision == \"reverify\" ? \"a critical finding is still open after \" + string(int(vars.gatePass)) + \" gate passes\" : \"the gate's verdict is Waiting on human\"",
+                "failingChecks": "[]"
+              }
+            }
+          ]
+        },
+        {
+          "key": "ApplyFixes",
+          "description": "Make the fixes the verdict or the failed checks ask for, in the same pull request, then push the new head.",
+          "outcome": "The pushed head of the pull request holds each fix asked for, cheap fail-open fixes included; the new head SHA is recorded.",
+          "roles": [
+            "lane"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "fixFor"
+              },
+              {
+                "name": "verdictFixes",
+                "required": false
+              },
+              {
+                "name": "judgedFindings",
+                "required": false
+              },
+              {
+                "name": "gateRecord"
+              },
+              {
+                "name": "failingChecks"
+              },
+              {
+                "name": "failureNote",
+                "required": false
+              },
+              {
+                "name": "priorHeadSha"
+              },
+              {
+                "name": "ciFixes"
+              },
+              {
+                "name": "prFixes"
+              },
+              {
+                "name": "filedIssues"
+              },
+              {
+                "name": "activeBranch"
+              },
+              {
+                "name": "pullRequest"
+              },
+              {
+                "name": "prKind"
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "event",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "fixesPushed"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "headSha",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "appliedFixes",
+                "creates": true,
+                "description": "The finding ids fixed on this head.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "name": "applyFiled",
+                "creates": true,
+                "description": "Issues filed for problems outside the issue's scope.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Edit",
+              "Bash"
+            ],
+            "tier": "big",
+            "effort": "high"
+          },
+          "timeout": "60m",
+          "rounds": {
+            "max": 3,
+            "onExhausted": "checkFailed"
+          },
+          "events": [
+            {
+              "event": "fixesPushed",
+              "description": "The lane's fixes on a new head passed the check.",
+              "when": "outputs.event == \"fixesPushed\" && trim(outputs.headSha) != \"\" && outputs.headSha != vars.priorHeadSha && (vars.fixFor != \"verdict\" || vars.verdictFixes.all(f, f in outputs.appliedFixes))",
+              "message": "Needed: headSha, the newly pushed head (not priorHeadSha); appliedFixes holding every id of verdictFixes when the fixes answer a verdict.",
+              "set": {
+                "ciFixes": "vars.fixFor == \"checks\" ? int(vars.ciFixes) + 1 : int(vars.ciFixes)",
+                "checkRounds": "1",
+                "prFixes": "vars.fixFor == \"verdict\" ? vars.prFixes + vars.judgedFindings.filter(j, j.id in vars.verdictFixes).map(j, j.id + \" (\" + j.severity + \"): \" + j.reason) : vars.prFixes",
+                "filedIssues": "vars.filedIssues + outputs.applyFiled"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "LanesMarkMergeReady",
+      "description": "Mark this lane's merge as ready, listing the lower-layer lanes that go first.",
+      "outcome": "The run's shared data marks this lane's merge ready; merge-turn.txt lists each lower-layer lane's marker.",
+      "roles": [
+        "lane"
+      ],
+      "outputs": {
+        "files": [
+          {
+            "path": "merge-turn.txt",
+            "description": "The shared paths showing a lower layer's merge ready.",
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"merging/\" + slug(params.repository) + \".txt\"",
+          "content": "\"ready\"",
+          "shared": true
+        },
+        {
+          "path": "\"merge-turn.txt\"",
+          "content": "\"Lower-layer lanes, each with its merge marker and its result:\\n\" + join(params.lowerRepositories.map(r, r + \": merging/\" + slug(r) + \".txt, lanes/\" + slug(r) + \".md\"), \"\\n\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "mergeMarked",
+          "description": "The handler wrote the lane's merge marker.",
+          "when": "files[\"merge-turn.txt\"] != \"\""
+        }
+      ]
+    },
+    {
+      "key": "MergePullRequest",
+      "description": "Post the gate record, merge the pull request with expectedHeadSha once no lower layer has a merge ready, then close the issue.",
+      "outcome": "The gate record is posted on the pull request, the pull request is merged with expectedHeadSha, the issue is closed.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentIssue"
+          },
+          {
+            "name": "pullRequest"
+          },
+          {
+            "name": "headSha"
+          },
+          {
+            "name": "gateRecord"
+          },
+          {
+            "name": "issueRecords"
+          },
+          {
+            "name": "recordedIssues"
+          },
+          {
+            "name": "fixedFindings"
+          },
+          {
+            "name": "prFixes"
+          },
+          {
+            "name": "lowerRepositories"
+          }
+        ],
+        "files": [
+          {
+            "path": "merge-turn.txt",
+            "description": "The shared paths showing a lower layer's merge ready."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mergedAndClosed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "mergedHeadSha",
+            "creates": true,
+            "description": "The expectedHeadSha the merge was made with.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recordPosted",
+            "creates": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "issueClosed",
+            "creates": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "60m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "mergedAndClosed",
+          "description": "The check found the pull request merged with its record posted, its issue closed.",
+          "when": "outputs.event == \"mergedAndClosed\" && outputs.mergedHeadSha == vars.headSha && outputs.recordPosted && outputs.issueClosed",
+          "message": "Needed: the gate record posted (recordPosted); the merge made with expectedHeadSha equal to headSha (mergedHeadSha); the issue closed (issueClosed).",
+          "set": {
+            "mergedPullRequest": "vars.pullRequest",
+            "issueRecords": "vars.issueRecords + [vars.currentIssue + \": merged and closed; pull request \" + vars.pullRequest]",
+            "recordedIssues": "vars.recordedIssues + [vars.currentIssue]",
+            "fixedFindings": "vars.fixedFindings + vars.prFixes.map(f, vars.pullRequest + \": \" + f)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "LeavePullRequestOpen",
+      "description": "Leave the pull request open, comment Waiting on human with the exact steps on the issue, then stop for the repository's branch.",
+      "outcome": "The pull request is open, its issue has a Waiting on human comment with the exact steps the human must take, naming the failing checks when CI still fails.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentIssue"
+          },
+          {
+            "name": "pullRequest"
+          },
+          {
+            "name": "leftOpenReason"
+          },
+          {
+            "name": "failingChecks"
+          },
+          {
+            "name": "gateRecord"
+          },
+          {
+            "name": "activeBranch"
+          },
+          {
+            "name": "issueRecords"
+          },
+          {
+            "name": "recordedIssues"
+          },
+          {
+            "name": "blockedBranches"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waitingOnHuman"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "openComment",
+            "creates": true,
+            "description": "The comment posted on the issue.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "waitingOnHuman",
+          "description": "The check found the waiting comment posted on the issue.",
+          "when": "outputs.event == \"waitingOnHuman\" && containsLoose(outputs.openComment, \"Waiting on human\") && vars.failingChecks.all(c, containsLoose(outputs.openComment, c))",
+          "message": "openComment is the posted comment: it says Waiting on human, gives the exact steps, names every check of failingChecks.",
+          "set": {
+            "issueRecords": "vars.issueRecords + [vars.currentIssue + \": waiting on human; pull request \" + vars.pullRequest + \" left open: \" + outputs.openComment]",
+            "recordedIssues": "vars.recordedIssues + [vars.currentIssue]",
+            "blockedBranches": "vars.blockedBranches + [vars.activeBranch]",
+            "branchOpen": "true"
+          }
+        }
+      ]
+    },
+    {
+      "key": "AskBranchName",
+      "description": "Name another branch for the rest of the lane, or decline.",
+      "outcome": "The answer holds another branch name for the rest of the lane, or declined.",
+      "roles": [
+        "human"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentIssue"
+          },
+          {
+            "name": "pullRequest"
+          },
+          {
+            "name": "activeBranch"
+          },
+          {
+            "name": "blockedBranches"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "activeBranch",
+            "required": false
+          },
+          {
+            "name": "branchOpen",
+            "required": false
+          },
+          {
+            "name": "mergedPullRequest",
+            "required": false
+          },
+          {
+            "name": "unstartedReason",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "askBranchName": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "human"
+            ]
+          },
+          "message": "In ${params.repository} the pull request ${vars.pullRequest} for ${vars.currentIssue} is left open and blocks the branch ${vars.activeBranch}. Name another branch for the rest of this lane, or decline.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branchName": {
+                "type": "string",
+                "title": "Branch name",
+                "description": "A branch of ${params.repository} holding no open pull request.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branchName"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "branchNamed",
+          "description": "The human named another branch.",
+          "when": "forms.askBranchName.status == \"answered\" && trim(forms.askBranchName.value.branchName) != \"\" && !(trim(forms.askBranchName.value.branchName) in vars.blockedBranches)",
+          "message": "Name a branch that holds no open pull request of this lane.",
+          "set": {
+            "activeBranch": "trim(forms.askBranchName.value.branchName)",
+            "branchOpen": "false",
+            "mergedPullRequest": "\"\""
+          }
+        },
+        {
+          "event": "declined",
+          "description": "The human declined the form.",
+          "when": "forms.askBranchName.status == \"declined\"",
+          "set": {
+            "unstartedReason": "\"name another branch: \" + vars.pullRequest + \" is left open on \" + vars.activeBranch"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ListUnstarted",
+      "description": "List the lane's remaining issues as waiting on human, each with its comment.",
+      "outcome": "Every issue of the lane that was not started is listed as waiting on human with the reason.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "recordedIssues"
+          },
+          {
+            "name": "unstartedReason"
+          },
+          {
+            "name": "issueRecords"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unstartedListed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "unstartedCommented",
+            "creates": true,
+            "description": "The remaining issues commented as waiting on human.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "unstartedListed",
+          "description": "The check found every remaining issue listed as waiting on human.",
+          "when": "outputs.event == \"unstartedListed\" && params.issues.filter(i, !(i in vars.recordedIssues)).all(i, i in outputs.unstartedCommented)",
+          "message": "unstartedCommented holds every issue of issues that is not in recordedIssues, each commented.",
+          "set": {
+            "issueRecords": "vars.issueRecords + params.issues.filter(i, !(i in vars.recordedIssues)).map(i, i + \": waiting on human, not started: \" + vars.unstartedReason)",
+            "recordedIssues": "vars.recordedIssues + params.issues.filter(i, !(i in vars.recordedIssues))"
+          }
+        }
+      ]
+    },
+    {
+      "key": "HandBackVersion",
+      "description": "Hand back the repository's version pull request (\"version packages\").",
+      "outcome": "The handback names the repository, its version pull request and the head SHA, or says the repository has none.",
+      "roles": [
+        "lane"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "versionHandedBack",
+                "noVersionPullRequest"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "versionPullRequest",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionHeadSha",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "timeout": "30m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "versionHandedBack",
+          "description": "The lane's version pull request passed the check.",
+          "when": "outputs.event == \"versionHandedBack\" && trim(outputs.versionPullRequest) != \"\" && trim(outputs.versionHeadSha) != \"\"",
+          "message": "versionHandedBack needs: versionPullRequest; versionHeadSha, its head commit.",
+          "set": {
+            "lowerResultPaths": "params.lowerRepositories.map(r, r + \": lanes/\" + slug(r) + \".md\")"
+          }
+        },
+        {
+          "event": "noVersionPullRequest",
+          "description": "The check found no version pull request in the repository.",
+          "when": "outputs.event == \"noVersionPullRequest\"",
+          "set": {
+            "releaseResult": "\"no release: the repository has no version pull request\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "AwaitLowerReleases",
+      "description": "Wait until the releases of the run's lower-layer repositories have ended.",
+      "outcome": "Every lane of a lower layer has published its result: its release is published, has nothing to release, or waits on the human.",
+      "roles": [
+        "session"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "lowerReleasesEnded"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "endedRepositories",
+            "creates": true,
+            "description": "The lower-layer repositories whose lane published its result.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "lowerReleasesEnded",
+          "description": "The check found every lower layer's release ended.",
+          "when": "outputs.event == \"lowerReleasesEnded\" && params.lowerRepositories.all(r, r in outputs.endedRepositories)",
+          "message": "endedRepositories holds every repository of lowerRepositories, each once its lane's result is in the run's shared data."
+        }
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "lowerRepositories"
+          },
+          {
+            "name": "lowerResultPaths"
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "24h",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "GateVersionPullRequest",
+      "description": "Put the version pull request before the gate like any other pull request, then route on what the gate ended with.",
+      "outcome": "The version pull request is before the gate with fresh counts, or the gate's end on it decides the release's route.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "versionGate"
+          },
+          {
+            "name": "versionPullRequest"
+          },
+          {
+            "name": "versionHeadSha"
+          },
+          {
+            "name": "leftOpenReason"
+          },
+          {
+            "name": "pullRequest"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "prKind",
+            "required": false
+          },
+          {
+            "name": "currentIssue",
+            "required": false
+          },
+          {
+            "name": "pullRequest",
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "required": false
+          },
+          {
+            "name": "checkRounds",
+            "required": false
+          },
+          {
+            "name": "ciFixes",
+            "required": false
+          },
+          {
+            "name": "failingChecks",
+            "required": false
+          },
+          {
+            "name": "gatePass",
+            "required": false
+          },
+          {
+            "name": "lastReviewedCommit",
+            "required": false
+          },
+          {
+            "name": "verdictDecision",
+            "required": false
+          },
+          {
+            "name": "gateRecord",
+            "required": false
+          },
+          {
+            "name": "prFixes",
+            "required": false
+          },
+          {
+            "name": "releaseResult",
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "versionSubmitted",
+          "description": "The decision read a version pull request still to be gated.",
+          "when": "vars.versionGate == \"\"",
+          "set": {
+            "prKind": "\"version\"",
+            "currentIssue": "\"\"",
+            "pullRequest": "vars.versionPullRequest",
+            "headSha": "vars.versionHeadSha",
+            "checkRounds": "1",
+            "ciFixes": "0",
+            "failingChecks": "[]",
+            "gatePass": "0",
+            "lastReviewedCommit": "\"\"",
+            "verdictDecision": "\"\"",
+            "gateRecord": "\"\"",
+            "prFixes": "[]"
+          }
+        },
+        {
+          "event": "versionGatePassed",
+          "description": "The decision read the version pull request cleared to merge.",
+          "when": "vars.versionGate == \"cleared\""
+        },
+        {
+          "event": "releaseWaitingOnHuman",
+          "description": "The decision read the version pull request left open.",
+          "when": "true",
+          "set": {
+            "releaseResult": "\"waiting on human: version pull request \" + vars.pullRequest + \" is left open: \" + vars.leftOpenReason"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CheckNewPackage",
+      "description": "Find out whether the version pull request would release a brand-new package.",
+      "outcome": "Each package the version pull request releases is listed with its new version, marked brand-new when npm has no published version of it.",
+      "roles": [
+        "session"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newPackageFound",
+                "noNewPackage"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "packages",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "brandNew": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "brandNew"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "newPackageFound",
+          "description": "The check found a brand-new package in the version pull request.",
+          "when": "outputs.event == \"newPackageFound\" && outputs.packages.exists(p, p.brandNew)",
+          "message": "packages lists every package the version pull request releases, with name, version and brandNew; event newPackageFound when one is brand-new, else noNewPackage."
+        },
+        {
+          "event": "noNewPackage",
+          "description": "The check found every package of the version pull request already published.",
+          "when": "outputs.event == \"noNewPackage\" && size(outputs.packages) > 0 && !outputs.packages.exists(p, p.brandNew)",
+          "message": "packages lists every package the version pull request releases, with name, version and brandNew; event newPackageFound when one is brand-new, else noNewPackage."
+        }
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest"
+          },
+          {
+            "name": "headSha"
+          }
+        ]
+      }
+    },
+    {
+      "key": "CommentFirstPublish",
+      "description": "Leave the version pull request open, then comment what the human must do to publish a brand-new package.",
+      "outcome": "The version pull request is open; a comment says Waiting on human: first publish of <package>, with the repository's own steps for the first version and the npm trusted publisher.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "packages"
+          },
+          {
+            "name": "pullRequest"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "releaseWaitingOnHuman"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "firstPublishComment",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "releaseWaitingOnHuman",
+          "description": "The check found the first-publish comment posted.",
+          "when": "outputs.event == \"releaseWaitingOnHuman\" && vars.packages.filter(p, p.brandNew).all(p, containsLoose(outputs.firstPublishComment, \"Waiting on human: first publish of \" + p.name))",
+          "message": "firstPublishComment is the posted comment: for each brand-new package the line \"Waiting on human: first publish of <package>\", with the repository's own steps.",
+          "set": {
+            "releaseResult": "\"waiting on human: version pull request \" + vars.pullRequest + \" is left open. \" + outputs.firstPublishComment"
+          }
+        }
+      ]
+    },
+    {
+      "key": "MergeVersionPullRequest",
+      "description": "Post the gate record, then merge the version pull request.",
+      "outcome": "The version pull request is merged with its gate record posted, the merge commit is recorded.",
+      "roles": [
+        "session"
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "versionMerged"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "versionMergeCommit",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionMergedHead",
+            "creates": true,
+            "description": "The expectedHeadSha the merge was made with.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionRecordPosted",
+            "creates": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "versionMerged",
+          "description": "The check found the version pull request merged with its record posted.",
+          "when": "outputs.event == \"versionMerged\" && outputs.versionMergedHead == vars.headSha && outputs.versionRecordPosted && trim(outputs.versionMergeCommit) != \"\"",
+          "message": "Needed: the gate record posted (versionRecordPosted); the merge made with expectedHeadSha equal to headSha (versionMergedHead); the merge commit (versionMergeCommit).",
+          "set": {
+            "publishRuns": "1",
+            "publishError": "\"\"",
+            "notFoundPackages": "[]",
+            "versionChecks": "0",
+            "fixedFindings": "vars.fixedFindings + vars.prFixes.map(f, vars.pullRequest + \": \" + f)"
+          }
+        }
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "headSha"
+          },
+          {
+            "name": "fixedFindings"
+          },
+          {
+            "name": "prFixes"
+          },
+          {
+            "name": "pullRequest"
+          },
+          {
+            "name": "gateRecord"
+          }
+        ]
+      }
+    },
+    {
+      "key": "AwaitPublish",
+      "description": "Wait for the publish job on the merge commit.",
+      "outcome": "The publish job on the merge commit has a conclusion, its error recorded when it failed.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "versionMergeCommit"
+          },
+          {
+            "name": "packages"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "publishConcluded"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "publishConclusion",
+            "creates": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "failure"
+              ]
+            }
+          },
+          {
+            "name": "publishError",
+            "required": false,
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "notFoundPackages",
+            "required": false,
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "60m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "publishConcluded",
+          "description": "The check found a conclusion of the publish job.",
+          "when": "outputs.event == \"publishConcluded\" && (outputs.publishConclusion == \"success\" || trim(outputs.publishError) != \"\")",
+          "message": "Needed: publishConclusion; for a failure publishError with the job's error, notFoundPackages naming the existing packages whose publish got a 404 ([] when none)."
+        }
+      ]
+    },
+    {
+      "key": "RoutePublish",
+      "description": "Route on the publish job's conclusion and its error.",
+      "outcome": "The route follows whether the job is green, got a 404 for an existing package, or failed for another cause.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "publishConclusion"
+          },
+          {
+            "name": "notFoundPackages"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "publishGreen",
+          "description": "The decision read a green publish job.",
+          "when": "vars.publishConclusion == \"success\""
+        },
+        {
+          "event": "publisherMissing",
+          "description": "The decision read a 404 for a package that already exists.",
+          "when": "size(vars.notFoundPackages) > 0"
+        },
+        {
+          "event": "publishFailed",
+          "description": "The decision read a publish job failed for another cause.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "HandleFailedPublish",
+      "description": "Tell a flake of the publish job from another cause; re-run a flake then file it, leave any other cause to the human.",
+      "outcome": "The failure is a filed flake with only its failed jobs re-run, or a Waiting on human comment on the version pull request names the failed job and its error.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "versionMergeCommit"
+          },
+          {
+            "name": "publishError"
+          },
+          {
+            "name": "publishRuns"
+          },
+          {
+            "name": "filedIssues"
+          },
+          {
+            "name": "pullRequest"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "publishRerun",
+                "releaseWaitingOnHuman"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "publishFlakeFiled",
+            "required": false,
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "publishComment",
+            "required": false,
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "timeout": "30m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "publishRerun",
+          "description": "The check found a publish flake with its failed jobs re-run.",
+          "when": "outputs.event == \"publishRerun\" && int(vars.publishRuns) < params.maxCheckRounds && size(outputs.publishFlakeFiled) > 0",
+          "message": "publishRerun needs publishFlakeFiled naming the flake's issue, and fewer than maxCheckRounds runs of the job; after the last run, comment on the version pull request and claim releaseWaitingOnHuman.",
+          "set": {
+            "publishRuns": "int(vars.publishRuns) + 1",
+            "filedIssues": "vars.filedIssues + outputs.publishFlakeFiled"
+          }
+        },
+        {
+          "event": "releaseWaitingOnHuman",
+          "description": "The check found the publish failure comment posted.",
+          "when": "outputs.event == \"releaseWaitingOnHuman\" && containsLoose(outputs.publishComment, \"Waiting on human\")",
+          "message": "publishComment is the posted comment: Waiting on human, naming the failed job and its error.",
+          "set": {
+            "releaseResult": "\"waiting on human: the publish job failed. \" + outputs.publishComment"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ConfirmVersions",
+      "description": "Confirm the new versions with npm view.",
+      "outcome": "For every package of the version pull request the version npm view returned is recorded next to the expected one.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "packages"
+          },
+          {
+            "name": "versionChecks"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "released",
+                "versionsMissing"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "servedVersions",
+            "creates": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "served": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "served"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "released",
+          "description": "The check found npm serving every new version.",
+          "when": "outputs.event == \"released\" && vars.packages.all(p, outputs.servedVersions.exists(s, s.name == p.name && s.served == p.version))",
+          "message": "servedVersions holds, for every package of packages, the version npm view returned (\"\" when none); event released when each equals the expected version, else versionsMissing.",
+          "set": {
+            "releaseResult": "\"released: \" + join(vars.packages.map(p, p.name + \"@\" + p.version), \", \")"
+          }
+        },
+        {
+          "event": "registryBehind",
+          "description": "The check found a new version not yet served with checks left.",
+          "when": "outputs.event == \"versionsMissing\" && vars.packages.all(p, outputs.servedVersions.exists(s, s.name == p.name)) && int(vars.versionChecks) + 1 < params.maxVersionChecks && !vars.packages.all(p, outputs.servedVersions.exists(s, s.name == p.name && s.served == p.version))",
+          "message": "servedVersions holds, for every package of packages, the version npm view returned (\"\" when none); event released when each equals the expected version, else versionsMissing.",
+          "set": {
+            "versionChecks": "int(vars.versionChecks) + 1"
+          }
+        },
+        {
+          "event": "versionsMissing",
+          "description": "The check found a new version not served after the last check.",
+          "when": "outputs.event == \"versionsMissing\" && vars.packages.all(p, outputs.servedVersions.exists(s, s.name == p.name)) && !vars.packages.all(p, outputs.servedVersions.exists(s, s.name == p.name && s.served == p.version))",
+          "message": "servedVersions holds, for every package of packages, the version npm view returned (\"\" when none); event released when each equals the expected version, else versionsMissing.",
+          "set": {
+            "missingVersions": "vars.packages.filter(p, !outputs.servedVersions.exists(s, s.name == p.name && s.served == p.version)).map(p, p.name + \"@\" + p.version)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "AwaitRegistry",
+      "description": "Wait for the npm registry to serve the new versions.",
+      "outcome": "The registry wait has passed since the last npm view check.",
+      "roles": [
+        "session"
+      ],
+      "events": [
+        {
+          "event": "registryWaitPassed",
+          "description": "The check found the registry wait passed.",
+          "when": "outputs.event == \"registryWaitPassed\" && outputs.waitedSeconds >= 300",
+          "message": "Wait 300 seconds, then report waitedSeconds with event registryWaitPassed."
+        }
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "registryWaitPassed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitedSeconds",
+            "creates": true,
+            "description": "The seconds waited on this visit.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "CommentMissingVersions",
+      "description": "Comment Waiting on human on the version pull request, naming the missing versions.",
+      "outcome": "A Waiting on human comment on the version pull request names every new version npm does not serve.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "missingVersions"
+          },
+          {
+            "name": "pullRequest"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "releaseWaitingOnHuman"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "missingComment",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "releaseWaitingOnHuman",
+          "description": "The check found the missing-versions comment posted.",
+          "when": "outputs.event == \"releaseWaitingOnHuman\" && containsLoose(outputs.missingComment, \"Waiting on human\") && vars.missingVersions.all(m, containsLoose(outputs.missingComment, m))",
+          "message": "missingComment is the posted comment: Waiting on human, naming every entry of missingVersions.",
+          "set": {
+            "releaseResult": "\"waiting on human: npm does not serve \" + join(vars.missingVersions, \", \")"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CommentTrustedPublisher",
+      "description": "Comment the npm trust github commands with \"re-run the failed publish job\"; change no code.",
+      "outcome": "A comment holds the npm trust github commands for the repository and the words \"re-run the failed publish job\".",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "notFoundPackages"
+          },
+          {
+            "name": "publishError"
+          },
+          {
+            "name": "pullRequest"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "releaseWaitingOnHuman"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "trustComment",
+            "creates": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "medium"
+      },
+      "timeout": "20m",
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "events": [
+        {
+          "event": "releaseWaitingOnHuman",
+          "description": "The check found the trusted publisher comment posted.",
+          "when": "outputs.event == \"releaseWaitingOnHuman\" && containsLoose(outputs.trustComment, \"npm trust github\") && containsLoose(outputs.trustComment, \"re-run the failed publish job\")",
+          "message": "trustComment is the posted comment: the `npm trust github` commands and the words \"re-run the failed publish job\".",
+          "set": {
+            "releaseResult": "\"waiting on human: npm has no trusted publisher for this repository. \" + outputs.trustComment"
+          }
+        }
+      ]
+    },
+    {
+      "key": "LanesPublishResult",
+      "description": "Publish what the lane ended with to the run's shared data.",
+      "outcome": "lanes/<repository>.md names each issue's end with its pull request, the release outcome, the findings fixed, the issues filed, what waits on the human.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "currentIssue"
+          },
+          {
+            "name": "pullRequest"
+          },
+          {
+            "name": "recordedIssues"
+          },
+          {
+            "name": "issueRecords"
+          },
+          {
+            "name": "releaseResult"
+          },
+          {
+            "name": "fixedFindings"
+          },
+          {
+            "name": "filedIssues"
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"lanes/\" + slug(params.repository) + \".md\"",
+          "content": "\"## \" + params.repository + \"\\n\\n### Issues\\n\\n\" + join(vars.issueRecords.map(r, \"- \" + r), \"\\n\") + \"\\n\" + join(params.issues.filter(i, !(i in vars.recordedIssues)).map(i, \"- \" + i + \": waiting on human: the lane stopped before this issue was finished\" + (i == vars.currentIssue && vars.pullRequest != \"\" ? \"; pull request \" + vars.pullRequest : \"\") + \"; check its branch and pull request, then run it again\"), \"\\n\") + \"\\n\\n### Release\\n\\n\" + (vars.releaseResult != \"\" ? vars.releaseResult : \"waiting on human: the lane stopped before its release ended; check the version pull request and the publish job\") + \"\\n\\n### Gate findings fixed before merging\\n\\n\" + join(vars.fixedFindings.map(f, \"- \" + f), \"\\n\") + \"\\n\\n### Issues filed\\n\\n\" + join(vars.filedIssues.map(f, \"- \" + f), \"\\n\") + \"\\n\"",
+          "shared": true
+        },
+        {
+          "path": "\"merging/\" + slug(params.repository) + \".txt\"",
+          "content": "\"idle\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "laneDone",
+          "description": "The handler wrote the lane's result.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

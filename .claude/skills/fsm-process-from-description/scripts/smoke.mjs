@@ -16,6 +16,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { processGraph } from "./witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const UNHAPPY = /^(declin|reject|refus|fail|timedOut|timeout|checkFailed|childFailed|abandon|cancel|expired|withdraw|unconfirm|missing|outOfScope|stopped|escalat)/i;
@@ -31,7 +32,8 @@ const BUDGET = 4000; // steps of one search
 class SmokeError extends Error {}
 const FILES = Symbol("files"); // a sample's own files (a stand-in row's), carried beside its outputs
 const WAY = Symbol("way"); // on a form answer: `Leaf:event#declined|answered`, the way it took its step (no JSON key)
-const DECLINE_RE = /\.status\s*==\s*"declined"/;
+// a decline: `status == "declined"`, or a list holding it (`status in ["declined", "expired"]`, B2/s4 and s6)
+const DECLINE_RE = /\.status\s*(?:==\s*"declined"|in\s*\[[^\]]*"declined")/;
 /** The ways a form leaf's rule for an event can take it: a decline when it reads one, an answer when it reads the
  * form's value or an answered status (`status == "declined" || value.decision == "reject"`: both). */
 export function formWays(when) {
@@ -364,25 +366,54 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
   /** A root's start parameters are free (any value their schema allows; the default is one sample): its defaults
    * first, then each parameter its rules read set to each value its schema and the rules' literals give. */
   const paramVariants = (proc, given = {}) => {
+    // v1.3 (B2/s4, s6): every parameter a rule reads is varied, the given ones too (the given value first); each
+    // optional one is also left out; and the parameters one rule reads together are varied together (a decision over
+    // several parameters), each such rule's combinations in candidate order, before the single-key variants
     const base = paramsOf(proc, given);
     const out = [base];
-    const props = loaded.lib[proc].manifest.parameters?.properties ?? {};
+    const man = loaded.lib[proc].manifest.parameters ?? {};
+    const props = man.properties ?? {};
+    const required = new Set(man.required ?? []);
+    const whens = [];
     let text = "";
     const walk = (s) => {
-      text += (s.table ?? []).map((r) => [r.when, ...Object.values(r.set ?? {})].join("\n")).join("\n");
+      for (const r of s.table ?? []) {
+        whens.push(String(r.when ?? ""));
+        text += `${[r.when, ...Object.values(r.set ?? {})].join("\n")}\n`;
+      }
       for (const c of s.states ?? []) walk(c);
     };
     walk(loaded.lib[proc].chart);
+    const reads = (t, k) => new RegExp(`\\bparams\\.${k}\\b`).test(t);
+    const valuesOf = (k) => {
+      const vs = candidates(props[k], hintsOf(text, `params.${k}`));
+      return k in base ? [base[k], ...vs.filter((v) => JSON.stringify(v) !== JSON.stringify(base[k]))] : vs;
+    };
     const seen = new Set([JSON.stringify(base)]);
+    const push = (o) => {
+      const sig = JSON.stringify(o);
+      if (seen.has(sig) || out.length >= 48) return;
+      seen.add(sig);
+      out.push(o);
+    };
+    // each optional parameter left out (a rule's `has(params.x)` or a default)
     for (const k of Object.keys(props)) {
-      if (k in given || !new RegExp(`\\bparams\\.${k}\\b`).test(text)) continue;
-      for (const v of candidates(props[k], hintsOf(text, `params.${k}`))) {
-        const o = { ...base, [k]: v };
-        const sig = JSON.stringify(o);
-        if (seen.has(sig) || out.length >= 16) continue;
-        seen.add(sig);
-        out.push(o);
-      }
+      if (required.has(k) || !(k in base) || props[k].default !== undefined) continue;
+      const o = { ...base };
+      delete o[k];
+      push(o);
+    }
+    // the parameters a rule reads together, combined (at most 4 values each, 16 combinations a rule)
+    for (const w of whens) {
+      const ks = Object.keys(props).filter((k) => reads(w, k));
+      if (ks.length < 2) continue;
+      let combos = [{}];
+      for (const k of ks.slice(0, 3)) combos = combos.flatMap((c) => valuesOf(k).slice(0, 4).map((v) => ({ ...c, [k]: v })));
+      for (const c of combos.slice(0, 16)) push({ ...base, ...c });
+    }
+    for (const k of Object.keys(props)) {
+      if (!reads(text, k)) continue;
+      for (const v of valuesOf(k)) push({ ...base, [k]: v });
     }
     return out;
   };
@@ -400,28 +431,74 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     return { ...given, ...over };
   };
   /** Walks `proc` to `end` from `params`; returns its final data (vars, files, shared written). */
+  // a child's walk, remembered by its process, end, parameters and the shared data it starts from: a join tried
+  // again (another end combination, a backtracked parent step) never walks the same child twice (B2/s7's lanes)
+  const walked = new Map();
   const walkProcess = (proc, end, params, shared, depth = 0) => {
+    const memo = JSON.stringify([proc, end, params, shared, depth]);
+    const hit = walked.get(memo);
+    if (hit) {
+      if (hit.error) throw hit.error;
+      for (const k of Object.keys(shared)) delete shared[k];
+      Object.assign(shared, structuredClone(hit.shared));
+      // the answers and stand-in rows its walk made, made again
+      answers.push(...hit.answers.map((a) => ({ ...a })));
+      for (const [p, byState] of Object.entries(hit.rows)) for (const [k, rs] of Object.entries(byState)) ((rows[p] ??= {})[k] ??= []).push(...structuredClone(rs));
+      return structuredClone(hit.result);
+    }
+    const a0 = answers.length;
+    const r0 = Object.fromEntries(Object.entries(rows).map(([p, byState]) => [p, Object.fromEntries(Object.entries(byState).map(([k, rs]) => [k, rs.length]))]));
+    try {
+      const result = walkProcessOnce(proc, end, params, shared, depth);
+      const made = {};
+      for (const [p, byState] of Object.entries(rows))
+        for (const [k, rs] of Object.entries(byState)) {
+          const fresh = rs.slice(r0[p]?.[k] ?? 0);
+          if (fresh.length) (made[p] ??= {})[k] = structuredClone(fresh);
+        }
+      walked.set(memo, { result: structuredClone(result), shared: structuredClone(shared), answers: answers.slice(a0).map((a) => ({ ...a })), rows: made });
+      return result;
+    } catch (e) {
+      if (e instanceof SmokeError) walked.set(memo, { error: e });
+      throw e;
+    }
+  };
+  const walkProcessOnce = (proc, end, params, shared, depth = 0) => {
     if (depth > 3) throw new SmokeError(`${proc}: children nested too deep`);
     const route = routeTo(proc, end);
     if (!route) throw new SmokeError(`${proc}: no covering route ends ${end}`);
     // the chosen route first, then the process's other routes to that end (a child's parameters may decide its branch)
     const others = (routes.processes[proc]?.routes ?? []).filter((r) => r.end === end && r !== route && !/^failure/.test(r.kind)).sort((a, b) => a.route.length - b.route.length);
+    // the routes to try: the chosen one and the others, and for a route a step refuses, the other events into the
+    // refused state (or one before it) on the way (repairRoutes): a child's parameters may need another way there
+    const queue = [route, ...others].slice(0, 8).map((r) => r.route);
+    const tried = new Set();
     let first;
-    for (const r of [route, ...others].slice(0, 8)) {
+    let n = 0;
+    while (queue.length && n < 16) {
+      const pairs = queue.shift();
+      const sig = pairs.join(" ");
+      if (tried.has(sig)) continue;
+      tried.add(sig);
+      n++;
       const data = { vars: { ...params }, files: {}, shared: structuredClone(shared) };
       try {
-        walkPairs(proc, r.route, data, {}, depth);
+        walkPairs(proc, pairs, data, {}, depth);
       } catch (e) {
         if (!(e instanceof SmokeError)) throw e;
         first ??= e;
+        const g = graphOf(proc);
+        if (g) queue.push(...repairRoutes(g, pairs, e.at ?? 0).filter((x) => !tried.has(x.join(" "))).slice(0, 6));
         continue;
       }
       for (const k of Object.keys(shared)) delete shared[k];
       Object.assign(shared, data.shared);
-      return { route: r, data };
+      return { route: { route: pairs, end }, data };
     }
     throw first;
   };
+  const graphs = {};
+  const graphOf = (proc) => (graphs[proc] ??= loaded.lib[proc] ? processGraph(loaded.lib[proc].chart).g : undefined);
   /** Walks `proc` along the given pairs (`Stack/Leaf:event`) from `params` (--paths: a route of its own). */
   const walkRoute = (proc, pairs, params, shared = {}) => {
     const data = { vars: { ...params }, files: {}, shared };
@@ -472,17 +549,39 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
       let hit;
       if (plan.spawns.length) {
         // the children: each walked to an end its join rule accepts
-        const childProc = plan.spawns[0].process;
-        const ends = Object.keys(routes.processes[childProc] ? Object.fromEntries((routes.processes[childProc].routes ?? []).map((r) => [r.end, 1])) : {});
-        for (const e of [mainEnd(childProc), ...ends].filter(Boolean)) {
-          const children = plan.spawns.map((c) => ({ key: c.key, status: "done", end: e, process: c.process, parameters: c.parameters }));
+        // each child walked to each end it can reach (its main end first); the join is evaluated over the ends the
+        // children were walked to, each child's own (v1.3, B2/s7: one end assumed for every child, and a child whose
+        // walk failed, gave no join): every child at one end first, then one child at another end, the rest at theirs
+        const endsOf = (proc) => [...new Set([mainEnd(proc), ...(routes.processes[proc]?.routes ?? []).filter((r) => !/^failure/.test(r.kind ?? "")).map((r) => r.end)].filter((e) => e && !ENGINE.has(e)))];
+        const combos = [];
+        const ends0 = endsOf(plan.spawns[0].process);
+        for (const e of ends0) combos.push(plan.spawns.map(() => e));
+        if (plan.spawns.length > 1)
+          for (let i = 0; i < plan.spawns.length && combos.length < 12; i++)
+            for (const e of endsOf(plan.spawns[i].process).slice(1)) combos.push(plan.spawns.map((c, j) => (j === i ? e : endsOf(c.process)[0])));
+        const failedEnds = new Set();
+        let childErr;
+        for (const combo of combos) {
+          if (combo.some((e, j) => failedEnds.has(`${j}|${e}`))) continue;
           // the children walked first (their shared writes are what a join may read), on a copy kept only if it joins
           const shared = structuredClone(data.shared);
           const mark = { a: answers.length, r: structuredClone(rows) };
-          try {
-            for (const c of plan.spawns) walkProcess(c.process, e, paramsOf(c.process, c.parameters), shared, depth + 1);
-          } catch (err) {
-            if (!(err instanceof SmokeError)) throw err;
+          const children = [];
+          let bad = false;
+          for (const [j, c] of plan.spawns.entries()) {
+            try {
+              const walked = walkProcess(c.process, combo[j], paramsOf(c.process, c.parameters), shared, depth + 1);
+              const end = walked.route.end ?? combo[j];
+              children.push({ key: c.key, status: "done", end, process: c.process, parameters: c.parameters, outcome: { event: end } });
+            } catch (err) {
+              if (!(err instanceof SmokeError)) throw err;
+              childErr ??= err;
+              failedEnds.add(`${j}|${combo[j]}`);
+              bad = true;
+              break;
+            }
+          }
+          if (bad) {
             answers.length = mark.a;
             for (const p of Object.keys(rows)) delete rows[p];
             Object.assign(rows, mark.r);
@@ -501,7 +600,7 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           yield {};
           return;
         }
-        if (!found) throw new SmokeError(`${proc}/${key}: no child end makes its join take ${ev}`);
+        if (!found) throw new SmokeError(`${proc}/${key}: no child end makes its join take ${ev}${childErr ? ` (a child: ${childErr.message})` : ""}`);
       } else if (agent) {
         const outSpec = s.outputs?.variables ?? [];
         const schema = { type: "object", properties: Object.fromEntries(outSpec.map((v) => [v.name, v.schema ?? {}])), required: outSpec.filter((v) => v.required !== false).map((v) => v.name) };
@@ -529,6 +628,9 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           const own = o[FILES];
           const fs = own ? { ...files, ...own } : files;
           if (claim && "event" in schema.properties) o.event = claim;
+          // an agent whose outputs are all optional and that returns none and writes nothing fails the call (the
+          // engine, #317): no such output stands for a send-back (B2/s7: gen-checkFailed ended failed)
+          if (!Object.keys(o).length && !Object.keys(fs).length && !schema.required.length && !(s.outputs?.files ?? []).some((f) => f.required !== false)) continue;
           const out = evaluateTable(table, { ...base, vars: { ...data.vars, ...o }, files: { ...data.files, ...fs } });
           if (!wants(out)) continue;
           (rows[proc] ??= {})[key] ??= [];
@@ -611,7 +713,11 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     };
     const go = (i) => {
       if (i >= pairs.length) return true;
-      if (budget-- <= 0) throw new SmokeError(`${proc}: no inputs found within ${stepBudget} steps (${deepest?.message ?? "the search ran out"})`);
+      if (budget-- <= 0) {
+        const err = new SmokeError(`${proc}: no inputs found within ${stepBudget} steps (${deepest?.message ?? "the search ran out"})`);
+        err.at = deepest?.i ?? i;
+        throw err;
+      }
       const at = snap();
       try {
         for (const o of stepOptions(proc, pairs[i], data, visits, depth, onEntry)) {
@@ -626,7 +732,12 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
       }
       return false;
     };
-    if (!go(0)) throw new SmokeError(deepest?.message ?? `${proc}: no inputs take the route`);
+    if (!go(0)) {
+      // `at`: the index of the deepest step no input took (--paths repairs the route before it, repairRoutes)
+      const err = new SmokeError(deepest?.message ?? `${proc}: no inputs take the route`);
+      err.at = deepest?.i ?? 0;
+      throw err;
+    }
   };
   /** The data a process holds on entering a state: the parent's witness to its spawning state first (the spawn's
    * parameters), then its own witness. `witnessOf(proc)` gives { pairs, spawner: { parent, key, pairs } }. */
@@ -688,7 +799,107 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     }
     return { ok: false, reason: first.reason };
   };
-  return { walkProcess, walkRoute, routeTo, mainEnd, paramsOf, paramVariants, paramsGiven, paramsMatter, answers, rows, produce };
+  /** Walks `pairs` from `params` and hands `sink(key, data)` the data at the entry of every leaf the search enters:
+   * each entry is a feasible prefix (inputs exist that take every step before it), whether or not the whole route
+   * walks. Returns whether it did. */
+  const entriesOn = (proc, pairs, params, sink) => {
+    const data = { vars: { ...params }, files: {}, shared: {} };
+    const before = answers.length;
+    try {
+      walkPairs(proc, pairs, data, {}, 0, (key, plan, d) => {
+        sink(key, d);
+      });
+      return true;
+    } catch (e) {
+      if (!(e instanceof SmokeError)) throw e;
+      return false;
+    } finally {
+      answers.length = before;
+      for (const p of Object.keys(rows)) delete rows[p];
+    }
+  };
+  /** Forward over the configuration graph `g` from `params`, with data: each edge taken with the first input (up to
+   * `options` inputs) that takes its event, each configuration expanded for at most `perNode` distinct sets of
+   * variables, `maxSteps` steps in all; `sink(key, data)` gets the data at each leaf entry (each a feasible prefix).
+   * Breadth first and in the graph's edge order, so the same library gives the same entries. */
+  const explore = (proc, g, params, sink, { perNode = 3, options = 2, maxSteps = 600 } = {}) => {
+    const q = [{ node: g.init, data: { vars: { ...params }, files: {}, shared: {} }, visits: {} }];
+    const expanded = new Map();
+    const seenSig = new Set();
+    let steps = 0;
+    const before = answers.length;
+    while (q.length && steps < maxSteps) {
+      const { node, data, visits } = q.shift();
+      if (node.startsWith("END:")) continue;
+      const sig = `${node}|${Object.keys(data.vars).sort().join(",")}|${Object.keys(data.files).sort().join(",")}`;
+      if (seenSig.has(sig) || (expanded.get(node) ?? 0) >= perNode) continue;
+      seenSig.add(sig);
+      expanded.set(node, (expanded.get(node) ?? 0) + 1);
+      let told = false;
+      for (const e of g.edges.get(node) ?? []) {
+        if (steps >= maxSteps) break;
+        steps++;
+        const d = structuredClone({ vars: data.vars, files: data.files, shared: data.shared });
+        const v = { ...visits };
+        let n = 0;
+        try {
+          for (const o of stepOptions(proc, e.pair, d, v, 0, (key, plan, at) => {
+            if (!told) {
+              told = true;
+              sink(key, at);
+            }
+          })) {
+            if (o.stop) break;
+            q.push({ node: e.to, data: structuredClone(d), visits: { ...v } });
+            if (++n >= options) break;
+          }
+        } catch (err) {
+          if (!(err instanceof SmokeError)) throw err;
+        }
+      }
+    }
+    answers.length = before;
+    for (const p of Object.keys(rows)) delete rows[p];
+    return steps;
+  };
+  return { walkProcess, walkRoute, routeTo, mainEnd, paramsOf, paramVariants, paramsGiven, paramsMatter, answers, rows, produce, entriesOn, explore };
+}
+
+/** The start parameters the library itself gives a process, in file order: fixtures/smoke-params.json's `params`
+ * (a root's), processes/cases.json's `_params.<process>`, then each hand path's `params` (gen-* paths are no samples).
+ * Each: { params, from, expect?, route? } (`route`: the hand path's `Leaf:event` steps, when it gives them). */
+export function libraryParams(work, proc, { root = true, hand = true } = {}) {
+  const out = [];
+  const seen = new Set();
+  const add = (params, from, extra = {}) => {
+    if (!params || typeof params !== "object" || !Object.keys(params).length) return;
+    const k = JSON.stringify(params);
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ params, from, ...extra });
+  };
+  const read = (f) => {
+    try {
+      return JSON.parse(readFileSync(f, "utf8"));
+    } catch {
+      return undefined;
+    }
+  };
+  if (!work) return out;
+  const sp = join(work, "fixtures", "smoke-params.json");
+  if (root && existsSync(sp)) {
+    const j = read(sp);
+    if (j && (!j.process || j.process === proc)) add(j.params ?? (j.expect || j.process ? undefined : j), "fixtures/smoke-params.json", { expect: j.expect });
+  }
+  const cf = join(work, "processes", "cases.json");
+  if (existsSync(cf)) add(read(cf)?._params?.[proc], "processes/cases.json _params");
+  const pdir = join(work, "paths");
+  if (hand && existsSync(pdir))
+    for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !x.startsWith(GEN) && !x.endsWith(".params.json")).sort()) {
+      const p = read(join(pdir, f));
+      if (p?.process === proc) add(p.params, `paths/${f}`, { expect: p.expect, route: Array.isArray(p.route) ? p.route : undefined });
+    }
+  return out;
 }
 
 /** Builds the smoke path of the library's root and runs it once. */
@@ -754,6 +965,7 @@ export function smoke(work, loaded, engine, routes, { run = true } = {}) {
     // the last row of each state also plays without its attempt (a visit the route did not foresee)
     for (const rs of Object.values(byState)) rs.push({ ...rs.at(-1), attempt: undefined });
     writeFileSync(join(dir, "scripted", "standins.json"), `${JSON.stringify(byState, null, 1)}\n`);
+    writeFileSync(join(dir, "scripted", "standins.gen.json"), "{}\n");
     cpSync(join(here, "standins.ts"), join(dir, "lib", "standins.ts"));
     for (const f of readdirSync(join(dir, "scripted"))) if (f.endsWith(".ts")) rmSync(join(dir, "scripted", f));
     writeFileSync(join(dir, "scripted", "index.ts"), `// Generated by the static check's smoke run (smoke.mjs).\nimport { play } from "../lib/standins.ts";\n${Object.keys(byState).map((k) => `export const ${k} = play(${JSON.stringify(k)});`).join("\n")}\n`);
@@ -768,8 +980,8 @@ export function smoke(work, loaded, engine, routes, { run = true } = {}) {
 // decision branch no other generated path takes, and per loop through a person taken once. No agent writes them.
 // Each is solved as the smoke path is (forms from their schemas, stand-in rows from the output schemas and the claim,
 // children walked to an accepted end, with backtracking) and written to paths/gen-<end>[-<n>].json; the rows go into
-// scripted/standins.json gated to the paths that need them (`"when": { "path": { "matches": "^(gen-…)$" } }`), ahead
-// of the hand rows, which are never changed. The same library gives the same files: the clock is a fixed instant,
+// scripted/standins.gen.json gated to the paths that need them (`"when": { "path": { "matches": "^(gen-…)$" } }`),
+// played ahead of the hand rows (scripted/standins.json), which are never changed. The same library gives the same files: the clock is a fixed instant,
 // and earlier generated paths and rows are no samples.
 const PATH_BUDGET = 1500; // steps of one candidate's search (the smoke run's 4000, over up to 24 candidates, took tens of seconds)
 const FIXED_NOW = 4102444800000; // 2100-01-01: no timer counted from it fires during a run
@@ -825,6 +1037,37 @@ function shortest(g, from, accept, allowed) {
   return undefined;
 }
 
+/** The routes to try when a step of `pairs` (`Stack/Leaf:event`, from the start of `g`) finds no input: for the
+ * refused step's state and each state before it, nearest first, every other event into that state (the graph's edge
+ * order), reached by the shortest way to its source (over `allowed` edges), then the rest of the route from there.
+ * A route the data refuses at a decision is often taken by another way into the same state (v1.3, B2/s3 and s7: a
+ * `nothingCollected` start left NextLayer nothing to hold back). */
+export function repairRoutes(g, pairs, at, allowed = () => true) {
+  const nodes = [g.init];
+  for (const p of pairs) {
+    const e = (g.edges.get(nodes.at(-1)) ?? []).find((x) => x.pair === p);
+    if (!e) return [];
+    nodes.push(e.to);
+  }
+  const into = new Map();
+  for (const [from, es] of g.edges) for (const e of es) (into.get(e.to) ?? into.set(e.to, []).get(e.to)).push({ ...e, from });
+  const out = [];
+  const seen = new Set([pairs.join(" ")]);
+  for (let i = Math.min(at, pairs.length - 1); i >= 1; i--) {
+    for (const e of into.get(nodes[i]) ?? []) {
+      if (e.pair === pairs[i - 1] || !allowed(e) || e.from === nodes[i]) continue;
+      const pre = e.from === g.init ? [] : shortest(g, g.init, (x) => x === e.from, allowed);
+      if (!pre) continue;
+      const c = [...pre.map((x) => x.pair), e.pair, ...pairs.slice(i)];
+      const sig = c.join(" ");
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      out.push(c);
+    }
+  }
+  return out;
+}
+
 export function generatePaths(work, loaded, engine, routes, w, { run = true } = {}) {
   const { root, given } = rootAndParams(work, loaded);
   const chart = loaded.lib[root].chart;
@@ -861,8 +1104,11 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   const targets = [];
   const probe = Walker(loaded, engine, routes, work, { now: FIXED_NOW });
   for (const end of ends) {
+    // the smoke run's choice first, then every other layer-1 route to the end, shortest first (timers and engine
+    // failures left out): one the data refuses is not the only way there
     const r = probe.routeTo(root, end);
-    targets.push({ what: `end ${end}`, candidates: r ? [r.route] : [] });
+    const others = (routes.processes[root]?.routes ?? []).filter((x) => x.end === end && x !== r && !/^failure/.test(x.kind ?? "") && !x.route.some((p) => timers.has(leafPairOf(p)))).sort((a, b) => a.route.length - b.route.length);
+    targets.push({ what: `end ${end}`, candidates: [...(r ? [r.route] : []), ...others.map((x) => x.route)] });
   }
   const loops = [];
   const nodesAt = (stackKey) => [...g.nodes.keys()].filter((k) => k.split("#")[0] === stackKey);
@@ -972,14 +1218,40 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     const loops = (g.edges.get(from) ?? []).filter((e) => e.to === from && scriptable(e));
     return loops.flatMap((l) => [1, 2].map((n) => [...c.slice(0, i), ...Array(n).fill(l.pair), ...c.slice(i)]));
   };
+  // the start parameters to try for a route (v1.3, B2/s3, s4, s6): the library's own start, in file order
+  // (fixtures/smoke-params.json, cases.json `_params`), else the schema defaults, each with its variants
+  // (paramVariants: every parameter a rule reads, optional ones left out, the ones a rule reads together combined);
+  // then the hand paths' `params` as samples, the one whose route shares most with the candidate first, never a base
+  // the others vary from (a hand path's `fixedPoint: "no-such-ref"` made every path a bad-ref path)
+  const SAMPLES = 2;
+  const bases = libraryParams(work, root, { hand: false });
+  const handSamples = libraryParams(work, root).filter((x) => x.from.startsWith("paths/"));
+  const sharesWith = (sample, c, end) => {
+    const pairs = new Set(c.map(leafPairOf));
+    const leaves = new Set(c.map((p) => leafPairOf(p).split(":")[0]));
+    let n = sample.expect !== undefined && sample.expect === end ? 2 : 0;
+    for (const st of sample.route ?? []) {
+      const x = String(st);
+      if (x.startsWith("!")) n += leaves.has(x.slice(1).split(":")[0]) ? -1 : 0;
+      else if (x.includes(":")) n += pairs.has(x.split("/").at(-1)) ? 2 : 0;
+      else n += leaves.has(x.split("/").at(-1)) ? 1 : 0;
+    }
+    return n;
+  };
+  const startsFor = (c) => {
+    const end = edgesOf(c)?.at(-1)?.to.slice(4);
+    const ranked = handSamples.map((x, i) => ({ x, i, n: sharesWith(x, c, end) })).filter((r) => r.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, SAMPLES).map((r) => ({ params: r.x.params, vary: false }));
+    return [...(bases.length ? bases.map((b, i) => ({ params: b.params, vary: i === 0 })) : [{ params: {}, vary: true }]), ...ranked];
+  };
   const solve = (t) => {
     const tried = new Set();
     let reason = t.reason ?? (t.candidates.length ? undefined : "no route to it without a timer or an engine failure");
     const queue = [...t.candidates];
+    const sigOf = (c) => `${c.join(" ")}${t.force ? ` ${JSON.stringify(t.force)}` : ""}`; // a forced way is a route of its own
     let n = 0;
     while (queue.length && n < 24) {
       const c = queue.shift();
-      const sig = `${c.join(" ")}${t.force ? ` ${JSON.stringify(t.force)}` : ""}`; // a forced way is a route of its own
+      const sig = sigOf(c);
       if (tried.has(sig)) continue;
       tried.add(sig);
       n++;
@@ -988,21 +1260,33 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       let params;
       let failed;
       let walked;
-      for (const v of probe.paramVariants(root, given)) {
-        wk = Walker(loaded, engine, routes, work, { now: FIXED_NOW, budget: PATH_BUDGET, force: t.force ?? {} });
-        try {
-          walked = wk.walkRoute(root, c, v, {});
-          params = wk.paramsGiven(root, v, given);
-          break;
-        } catch (e) {
-          if (!(e instanceof SmokeError)) throw e;
-          failed ??= e.message;
-          if (!wk.paramsMatter(e.message)) break;
+      let deepest;
+      const starts = startsFor(c);
+      attempt: for (const start of starts) {
+        const vs = start.vary ? probe.paramVariants(root, start.params) : [probe.paramsOf(root, start.params)];
+        for (const v of vs) {
+          wk = Walker(loaded, engine, routes, work, { now: FIXED_NOW, budget: PATH_BUDGET, force: t.force ?? {} });
+          try {
+            walked = wk.walkRoute(root, c, v, {});
+            params = wk.paramsGiven(root, v, {});
+            break attempt;
+          } catch (e) {
+            if (!(e instanceof SmokeError)) throw e;
+            failed ??= e.message;
+            if (!deepest || (e.at ?? 0) > deepest.at) deepest = { at: e.at ?? 0, message: e.message };
+            if (!wk.paramsMatter(e.message)) break;
+          }
         }
       }
       if (!params) {
-        reason ??= failed;
-        queue.unshift(...withSelfLoops(c, failed).filter((x) => !tried.has(`${x.join(" ")}${t.force ? ` ${JSON.stringify(t.force)}` : ""}`)));
+        reason ??= deepest?.message ?? failed;
+        // the refused route repaired: a self-loop counted first (a failure counter), then the other events into the
+        // refused state or one before it, nearest first (repairRoutes), queued after the candidates already listed
+        // for a branch (they take it by construction), before them for an end
+        queue.unshift(...withSelfLoops(c, failed).filter((x) => !tried.has(sigOf(x))));
+        const fixes = repairRoutes(g, c, deepest?.at ?? 0, scriptable).filter((x) => !tried.has(sigOf(x)) && (!t.branch || x.some((p) => leafPairOf(p) === t.branch.split("#")[0])) && x.at(-1) && edgesOf(x)?.at(-1)?.to.startsWith("END:"));
+        if (t.branch) queue.push(...fixes.slice(0, 8));
+        else queue.splice(Math.min(queue.length, 2), 0, ...fixes.slice(0, 8));
         continue;
       }
       seen.add(sig);
@@ -1075,25 +1359,32 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
           if (!at.paths.includes(m.name)) at.paths.push(m.name);
         }
       }
+  // the generated rows go to scripted/standins.gen.json (lib/standins.ts plays them first, gated to their paths), never
+  // into standins.json, which sessions rewrite (v1.3, B2/s7: the rows were lost); generated rows an earlier version
+  // left in standins.json are moved out of it
   const standinFiles = [];
   for (const proc of Object.keys(loaded.lib)) {
     const f = join(work, "processes", proc, "scripted", "standins.json");
+    const gf = join(work, "processes", proc, "scripted", "standins.gen.json");
     let hand = {};
     if (existsSync(f)) try { hand = JSON.parse(readFileSync(f, "utf8")); } catch { continue; }
-    const states = new Set([...Object.keys(hand), ...Object.keys(merged[proc] ?? {})]);
     const out = {};
-    let changed = false;
-    for (const st of states) {
-      const handRows = (Array.isArray(hand[st]) ? hand[st] : []).filter((r) => !isGeneratedRow(r));
-      const gen = [...(merged[proc]?.[st]?.values() ?? [])].map(({ row, paths }) => ({ when: { path: { matches: `^(${paths.join("|")})$` } }, ...row }));
+    for (const [st, byKey] of Object.entries(merged[proc] ?? {})) {
+      const gen = [...byKey.values()].map(({ row, paths }) => ({ when: { path: { matches: `^(${paths.join("|")})$` } }, ...row }));
       // a path's rows for a visit first, then the rows playing on any visit: one path's fallback never hides another's visit
-      out[st] = [...gen.filter((r) => r.attempt !== undefined), ...gen.filter((r) => r.attempt === undefined), ...handRows];
-      if (JSON.stringify(out[st]) !== JSON.stringify(hand[st])) changed = true;
+      out[st] = [...gen.filter((r) => r.attempt !== undefined), ...gen.filter((r) => r.attempt === undefined)];
     }
-    if (!changed) continue;
-    mkdirSync(dirname(f), { recursive: true });
-    writeFileSync(f, `${JSON.stringify(out, null, 1)}\n`);
-    standinFiles.push(f);
+    const text = `${JSON.stringify(Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), null, 1)}\n`;
+    if (existsSync(gf) ? readFileSync(gf, "utf8") !== text : Object.keys(out).length || existsSync(f)) {
+      mkdirSync(dirname(gf), { recursive: true });
+      writeFileSync(gf, text);
+      standinFiles.push(gf);
+    }
+    const kept = Object.fromEntries(Object.entries(hand).map(([st, rs]) => [st, Array.isArray(rs) ? rs.filter((r) => !isGeneratedRow(r)) : rs]));
+    if (JSON.stringify(kept) !== JSON.stringify(hand)) {
+      writeFileSync(f, `${JSON.stringify(kept, null, 1)}\n`);
+      standinFiles.push(f);
+    }
   }
   const result = { root, ends, branches: branchKeys, covered: [...covered], made, notMade: left, standinFiles };
   if (!run || !made.length) return result;
@@ -1109,6 +1400,7 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     mkdirSync(join(dir, "scripted"), { recursive: true });
     mkdirSync(join(dir, "lib"), { recursive: true });
     if (!existsSync(join(dir, "scripted", "standins.json"))) writeFileSync(join(dir, "scripted", "standins.json"), "{}\n");
+    if (!existsSync(join(dir, "scripted", "standins.gen.json"))) writeFileSync(join(dir, "scripted", "standins.gen.json"), "{}\n");
     cpSync(join(here, "standins.ts"), join(dir, "lib", "standins.ts"));
     for (const f of readdirSync(join(dir, "scripted"))) if (f.endsWith(".ts")) rmSync(join(dir, "scripted", f));
     writeFileSync(join(dir, "scripted", "index.ts"), `// Generated by the static check's --paths run (smoke.mjs).\nimport { play } from "../lib/standins.ts";\n${[...p.prompts].sort().map((k) => `export const ${k} = play(${JSON.stringify(k)});`).join("\n")}\n`);

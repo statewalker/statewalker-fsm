@@ -1,0 +1,965 @@
+{
+  "key": "PreparationTask",
+  "description": "One team's task in preparing the new hire's arrival: its part of having IT, Facilities and Payroll confirm.",
+  "outcome": "The team's answer on its task is in the run's shared data.",
+  "roles": [
+    "IT",
+    "hiring manager",
+    "Facilities",
+    "Payroll",
+    "People Ops"
+  ],
+  "inputs": {
+    "variables": [
+      {
+        "name": "task"
+      },
+      {
+        "name": "round"
+      },
+      {
+        "name": "startAt"
+      },
+      {
+        "name": "newHireName"
+      },
+      {
+        "name": "role"
+      },
+      {
+        "name": "team"
+      },
+      {
+        "name": "laptopModel"
+      },
+      {
+        "name": "startDate"
+      },
+      {
+        "name": "signedContract"
+      },
+      {
+        "name": "orderRetryWorkingDays"
+      }
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "laptopModel",
+        "description": "The laptop model being ordered: Mac or Linux."
+      },
+      {
+        "name": "confirmation",
+        "description": "What the team confirmed: the asset tag, the desk number or the registration."
+      },
+      {
+        "name": "declinedStep",
+        "description": "The declined step; empty while nothing is declined."
+      },
+      {
+        "name": "contractFile",
+        "description": "The signed contract file the contract is registered from."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "RoutePreparationTask"
+    ],
+    [
+      "RoutePreparationTask",
+      "laptopTask",
+      "OrderLaptop"
+    ],
+    [
+      "RoutePreparationTask",
+      "choiceResumed",
+      "ChooseLaptopOrWait"
+    ],
+    [
+      "RoutePreparationTask",
+      "accountsResumed",
+      "CreateAccounts"
+    ],
+    [
+      "RoutePreparationTask",
+      "badgeTask",
+      "PrepareBadgeAndDesk"
+    ],
+    [
+      "RoutePreparationTask",
+      "contractTask",
+      "CheckContract"
+    ],
+    [
+      "OrderLaptop",
+      "ordered",
+      "CreateAccounts"
+    ],
+    [
+      "OrderLaptop",
+      "outOfStock",
+      "ChooseLaptopOrWait"
+    ],
+    [
+      "OrderLaptop",
+      "declined",
+      "ReportPreparationTask"
+    ],
+    [
+      "ChooseLaptopOrWait",
+      "otherModelPicked",
+      "OrderLaptop"
+    ],
+    [
+      "ChooseLaptopOrWait",
+      "waitChosen",
+      "AwaitNextWorkingDay"
+    ],
+    [
+      "ChooseLaptopOrWait",
+      "declined",
+      "ReportPreparationTask"
+    ],
+    [
+      "AwaitNextWorkingDay",
+      "retryDayCame",
+      "OrderLaptop"
+    ],
+    [
+      "AwaitNextWorkingDay",
+      "declined",
+      "ReportPreparationTask"
+    ],
+    [
+      "CreateAccounts",
+      "confirmed",
+      "ReportPreparationTask"
+    ],
+    [
+      "CreateAccounts",
+      "declined",
+      "ReportPreparationTask"
+    ],
+    [
+      "PrepareBadgeAndDesk",
+      "confirmed",
+      "ReportPreparationTask"
+    ],
+    [
+      "PrepareBadgeAndDesk",
+      "declined",
+      "ReportPreparationTask"
+    ],
+    [
+      "CheckContract",
+      "attached",
+      "RegisterContract"
+    ],
+    [
+      "CheckContract",
+      "notAttached",
+      "ProvideContract"
+    ],
+    [
+      "ProvideContract",
+      "provided",
+      "RegisterContract"
+    ],
+    [
+      "ProvideContract",
+      "declined",
+      "ReportPreparationTask"
+    ],
+    [
+      "RegisterContract",
+      "confirmed",
+      "ReportPreparationTask"
+    ],
+    [
+      "RegisterContract",
+      "declined",
+      "ReportPreparationTask"
+    ],
+    [
+      "ReportPreparationTask",
+      "confirmed",
+      ""
+    ],
+    [
+      "ReportPreparationTask",
+      "declined",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "RoutePreparationTask",
+      "description": "Route on the task given, and for the laptop task on the step it starts at.",
+      "outcome": "The team's task is at its first step.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "laptopModel",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "declinedStep",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "choiceResumed",
+          "description": "The decision read a laptop task starting at the manager's choice.",
+          "when": "params.task == \"laptop\" && params.startAt == \"choose\"",
+          "set": {
+            "laptopModel": "params.laptopModel",
+            "declinedStep": "\"\""
+          }
+        },
+        {
+          "event": "accountsResumed",
+          "description": "The decision read a laptop task starting at the accounts.",
+          "when": "params.task == \"laptop\" && params.startAt == \"accounts\"",
+          "set": {
+            "laptopModel": "params.laptopModel",
+            "declinedStep": "\"\""
+          }
+        },
+        {
+          "event": "laptopTask",
+          "description": "The decision read a laptop task starting at the order.",
+          "when": "params.task == \"laptop\"",
+          "set": {
+            "laptopModel": "params.laptopModel",
+            "declinedStep": "\"\""
+          }
+        },
+        {
+          "event": "badgeTask",
+          "description": "The decision read a badge and desk task.",
+          "when": "params.task == \"badge\"",
+          "set": {
+            "laptopModel": "params.laptopModel",
+            "declinedStep": "\"\""
+          }
+        },
+        {
+          "event": "contractTask",
+          "description": "The decision read a contract task.",
+          "when": "true",
+          "set": {
+            "laptopModel": "params.laptopModel",
+            "declinedStep": "\"\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "OrderLaptop",
+      "description": "IT handles the order of the chosen laptop, reporting it when it is out of stock.",
+      "outcome": "IT has answered the laptop order.",
+      "roles": [
+        "IT"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptopModel"
+          },
+          {
+            "name": "newHireName"
+          },
+          {
+            "name": "role"
+          },
+          {
+            "name": "team"
+          },
+          {
+            "name": "startDate"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "declinedStep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "orderLaptop": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "IT"
+            ]
+          },
+          "message": "Order a ${vars.laptopModel} laptop for ${params.newHireName} (${params.role}, ${params.team}). Start date when this task was given: ${params.startDate}. Say whether it is ordered or out of stock.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "title": "Order result",
+                "enum": [
+                  "ordered",
+                  "outOfStock"
+                ]
+              }
+            },
+            "required": [
+              "result"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "ordered",
+          "description": "IT ordered the laptop.",
+          "when": "forms.orderLaptop.status == \"answered\" && forms.orderLaptop.value.result == \"ordered\""
+        },
+        {
+          "event": "outOfStock",
+          "description": "IT reported the chosen laptop out of stock.",
+          "when": "forms.orderLaptop.status == \"answered\" && forms.orderLaptop.value.result == \"outOfStock\""
+        },
+        {
+          "event": "declined",
+          "description": "IT declined the laptop order.",
+          "when": "forms.orderLaptop.status == \"declined\"",
+          "set": {
+            "declinedStep": "\"order\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ChooseLaptopOrWait",
+      "description": "The hiring manager answers IT: pick the other laptop model, or wait.",
+      "outcome": "The hiring manager has answered IT.",
+      "roles": [
+        "hiring manager"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptopModel"
+          },
+          {
+            "name": "newHireName"
+          },
+          {
+            "name": "orderRetryWorkingDays"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laptopModel",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "declinedStep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "chooseLaptopOrWait": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "hiring manager"
+            ]
+          },
+          "message": "IT reports the ${vars.laptopModel} laptop for ${params.newHireName} out of stock. Pick the ${vars.laptopModel == \"Mac\" ? \"Linux\" : \"Mac\"} model, or wait: waiting means IT tries again after ${string(params.orderRetryWorkingDays)} working day(s).",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "choice": {
+                "type": "string",
+                "title": "Choice",
+                "enum": [
+                  "otherModel",
+                  "wait"
+                ]
+              }
+            },
+            "required": [
+              "choice"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "otherModelPicked",
+          "description": "The hiring manager picked the other laptop model.",
+          "when": "forms.chooseLaptopOrWait.status == \"answered\" && forms.chooseLaptopOrWait.value.choice == \"otherModel\"",
+          "set": {
+            "laptopModel": "vars.laptopModel == \"Mac\" ? \"Linux\" : \"Mac\""
+          }
+        },
+        {
+          "event": "waitChosen",
+          "description": "The hiring manager chose to wait.",
+          "when": "forms.chooseLaptopOrWait.status == \"answered\" && forms.chooseLaptopOrWait.value.choice == \"wait\""
+        },
+        {
+          "event": "declined",
+          "description": "The hiring manager declined the laptop choice.",
+          "when": "forms.chooseLaptopOrWait.status == \"declined\"",
+          "set": {
+            "declinedStep": "\"choose\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "AwaitNextWorkingDay",
+      "description": "IT waits for the next working day, then reports it come, to try the order again.",
+      "outcome": "IT has reported the next working day after the manager's choice come.",
+      "roles": [
+        "IT"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptopModel"
+          },
+          {
+            "name": "newHireName"
+          },
+          {
+            "name": "orderRetryWorkingDays"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "declinedStep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "awaitNextWorkingDay": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "IT"
+            ]
+          },
+          "message": "The hiring manager chose to wait for the ${vars.laptopModel} laptop for ${params.newHireName}. Answer once ${string(params.orderRetryWorkingDays)} working day(s) have passed since that choice, to try the order again.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "retry": {
+                "type": "string",
+                "title": "The order",
+                "enum": [
+                  "tryAgain"
+                ]
+              }
+            },
+            "required": [
+              "retry"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "retryDayCame",
+          "description": "IT reported the retry day come.",
+          "when": "forms.awaitNextWorkingDay.status == \"answered\""
+        },
+        {
+          "event": "declined",
+          "description": "IT declined the retry of the laptop order.",
+          "when": "forms.awaitNextWorkingDay.status == \"declined\"",
+          "set": {
+            "declinedStep": "\"order\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "CreateAccounts",
+      "description": "IT creates the email, chat and code hosting accounts by hand from the account request, then confirms with the laptop's asset tag.",
+      "outcome": "The three accounts are created, and IT has confirmed with the asset tag of the laptop.",
+      "roles": [
+        "IT"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHireName"
+          },
+          {
+            "name": "role"
+          },
+          {
+            "name": "team"
+          },
+          {
+            "name": "startDate"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "accounts-request.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "confirmation",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "declinedStep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"accounts-request.md\"",
+          "content": "\"# Account request\\n\\nNew hire: \" + params.newHireName + \"\\nRole: \" + params.role + \"\\nTeam: \" + params.team + \"\\nStart date: \" + params.startDate + \"\\n\\nAccounts to create:\\n- email\\n- chat\\n- code hosting\\n\""
+        }
+      ],
+      "asks": {
+        "createAccounts": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "IT"
+            ]
+          },
+          "message": "Create the email, chat and code hosting accounts for ${params.newHireName} (${params.role}, ${params.team}), as accounts-request.md asks, then confirm with the asset tag of the laptop.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "assetTag": {
+                "type": "string",
+                "title": "Asset tag of the laptop",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "assetTag"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "IT confirmed with the laptop's asset tag.",
+          "when": "forms.createAccounts.status == \"answered\" && trim(forms.createAccounts.value.assetTag) != \"\"",
+          "message": "Give the asset tag of the laptop: it cannot be blank.",
+          "set": {
+            "confirmation": "trim(forms.createAccounts.value.assetTag)"
+          }
+        },
+        {
+          "event": "declined",
+          "description": "IT declined the accounts.",
+          "when": "forms.createAccounts.status == \"declined\"",
+          "set": {
+            "declinedStep": "\"accounts\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "PrepareBadgeAndDesk",
+      "description": "Facilities prepares the badge and the desk, then confirms with the desk number.",
+      "outcome": "The badge and the desk are prepared, and Facilities has confirmed with the desk number.",
+      "roles": [
+        "Facilities"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHireName"
+          },
+          {
+            "name": "role"
+          },
+          {
+            "name": "team"
+          },
+          {
+            "name": "startDate"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "declinedStep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "prepareBadgeAndDesk": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "Facilities"
+            ]
+          },
+          "message": "Prepare the badge and the desk for ${params.newHireName} (${params.role}, ${params.team}). Start date when this task was given: ${params.startDate}. Confirm with the desk number.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deskNumber": {
+                "type": "string",
+                "title": "Desk number",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "deskNumber"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "Facilities confirmed with the desk number.",
+          "when": "forms.prepareBadgeAndDesk.status == \"answered\" && trim(forms.prepareBadgeAndDesk.value.deskNumber) != \"\"",
+          "message": "Give the desk number: it cannot be blank.",
+          "set": {
+            "confirmation": "trim(forms.prepareBadgeAndDesk.value.deskNumber)"
+          }
+        },
+        {
+          "event": "declined",
+          "description": "Facilities declined the badge and desk.",
+          "when": "forms.prepareBadgeAndDesk.status == \"declined\"",
+          "set": {
+            "declinedStep": "\"badge\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "CheckContract",
+      "description": "Route on whether the signed contract file is attached.",
+      "outcome": "Whether the signed contract file is attached is known.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "signedContract"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "attached",
+          "description": "The decision read the signed contract file attached.",
+          "when": "trim(params.signedContract) != \"\"",
+          "set": {
+            "contractFile": "params.signedContract"
+          }
+        },
+        {
+          "event": "notAttached",
+          "description": "The decision read no signed contract file attached.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ProvideContract",
+      "description": "People Ops answers Payroll's request by attaching the signed contract file.",
+      "outcome": "The signed contract file is attached.",
+      "roles": [
+        "People Ops"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "newHireName"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "declinedStep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "asks": {
+        "provideContract": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "People Ops"
+            ]
+          },
+          "message": "Payroll asks for the signed contract file of ${params.newHireName}: it is not attached. Attach it.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "contractFile": {
+                "type": "string",
+                "title": "Signed contract file",
+                "description": "The file's path or link.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "contractFile"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "provided",
+          "description": "People Ops attached the signed contract file.",
+          "when": "forms.provideContract.status == \"answered\" && trim(forms.provideContract.value.contractFile) != \"\"",
+          "message": "Attach the signed contract file: give its path or link.",
+          "set": {
+            "contractFile": "trim(forms.provideContract.value.contractFile)"
+          }
+        },
+        {
+          "event": "declined",
+          "description": "People Ops declined to attach the signed contract file.",
+          "when": "forms.provideContract.status == \"declined\"",
+          "set": {
+            "declinedStep": "\"contractFile\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "RegisterContract",
+      "description": "Payroll registers the contract from the signed contract file, then confirms.",
+      "outcome": "The contract is registered, and Payroll has confirmed.",
+      "roles": [
+        "Payroll"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "contractFile"
+          },
+          {
+            "name": "newHireName"
+          },
+          {
+            "name": "role"
+          },
+          {
+            "name": "startDate"
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "declinedStep",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"teams/\" + params.task + \"/file.md\"",
+          "content": "vars.contractFile",
+          "shared": true
+        }
+      ],
+      "asks": {
+        "registerContract": {
+          "kind": "approval",
+          "addressee": {
+            "roles": [
+              "Payroll"
+            ]
+          },
+          "message": "Register the contract of ${params.newHireName} (${params.role}) from ${vars.contractFile}. Start date when this task was given: ${params.startDate}. Confirm once it is registered.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "confirmation": {
+                "type": "string",
+                "title": "Confirmation",
+                "enum": [
+                  "registered"
+                ]
+              },
+              "reference": {
+                "type": "string",
+                "title": "Registration reference"
+              }
+            },
+            "required": [
+              "confirmation"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "Payroll confirmed the contract registered.",
+          "when": "forms.registerContract.status == \"answered\"",
+          "set": {
+            "confirmation": "has(forms.registerContract.value.reference) && trim(forms.registerContract.value.reference) != \"\" ? \"registered: \" + trim(forms.registerContract.value.reference) : \"registered\""
+          }
+        },
+        {
+          "event": "declined",
+          "description": "Payroll declined the contract registration.",
+          "when": "forms.registerContract.status == \"declined\"",
+          "set": {
+            "declinedStep": "\"registration\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ReportPreparationTask",
+      "description": "Publish the team's answer to the run's shared data.",
+      "outcome": "The shared data holds the team's answer.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "task"
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "laptopModel"
+          },
+          {
+            "name": "confirmation",
+            "required": false
+          },
+          {
+            "name": "declinedStep"
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"teams/\" + params.task + \"/model.md\"",
+          "content": "vars.laptopModel",
+          "when": "params.task == \"laptop\"",
+          "shared": true
+        },
+        {
+          "path": "\"teams/\" + params.task + \"/confirmed.md\"",
+          "content": "vars.confirmation",
+          "when": "vars.declinedStep == \"\"",
+          "shared": true
+        },
+        {
+          "path": "\"teams/\" + params.task + \"/declined.md\"",
+          "content": "string(int(params.round)) + \"|\" + vars.declinedStep",
+          "when": "vars.declinedStep != \"\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote the team's confirmation.",
+          "when": "vars.declinedStep == \"\""
+        },
+        {
+          "event": "declined",
+          "description": "The handler wrote the team's decline.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
