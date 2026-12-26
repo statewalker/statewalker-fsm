@@ -1,0 +1,98 @@
+{
+  "systems": [
+    {
+      "name": "tracker",
+      "from": ["I1"],
+      "actions": [
+        { "name": "list open issues and external PRs with labels, authors, dates and comments", "writes": false, "how": "agent with the command-line tool of the tracker the config names (gh for GitHub)" },
+        { "name": "resolve a bare number to an issue or PR", "writes": false, "how": "agent with the tracker's CLI, following the tracker config" },
+        { "name": "read an issue or PR: body, comments, labels, author, dates, state and prior triage notes", "writes": false, "how": "agent with the tracker's CLI" },
+        { "name": "read a PR's diff", "writes": false, "how": "agent with the tracker's CLI" },
+        { "name": "move an unlabeled item to needs-triage", "writes": true, "step": "I23", "how": "agent applies the mapped label with the tracker's CLI" },
+        { "name": "set category and ready-for-agent labels and post the agent brief comment", "writes": true, "step": "I58", "how": "agent drafts the brief as a file; after its check (disclaimer first), posts it and sets the labels with the tracker's CLI" },
+        { "name": "set category and ready-for-human labels and post the brief with why it can't be delegated", "writes": true, "step": "I60", "how": "agent drafts the comment as a file; after its check, posts it and sets the labels" },
+        { "name": "set category and needs-info labels and post triage notes", "writes": true, "step": "I61", "how": "agent drafts the notes as a file; after their check, posts them and sets the labels" },
+        { "name": "set category and wontfix labels on an item being closed", "writes": true, "step": "I62", "how": "agent sets the mapped labels with the tracker's CLI" },
+        { "name": "comment where the existing implementation lives and close", "writes": true, "step": "I63", "how": "agent posts the checked comment, then closes with the tracker's CLI" },
+        { "name": "post a polite rejection of a bug and close", "writes": true, "step": "I64", "how": "agent posts the checked comment, then closes" },
+        { "name": "post a comment linking the .out-of-scope entry and close", "writes": true, "step": "I65", "how": "agent posts the checked comment after the entry is written, then closes; the maintainer is told the link resolves for others only once the entry is pushed" },
+        { "name": "apply needs-triage and optionally comment on partial progress", "writes": true, "step": "I66", "how": "agent sets the label and posts the checked comment, if any" },
+        { "name": "apply the maintainer's override: role labels, comment, close", "writes": true, "step": "I68", "how": "agent states the changes, waits for the maintainer's yes, then acts with the tracker's CLI; any comment is checked first, and on a move to ready-for-agent without grilling a brief is posted only if the maintainer wants one" }
+      ],
+      "capabilities": [
+        "the tracker config names which tracker it is; it is reached through its command-line tool",
+        "external PRs count as a request surface only if the tracker config says so",
+        "label strings may differ from the canonical role names",
+        "the tracker config defines who counts as an external PR author",
+        "a bare number is resolved to an issue or PR per the tracker config",
+        "an item carries labels, comments, author, dates and an open or closed state; a PR also has a diff"
+      ],
+      "fake": "a script standing in for the tracker's CLI (gh), printing its output format, with issues, PRs, diffs, labels and comments kept in a hidden state folder and every call logged"
+    },
+    {
+      "name": "issue-tracker config",
+      "from": ["I4"],
+      "actions": [
+        { "name": "read the tracker, PR request surface, external-author definition, number resolution and label mapping", "writes": false, "how": "agent reads the file /setup-matt-pocock-skills writes into the repository, at its usual place; a parameter may point to it" }
+      ],
+      "capabilities": [
+        "says whether external PRs are a request surface",
+        "the config or its label mapping may be missing, in which case the user is told to run /setup-matt-pocock-skills and the run stops without guessing labels"
+      ],
+      "fake": "variants of the config file the setup writes, placed in the fake repository: with and without PRs in scope, with the label mapping missing, and with no config at all"
+    },
+    {
+      "name": "codebase",
+      "from": ["I43"],
+      "actions": [
+        { "name": "explore code, domain glossary and ADRs; search for an existing implementation", "writes": false, "how": "agent with file and search tools on a repository named by a parameter" },
+        { "name": "reproduce a bug from the reporter's steps", "writes": false, "how": "agent runs commands in a scratch copy of the repository" },
+        { "name": "check out a PR and run the relevant tests or commands", "writes": false, "how": "agent fetches the PR branch into a scratch copy and runs the tests there, leaving the repository unchanged" },
+        { "name": "update GLOSSARY.md and ADRs", "writes": true, "step": "I56", "how": "agent edits the files in the repository as grilling decisions land, leaves them uncommitted and tells the maintainer which files changed" }
+      ],
+      "capabilities": [
+        "may or may not have a domain glossary and ADRs in the area",
+        "a PR's branch can be checked out and its tests run",
+        "changes are left in the working tree: the run neither commits nor pushes"
+      ],
+      "fake": "a plain git repository with a little code, tests, GLOSSARY.md, ADRs and a PR branch; the test inspects its uncommitted changes and checks that no commit was added"
+    },
+    {
+      "name": "out-of-scope knowledge base",
+      "from": ["I10"],
+      "actions": [
+        { "name": "read OUT-OF-SCOPE.md for the entry format and rules", "writes": false, "how": "agent reads the reference file at a path given as a run parameter" },
+        { "name": "read .out-of-scope/*.md for prior rejections", "writes": false, "how": "agent reads the files in the repository" },
+        { "name": "write the rejected enhancement to .out-of-scope/", "writes": true, "step": "I65", "how": "agent writes the entry in the repository and checks it before the comment links to it; it stays uncommitted for the maintainer" }
+      ],
+      "capabilities": [
+        "holds rejected enhancements only, not already-implemented requests or bugs",
+        "may be empty or absent",
+        "a link to a new entry resolves for others only once the maintainer pushes it"
+      ],
+      "fake": "an .out-of-scope/ folder in the fake repository plus a stand-in OUT-OF-SCOPE.md"
+    },
+    {
+      "name": "agent brief reference",
+      "from": ["I9"],
+      "actions": [
+        { "name": "read AGENT-BRIEF.md for how to write a durable brief", "writes": false, "how": "agent reads the reference file at a path given as a run parameter" }
+      ],
+      "capabilities": ["defines the brief's structure, also used for ready-for-human; its text is not in the given files"],
+      "fake": "a folder holding a stand-in AGENT-BRIEF.md"
+    },
+    {
+      "name": "grilling and domain-modeling skills",
+      "from": ["I54"],
+      "actions": [
+        { "name": "load the grilling and domain-modeling instructions", "writes": false, "how": "agent calls its Skill tool for each by name; the resulting file edits are the codebase's GLOSSARY.md/ADR write" }
+      ],
+      "capabilities": [
+        "available to the agent by name",
+        "grills in rounds of questions and sharpens domain terms; neither skill's text is in the given files"
+      ],
+      "fake": "two short stand-in skills named grilling and domain-modeling"
+    }
+  ],
+  "questions": []
+}

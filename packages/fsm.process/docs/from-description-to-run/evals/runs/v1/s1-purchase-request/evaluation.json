@@ -1,0 +1,80 @@
+{
+  "scenario": "s1-purchase-request",
+  "iteration": "v1",
+  "scores": {
+    "C1": 3,
+    "C2": 2,
+    "C3": 3,
+    "C4": 3,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "n/a",
+  "C9_detail": "No agent state (logs/size.json: agent states none), as the expectations ask.",
+  "checks": {
+    "resultSections": "RESULT.md has '## Verification layers' (routes, cases, paths-needed lines) and '## Sequence' (a ```mermaid sequenceDiagram```); the layers section quotes the Validate-time layers.txt ('4 crossings, 0 covered'), stale against the final check ('4 crossings, 4 covered'), and says so itself.",
+    "validateStrict": "cli validate a/processes --strict: 'valid: PurchaseRequest', no warning.",
+    "readsWrites": "Every state declares what it reads (inputs) and writes (outputs): FillIn writes item/reason/amountEur; ManagerReview reads them, writes managerQuestion; AnswerQuestion reads all four, writes item/reason/amountEur; CheckAmount reads amountEur; FinanceReview reads item/reason/amountEur and writes nothing; Order reads them, writes orderNumber. The shared cells (item, reason, amountEur, managerQuestion) are declared at the root, the common parent of every reader and writer; orderNumber is exported in the root's outputs."
+  },
+  "metrics": {
+    "machineSec": 434,
+    "wallSec": 450,
+    "expertWaitSec": 16,
+    "costUsd": 2.35,
+    "agentCalls": 18,
+    "reworkCalls": 1,
+    "sendBacks": [
+      "Model: redoStates (role finance team named by I12 but no state has it)",
+      "Draw: Validate sendBack (AnswerQuestion.resubmitted compares a pre-filled field)"
+    ],
+    "verifyRounds": 1,
+    "questions": 3,
+    "paths": 3,
+    "pathsPassing": 3,
+    "vs": {
+      "skill": "23/24 in 3.5-5 min",
+      "fz7": "24/24, 5.2 min, $1.80",
+      "fz8": "24/24, 6.8 min, $2.24"
+    }
+  },
+  "expertAnswers": {
+    "cast:who-orders": "honoured (role orderer, Order)",
+    "states:decline-after:Order": "honoured (Order rejected -> rejected)",
+    "states:condition:AnswerQuestion": "OVERRIDDEN: the expert said an unchanged request may not go back; Detail wrote the check, Validate's invented-condition lint (formalize/processes/Formalize/triggers/formalize.ts:337-341) sent it back ('a rule may not require the person to change what they were shown unless the source says so; drop the comparison (a stricter reading is a Gaps question)'), and the final rule accepts an unchanged request. RESULT.md admits it as a known gap; logs/residue.json has no entry. The expectations' robustness path wants exactly the lenient reading, so the library meets the scenario and contradicts the expert."
+  },
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Validate's invented-condition lint overrode an expert's answer. The States prompt asks the stricter reading as `states:condition:<State>` ('Where a stricter reading seems meant, keep the source's wording and ask it'), the expert answered 'No, the request must differ from the one sent back', Detail wrote it, and the lint sent Draw back: 'AnswerQuestion.events[0] (resubmitted) compares forms.answerQuestion.value.amountEur with vars.amountEur, which the form's defaults pre-fill … drop the comparison (a stricter reading is a Gaps question)'. It was one. The departure then went unrecorded (RESULT.md: 'logs/residue.json has no entry. That file misses one gap.').",
+      "fix": "formalize/processes/Formalize/triggers/formalize.ts:337-341: skip the inventedCondition problem when model/answers.json holds `states:condition:<leaf.state>` answered with the stricter reading (watch file:/model/answers.json, already in the trigger's watch list at :496); when the chart keeps the lenient rule against such an answer, demand a residue.json departure naming the answer id."
+    },
+    {
+      "target": "scenario",
+      "severity": "medium",
+      "text": "The scenario cannot be satisfied both ways: expectations.md's robustness path ('the requester resubmitting the request unchanged the second time; the process must still reach the manager again') needs the lenient reading, while Formalize's Gaps stage asks the expert, who reads 'answers the question by editing the request' strictly. A library that honours the expert fails the robustness path; one that passes it overrides the expert.",
+      "fix": "evals/scenarios/s1-purchase-request/expectations.md: say the unchanged resubmission must reach the manager whatever an expert answers (it is the source's own reading); or tell the eval's outside expert (the driver's expert prompt) to prefer the source's literal reading when a stricter one is only possible."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Two expected ends have no path: the expectations' minimum paths include 'manager rejects' and 'finance rejects', but the library has only happy (large, ordered), order-declined (rejected by the orderer) and same-question (small, ordered, two send-backs). The final check says so: 'unproved PurchaseRequest: 9 of 18 pair(s) no path's trace takes, each on a covering route: FillIn:rejected, … ManagerReview:rejected, … FinanceReview:rejected …'. v1 leaves declines and routes to layers 1-2, which do prove them, but a scripted path costs about a second here.",
+      "fix": "formalize/processes/Paths/prompts/WritePaths.md ('What you write'): add 'one path per end-producing person state for each end the source names by who takes it (\"when anyone rejects it\")', and formalize/processes/Paths/handlers/main/paths.ts (CheckPaths) lists an end whose producing states no path takes."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "RESULT.md's Verification layers section quotes the layers as Validate ran them before any path ('paths-needed: 4 crossings, 0 covered, 4 no path checks; keep 0 of 0 paths:', four NEEDED lines), then notes they 'appear to date from before the paths were made'. The final check summary says 4 covered.",
+      "fix": "formalize/processes/Formalize/prompts/Report.md:29: read the routes:/cases:/paths-needed: lines from out/logs/check/summary.txt (the final check), not out/logs/layers.txt; or have Check rewrite out/logs/layers.txt (formalize/processes/Formalize/handlers/main/formalize.ts:712 hands both to Report)."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The Sequence diagram has one generic `actor Person` for four roles (requester, manager, finance team, orderer), though every state declares `roles`. As drawn it shows no interaction between people, only a run talking to one person.",
+      "fix": "packages/fsm.process CLI `sequence`: one participant per role named in a state's `roles` (falling back to Person), so the diagram shows the requester ↔ manager loop and the finance hand-off."
+    }
+  ]
+}
