@@ -1,0 +1,97 @@
+{
+  "process": "FollowUp",
+  "description": "Resolve a set of follow-up issues across repositories: collect them into ordered lanes, prepare the repositories, drive every lane through fix, gate, merge and release, and hand off what is left.",
+  "outcome": "Every collected issue is merged and closed, waiting on human with the exact steps the human must take, or set aside with a stated reason, and the human has the report.",
+  "roles": ["human", "session", "lane", "reviewer"],
+  "parts": [
+    {
+      "id": "Collect",
+      "purpose": "Read the four process documents, find the follow-up issues from what the human named (a root ticket whose comments link them, or a list of references), check that each is open, has no live claim and is not a duplicate, and group the accepted ones into one lane per repository: repositories by layer from the project table, lower layers first; issues bugs before features, then an issue another one builds on before that one, then by number. When no issue is accepted, tell the human the reason for each.",
+      "outcome": "Every issue found sits in exactly one ordered lane, or is set aside with a stated reason.",
+      "sourceLines": [[9, 17], [26, 40]],
+      "roles": ["human", "session"],
+      "inputs": ["issueRefs", "processDocs"],
+      "outputs": ["rootTicket", "lanes", "setAside"],
+      "exits": [
+        { "event": "collected", "meaning": "at least one issue sits in a lane", "to": "Prepare" },
+        { "event": "nothingToResolve", "meaning": "every issue found is set aside, so no lane exists", "to": "" }
+      ]
+    },
+    {
+      "id": "Prepare",
+      "purpose": "Prepare the repository of every lane: in the cloud attach it with push access, clone it and register it; list its deferred bugs; note its release mechanics from its own PUBLISHING.md or ci.yml (the version pull request, the publish job, how a first publish works).",
+      "outcome": "The record holds exactly one entry per lane's repository, each with its checkout, deferred bugs and release mechanics, or with the reason it could not be prepared.",
+      "sourceLines": [[42, 50]],
+      "roles": ["session"],
+      "inputs": ["lanes", "inCloud"],
+      "outputs": ["repositories"],
+      "exits": [
+        { "event": "prepared", "meaning": "every lane's repository has its entry in the record", "to": "ResolveLanes" }
+      ]
+    },
+    {
+      "id": "ResolveLanes",
+      "purpose": "Run one background lane per repository, all at once, each working its issues strictly in sequence on the session branch (claim, tests first, fix, pull request, green CI) and in sequential batches when it is long. Gate every handback with one fresh reviewer, judge each finding by the rubric and send the verdict: merge after a fix, re-verify after a critical fix within the allowed passes, or Waiting on human. After a lane's last issue, gate and merge its version pull request, wait for the publish job and confirm the versions with npm view; keep the brand-new-package and 404 routes. Hold only the issues that depend on a lower-layer release until it is confirmed, and comment Waiting on human on them when that release is blocked on a human. When an open pull request blocks a lane's branch, ask the human for another branch name while the other lanes finish; without one, list the unstarted issues as Waiting on human. File flakes and out-of-scope problems as new issues after a duplicate check.",
+      "outcome": "Every issue of every lane is merged and closed with its gate record posted, or waiting on human with the exact steps, and every lane's repository has a release result.",
+      "sourceLines": [[9, 22], [50, 83], [100, 109]],
+      "roles": ["human", "session", "lane", "reviewer"],
+      "inputs": ["lanes", "repositories", "processDocs", "sessionBranch", "laneBrief", "reviewerBrief", "maxLaneIssues", "maxGatePasses", "maxPublishReruns", "npmRecheckMinutes"],
+      "outputs": ["issueResults", "releaseResults", "gateFindings", "filedIssues"],
+      "exits": [
+        { "event": "lanesFinished", "meaning": "no lane has work left that can go on without the human", "to": "HandOff" }
+      ]
+    },
+    {
+      "id": "HandOff",
+      "purpose": "Checkpoint the root ticket with a Progress comment (the table of issue, pull request and release) and its Waiting on human lines; only when the issues cannot hold what is left, write the handoff note in the subject's handoffs folder, commit it in the session's root pull request and link it from the root ticket; when anything waits on the human, label the ticket ready-for-human, or comment on it when it is a Wayfinder ticket; report the same to the human, leading with what is blocked on them. Without a root ticket, only the report (and the note, if needed) is made.",
+      "outcome": "The root ticket, when there is one, holds the checkpoint, and the human has the report with the numbered Waiting on human list first.",
+      "sourceLines": [[85, 98]],
+      "roles": ["human", "session"],
+      "inputs": ["rootTicket", "setAside", "issueResults", "releaseResults", "gateFindings", "filedIssues", "processDocs", "sessionBranch"],
+      "outputs": [],
+      "exits": [
+        { "event": "allResolved", "meaning": "the Waiting on human list is empty", "to": "" },
+        { "event": "waitingOnHuman", "meaning": "the Waiting on human list has at least one item", "to": "" }
+      ]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      { "name": "issueRefs", "schema": { "type": "array", "items": { "type": "string" }, "minItems": 1 }, "description": "What the human names: one root ticket whose comments link the follow-ups, or a list of owner/repo#n references." },
+      { "name": "sessionBranch", "schema": { "type": "string" }, "description": "The session branch: the one branch name every lane uses in its repository." },
+      { "name": "inCloud", "schema": { "type": "boolean" }, "description": "Whether the session runs in the cloud, where each repository must be attached with push access, cloned and registered.", "default": true },
+      { "name": "processDocs", "schema": { "type": "object" }, "description": "Paths of the process documents: landing order and release, merge gate, tests first, claims and checkpoints, project table with layers, handoff notes.", "default": { "landing": "docs/process/README.md", "gate": "docs/process/merging.md", "prevention": "docs/process/prevention.md", "tracker": "docs/agents/issue-tracker.md", "projects": "docs/projects.md", "handoffs": "docs/process/handoffs.md" } },
+      { "name": "laneBrief", "schema": { "type": "string" }, "description": "Path of the template of the lane brief.", "default": "LANE-BRIEF.md" },
+      { "name": "reviewerBrief", "schema": { "type": "string" }, "description": "Path of the reviewer brief.", "default": "REVIEWER-BRIEF.md" },
+      { "name": "maxLaneIssues", "schema": { "type": "integer", "minimum": 1 }, "description": "The number of issues above which a lane is split into sequential batches.", "default": 7 },
+      { "name": "maxGatePasses", "schema": { "type": "integer", "minimum": 1 }, "description": "The most gate passes a pull request gets before an open critical finding leaves it waiting on human.", "default": 3 },
+      { "name": "maxPublishReruns", "schema": { "type": "integer", "minimum": 0 }, "description": "How many times a failed publish job is re-run before the release waits on human (the owner's practice).", "default": 1 },
+      { "name": "npmRecheckMinutes", "schema": { "type": "integer", "minimum": 0 }, "description": "How long npm view is checked again after a green publish job, since the registry can lag (the owner's practice, a few minutes).", "default": 5 }
+    ],
+    "variables": [
+      { "name": "rootTicket", "schema": { "type": "object" }, "description": "The root ticket: { ref, wayfinder, subject }; ref is null when the human named a list of issues without a root ticket; wayfinder is true for a Wayfinder ticket; subject is where its handoffs folder sits.", "producedBy": "Collect", "usedBy": ["HandOff"] },
+      { "name": "lanes", "schema": { "type": "array", "items": { "type": "object" } }, "description": "The lanes, lower layers first, one per repository: { repository, layer, issues: [{ ref, title, kind, dependsOn, notes }] }, issues in working order; kind is bug or feature; dependsOn lists the issue refs it builds on and the lower-layer repositories whose release it needs; notes holds the risk to watch.", "producedBy": "Collect", "usedBy": ["Prepare", "ResolveLanes"] },
+      { "name": "setAside", "schema": { "type": "array", "items": { "type": "object" } }, "description": "The issues in no lane: { ref, reason }, the reason being closed, claimed, duplicate or another stated one.", "producedBy": "Collect", "usedBy": ["HandOff"] },
+      { "name": "repositories", "schema": { "type": "array", "items": { "type": "object" } }, "description": "One entry per lane's repository: { repository, ready, reason, checkout, deferredBugs, release: { versionPullRequest, publishJob, firstPublish } }; when ready is false, reason says why and the lane's issues end waiting on human.", "producedBy": "Prepare", "usedBy": ["ResolveLanes"] },
+      { "name": "issueResults", "schema": { "type": "array", "items": { "type": "object" } }, "description": "One entry per issue of every lane: { ref, repository, status, pullRequest, release, humanSteps }; status is merged or waitingOnHuman; pullRequest and release are null when there is none; humanSteps lists the exact steps the human must take when it waits.", "producedBy": "ResolveLanes", "usedBy": ["HandOff"] },
+      { "name": "releaseResults", "schema": { "type": "array", "items": { "type": "object" } }, "description": "One entry per lane's repository: { repository, status, versionPullRequest, versions, jobUrl, humanSteps }; status is released (npm view shows the versions), waitingOnHuman (a first publish, a missing trusted publisher, versions not served, an open version pull request) or notNeeded (nothing merged to release).", "producedBy": "ResolveLanes", "usedBy": ["HandOff"] },
+      { "name": "gateFindings", "schema": { "type": "array", "items": { "type": "object" } }, "description": "The gate findings fixed before merging: { pullRequest, finding, severity, reason, fix }.", "producedBy": "ResolveLanes", "usedBy": ["HandOff"] },
+      { "name": "filedIssues", "schema": { "type": "array", "items": { "type": "object" } }, "description": "Every issue filed along the way, flakes and out-of-scope problems: { ref, title, reason }.", "producedBy": "ResolveLanes", "usedBy": ["HandOff"] }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Collect"],
+    ["Collect", "collected", "Prepare"],
+    ["Collect", "nothingToResolve", ""],
+    ["Prepare", "prepared", "ResolveLanes"],
+    ["ResolveLanes", "lanesFinished", "HandOff"],
+    ["HandOff", "allResolved", ""],
+    ["HandOff", "waitingOnHuman", ""]
+  ],
+  "ends": [
+    { "name": "allResolved", "requires": "Every issue of every lane is merged and closed, every needed release is confirmed with npm view, and the hand-off is reported." },
+    { "name": "waitingOnHuman", "requires": "Every issue of every lane is merged and closed or waiting on human, and at least one item waits on the human, numbered with its exact steps in the report." },
+    { "name": "nothingToResolve", "requires": "Every issue found is set aside with a stated reason that the human was told, and no lane was started." }
+  ],
+  "agent": { "tier": "normal", "effort": "medium" }
+}
