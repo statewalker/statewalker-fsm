@@ -2,19 +2,22 @@
 [ -z "${BASH_VERSION:-}" ] && exec bash "$0" "$@"   # run with sh: restart in bash
 # Validates, builds and runs the paths of a work folder, one path at a time.
 #   check.sh <work> [<agent>] [<path name>…]     agent: scripted (default), claude, codex; no names: every path
+#   check.sh --mapping <work>                     only the MAPPING.md lint (mapping.mjs): runs before validate, prints MAPPING.md: ok or the problems
 # Each <work>/paths/<name>.json holds { "process", "expect", "params"?, "answers", and optional checks
 # "route", "visits", "children", "files" (see trace.mjs) }.
 # "$NOW" or "$NOW+<ms>" (with its quotes) in a path file becomes the epoch milliseconds when the path starts: absolute dates.
 # "$FIXTURES" anywhere in a path file is replaced by a fresh copy of <work>/fixtures made for that run (<home>/world: a neutral name, since an agent sees the path)
 # (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker; fixtures/bin/ is first on the run's PATH).
-# Prints a "MAPPING.md lacks" line naming the chart keys (states, events) MAPPING.md does not hold (a warning), then one line
+# Prints the MAPPING.md lint's lines (a warning: chart keys MAPPING.md lacks, rows whose path check the path file lacks), then one line
 # per path (PASS, FAIL, REFUSED or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose checks pass on another
 # path with the same end. Exits 1 when any path line is not PASS.
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
 # Runs set GIT_CEILING_DIRECTORIES to the work folder's parent, so no agent finds a git repository around the work folder.
 # CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); FSM_CLI: the CLI, when the script is copied.
 set -u
-[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…]"; exit 2; }
+[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --mapping <work>"; exit 2; }
+if [ "$1" = --mapping ]; then [ $# -ge 2 ] || { echo "usage: check.sh --mapping <work>"; exit 2; }
+  node "$(cd "$(dirname "$0")" && pwd)/mapping.mjs" "$(cd "$2" && pwd)" && echo "MAPPING.md: ok"; exit; fi
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 [ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -37,8 +40,7 @@ kill_left() { for d in /proc/[0-9]*; do   # an agent left running in a home (an 
   case "$(readlink "$d/cwd" 2>/dev/null)" in "$1"|"$1"/*) kill "${d#/proc/}" 2>/dev/null;; esac; done; }
 summary=$([ "$agent" != scripted ] && echo "summary-$agent${1:+-$1}.txt" || { [ $# -gt 0 ] && echo summary-some.txt || echo summary.txt; })   # a scripted run of some paths keeps the full summary
 exec > >(tee "$logs/$summary")
-# Every state and event key of the charts must appear in MAPPING.md under the same name (a warning line, not a failure).
-node -e 'const fs=require("fs"),p=require("path");const w=process.argv[1];const m=fs.existsSync(p.join(w,"MAPPING.md"))?fs.readFileSync(p.join(w,"MAPPING.md"),"utf8"):"";const keys=new Set();const walk=(s,n)=>{keys.add(`${n}/${s.key}`);Object.keys(s.events??{}).forEach((e)=>keys.add(`${n}/${e}`));(s.states??[]).forEach((c)=>walk(c,n))};for(const d of fs.readdirSync(p.join(w,"processes"))){const f=p.join(w,"processes",d,"process.fsm.json");if(fs.existsSync(f))walk(JSON.parse(fs.readFileSync(f,"utf8")),d)}const has=(k)=>new RegExp(`(^|[^A-Za-z0-9_])${k}([^A-Za-z0-9_]|$)`).test(m);const lack=[...keys].filter((k)=>!has(k.split("/")[1]));if(lack.length)console.log(`MAPPING.md lacks: ${lack.join(" ")}`)' "$work"
+node "$here/mapping.mjs" "$work"   # every chart key under the same name; rows naming a path check hold against the path file (a warning, not a failure)
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
 else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*) ;; *) files+=("$f");; esac; done   # real-*: agent runs only
   find "$logs" -maxdepth 1 \( -name "*.trace.json" -o -name "*.path.json" \) ! -name "real-*" -delete; fi

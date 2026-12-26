@@ -17,9 +17,9 @@ export const Lineup = observe({ watch: ["form:talks"] }, (d) => {
 
 // The join: this round's keys all done. A failed child never reaches it: `childFailed` (routed in the chart) comes first.
 export const Summaries = observe({ watch: ["job:*", "var:pending"] }, (d) => {
-  const keys = (d.get("var:pending") as string[] | undefined) ?? [];
+  const keys = d.get("var:pending") as string[] | undefined; // this round's keys only
   const ended = (j?: Job) => j?.status === "done" && j.outcome?.status !== "failed";
-  return keys.length && keys.every((k) => ended(d.get(`job:${k}`) as Job | undefined)) ? "summarised" : undefined;
+  return keys?.every((k) => ended(d.get(`job:${k}`) as Job | undefined)) ? "summarised" : undefined;
 });
 
 export const Compose = observe({ watch: ["file:/programme.md"] }, (d) => (d.get("file:/programme.md") ? "composed" : undefined));

@@ -12,11 +12,16 @@ type Ctx = {
 export function Lineup(ctx: Ctx) {
   ctx.form("talks");
 }
-// One child per item under a fixed key per item and round (redone: a new key, a new instance with no reason: pass it as a parameter).
-export function Summaries(ctx: Ctx) {
+// One child per item under a key per item and round (the state's visit); a later visit spawns only the items with no
+// result in the shared data (a redone one: a new instance with no reason, so pass it as a parameter).
+export async function Summaries(ctx: Ctx) {
   const items: string[] = ctx.variables.items ?? [];
-  const keys = items.map((_, i) => `notes-${i + 1}-r${ctx.visit}`);
-  keys.forEach((key, i) => ctx.spawn(key, { process: "Notes", parameters: { slot: i + 1, title: items[i], notesDir: ctx.variables.notesDir } }));
+  const keys: string[] = [];
+  for (const [i, title] of items.entries()) {
+    if (await ctx.shared.read(`notes/${i + 1}.md`)) continue;
+    keys.push(`notes-${i + 1}-r${ctx.visit}`);
+    ctx.spawn(keys[keys.length - 1], { process: "Notes", parameters: { slot: i + 1, title, notesDir: ctx.variables.notesDir } });
+  }
   ctx.variables.pending = keys; // the join expects only the keys spawned
 }
 // A later code state (a handler, not a trigger) reads the children's results from the shared data.

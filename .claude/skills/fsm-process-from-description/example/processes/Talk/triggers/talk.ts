@@ -8,7 +8,7 @@ const LEVELS = ["beginner", "advanced"]; // other strings stay in constants: P2 
 // `proposal` is optional in the chart, since a re-ask leaves it unchanged (rule 1).
 export const Propose = observe({ watch: ["form:abstract"] }, (d) => {
   const r = d.get("form:abstract") as Request | undefined;
-  if (r?.status === "declined") return { event: "withdrawn", assign: { status: "withdrawn" } }; // every form can be declined
+  if (r?.status === "declined") return { event: "decline", assign: { status: "withdrawn" } }; // every form can be declined: the source's non-success end, status naming the cause
   if (r?.status !== "answered") return undefined; // undefined: wait for a watched key to change
   const v = r.answer?.value;
   if (!String(v?.title ?? "").trim()) return { event: "unusable", assign: { note: "Give the talk a title." } }; // minLength passes spaces
@@ -62,13 +62,13 @@ export const Blurb = observe({ watch: ["file:/blurb.md", "var:level", "var:tries
 // A wait with a deadline from a parameter (the source's value is its default in process.json), ended early by an answer.
 export const Confirm = observe({ watch: ["clock", "state:enteredAt", "var:replyWindowMs", "form:confirm"] }, (d) => {
   const r = d.get("form:confirm") as Request | undefined;
-  if (r?.status === "declined" || r?.answer?.value?.decision === "reject") return { event: "withdrawn", assign: { status: "withdrawn" } };
+  if (r?.status === "declined" || r?.answer?.value?.decision === "reject") return { event: "decline", assign: { status: "withdrawn" } }; // a step after the approval: the same end
   if (r?.status === "answered") return "confirmed";
   return d.reached((d.get("state:enteredAt") as number) + Number(d.get("var:replyWindowMs"))) ? "expired" : undefined;
 });
 
 export const Schedule = observe({ watch: ["form:slot"] }, (d) => {
   const r = d.get("form:slot") as Request | undefined;
-  if (r?.status === "declined") return { event: "cancelled", assign: { status: "cancelled" } };
+  if (r?.status === "declined") return { event: "decline", assign: { status: "cancelled" } };
   return r?.status === "answered" ? { event: "scheduled", assign: { slot: r.answer?.value?.slot } } : undefined;
 });

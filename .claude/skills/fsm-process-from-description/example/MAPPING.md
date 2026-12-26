@@ -23,13 +23,13 @@ The example's source, as its rows quote it: "A speaker proposes a talk (title, a
 | row | route |
 | --- | --- |
 | a title of spaces | `Propose` `unusable` back to `Propose` (loop, unbounded: the speaker may decline) |
-| the speaker declines a form | `withdrawn` end (`Propose`, `Confirm`) |
-| the chair or committee declines | `decline` end |
+| the speaker declines a form | the source's `decline` end, `status` `withdrawn` (`Propose`, `Confirm`: after the acceptance too); path `retitle-withdrawn`, its `vars` |
+| the chair or committee declines | `decline` end, `status` `declined`; path `chair-declines`, its `route` |
 | the chair asks a question | `sendBack` to `Propose`, the question as reason (loop) |
 | the blurb breaks its format | `revise` back to `Blurb`; `checkFailed` on the third (loop, bounded) |
 | the writer fails or runs out of time | `failed`, `timedOut` ends |
 | no reply within the window | `expired` end |
-| the organiser declines | `cancelled` end (`Schedule`, `Lineup`) |
+| the organiser declines | `Schedule`: `decline` end, `status` `cancelled`; `Lineup`: `cancelled` end (`Programme`'s source names no other end) |
 | a summary fails or times out | `childFailed` end of `Programme` |
 | success | `scheduled` (`Talk`), `composed` (`Programme`) |
 
@@ -37,13 +37,14 @@ The example's source, as its rows quote it: "A speaker proposes a talk (title, a
 
 | role | states | sends |
 | --- | --- | --- |
-| speaker | `Propose`, `Confirm` | `submitted`, `unusable`, `withdrawn`, `confirmed` |
+| speaker | `Propose`, `Confirm` | `submitted`, `unusable`, `decline`, `confirmed` |
 | chair | `Chair` | `accept`, `decline`, `sendBack` |
 | committee | `Committee` | `accept`, `decline` |
-| writer | `Blurb` | `written`, `revise`, `checkFailed` (its output's check) |
-| organiser | `Schedule`, `Lineup`, `Compose` | `scheduled`, `cancelled`, `listed`, `composed` (the handler) |
-| summariser | `Summaries`, `Summarise`, `Publish`, `TimedOut` | `summarised`, `published` (the handler), `failed` |
-| (check, decision, clock) | `Length`, `Accepted`, `Confirm` | `short`, `long`, `accepted`, `expired` |
+| writer | `Blurb` | `written` |
+| organiser | `Schedule`, `Lineup`, `Compose` | `scheduled`, `decline`, `cancelled`, `listed` |
+| summariser | `Summaries`, `Summarise`, `Publish`, `TimedOut` | `summarised` (`Summarise`), `failed` (engine) |
+| (check, decision, clock) | `Length`, `Accepted`, `Blurb`, `Confirm` | `short`, `long`, `accepted`, `revise`, `checkFailed`, `expired` |
+| (handler, join) | `Compose`, `Publish`, `Summaries` | `composed`, `published`, `summarised` (`Summaries`) |
 
 ## Goals
 

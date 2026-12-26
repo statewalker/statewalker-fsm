@@ -880,3 +880,105 @@ Changes in skill v17:
 - **example:** event descriptions name their senders.
 
 v17 is 12,099 words, 5% longer than v16. `overlap.py` finds no scenario text in it.
+
+## Iteration 15 (three shortened variants of v17, 2026-12-25)
+
+Three sub-agents each shortened v17 (12,100 words, all read by every session) with one strategy. Each variant is in `.claude/skill-variants/<a|b|c>/`.
+- **A** compressed in place: 8,320 words, all read.
+- **B** disclosed by branch: SKILL.md plus an always-read core, then one file per kind of stage (people, agents, children, outside, waits, shapes). It is 8,270 words in all; a simple source reads about 4,100 and a complex one about 7,700.
+- **C** was example-led: 6,900 words of prose, plus an example library of 4,000 words that every session read.
+
+Each variant ran on s3, s5 and s7, nine sessions in all. The sessions were evaluated as in iteration 14, against the variant they followed, and each `skill` finding names the full-skill rule a variant dropped.
+
+| version | s3 | s5 | s7 | total |
+|---|---|---|---|---|
+| v16 (iteration 14) | 22 | 23 | 20 (real agent failed) | 65 |
+| A | 22 | 22 | 22 | 66 |
+| B | 22 | 23 | 22 | 67 |
+| C | 22 | 23 | 21 | 66 |
+
+All nine real-agent runs passed. Every variant scored at least as well as the full skill with 30 to 60% less reading, so most of v17's length did not carry its score.
+
+**Rules lost in the shortening**, found by the evaluators and restored in the hybrid:
+- A: the reviewer-loop phrases of the real-agent section, "one place covering only some routes is a gap", and the rule that bound paths are always required.
+- B: whose trigger clears a reviewer's outputs, A2's remedy beside A2, and the example of a decline earlier than the cancel window.
+- C: "`failed` only when another try cannot do better", "an empty note every same-end path holds tells nothing apart", and how a leaf returning `failed` declares and words it.
+
+**Errors found in v17 too:**
+- a failed child's job is `{ status: "done", outcome: { status: "failed" } }`;
+- the heading anchor `"!\n# Why"` checks absence;
+- a round limit forcing an acceptance was folded into the reviewer's `accepted`;
+- the approval answer is `approve`, not `accept`;
+- the `agent.timeout` claim was stale (#438 is fixed; A5 checks the value);
+- check.sh flagged composites with an `agent` block.
+
+**Test setup:** a real agent's `gh` call without `-R` resolved to the enclosing checkout's repository (s7 B). check.sh now sets `GIT_CEILING_DIRECTORIES`.
+
+## Iteration 16 (skill v18, the hybrid, 2026-12-26)
+
+v18 merged the variants:
+- B's structure;
+- for each rule, the shortest wording among A, B and C;
+- C's example library behind branch pointers, so only the branches that need it read it;
+- every iteration-15 finding.
+
+A simple source reads 2,941 words, a complex one 8,221; the example adds 4,617, read in parts.
+
+check.sh gained three changes:
+- a warning for chart keys `MAPPING.md` lacks;
+- `GIT_CEILING_DIRECTORIES` for agent runs;
+- no prompt demanded of a composite.
+
+| scenario | v16 (iteration 14) | v18 | C9 |
+|---|---|---|---|
+| s1 purchase request | 22 | 23 | none |
+| s2 incident runbook | 23 | 24 | pass |
+| s3 triage skill | 22 | 21 | pass |
+| s4 code review skill | 23 | 23 | pass |
+| s5 report generation | 23 | 23 | pass |
+| s6 to-tickets skill | 22 | 22 | pass |
+| s7 follow-up skill | 20 | 24 | fail |
+| s8 onboarding (held out) | 22 | 20 | pass |
+
+s1 to s7 total 160 (iteration 14: 155) with about a quarter of the reading for a simple source. Sessions took 5 to 46 minutes.
+
+s7's C9 failure was the fake's. The release workflow ran on Node 22, whose npm never attempts trusted publishing, and `npm ci` ran with no lockfile. The real reviewer was right to block the release, and the process carried the refusal correctly (Park, the report, the `ready-for-human` label).
+
+s8 lost two fidelity points to three cancel ends where the source names one: the "two senders, two events" rule multiplied declines. It also lost a path, because a form's typed date cannot drive a test deadline (held out, s8 only, as in iteration 13).
+
+**Findings that drove v19:**
+- **Events (C5, s1, s3, s4, s5, s8):** the commonest loss was events joining two facts with "or".
+- **Ends:** distinct results the caller acts on collapsed into one end and a variable (s3, high).
+- **Invented steps:** a form for "tell the user to run X" (s3), and an agent-skill source's one agent split into three roles (s6).
+- **Conflicting test rules:** the bound path per loop (s3), the `childFailed` pinning (s4), and three tries against the one re-read of an effect state (s3).
+- **MAPPING.md:** it drifted from the chart, and its rows claimed path checks the path files lacked (s4, s6).
+- **Smaller gaps:**
+  - round keys for re-spawned children, and the join on this round's keys (s5);
+  - who sends a handler's or join's event (s5);
+  - the step order of the Cast's senders (s2);
+  - a window to answer, else the next person (s2);
+  - release fakes a reviewer reads (s7);
+  - what to do when a real run ends elsewhere (s7).
+
+**v19:**
+- **Events:**
+  - "An event is one fact" (chart.md);
+  - the Cast's two-senders rule applies within one state, one role may send many events, and roles split only where the source names separate actors;
+  - senders are added at step 3.
+- **Ends:**
+  - distinct results get distinct ends;
+  - several causes of one source end share it with a `status`;
+  - a new cancel end only when the source names none;
+  - the example's declines follow this.
+- **Notices:** a setup the source asks for first ends on a named end, never a form. A narrowing is recorded.
+- **Tests:**
+  - one bound path per shared check;
+  - for `childFailed`, pin the failing child and nothing of its siblings;
+  - the effect-state exception;
+  - every bounded loop is left once by its normal exit after a round.
+- **`check.sh --mapping`** (`scripts/mapping.mjs`, runs before validate): it lists chart keys missing from `MAPPING.md`, rows citing path files or checks that do not exist, and `files` checks the path does not make. Step 3's done-when uses it.
+- **Engine fact corrected:** a spawn repeating a key starts nothing unless that child was cancelled, so later rounds key by `ctx.visit`, spawn only the items redone, and join on `pending`.
+- **Release fakes:** every step of a workflow or release file a reviewer reads is run once.
+- **A real run ending elsewhere:** classify it as fake, process or agent, and act on that.
+
+v19 is 3,027 words for a simple source and 8,543 for a complex one, 3% and 4% above v18. `overlap.py` finds no scenario text.

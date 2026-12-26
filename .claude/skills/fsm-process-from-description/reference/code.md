@@ -20,7 +20,7 @@ type Ctx = {
 - It reads only its `watch` keys: `form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `shared:/<folder>/*`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit` (1 on the first visit), `state:enteredAt`. `d.get` gives the value; `d.reached(ms)` says the clock passed it. A folder pattern is listed with `d.list("file:/<folder>")` (`[{ name }]`); a file under it is read only when watched by its own key; one at a computed path, by a handler into a variable the trigger watches.
 - It returns an event name, `{ event, assign, facts }`, or `undefined`: one event per evaluation.
 - `validate` (P2) reads every string a trigger returns as an event (through `?:`, `&&`, `||`, `??`, an `event` field, a local helper's returns): keep other strings in constants; a helper returns problems as an array or object.
-- Assigned variables count for rule 1 only if their value changes. Declare each as an output (`"required": false` when not every event assigns it), except on an agent state.
+- Declare each assigned variable as an output (`"required": false` when not every event assigns it), except on an agent state.
 
 ## Handlers
 

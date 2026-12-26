@@ -7,7 +7,7 @@ description: Turn a written process (a procedure, checklist, runbook or agent sk
 
 You turn a **source** into a **process library**: one folder per process (chart, triggers, handlers, prompts, scripted stand-ins) that validates, builds and runs to every end the source names. `example/` is a work folder passing `check.sh`, with its `MAPPING.md`; the references point to the part each case needs. Copy it out to run it (runs write `.home/` and `logs/` into it). More in `packages/fsm.process/examples/processes/`.
 
-Work folder (default `./fsm-work`): `MAPPING.md` (source → chart, kept current), `processes/<Name>/` (children are siblings), `paths/<path>.json`, `fixtures/` (fakes of outside systems), `RESULT.md`.
+Work folder (default `./fsm-work`): `MAPPING.md` (source → chart, kept current), `processes/<Name>/` (children are siblings), `paths/<path>.json`, `fixtures/` (fakes of outside systems), `RESULT.md`. Helper scripts may sit beside them.
 
 ```sh
 FSM="node <repo>/packages/fsm.process/scripts/cli.mjs"
@@ -20,7 +20,7 @@ $FSM inspect <run> --home <work>/.home/<path> --history   # a failed path (run i
 ## Branches
 
 Every session reads `reference/chart.md`, `code.md`, `testing.md`. Having read the source, read before writing rows each file whose kind of stage it has:
-- a **person** fills in, approves, chooses, is told something or cancels → `reference/people.md`;
+- a **person** fills in, approves, chooses, is told something, cancels, or is whoever answered earlier → `reference/people.md`;
 - **agent work** (write, analyse, classify, review, a skill it calls), or the source **is an agent skill** → `reference/agents.md`;
 - **work per item**, **several things at once**, or a step reused by several processes → `reference/children.md`;
 - an **outside system** (a repository, a tracker, email, a URL, files it refers to) → `reference/outside.md`;
@@ -39,18 +39,18 @@ Each passes `validate` and fails the run.
 ## Steps
 
 1. **Map the source.** Read it whole once. `MAPPING.md` (shape: `example/MAPPING.md`) has one row per stage: the source's words (quoted), the state, its kind (a person's step, a decision, agent work, code, a wait, per-item work, a parallel group); several demands of one stage are one state's checklist. Rows also for:
-   - each sentence the chart moves or leaves out, with where and why (a sentence ordering a step's work, "urgent ones first", is its order; what follows the end, or only the source's own runtime needs, is `out of scope` with its reason);
+   - each sentence the chart moves or leaves out, with where and why (a sentence ordering a step's work, "urgent ones first", is its order; what follows the end, or only the source's own runtime needs, is `out of scope` with its reason; a narrowing, one of several systems the source names supported, also in `RESULT.md`);
    - each item of a required-contents list, with what carries it to its writer;
    - each "done when", per kind of item, with its checking trigger; each "otherwise"/"if not", with its route or why none;
    - each end, with what the source requires of it on every route in; each loop (an ask repeated until usable is one); each outside resource;
    - two sentences deciding one case differently: one row naming both and the order chosen (the more specific wins unless the source says otherwise), followed by prompt and stand-in, checked by a path, listed in `RESULT.md`;
-   - a `Cast`: each **role** (a job, an agent, a service; `out of run` for one the run stops to wait for, with that end), each state's participants, and each event's one sender, its **initiator** (in a review only the reviewer sends `approved`). What two roles can send is two events, even to one target; a form's answer and decline may share one. An unnamed sender is the role that would report it, `(assumed)`, listed in `RESULT.md`. The chart names roles, never people.
+   - a `Cast`: each **role** (a job, an agent, a service; `out of run` for one the run stops to wait for, with that end, or the one starting it, its input a start parameter needing no fake) and each state's participants: the role the source gives the act, else the likely one, `(assumed)`, in `RESULT.md`. One role may send many events; split a role only where the source names separate actors. The chart names roles, never people.
 
    Done when every sentence asking for work, a decision or a wait has a row; rows the source does not name (a router, a join, an implied check) are `(engine)`, with the sentence they serve.
-2. **Draw the chart.** Every state has an imperative `description` and an `outcome`: a fact a trigger can check in a file or variable, holding every fact the source asks of what the state makes (those only later steps use too), never "X is known" or how the work went; a decision's names the value and threshold it reads. Each event names one fact ("and" makes two events). Outside resources are parameters; outside actions are agent work or outputs. Done when `$FSM validate` reports only P1 and A3.
-3. **Check the goals.** `Goals` in `MAPPING.md`: a bullet per fact of the root's and each composite's outcome, naming the child producing it, and per action the source assigns ("findings become new issues"), naming state and role (an action left to nobody is a gap no stand-in shows). Re-read every outcome and event: each outcome true on every route in (the root's against every transition into its ends, engine events included; a fact some routes skip says "when …"); each event one fact, its sender as in the `Cast` (a reject and a decline folded: the fact they share). Done when every fact has a child, every child serves a fact, every state and event key of the charts appears in `MAPPING.md` under the same name and no other (`check.sh` lists the missing), each row saying a prompt carries a sentence holds against that prompt, and the re-read changes nothing.
+2. **Draw the chart.** Every state has an imperative `description` and an `outcome`: a fact a trigger can check in a file or variable, holding every fact the source asks of what the state makes (those only later steps use too), never "X is known" or how the work went; a decision's names the value and threshold it reads. Each event names one fact (chart.md). Outside resources are parameters; outside actions are agent work or outputs. Done when `$FSM validate` reports only P1 and A3.
+3. **Check the goals.** `Goals` in `MAPPING.md`: a bullet per fact of the root's and each composite's outcome, naming the child producing it, and per action the source assigns ("findings become new issues"), naming state and role (an action left to nobody is a gap no stand-in shows). Re-read every outcome and event: each outcome true on every route in (the root's against every transition into its ends, engine events included; a fact some routes skip says "when …"); each event one fact, its one sender added to the `Cast`: its **initiator** (in a review only the reviewer sends `approved`), or `(check)`, `(handler)`, `(join)`. Within one state, what two roles can send is two events; different states may share an event name. Done when every fact has a child, every child serves a fact, `check.sh --mapping <work>` prints `MAPPING.md: ok` (every chart key under its name), each row saying a prompt carries a sentence holds against that prompt, and the re-read changes nothing.
 4. **Write the code.** Done when `$FSM validate` prints `valid:` with no warnings, and each fact of an agent state's outcome is asked by its prompt, produced by its stand-in and checked by its trigger.
-5. **Run every path** (testing.md; `CHECK_LIMIT=90` stops a hung path sooner). Done when `check.sh <work>` prints PASS for every path, no `AMBIGUOUS` and no missing `MAPPING.md` key.
+5. **Run every path** (testing.md). Done when `check.sh <work>` prints PASS for every path, no `AMBIGUOUS` and no `MAPPING.md` line (a row naming a path's check must hold against that path file).
    - **5b. Real agent** (agents.md, end; none: "none: no agent states" in `RESULT.md`). Done when that path ends as expected and its files meet the outcomes, or `RESULT.md` says where and why it went another way.
 6. **Report** in `RESULT.md`: `logs/check/summary.txt`, `logs/check/summary-claude[-<path>].txt`, the number of validate and check runs, each outside resource and its fake, each ambiguity and your decision.
 
