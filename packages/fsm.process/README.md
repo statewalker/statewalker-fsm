@@ -385,6 +385,7 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 | A1–A4 | an agent state with file outputs lists `Write` (warning); its trigger's variables are not its outputs (warning); a leaf's agent block has its prompt; one that can be visited again lists `Read` too (warning) |
 | T1 | timers are well formed: `after` maps durations, `at` maps variable paths, to declared events; only a leaf has a `timeout`, a duration |
 | R1 | a state's `commit` is `"on-exit"`, a declared file's `commit` is `"on-write"` |
+| O1 | a composite's declared outputs are produced by the states inside it (declared, set, assigned or written there); at run time a leaf's proposal leaving it needs each required one present ([State hierarchies](docs/authoring.md#state-hierarchies)) |
 | B1–B4 | spawned processes exist; parameters match the child's schema; no spawn cycles; the code bundles |
 
 A **process bundle** is `process.json` (the manifest plus `bundleFormat`, `hash`, the SHA-256 of

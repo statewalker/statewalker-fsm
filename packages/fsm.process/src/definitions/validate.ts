@@ -25,7 +25,7 @@ import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
 import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
 import { ParametersError, startParameters } from "./parameters.ts";
-import { isPathPattern, pathPatternProblem } from "./path-patterns.ts";
+import { isPathPattern, matchesPathPattern, pathPatternProblem } from "./path-patterns.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { revisitedStates } from "./revisits.ts";
 import {
@@ -208,6 +208,93 @@ function tableProblems(
       out.push({
         where: "rounds",
         message: `the event "${c.rounds.onExhausted}" (onExhausted) has no transition from ${c.key}`,
+      });
+    }
+  }
+  return out;
+}
+
+/** The text of a CEL string literal (`"a.md"`), or undefined when the expression is not one. */
+function celStringLiteral(expression: string): string | undefined {
+  const text = expression.trim();
+  if (!/^"(?:[^"\\]|\\.)*"$/.test(text)) return undefined;
+  try {
+    return JSON.parse(text) as string;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * O1: each output a composite state (the root included) declares is produced inside it: a
+ * descendant declares it as an output, a descendant's events table `set`s it (or its `spawn`
+ * puts its keys `into` it), a descendant's trigger assigns it, or a descendant's table `write`s
+ * the file (a path that is no literal may write any). A composite with a handler of its own
+ * produces its outputs itself, and is not checked.
+ */
+function compositeOutputProblems(
+  chart: ProcessState,
+  nodes: StateNode[],
+  triggerAssigns: Map<string, Set<string>>,
+  handled: Set<string>,
+): Array<{ path: string[]; message: string }> {
+  type Produced = { variables: Set<string>; files: Set<string>; anyFile: boolean };
+  const produced = new Map<ProcessState, Produced>();
+  const of = (c: ProcessState) => {
+    let p = produced.get(c);
+    if (!p) {
+      p = { variables: new Set(), files: new Set(), anyFile: false };
+      produced.set(c, p);
+    }
+    return p;
+  };
+  for (const node of nodes) {
+    const c = node.config;
+    const variables = [
+      ...(c.outputs?.variables ?? []).map((v) => v.name),
+      ...(c.table ?? []).flatMap((rule) => Object.keys(rule.set ?? {})),
+      ...(c.spawn?.into ? [c.spawn.into] : []),
+      ...(triggerAssigns.get(c.key) ?? []),
+    ];
+    const files: string[] = (c.outputs?.files ?? []).map((f) => f.path);
+    let anyFile = false;
+    for (const w of c.write ?? []) {
+      if (w.shared) continue;
+      const literal = typeof w.path === "string" ? celStringLiteral(w.path) : undefined;
+      if (literal === undefined) anyFile = true;
+      else files.push(literal);
+    }
+    for (const ancestor of node.ancestors) {
+      const p = of(ancestor);
+      for (const v of variables) p.variables.add(v);
+      for (const f of files) p.files.add(f);
+      if (anyFile) p.anyFile = true;
+    }
+  }
+  const out: Array<{ path: string[]; message: string }> = [];
+  const composites = [
+    { config: chart, path: [chart.key] },
+    ...nodes.filter((n) => !n.isLeaf).map((n) => ({ config: n.config, path: n.path })),
+  ];
+  for (const { config: c, path } of composites) {
+    if (handled.has(c.key)) continue;
+    const p = of(c);
+    const missing: string[] = [];
+    for (const v of c.outputs?.variables ?? []) {
+      if (!p.variables.has(v.name)) missing.push(`variable "${v.name}"`);
+    }
+    for (const f of c.outputs?.files ?? []) {
+      if (p.anyFile || p.files.has(f.path)) continue;
+      const pattern = isPathPattern(f.path);
+      if (pattern && [...p.files].some((x) => !isPathPattern(x) && matchesPathPattern(f.path, x))) {
+        continue;
+      }
+      missing.push(`file "${f.path}"`);
+    }
+    if (missing.length) {
+      out.push({
+        path,
+        message: `composite state "${c.key}" declares outputs no state inside it produces: ${missing.join(", ")} (declare each as an output of a state inside it, or have a table set or write it)`,
       });
     }
   }
@@ -686,6 +773,11 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           spawns.push({ state: [...node.path, "spawn"], process: c.spawn.process, types });
         }
       }
+    }
+
+    // O1: a composite's declared outputs are the contract of what its substates produce together.
+    for (const p of compositeOutputProblems(chart, nodes, triggerAssigns, handled)) {
+      add("O1", name, p.path, p.message);
     }
 
     // H2: hand-written surfaces.

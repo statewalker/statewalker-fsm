@@ -5,10 +5,11 @@ import {
   continuesOn,
   type DataKey,
   ParametersError,
+  type ProcessState,
   type RequestAddressee,
   startParameters,
 } from "../definitions/index.ts";
-import type { AgentBinding, AgentStates } from "./agent-states.ts";
+import type { AgentBinding, AgentStates, SpawnOrigin } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import { ChildrenSummaries, type ChildStatus } from "./children-summary.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
@@ -54,6 +55,7 @@ import {
   type Ports,
 } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnExecutor } from "./spawn-jobs.ts";
+import { stateChainOf, statePathOf } from "./state-chain.ts";
 import type { Timer } from "./timers.ts";
 import { TouchedCount } from "./touched-count.ts";
 import { childKey, childrenKey, sharedKey } from "./triggers.ts";
@@ -875,6 +877,28 @@ export function createEngine(options: EngineOptions): Engine {
       return member;
     };
 
+    /**
+     * A child's origin, for its agent calls' context: its parent's process and the state that
+     * spawned it, from the parent's pinned chart (the same after a resume).
+     */
+    const spawnOriginOf = (member: Member): SpawnOrigin | undefined => {
+      const ref = member.parent;
+      const parent = ref ? members.get(ref.instance) : undefined;
+      if (!ref || !parent) return undefined;
+      const { chart, manifest } = parent.process.bundle;
+      const path = statePathOf(chart, ref.state) ?? [chart.key, ref.state];
+      const config = stateChainOf(chart, path).at(-1) as ProcessState;
+      const processDescription = chart.description ?? manifest.description;
+      return {
+        process: manifest.name,
+        ...(processDescription ? { processDescription } : {}),
+        ...(chart.outcome ? { processOutcome: chart.outcome } : {}),
+        path,
+        ...(config.description ? { description: config.description } : {}),
+        ...(config.outcome ? { outcome: config.outcome } : {}),
+      };
+    };
+
     /** A member's instance object, over the run's ports and bus. */
     const newInstance = (
       member: Member,
@@ -886,6 +910,7 @@ export function createEngine(options: EngineOptions): Engine {
         run,
         id,
         process,
+        spawnedBy: () => spawnOriginOf(member),
         variables,
         ...(item !== undefined ? { item } : {}),
         files: runStore.files,

@@ -40,6 +40,7 @@ import {
   type AgentStates,
   exitReasons,
   isAgentState,
+  type SpawnOrigin,
   visitReason,
 } from "./agent-states.ts";
 import { pendingOf } from "./agent-transcript.ts";
@@ -329,6 +330,8 @@ export type InstanceOptions = {
   agents?: AgentStates;
   /** The run's binding of agent adapters. */
   binding?: AgentBinding;
+  /** A child instance's origin (its agent calls' context): the parent's process and spawning state. */
+  spawnedBy?(): SpawnOrigin | undefined;
   /** Called (awaited) for each agent call recorded. */
   onAgentCall?(state: string, visit: number, record: AgentCallRecord): Promise<void>;
   /** The host's job executors, by kind (jobs.ts); a job of another kind fails. */
@@ -441,6 +444,8 @@ function instanceFiles(
     },
   };
 }
+
+const spawnedByOf = (origin: SpawnOrigin | undefined) => (origin ? { spawnedBy: origin } : {});
 
 /** The state `key` resolves to from `chain`: the nearest definition, as @statewalker/fsm does. */
 function resolveState(chain: ProcessState[], key: string): ProcessState {
@@ -772,7 +777,8 @@ export class Instance {
         this.checkEvent(visit, event) ??
         (this.reaskEvents(visit).includes(event)
           ? undefined
-          : await this.checkOutputs(visit, pending.assign));
+          : ((await this.checkOutputs(visit, pending.assign)) ??
+            (await this.checkCompositeOutputs(visit, event, pending.assign))));
       if (problem) {
         facts = { ...problem, proposed: event };
         event = FAILED;
@@ -2537,6 +2543,7 @@ export class Instance {
           process: this.options.process,
           ctx,
           ...(this.options.binding ? { binding: this.options.binding } : {}),
+          ...spawnedByOf(this.options.spawnedBy?.()),
           store,
           folder: base,
           ...report,
@@ -2592,6 +2599,43 @@ export class Instance {
       };
     }
     return undefined;
+  }
+
+  /**
+   * A failed check on the outputs of the composite states `event` leaves (state hierarchies,
+   * authoring.md): a composite's declared outputs are the contract of what its substates produce
+   * together, so each required one must be present when a leaf's proposal leaves it (the root
+   * too, when the instance ends). Only presence is checked: a composite's outputs were often
+   * written by an earlier visit of one of its leaves. Like a leaf's own outputs, a variable the
+   * proposal assigns counts.
+   */
+  private async checkCompositeOutputs(
+    visit: Visit,
+    event: string,
+    assign?: Record<string, unknown>,
+  ) {
+    const declaring = visit.chain
+      .slice(0, -1)
+      .filter(
+        (c) =>
+          c.outputs?.files?.some((f) => f.required !== false) ||
+          c.outputs?.variables?.some((v) => v.required !== false),
+      );
+    if (!declaring.length) return undefined;
+    const chart = this.options.process.bundle.chart;
+    const plan = await planTransition(chart, this.activePath(), this.fsm.event, event);
+    const exited = new Set(plan.ops.filter((o) => o.op === "exit").map((o) => o.state));
+    const problems: string[] = [];
+    for (const c of declaring) {
+      if (!exited.has(c.key)) continue;
+      const absent = absentOutputs(await this.readOutputs(c.outputs, assign));
+      if (absent.length) problems.push(`${c.key} (${absent.join(", ")})`);
+    }
+    if (!problems.length) return undefined;
+    return {
+      check: "outputs" as StepCheck,
+      message: `"${event}" leaves composite states without their declared outputs: ${problems.join("; ")}`,
+    };
   }
 
   /**

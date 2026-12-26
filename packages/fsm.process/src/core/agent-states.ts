@@ -69,6 +69,22 @@ export type RecordedCall = {
 export type RecordedCalls = (key: AgentCallKey) => Promise<RecordedCall | undefined>;
 
 /** One visit of an agent state, as the hook gets it. */
+/**
+ * Where a spawned child instance comes from, for its agent calls' context: the parent's process
+ * (its name, and its root's description and outcome) and the parent's state that spawned the
+ * child (its path, description and outcome). Worked out from the child's parent reference and the
+ * parent's pinned chart, so it is the same after a resume.
+ */
+export type SpawnOrigin = {
+  process: string;
+  processDescription?: string;
+  processOutcome?: string;
+  /** The spawning state's path in the parent's chart, from its root. */
+  path: string[];
+  description?: string;
+  outcome?: string;
+};
+
 export type AgentVisit = {
   run: string;
   /** The instance path: `root` for the root instance. */
@@ -98,6 +114,8 @@ export type AgentVisit = {
   request?(request: InputRequest): Promise<Answer | undefined>;
   /** A later turn of the call: its earlier turns, every ask answered (agent-transcript.ts). */
   transcript?: Transcript;
+  /** A child instance's origin: the parent's process and spawning state (its prompt's context). */
+  spawnedBy?: SpawnOrigin;
   /** Records a call: its history entry, and the visit's mark in the snapshot. */
   record(call: AgentCallRecord): Promise<void>;
 };

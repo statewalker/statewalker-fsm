@@ -254,6 +254,60 @@ has none, and [Newsletter](../examples/processes/Newsletter/README.md) declares 
   (E1): the engine cannot watch it. Read it in a `write` or a `spawn` (on entry), or name a
   literal path.
 
+## State hierarchies
+
+A composite state is more than a group of transitions: its `description`, `outcome`, `inputs`
+and `outputs` say what the states inside it do together, and the engine carries them both ways.
+
+**Down, into every agent call.** An agent state's prompt opens with "Where this state sits":
+the process (the root's description, else the manifest's, with the root's outcome), then each
+composite above the state, outermost first, with its description and outcome. The inputs a
+composite (or the root) declares are inherited: the prompt shows their values and whether their
+files are there, under that composite's line, unless the state declares them itself (then they
+are in its own Inputs). A spawned child's prompt starts with where it comes from: the parent's
+process and the state that spawned it, each with its description and outcome. So a parent's data
+and purpose reach every agent call inside it, with no `context` parameter passed by hand.
+Ancestors that say nothing are left out; a call's `inputs` (what a scripted stand-in reads) stay
+the state's own.
+
+**Up, as a contract.** A composite's `outputs` are what its substates produce together:
+
+- The build checks it (rule O1, an error): each output a composite (the root too) declares is
+  declared as an output by a state inside it, `set` by a table rule there (or a `spawn`'s
+  `into`), assigned by a trigger there, or written by a table `write` there (a `write` whose
+  path is no string literal may write any file). A composite with a handler of its own is not
+  checked: it may produce them itself.
+- The run checks it: when a leaf's proposal leaves composite states (the root too, when the
+  instance ends), each required output of each of them must be present, counting what the
+  proposal assigns. If one is absent the proposal fails as a leaf's missing outputs do: the
+  step is `failed` with check `outputs` and a message naming the composite and the outputs
+  (`"done" leaves composite states without their declared outputs: Write (draft)`), and the
+  chart routes `failed`. Only presence is checked, not change: a composite's outputs are often
+  written by an earlier visit of one of its leaves. Exits that no leaf proposes (a timer, a
+  failure, a cancel, a debugger's move) are not checked.
+
+Variables stay instance-wide: a leaf still reads and writes every variable of its instance. The
+declarations are what the prompts, the checks and readers see, so declare at each level what
+that level needs and produces.
+
+**Example.** The Newsletter (`examples/processes/Newsletter`) spawns one NewsSection child per
+section from its `Sections` state. Were `Write` of NewsSection an agent state, its prompt would
+start:
+
+```markdown
+## Where this state sits
+
+- Part of the process Newsletter — Write a newsletter from sections written in parallel, composed into one document and reviewed. Expected outcome: newsletter.md, published.
+- Started by its state Newsletter › Sections — One NewsSection child per section still to write: on a later visit, only the sections sent back. Expected outcome: Every section is in the run's shared data, sections/<id>.md.
+- Process NewsSection — One section of a newsletter, written by a person and published to the run's shared data. Expected outcome: sections/<id>.md in the run's shared data.
+```
+
+Within one process, grouping `Compose` and `Review` in a composite `Finish` with
+`"inputs": { "variables": [{ "name": "sections" }] }` and
+`"outputs": { "files": [{ "path": "newsletter.md" }] }` would show `sections` to every agent
+call inside it, have O1 check that `Compose` declares (or writes) `newsletter.md`, and fail a
+proposal that leaves `Finish` while `newsletter.md` is missing.
+
 ## Jobs and children
 
 `ctx.job(key, { kind, input, idempotent?, dedupe?, recovery? })` returns the job as recorded

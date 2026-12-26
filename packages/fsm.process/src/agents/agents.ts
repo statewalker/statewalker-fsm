@@ -22,6 +22,8 @@ import {
   type ProcessState,
   type RunFiles,
   sliceWriter,
+  stateChainOf,
+  statePathOf,
   type TranscriptEntry,
   transcriptUsage,
   utf8Text,
@@ -140,33 +142,9 @@ async function restoreFile(files: RunFiles, path: string, was: string | undefine
   else await files.write(`/${path}`, [encoder.encode(was)]);
 }
 
-/** The state's config at each level of its path, as @statewalker/fsm resolves keys. */
-function chainOf(chart: ProcessState, path: string[]): ProcessState[] {
-  const chain: ProcessState[] = [chart];
-  for (const key of path.slice(1)) {
-    let found: ProcessState | undefined;
-    for (let i = chain.length - 1; i >= 0 && !found; i--) {
-      found = chain[i].states?.find((s: ProcessState) => s.key === key);
-    }
-    chain.push(found ?? { key });
-  }
-  return chain;
-}
-
-/** The path of keys from the chart's root to the state `key` (the first found), or undefined. */
-function pathOf(chart: ProcessState, key: string, path: string[] = []): string[] | undefined {
-  const here = [...path, chart.key];
-  if (chart.key === key && path.length) return here;
-  for (const child of chart.states ?? []) {
-    const found = pathOf(child, key, here);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 /** The state's agent options: every `agent` along its path, nearer ones winning. */
 function agentOptionsOf(chart: ProcessState, path: string[]): AgentOptions {
-  return agentBlockOf(chainOf(chart, path)) as AgentOptions;
+  return agentBlockOf(stateChainOf(chart, path)) as AgentOptions;
 }
 
 const addUsage = (sum: AgentUsage, more: AgentUsage | undefined) => {
@@ -238,7 +216,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
         const { chart, manifest, prompts } = process.bundle;
         for (const key of Object.keys(prompts)) {
           if (!isAgentState(process, key)) continue;
-          const path = pathOf(chart, key);
+          const path = statePathOf(chart, key);
           if (!path) continue;
           const name = adapterFor(manifest.name, key, agentOptionsOf(chart, path), binding);
           if (!name) continue; // the state fails with its reason when it is visited
@@ -277,8 +255,19 @@ export function createAgents(options: AgentsOptions): AgentStates {
           ? (options.models?.[agentRest.model] ?? agentRest.model)
           : undefined;
 
+      // The states above this one: their descriptions, outcomes and inputs reach the prompt.
+      const ancestors = stateChainOf(process.bundle.chart, state.path)
+        .slice(0, -1)
+        .map((c) => ({
+          key: c.key,
+          ...(c.description ? { description: c.description } : {}),
+          ...(c.outcome ? { outcome: c.outcome } : {}),
+          ...(c.inputs ? { inputs: c.inputs } : {}),
+        }));
       const present: Record<string, boolean> = {};
-      for (const f of state.inputs?.files ?? []) present[f.path] = await ctx.files.exists(f.path);
+      for (const specs of [...ancestors.map((a) => a.inputs), state.inputs]) {
+        for (const f of specs?.files ?? []) present[f.path] = await ctx.files.exists(f.path);
+      }
       // The reasons the prompt shows, and the call carries as fields (#417).
       const reasons = {
         ...(ctx.previousReason ? { previousReason: ctx.previousReason } : {}),
@@ -290,6 +279,9 @@ export function createAgents(options: AgentsOptions): AgentStates {
         variables: ctx.variables,
         present,
         ...reasons,
+        process: { name: processName, description: process.bundle.manifest.description },
+        ancestors,
+        ...(visit.spawnedBy ? { spawnedBy: visit.spawnedBy } : {}),
       });
       const store = options.files?.(visit) ?? scopedFiles(visit.store, visit.folder);
       const earlier = visit.transcript;

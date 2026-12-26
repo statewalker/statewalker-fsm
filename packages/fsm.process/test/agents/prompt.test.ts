@@ -189,3 +189,105 @@ describe("outputSchema", () => {
     });
   });
 });
+
+describe("buildPrompt, where the state sits (state hierarchies)", () => {
+  const leaf: StateInfo = {
+    ...state,
+    inputs: { variables: [{ name: "topic", required: true, description: "What it is about." }] },
+    outputs: undefined,
+  };
+  const section = (prompt: string) => {
+    const start = prompt.indexOf("## Where this state sits");
+    return start < 0 ? undefined : prompt.slice(start, prompt.indexOf("## Inputs"));
+  };
+
+  it("shows the process, then each composite above, with the inputs they declare", () => {
+    const prompt = buildPrompt({
+      state: leaf,
+      instructions: "Write it.",
+      variables: { topic: "tides", audience: "kids", brief: "b" },
+      present: { "brief.md": true },
+      process: { name: "Paper", description: "The manifest's description." },
+      ancestors: [
+        {
+          key: "Paper",
+          description: "Write a paper for a magazine.",
+          outcome: "paper.md, accepted.",
+          inputs: { variables: [{ name: "audience", description: "Who reads it." }] },
+        },
+        {
+          key: "Write",
+          description: "Write the paper from the brief.",
+          outcome: "draft.md is final.",
+          inputs: {
+            files: [{ path: "brief.md", required: true, description: "The brief." }],
+            // Declared by the leaf too, and by the root: shown once, in the leaf's own Inputs.
+            variables: [{ name: "topic" }, { name: "audience" }],
+          },
+        },
+      ],
+    });
+    expect(section(prompt)).toBe(
+      [
+        "## Where this state sits",
+        "",
+        "- Process Paper — Write a paper for a magazine. Expected outcome: paper.md, accepted.",
+        '  - variable `audience` = "kids" — Who reads it.',
+        "- Inside Paper › Write — Write the paper from the brief. Expected outcome: draft.md is final.",
+        "  - `brief.md` (required; present) — The brief.",
+        "",
+        "",
+      ].join("\n"),
+    );
+    expect(prompt.match(/variable `topic`/g)).toHaveLength(1);
+  });
+
+  it("takes the manifest's description when the root has none, and skips empty ancestors", () => {
+    const prompt = buildPrompt({
+      state: leaf,
+      instructions: "Write it.",
+      variables: {},
+      present: {},
+      process: { name: "Paper", description: "Write a paper." },
+      ancestors: [{ key: "Paper" }, { key: "Write" }],
+    });
+    expect(section(prompt)).toBe(
+      ["## Where this state sits", "", "- Process Paper — Write a paper.", "", ""].join("\n"),
+    );
+  });
+
+  it("shows a spawned child's origin first", () => {
+    const prompt = buildPrompt({
+      state: leaf,
+      instructions: "Write it.",
+      variables: {},
+      present: {},
+      spawnedBy: {
+        process: "Newsletter",
+        processDescription: "Write a newsletter.",
+        path: ["Newsletter", "Sections"],
+        description: "One child per section.",
+      },
+    });
+    expect(section(prompt)).toBe(
+      [
+        "## Where this state sits",
+        "",
+        "- Part of the process Newsletter — Write a newsletter.",
+        "- Started by its state Newsletter › Sections — One child per section.",
+        "",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("is left out when there is nothing to say", () => {
+    const prompt = buildPrompt({
+      state: leaf,
+      instructions: "Write it.",
+      variables: {},
+      present: {},
+    });
+    expect(section(prompt)).toBeUndefined();
+  });
+});
