@@ -1,0 +1,203 @@
+{
+ "id": "assess-item",
+ "purpose": "Read the item in full, have the maintainer settle conflicting state roles before anything else, apply needs-triage to an unlabeled item or to a needs-info item whose reporter replied, take up earlier triage notes and present the updated picture with unanswered questions still open, check the codebase for an existing implementation and .out-of-scope/ for a similar rejection, then recommend a category and a state with reasoning and wait, without time limit, for the maintainer's direction; an unusual move is flagged and needs the maintainer's yes, and a missing or double category is settled by the maintainer.",
+ "perItem": false,
+ "subProcess": "",
+ "needs": ["item reference", "label mapping", "issue-tracker config", "issue or PR content", "prior triage notes", "codebase, domain glossary and ADRs", ".out-of-scope/ records"],
+ "handsOn": ["item context", "current roles", "updated picture", "redundancy check result", "prior rejection matches", "category and state recommendation", "maintainer direction", "requested state", "settled outcome"],
+ "start": "ReadItem",
+ "states": [
+  {
+   "name": "ReadItem",
+   "actor": "agent",
+   "does": "Read the full issue or PR from the tracker: body, comments, labels, author, dates and, for a PR, the diff. Translate its labels to the canonical roles with the label mapping and note the current state roles and category roles. Find any prior triage notes and whether the reporter has been active since the last ones. Change nothing. If the item cannot be read, tell the maintainer what failed and that nothing was changed.",
+   "needs": ["item reference", "label mapping", "issue-tracker config", "issue or PR content"],
+   "produces": ["item context", "current roles", "prior triage notes", "reporter replied"],
+   "events": [
+    { "name": "rolesConflict", "when": "the item was read and carries more than one state role", "to": "SettleRoleConflict" },
+    { "name": "itemRead", "when": "the item was read and carries one state role or none", "to": "EnterTriage" },
+    { "name": "actionFailed", "when": "the item could not be read in full from the tracker", "to": "end:action-failed" }
+   ],
+   "source": [41, 43, 70, 112],
+   "answers": ["q25"]
+  },
+  {
+   "name": "SettleRoleConflict",
+   "actor": "maintainer",
+   "does": "See the conflicting state roles the item carries and say which one of them holds. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["item context", "current roles"],
+   "produces": ["settled state role"],
+   "events": [
+    { "name": "conflictSettled", "when": "the maintainer names the one state role that holds", "to": "EnterTriage" }
+   ],
+   "source": [41],
+   "answers": ["q10"]
+  },
+  {
+   "name": "EnterTriage",
+   "actor": "agent",
+   "does": "Bring the item's state role up to date in the tracker. After a settled conflict, remove the state roles that do not hold. Then apply needs-triage if the item has no state role, or replace needs-info with needs-triage if the reporter has replied since the last triage notes. Otherwise leave the state role as it is. Do not touch the category and post no comment. Record the resulting current roles. If a label change fails, tell the maintainer what failed and what was already done.",
+   "needs": ["item reference", "label mapping", "current roles", "settled state role", "reporter replied", "prior triage notes"],
+   "produces": ["current roles"],
+   "events": [
+    { "name": "notesFound", "when": "the state role is up to date and the item has prior triage notes", "to": "PresentUpdatedPicture" },
+    { "name": "noNotes", "when": "the state role is up to date and the item has no prior triage notes", "to": "CheckCodebase" },
+    { "name": "actionFailed", "when": "a label change in the tracker failed", "to": "end:action-failed" }
+   ],
+   "source": [41, 45, 112],
+   "answers": ["q12", "q13", "q25"]
+  },
+  {
+   "name": "PresentUpdatedPicture",
+   "actor": "agent",
+   "does": "Read the prior triage notes, check which outstanding questions the reporter has answered, and present the updated picture to the maintainer: what is established so far, what the reporter has answered since, and which questions are still open. Do not ask a resolved question again; unanswered questions stay listed as open.",
+   "needs": ["item context", "prior triage notes"],
+   "produces": ["updated picture"],
+   "events": [
+    { "name": "pictureShown", "when": "the updated picture has been presented, whether all, some or none of the questions are answered", "to": "CheckCodebase" }
+   ],
+   "source": [70, 112],
+   "answers": ["q15"]
+  },
+  {
+   "name": "CheckCodebase",
+   "actor": "agent",
+   "does": "Explore the codebase using the project's domain glossary and respecting the ADRs in the area. Run two checks: (a) redundancy: search for an existing implementation of the requested behavior by domain concept, not just by the request's wording, and note where you looked and, if it was found, where it lives; (b) prior rejection: read .out-of-scope/*.md and note every record that resembles this request. Change nothing. If the codebase or the records cannot be read, tell the maintainer what failed and what was already done.",
+   "needs": ["item context", "updated picture", "codebase, domain glossary and ADRs", ".out-of-scope/ records"],
+   "produces": ["codebase summary", "redundancy check result", "prior rejection matches"],
+   "events": [
+    { "name": "checksDone", "when": "both checks were run, whatever they found", "to": "Recommend" },
+    { "name": "actionFailed", "when": "the codebase or existing .out-of-scope/ records could not be read", "to": "end:action-failed" }
+   ],
+   "source": [70],
+   "answers": ["q6", "q25"]
+  },
+  {
+   "name": "Recommend",
+   "actor": "agent",
+   "does": "Tell the maintainer the recommended category and state with the reasoning, and a brief codebase summary relevant to the request. Include whether the behavior is already implemented, where you looked and where it lives (then the recommendation is wontfix, already implemented), every earlier rejection that resembles the request, and the questions still open. If the item carries both categories or none, say so and ask which one holds. Change nothing.",
+   "needs": ["item context", "current roles", "updated picture", "codebase summary", "redundancy check result", "prior rejection matches"],
+   "produces": ["category and state recommendation"],
+   "events": [
+    { "name": "recommended", "when": "the recommendation has been shown to the maintainer", "to": "GiveDirection" }
+   ],
+   "source": [70, 72],
+   "answers": ["q8", "q9", "q15", "q20"]
+  },
+  {
+   "name": "GiveDirection",
+   "actor": "maintainer",
+   "does": "Read the recommendation and answer with one of: agree that the behavior is already implemented; give the direction for the triage (category and state to work towards); or move the item directly to a state, skipping verification and grilling. When an earlier rejection resembles the request, the maintainer decides whether it is rejected again or accepted. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["category and state recommendation", "redundancy check result", "prior rejection matches", "updated picture"],
+   "produces": ["maintainer direction", "requested state"],
+   "events": [
+    { "name": "implementedAgreed", "when": "the redundancy check found an existing implementation and the maintainer agrees that the item is wontfix for that reason", "to": "CheckDirection" },
+    { "name": "movedDirectly", "when": "the maintainer asks to put the item in one of the five states at once", "to": "end:confirm-override" },
+    { "name": "directionGiven", "when": "the maintainer gives a direction to go on with the triage", "to": "CheckDirection" }
+   ],
+   "source": [45, 72, 90],
+   "answers": ["q8", "q9", "q10"]
+  },
+  {
+   "name": "CheckDirection",
+   "actor": "agent",
+   "does": "Work out from the maintainer's direction the directed state (wontfix when the maintainer agreed that the behavior is already implemented) and the one category, if it is settled. Compare the item's current state role with the directed state: the move is unusual when it is not among the normal ones (unlabeled to needs-triage; needs-triage to needs-info, ready-for-agent, ready-for-human or wontfix; needs-info to needs-triage). Change nothing.",
+   "needs": ["maintainer direction", "category and state recommendation", "current roles"],
+   "produces": ["directed state", "settled category", "move is unusual"],
+   "events": [
+    { "name": "categoryUnsettled", "when": "neither the item's roles nor the direction gives exactly one category", "to": "SettleCategory" },
+    { "name": "moveUnusual", "when": "the category is settled and the directed move is unusual", "to": "ConfirmUnusualMove" },
+    { "name": "directionClear", "when": "the category is settled and the directed move is a normal one or no move", "to": "RouteItem" }
+   ],
+   "source": [41, 45],
+   "answers": ["q17", "q20"]
+  },
+  {
+   "name": "SettleCategory",
+   "actor": "maintainer",
+   "does": "Say which one category the item has, bug or enhancement. It is applied later, together with the state role. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["item context", "current roles", "category and state recommendation", "move is unusual"],
+   "produces": ["settled category"],
+   "events": [
+    { "name": "categorySettledMoveUnusual", "when": "the maintainer names the category and the directed move is unusual", "to": "ConfirmUnusualMove" },
+    { "name": "categorySettled", "when": "the maintainer names the category and the directed move is a normal one or no move", "to": "RouteItem" }
+   ],
+   "source": [26, 29, 41],
+   "answers": ["q10", "q17", "q20"]
+  },
+  {
+   "name": "ConfirmUnusualMove",
+   "actor": "maintainer",
+   "does": "See the directed move flagged as unusual, from the current state role to the directed state, and answer yes or no. On a no the move is not made and the request ends. There is no time limit; nothing about the item changes until the answer.",
+   "needs": ["current roles", "directed state"],
+   "produces": ["unusual move agreed"],
+   "events": [
+    { "name": "moveAgreed", "when": "the maintainer says yes to the flagged move", "to": "RouteItem" },
+    { "name": "moveRefused", "when": "the maintainer says no to the flagged move", "to": "end:move-refused" }
+   ],
+   "source": [45],
+   "answers": ["q10", "q17", "q18"]
+  },
+  {
+   "name": "RouteItem",
+   "actor": "agent",
+   "does": "Record the maintainer's direction with the directed state, the settled category and whether an unusual move was agreed, and send the item on. When the maintainer agreed that the behavior is already implemented, record the settled outcome: wontfix, already implemented, with where it lives. Change nothing in the tracker.",
+   "needs": ["item context", "maintainer direction", "directed state", "settled category", "unusual move agreed", "redundancy check result"],
+   "produces": ["maintainer direction", "settled outcome"],
+   "events": [
+    { "name": "outcomeSettled", "when": "the maintainer agreed that the behavior is already implemented", "to": "end:apply-outcome" },
+    { "name": "claimToVerify", "when": "the triage goes on and the item is a PR or its category is bug", "to": "end:verify-claim" },
+    { "name": "nothingToVerify", "when": "the triage goes on and the item is an enhancement issue without code", "to": "end:grill-request" }
+   ],
+   "source": [70, 74, 83],
+   "answers": ["q6", "q8"]
+  }
+ ],
+ "rules": [
+  { "state": "ReadItem", "order": 1, "if": "the item could not be read in full from the tracker", "then": "actionFailed" },
+  { "state": "ReadItem", "order": 2, "if": "the item carries more than one state role", "then": "rolesConflict" },
+  { "state": "ReadItem", "order": 3, "if": "otherwise", "then": "itemRead" },
+  { "state": "SettleRoleConflict", "order": 1, "if": "always (the answer is one of the conflicting state roles)", "then": "conflictSettled" },
+  { "state": "EnterTriage", "order": 1, "if": "a label change in the tracker failed", "then": "actionFailed" },
+  { "state": "EnterTriage", "order": 2, "if": "the item has prior triage notes", "then": "notesFound" },
+  { "state": "EnterTriage", "order": 3, "if": "otherwise", "then": "noNotes" },
+  { "state": "PresentUpdatedPicture", "order": 1, "if": "always", "then": "pictureShown" },
+  { "state": "CheckCodebase", "order": 1, "if": "the codebase or existing .out-of-scope/ records could not be read", "then": "actionFailed" },
+  { "state": "CheckCodebase", "order": 2, "if": "otherwise", "then": "checksDone" },
+  { "state": "Recommend", "order": 1, "if": "always", "then": "recommended" },
+  { "state": "GiveDirection", "order": 1, "if": "the redundancy check found an existing implementation and the maintainer agrees to wontfix for that reason", "then": "implementedAgreed" },
+  { "state": "GiveDirection", "order": 2, "if": "the maintainer asks to put the item in one of the five states at once", "then": "movedDirectly" },
+  { "state": "GiveDirection", "order": 3, "if": "otherwise (the maintainer gives a direction to go on with the triage)", "then": "directionGiven" },
+  { "state": "CheckDirection", "order": 1, "if": "neither the item's roles nor the direction gives exactly one category", "then": "categoryUnsettled" },
+  { "state": "CheckDirection", "order": 2, "if": "the directed move is unusual", "then": "moveUnusual" },
+  { "state": "CheckDirection", "order": 3, "if": "otherwise", "then": "directionClear" },
+  { "state": "SettleCategory", "order": 1, "if": "the directed move is unusual", "then": "categorySettledMoveUnusual" },
+  { "state": "SettleCategory", "order": 2, "if": "otherwise", "then": "categorySettled" },
+  { "state": "ConfirmUnusualMove", "order": 1, "if": "the maintainer's answer is yes", "then": "moveAgreed" },
+  { "state": "ConfirmUnusualMove", "order": 2, "if": "otherwise (the maintainer's answer is no)", "then": "moveRefused" },
+  { "state": "RouteItem", "order": 1, "if": "the maintainer agreed that the behavior is already implemented", "then": "outcomeSettled" },
+  { "state": "RouteItem", "order": 2, "if": "the item is a PR or the settled category is bug", "then": "claimToVerify" },
+  { "state": "RouteItem", "order": 3, "if": "otherwise (an enhancement issue without code)", "then": "nothingToVerify" }
+ ],
+ "ends": [
+  { "id": "verify-claim", "topLevel": "direction given for a bug or a PR: go to verify-claim", "handsOn": ["item context", "current roles", "updated picture", "redundancy check result", "prior rejection matches", "category and state recommendation", "maintainer direction"] },
+  { "id": "grill-request", "topLevel": "direction given for an enhancement without code, nothing to verify: go to grill-request", "handsOn": ["item context", "current roles", "updated picture", "redundancy check result", "prior rejection matches", "category and state recommendation", "maintainer direction"] },
+  { "id": "apply-outcome", "topLevel": "the maintainer agrees the behavior is already implemented: go to apply-outcome with wontfix", "handsOn": ["item context", "current roles", "updated picture", "redundancy check result", "prior rejection matches", "settled outcome"] },
+  { "id": "confirm-override", "topLevel": "the maintainer moves the item directly to a state: go to confirm-override", "handsOn": ["item context", "current roles", "updated picture", "redundancy check result", "prior rejection matches", "requested state"] },
+  { "id": "move-refused", "topLevel": "ended: the maintainer says no to a flagged unusual move, the move is not made", "handsOn": [] },
+  { "id": "action-failed", "topLevel": "stopped: an outside action failed, the maintainer is told what failed and what was already done", "handsOn": [] }
+ ],
+ "loops": [],
+ "assumptions": [
+  "When state roles conflict, the maintainer names one of the roles the item carries; the agent then removes the others from the item before the triage goes on.",
+  "A needs-info item counts as replied when its reporter has been active since the last triage notes, or, when it has no triage notes, since it was opened. Without a reply it stays in needs-info and is assessed all the same, because the maintainer named or picked it.",
+  "An item already in needs-triage, ready-for-agent, ready-for-human or wontfix keeps that role while it is assessed.",
+  "Codebase files or existing .out-of-scope/ records that cannot be read count as a failed outside action; a repo without an .out-of-scope/ folder simply has no earlier rejections.",
+  "An answer to the recommendation is a direct move only when the maintainer asks for the state to be applied at once; naming or accepting a state otherwise is a direction, and the triage goes on with verification and grilling.",
+  "A direction that names no state of its own takes the recommended state.",
+  "The category is settled when the direction names one or expressly accepts the recommended one, or else when the item already carries exactly one; in every other case the maintainer is asked.",
+  "Directing an item to the state it is already in is not a move, so it is not flagged as unusual.",
+  "On a no to an unusual move, the role changes made when the triage started (needs-triage applied, conflicting roles removed) stay; only the flagged move is not made.",
+  "The waits for the maintainer to settle a role conflict or a category, or to confirm an unusual move, have no time limit, as for the maintainer's direction."
+ ]
+}

@@ -10,8 +10,7 @@ type Job = { status: string; outcome?: { status?: string; event?: string } };
 const REVISE = "revise";
 const CHECK_FAILED = "checkFailed";
 const KINDS = ["entity", "step", "decision", "wait", "loop", "end", "actor", "artifact", "system", "rule", "context"];
-// v1 final (tables only): a failing path is the chart's fault or the paths' own; there is no code stage.
-const FAULTS = ["chart", "paths"];
+// v1.1 (static verification): a finding is the chart's (Detail) or a hand case's (Paths); there is no code stage.
 const ROUTE_BY_FAULT: Record<string, string> = { chart: "toChart", paths: "toPaths" };
 const REDO_BY_FAULT: Record<string, string[]> = { chart: [], paths: ["paths"] };
 
@@ -30,23 +29,26 @@ const norm = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const brief = (problems: string[]) => (problems.length > 8 ? [...problems.slice(0, 8), `and ${problems.length - 8} more`] : problems);
 
-// v1 final (layered verification): check.sh's layer lines (layers.mjs). ROUTE <kind> <where>: <reason> (layer 1, the
-// chart's routes) and RULE <kind> <leaf>: <case and reason> (layer 2, a table's rules). A rule whose event no generated
-// case produces because it reads several inputs together asks for a hand case in processes/cases.json: that is the
-// paths' work (Paths writes cases.json), every other line the design's (the phase's Detail, by the state it names).
-// A REPLAY line (the walker and the engine disagreeing on a trace) is neither: it is reported, never sent back.
-const LAYER_LINE = /^(ROUTE|RULE) +(\S.*)$/;
-const NEEDS_CASE = /give a case in processes\/cases\.json/;
-function layerFaults(output: string): { design: string[]; cases: string[] } {
+// v1.1 (static verification): check.sh --static's finding lines (static.mjs): `ERROR <layer> <kind> <where>: <reason>`
+// or `warn  …`, layer VALID (validate --strict), REACH (reachability with witnesses), RULE (triggers), DATA (data flow
+// along routes). An error is the design's (the Detail of the phase owning the state it names); a rule the check could
+// not prove because it reads several inputs together (NO CASE naming processes/cases.json, or unproved) is the hand
+// cases' writer's (Paths writes cases.json). Warnings send nothing back.
+const STATIC_LINE = /^(ERROR|warn)\s+(VALID|REACH|RULE|DATA)\s+(\S.*)$/;
+const NEEDS_CASE = /^(ERROR|warn)\s+RULE\s+NO CASE\s.*(give a case in processes\/cases\.json|unproved)/;
+function layerFaults(output: string, withValid = true): { design: string[]; cases: string[]; warnings: string[] } {
   const design: string[] = [];
   const cases: string[] = [];
+  const warnings: string[] = [];
   for (const l of output.split("\n")) {
-    const m = LAYER_LINE.exec(l);
-    if (!m || /^ROUTE +REPLAY\b/.test(l)) continue;
-    const line = l.replace(/ {2,}/g, " ");
-    (NEEDS_CASE.test(l) ? cases : design).push(line);
+    const m = STATIC_LINE.exec(l);
+    if (!m) continue;
+    const line = l.replace(/\s{2,}/g, " ").trim();
+    if (NEEDS_CASE.test(l)) cases.push(line);
+    else if (m[1] === "ERROR" && (withValid || m[2] !== "VALID")) design.push(line);
+    else if (m[1] !== "ERROR") warnings.push(line);
   }
-  return { design, cases };
+  return { design, cases, warnings };
 }
 
 // The bounded check every agent stage shares: one counter per checked state, reset when the state succeeds.
@@ -55,6 +57,37 @@ function bounded(problems: string[], tries: unknown, counter: string, ok: string
   const n = Number(tries ?? 0) + 1;
   const reason = `Check: ${brief(problems).join("; ")}.`;
   return n >= 3 ? { event: CHECK_FAILED, facts: { reason } } : { event: REVISE, facts: { reason }, assign: { [counter]: n } };
+}
+
+// v1.1 (ANALYSIS.md §3, first improvement): a check that is not certain (a lint, a heuristic) is advisory: its
+// problem starts with "advisory: ". The stage contests one with a reason (Detail's contested.json, merged into
+// out/logs/contested.json: [{ check, reason }], check a part of the problem's text); a contested advisory problem, or one still standing at the stage's bound with no certain problem beside it,
+// no longer sends the work back: it is recorded in advisories, which Verify sees and RESULT.md lists. Validator errors,
+// unparseable files and missing outputs stay hard refusals.
+const ADVISORY = "advisory: ";
+const advisory = (p: string) => `${ADVISORY}${p}`;
+function triage(problems: string[], contested: unknown, atBound: boolean, stage: string) {
+  const contests = list(contested).filter((c: any) => norm(c?.check).length >= 12 && norm(c?.reason).length >= 12);
+  const keep: string[] = [];
+  const recorded: { stage: string; check: string; reason: string }[] = [];
+  for (const p of problems) {
+    if (!p.startsWith(ADVISORY)) { keep.push(p); continue; }
+    const c = contests.find((c: any) => norm(p).includes(norm(c.check)));
+    if (c) recorded.push({ stage, check: p.slice(ADVISORY.length, 400), reason: `contested: ${norm((c as any).reason).slice(0, 300)}` });
+    else keep.push(p);
+  }
+  if (atBound && keep.length && keep.every((p) => p.startsWith(ADVISORY))) {
+    for (const p of keep) recorded.push({ stage, check: p.slice(ADVISORY.length, 400), reason: "still standing at the stage's bound: left to Verify" });
+    keep.length = 0;
+  }
+  return { keep, recorded };
+}
+/** A trigger's result with the advisory problems it recorded added to advisories (deduplicated by check). */
+function noting(result: any, recorded: { stage: string; check: string; reason: string }[], before: unknown) {
+  if (!recorded.length || !result) return result;
+  const old = list(before);
+  const all = [...old, ...recorded.filter((r) => !old.some((o: any) => o?.check === r.check))];
+  return typeof result === "string" ? { event: result, assign: { advisories: all } } : { ...result, assign: { ...(result.assign ?? {}), advisories: all } };
 }
 
 // A join over this round's spawn keys: every key done; a child ended on its check's bound names itself and its reason.
@@ -272,8 +305,24 @@ function inventedCondition(when: string, prefilled: any[]): string | undefined {
   }
   return undefined;
 }
-function tableProblems(texts: any): string[] {
+// v1.1 (v1/s1: the lint dropped a comparison the expert had asked for): an answered states:condition:<State> whose
+// answer does not name the question's recommended choice (the source's own reading) is the stricter reading, and the
+// comparison it asks for is no invented condition. An "assume: …" answer or one naming the recommended choice is not.
+const optionWords = (v: unknown) => ` ${String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+function stricterConditions(answers: any): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const a of list(answers)) {
+    const m = /^states:condition:([A-Za-z0-9_]+)$/.exec(String(a?.id ?? ""));
+    if (!m || a?.kind === "assume" || /^\s*assume\b/i.test(String(a?.answer ?? ""))) continue;
+    const rec = optionWords(a?.recommended).trim();
+    const lenient = rec ? optionWords(a?.answer).includes(` ${rec} `) || optionWords(a?.answer).startsWith(` ${rec.split(" ")[0]} `) : /^\s*yes\b/i.test(String(a?.answer ?? ""));
+    if (!lenient) out.set(m[1], String(a.id));
+  }
+  return out;
+}
+function tableProblems(texts: any, answers?: any): string[] {
   const problems: string[] = [];
+  const stricter = stricterConditions(answers);
   const residue = texts?.residue;
   if (!residue || residue.unreadable) return ["out/logs/residue.json is missing or not JSON: { \"states\": [{ process, state, kind, reason }] }"];
   const leaves = list(texts.leaves);
@@ -288,10 +337,10 @@ function tableProblems(texts: any): string[] {
     if (r?.routes !== undefined && typeof r.routes !== "boolean") problems.push(`out/logs/residue.json: ${key}'s routes is not true or false`);
     // Any kind: a reason that is a form showing the run's data is ${} and defaults (fz4 s3: the whole residue).
     if (/\bforms?\b[^.;]{0,60}\b(shows?|showing|displays?|presents?|lists?)\b[^.;]{0,40}\b(run|request|data|draft|item|variables?|answers?|values?|reason|comment)/i.test(norm(r?.reason)))
-      problems.push(`out/logs/residue.json: ${key} gives as its reason that a form shows the run's data: that is \${} in the form's message and fields' descriptions with defaults, and a re-asked form's last comment a variable its send-back rule sets (\${vars.<x>}); write the table and drop the entry`);
+      problems.push(advisory(`out/logs/residue.json: ${key} gives as its reason that a form shows the run's data: that is \${} in the form's message and fields' descriptions with defaults, and a re-asked form's last comment a variable its send-back rule sets (\${vars.<x>}); write the table and drop the entry`));
     else if (norm(r?.reason).length >= 12) {
       const p = departureProblem(key, norm(r?.reason));
-      if (p) problems.push(p);
+      if (p) problems.push(advisory(p));
     }
   }
   // A required output another state of the chart also writes (an output of its own, or a rule's set): on the first
@@ -309,9 +358,11 @@ function tableProblems(texts: any): string[] {
   for (const st of list(texts?.sets)) wrote(String(st?.proc), String(st?.target), String(st?.state));
   for (const leaf of leaves) {
     if (!leaf.agent) continue;
-    const req = [...list(leaf.outputs).filter((o: any) => o.required && o.name !== "event").map((o: any) => String(o.name)), ...list(leaf.fileOutputs).filter((f: any) => f.required).map((f: any) => `file:${f.path}`)];
+    // v1.1 (v1/s2): `event` too, but only against the states that can come before this one (its incoming routes):
+    // an agent leaving the event the last one returned fails its first visit as any unchanged output does.
+    const req = [...list(leaf.outputs).filter((o: any) => o.required).map((o: any) => String(o.name)), ...list(leaf.fileOutputs).filter((f: any) => f.required).map((f: any) => `file:${f.path}`)];
     for (const name of req) {
-      const others = [...(writers.get(`${leaf.proc}/${name}`) ?? [])].filter((s) => s !== leaf.state);
+      const others = [...(writers.get(`${leaf.proc}/${name}`) ?? [])].filter((s) => s !== leaf.state && (name !== "event" || !Array.isArray(leaf.before) || leaf.before.includes(s)));
       if (others.length)
         problems.push(`processes/${leaf.proc}/process.fsm.json: ${leaf.state} requires output ${name.replace(/^file:/, "")}, which ${others.join(", ")} also writes: on a route through it the agent may keep that value and the visit fails ("declared outputs did not change"); make it "required": false and check its value in the rule`);
     }
@@ -335,10 +386,16 @@ function tableProblems(texts: any): string[] {
       }
     // fz7 (fz6/s1: "resubmitted" held only when the edit differed from what was sent back, which the source never
     // says): a rule comparing a form's answer with the variable its defaults pre-fill the field from.
+    const answerId = stricter.get(String(leaf.state));
+    let compares = false;
     for (const [i, rule] of list(leaf.table).entries()) {
       const p = inventedCondition(String(rule?.when ?? ""), list(leaf.prefilled));
-      if (p) problems.push(`${where}.events[${i}] (${rule?.event}) compares ${p}, which the form's defaults pre-fill: a rule may not require the person to change what they were shown unless the source says so; drop the comparison (a stricter reading is a Gaps question)`);
+      if (p) compares = true;
+      if (p && !answerId) problems.push(advisory(`${where}.events[${i}] (${rule?.event}) compares ${p}, which the form's defaults pre-fill: a rule may not require the person to change what they were shown unless the source says so; drop the comparison (a stricter reading is a Gaps question)`));
     }
+    // v1.1: the expert asked for the stricter reading: the table compares, or a departure says why it cannot.
+    if (answerId && list(leaf.prefilled).length && !compares && owed.get(key)?.kind !== "departure")
+      problems.push(advisory(`${where}: the answer ${answerId} asks the stricter reading (the person must change what the form pre-fills), but no rule compares a pre-filled field with its variable: compare them in the rule that sends the work on (an unchanged answer is asked again), or record a departure for ${key} in out/logs/residue.json naming ${answerId}`));
     if (!leaf.agent || !leaf.table) continue;
     if (!list(leaf.outputs).some((o: any) => o.name === "event")) problems.push(`${where}: an agent state declares an output event, so the agent names its event and the rules check the evidence`);
     const untyped = list(leaf.outputs).filter((o: any) => !o.schema && o.name !== "event").map((o: any) => o.name); // event: the engine makes it the enum of the table's events
@@ -424,10 +481,10 @@ function tierProblems(texts: any): string[] {
   }
   return problems;
 }
-function chartTextProblems(texts: any, model: any, events: any): string[] {
+function chartTextProblems(texts: any, model: any, events: any, answers?: any): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
-  problems.push(...tableProblems(texts));
+  problems.push(...tableProblems(texts, answers));
   problems.push(...unreadSets(texts));
   problems.push(...hierarchyProblems(texts));
   problems.push(...tierProblems(texts));
@@ -441,9 +498,9 @@ function chartTextProblems(texts: any, model: any, events: any): string[] {
     const where = `processes/${ev.proc}/process.fsm.json: ${ev.state}.${ev.event}`;
     const t = String(ev.text ?? "");
     const m = unquoted(t).match(TWO_FACTS);
-    if (m) problems.push(`${where} "${t}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`);
+    if (m) problems.push(advisory(`${where} "${t}" joins two facts ("${m[0]}"): one event per fact, or the fact they share`));
     const sender = senderOf.get(`${ev.state}.${ev.event}`);
-    if (sender && ENGINE_SENDERS.includes(sender) && roleSubject(t, names)) problems.push(`${where} "${t}": sent by ${sender}, so its subject is not a role ("The check found …")`);
+    if (sender && ENGINE_SENDERS.includes(sender) && roleSubject(t, names)) problems.push(advisory(`${where} "${t}": sent by ${sender}, so its subject is not a role ("The check found …")`));
     if (ENGINE_EVENTS.includes(String(ev.event)) && roleSubject(t, names)) problems.push(`${where} "${t}": an engine failure carries no domain wording`);
   }
   for (const x of [...list(texts.events).map((e) => ({ ...e, what: `${e.state}.${e.event}` })), ...list(texts.outcomes).map((o) => ({ ...o, what: `${o.state}'s outcome` }))])
@@ -493,7 +550,7 @@ export const Merge = observe({ watch: ["file:/out/logs/merge.json", "file:/model
 const departureId = (r: any) => `gap:departure:${r?.process}/${r?.state}`;
 export const Validate = observe(
   {
-    watch: ["file:/out/logs/validate.txt", "file:/out/logs/layers.txt", "file:/out/logs/residue.json", "file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "file:/model/plan.json", "file:/model/answers.json", "var:processes", "var:stateToPhase", "var:triesDesign", "var:triesValidate", "var:textOnly", "var:gapRounds", "var:departuresAsked"],
+    watch: ["file:/out/logs/validate.txt", "file:/out/logs/layers.txt", "file:/out/logs/residue.json", "file:/out/logs/chart-texts.json", "file:/out/logs/contested.json", "file:/model/model.json", "file:/model/events.json", "file:/model/plan.json", "file:/model/answers.json", "var:processes", "var:stateToPhase", "var:triesDesign", "var:triesValidate", "var:gapRounds", "var:departuresAsked", "var:advisories"],
   },
   (d) => {
     const validate = text(d.get("file:/out/logs/validate.txt"));
@@ -502,22 +559,29 @@ export const Validate = observe(
     // need a chart the engine normalizes).
     const layers = text(d.get("file:/out/logs/layers.txt"));
     const valid = /^valid:/m.test(validate) && !/^(error|warning)/m.test(validate);
-    if (valid && !/^routes: /m.test(layers)) return bounded(["out/logs/layers.txt holds no routes: line: run the layers (check.sh --routes --cases --paths-needed out) into it"], d.get("var:triesValidate"), "triesValidate", "valid");
+    if (valid && !/^static: /m.test(layers)) return bounded(["out/logs/layers.txt holds no static: line: run the static check (check.sh --static out) into it"], d.get("var:triesValidate"), "triesValidate", "valid");
     const residue = json(d.get("file:/out/logs/residue.json"));
     const problems = [
       ...chartProblems(validate, d.get("var:processes"), residue),
-      ...chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json"))),
+      ...chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), json(d.get("file:/model/answers.json"))),
       ...eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), (json(d.get("file:/out/logs/chart-texts.json"))?.states ?? []).map((s: any) => String(s?.state))),
-      ...(valid ? layerFaults(layers).design.map((l) => `layers: ${l}`) : []),
+      ...(valid ? layerFaults(layers, false).design.map((l) => `static: ${l}`) : []),
     ];
     const phases = phasesOf(json(d.get("file:/model/plan.json"))).map((p) => p.id);
-    if (problems.length) return sendBack(problems, phases, (d.get("var:stateToPhase") as any) ?? {}, d.get("var:triesDesign"), "Check");
+    const { keep, recorded } = triage(problems, json(d.get("file:/out/logs/contested.json"))?.contested, Number(d.get("var:triesDesign") ?? 0) + 1 >= 3, "Validate");
+    if (keep.length) return noting(sendBack(keep, phases, (d.get("var:stateToPhase") as any) ?? {}, d.get("var:triesDesign"), "Check"), recorded, d.get("var:advisories"));
+    return noting(validated(d, phases), recorded, d.get("var:advisories"));
+  },
+);
+// Validate once its problems are cleared: the departures for the owner, then on to the paths (or the gap review).
+function validated(d: { get(k: string): unknown }, phases: string[]) {
+  const residue = json(d.get("file:/out/logs/residue.json"));
+  {
     const answered = new Set(list(json(d.get("file:/model/answers.json"))).map((a) => String(a?.id)));
     const asked = list(d.get("var:departuresAsked")).map(String);
     const open = list(residue?.states).filter((r) => r?.kind === "departure" && r?.routes === true).map(departureId).filter((id) => !answered.has(id) && !asked.includes(id));
     if (open.length)
       return { event: "departures", facts: { reason: `Check: departures that change the source's routes go to the owner first: ${open.join(", ")}.` }, assign: { departuresAsked: [...asked, ...open], triesValidate: 0, triesDesign: 0 } };
-    if (d.get("var:textOnly") === true) return { event: "kept", assign: { textOnly: false, triesDesign: 0, triesValidate: 0 } };
     if (Number(d.get("var:gapRounds") ?? 0) >= 1) return { event: "checked", assign: { redo: [], triesDesign: 0, triesValidate: 0 } }; // a new library: the paths again where it changed
     // v1 final (fz8/s1: the review found nothing and cost ~$0.36 with its Plan): one workflow in one phase with no
     // seams has no interaction between phases to miss, so the library goes to Make without a gap review.
@@ -525,8 +589,8 @@ export const Validate = observe(
     if (list(plan?.workflows).length <= 1 && phases.length === 1 && !list(plan?.seams).length)
       return { event: "single", assign: { gapRounds: 1, redo: [], triesValidate: 0, triesDesign: 0 } };
     return { event: "valid", assign: { triesValidate: 0 } };
-  },
-);
+  }
+}
 
 // The gap review's work list: one list per phase of the plan; a non-empty one sends those phases back once.
 function gapProblems(review: any, phases: string[]): string[] {
@@ -544,7 +608,10 @@ export const GapReview = observe({ watch: ["file:/model/gap-review.json", "file:
   const phases = phasesOf(json(d.get("file:/model/plan.json"))).map((p) => p.id);
   const r = bounded(gapProblems(review, phases), d.get("var:triesGap"), "triesGap", "reviewed");
   if (r.event !== "reviewed") return r;
-  const work = Object.entries(review.phases as Record<string, any[]>).filter(([, items]) => list(items).length);
+  // v1.1 (fz8/s3: Detail cost $7.87 of $11.95): only an item naming the source lines it rests on sends its phase back.
+  const work = Object.entries(review.phases as Record<string, any[]>)
+    .map(([id, items]) => [id, list(items).filter((it: any) => list(it?.lines).length)] as [string, any[]])
+    .filter(([, items]) => items.length);
   if (work.length && Number(d.get("var:gapRounds") ?? 0) < 1) {
     const detailReasons = Object.fromEntries(work.map(([id, items]) => [id, `Gap review: ${list(items).map((it) => `${norm(it?.kind)}: ${norm(it?.what)}${list(it?.lines).length ? ` (lines ${JSON.stringify(it.lines)})` : ""}`).join("; ")}.`]));
     const reason = `Gap review: work for ${work.map(([id]) => id).join(", ")}.`;
@@ -553,148 +620,127 @@ export const GapReview = observe({ watch: ["file:/model/gap-review.json", "file:
   return { event: "reviewed", assign: { gapRounds: 1, triesGap: 0, triesDesign: 0, redo: [] } };
 });
 
-// A round with no Paths child (the chart changed no route, ask or rule) goes on at once.
-const joinOrSkip = (d: { get(k: string): unknown }, keys: unknown, ok: string, none: string) =>
-  Array.isArray(keys) && !keys.length ? none : join(d, keys, ok);
-// The paths' child's join: a chart fault it found and proved goes to Draw with its reason and fix, before Verify
-// (fz5/s3 finding 1), at most twice in a run; after that the paths go on to Verify as they are.
+// The hand cases' writer's join: a chart fault it found goes to Draw with its reason and fix, at most twice in a run;
+// after that the cases go on to the check as they are.
 function pathsJoin(d: { get(k: string): unknown }, keys: unknown) {
-  const r = joinOrSkip(d, keys, "built", "built");
+  const r = join(d, keys, "built");
   if (r !== "built" || !list(keys).some((k) => String(k).startsWith("paths-"))) return r;
-  const fault = json(d.get("shared:/build/paths.json"))?.chartFault;
+  const result = json(d.get("shared:/build/paths.json"));
+  // v1.1: the writer ran out of time (or failed) and its kept file was checked and published as it stood: the run
+  // goes on, RESULT.md naming it (stageFailures) and what the check still found missing.
+  if (result?.salvaged && list(keys).includes(`paths-r${result.round}`)) {
+    const failures = list(d.get("var:stageFailures"));
+    const reason = `${norm(result.salvaged)}; its kept files were published as they stood${list(result.problems).length ? `, the check still finding: ${list(result.problems).slice(0, 4).map(norm).join("; ")}` : ""}`;
+    if (!failures.some((f: any) => f?.stage === "Paths" && f?.reason === reason)) return { event: "built", assign: { stageFailures: [...failures, { stage: "Paths", reason }] } };
+  }
+  const fault = result?.chartFault;
   const n = Number(d.get("var:chartFaults") ?? 0);
   if (!fault || !norm(fault.reason) || n >= 2) return r;
-  const paths = list(fault.paths).map(String).join(", ");
-  const reason = `Paths found a chart fault${paths ? ` (failing: ${paths})` : ""}: ${norm(fault.reason)}${norm(fault.fix) ? ` Fix it proved: ${norm(fault.fix)}` : ""}`;
-  return { event: "chartFault", facts: { reason }, assign: { chartFaults: n + 1 } };
+  const rules = list(fault.rules).map(String).join(", ");
+  const reason = `Paths found a chart fault${rules ? ` (rules: ${rules})` : ""}: ${norm(fault.reason)}${norm(fault.fix) ? ` Fix: ${norm(fault.fix)}` : ""}`;
+  // The send-back to the hand cases did not end in cases (the writer sent the chart back): not one to compare with.
+  return { event: "chartFault", facts: { reason }, assign: { chartFaults: n + 1, lastSendBack: null } };
 }
 export const Build = observe(
-  { watch: ["job:*", "var:buildPending", "var:chartFaults", "shared:/failures/paths.md", "shared:/build/paths.json"] },
+  { watch: ["job:*", "var:buildPending", "var:chartFaults", "var:stageFailures", "shared:/failures/paths.md", "shared:/build/paths.json"] },
   (d) => pathsJoin(d, d.get("var:buildPending")),
 );
-export const Assemble = observe({ watch: ["var:libraryDigest"] }, (d) => (d.get("var:libraryDigest") !== undefined ? "assembled" : undefined));
-// A passing path with no trace fails the run: its coverage would read as untaken (fz4/s1 finding 1).
-export const Measure = observe({ watch: ["var:measured", "var:untraced"] }, (d) => {
-  if (d.get("var:measured") !== true) return undefined;
-  const untraced = list(d.get("var:untraced")).map(String);
-  if (!untraced.length) return "measured";
-  return { event: "failed", facts: { reason: `Check: passing paths with no trace in out/logs/check/: ${untraced.join(", ")}. Verify keeps the check's out/logs/check/<path>.trace.json as its outputs.` } };
-});
+export const Assemble = observe({ watch: ["var:libraryDigest", "var:pathFiles"] }, (d) => (d.get("var:libraryDigest") !== undefined && Array.isArray(d.get("var:pathFiles")) ? "assembled" : undefined));
+export const Measure = observe({ watch: ["var:measured"] }, (d) => (d.get("var:measured") === true ? "measured" : undefined));
 
 // --- Verify, Report, Outcome
 
-const PATH_LINE = /^(PASS|FAIL|REFUSED|NOT ENDED|AMBIGUOUS|VALIDATE FAILED|BUILD FAILED)\b/;
-
-/** The summary's verdict: passing path lines, the others, and lint lines (MAPPING.md's own wait for Report, which writes it). */
-function summaryOf(summary: string) {
-  const lines = summary.split("\n").filter((l) => l.trim());
-  const pass = lines.filter((l) => /^PASS\b/.test(l));
-  const bad = lines.filter((l) => PATH_LINE.test(l) && !/^PASS\b/.test(l));
-  const lint = lines.filter((l) => !PATH_LINE.test(l) && !/^\s/.test(l) && !/^validate: ok/.test(l) && !/^MAPPING\.md/.test(l) && !/^(error|warning) /.test(l) && !/^(routes|cases): /.test(l) && !/^ROUTE +REPLAY\b/.test(l));
-  return { pass, bad, lint };
-}
-
-// A send-back out of Prove (to the chart's design or to the paths), counted in verifyRounds: the third round ends the
-// run unverified, and so does the same send-back as the last one over the same library (the stage sent back changed
-// nothing, and another round would repeat it).
+// A send-back out of Prove (to the chart's design or to the hand cases), counted in verifyRounds: the third round ends
+// the run unverified, and so does the same send-back as the last one over the same library (the stage sent back
+// changed nothing).
 function proveSendBack(d: any, fault: string, lines: string[], reason: string, extra: Record<string, unknown> = {}) {
   const rounds = Number(d.get("var:verifyRounds") ?? 0) + 1;
   const send = { fault, lines: [...lines].sort(), digest: String(d.get("var:libraryDigest") ?? "") };
   const last = d.get("var:lastSendBack") as any;
   if (last && last.fault === send.fault && last.digest === send.digest && JSON.stringify(last.lines) === JSON.stringify(send.lines))
-    return { event: "roundsOut", facts: { reason: `Check: the same send-back to ${send.fault} again, with nothing changed in the library since the last one: unverified. ${reason}` }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
-  if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
-  return { event: ROUTE_BY_FAULT[fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[fault], triesVerify: 0, lastSendBack: send, ...extra } };
+    return { event: "roundsOut", facts: { reason: `Check: the same send-back to ${send.fault} again, with nothing changed in the library since the last one: unverified. ${reason}` }, assign: { verified: false, verifyRounds: rounds } };
+  if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds } };
+  return { event: ROUTE_BY_FAULT[fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[fault], lastSendBack: send, ...extra } };
 }
 
-// The check ran once this round in its own state (fz6: no agent waits on it, Verify only reads its summary).
-// v1 final (layered verification): check.sh runs layers 1 and 2 before any path and stops on a finding (LAYERS
-// FAILED). Those lines need no judgement: a route or rule fault goes to the design (Draw: the phase whose state the
-// line names, with the leaf and the case), a hand case missing from processes/cases.json to the paths (Make). No
-// agent reads them; Verify judges only the paths' own lines.
+// The static check ran once this round (check.sh --static --smoke out): Check only makes sure its output is there.
 export const Check = observe(
-  { watch: ["file:/out/logs/check/summary.txt", "file:/out/logs/check/exit.txt", "var:triesCheck", "var:verifyRounds", "var:libraryDigest", "var:lastSendBack"] },
-  (d) => {
-    const summary = text(d.get("file:/out/logs/check/summary.txt"));
-    const r = bounded(
+  { watch: ["file:/out/logs/check/summary.txt", "file:/out/logs/check/exit.txt", "var:triesCheck"] },
+  (d) =>
+    bounded(
       [
-        ...(summary.trim() ? [] : ["out/logs/check/summary.txt is missing: copy out/logs/check/run.txt there when the check stopped early"]),
+        ...(/^static: /m.test(text(d.get("file:/out/logs/check/summary.txt"))) ? [] : ["out/logs/check/summary.txt holds no static: line: copy out/logs/check/static.txt there (check.sh --static --smoke out writes it)"]),
         ...(text(d.get("file:/out/logs/check/exit.txt")).trim() ? [] : ["out/logs/check/exit.txt is missing: write the check's exit status"]),
       ],
       d.get("var:triesCheck"),
       "triesCheck",
       "checked",
-    );
-    if (r.event !== "checked" || !/^LAYERS FAILED/m.test(summary)) return r;
-    const { design, cases } = layerFaults(summary);
-    if (design.length)
-      return proveSendBack(d, "chart", design, `Check (layers): ${brief(design).join("; ")}. A route or rule fault of the chart, found without a run: change the states these lines name so that the case named holds as the source says.`, { triesCheck: 0 });
-    if (cases.length)
-      return proveSendBack(d, "paths", cases, `Check (layers): ${brief(cases).join("; ")}. Write in out/processes/cases.json a case for each rule named, with the inputs that make it hold and the event it sends.`, { triesCheck: 0 });
-    return r;
-  },
+    ),
 );
 // v1 final: the check ran out of time (fz7c/s1: 65 minutes, no export). The handler kept what it had; Report exports it.
 export const CheckTimedOut = observe({ watch: ["var:checkTimedOut"] }, (d) => (d.get("var:checkTimedOut") !== undefined ? "outOfTime" : undefined));
+// v1.1: a failed stage recorded (its handler ran first) goes on to Measure (Measure's own failure to Report).
+const recorded = (d: { get(k: string): unknown }) => (list(d.get("var:stageFailures")).length && d.get("var:verified") === false ? "stopped" : undefined);
+export const DrawFailed = observe({ watch: ["var:stageFailures", "var:verified"] }, recorded);
+export const BuildFailed = observe({ watch: ["var:stageFailures", "var:verified"] }, recorded);
+export const ProveFailed = observe({ watch: ["var:stageFailures", "var:verified"] }, recorded);
+export const MeasureFailed = observe({ watch: ["var:stageFailures", "var:verified"] }, recorded);
 
-// The state each NOT ENDED line stopped in: check.sh's "waits on nothing: <state>", else the root line of inspect's
-// lines below it, else the form it waits on.
-function stoppedStates(summary: string): { line: string; state: string }[] {
-  const lines = summary.split("\n");
-  const out: { line: string; state: string }[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    if (!/^NOT ENDED\b/.test(l)) continue;
-    let state = /waits on nothing: ([^;)]+)/.exec(l)?.[1]?.trim() ?? "";
-    for (let j = i + 1; !state && j < lines.length && /^\s/.test(lines[j]); j++) state = /^\s+root: (\S+)/.exec(lines[j])?.[1] ?? "";
-    if (!state) state = /form (\S+) \(/.exec(l)?.[1] ?? "";
-    out.push({ line: l, state });
-  }
-  return out;
-}
-// A verdict that finds nothing wrong while paths fail sends the work back unchanged (fz7c/s1): refused.
-const NO_DEFECT = /\b(no (defect|fault|error|bug|problem)s? (was |were )?(found|seen)|nothing (is )?wrong|found nothing|looks (correct|fine|right)|as (it is|they are)|unchanged)\b/i;
+// v1.1 (static verification): no agent judges the result. The static check's errors name the states they are found
+// in, so each goes back to the Detail of the phase owning it (VALID, REACH, RULE, DATA alike); a rule it could not
+// prove without a hand case goes to the hand cases' writer once per rule (casesAsked), and afterwards stays a recorded
+// advisory; the smoke path failing (the walker's input not taking the route the engine runs) is the chart's too, sent
+// with its line. Warnings go to RESULT.md.
+const SMOKE_BAD = /^smoke: (FAIL|NOT ENDED|REFUSED|AMBIGUOUS)\b.*$/m;
 export const Verify = observe(
-  { watch: ["file:/out/logs/check/summary.txt", "file:/model/verify.json", "var:verifyRounds", "var:triesVerify", "var:libraryDigest", "var:lastSendBack"] },
+  { watch: ["file:/out/logs/check/summary.txt", "var:verifyRounds", "var:libraryDigest", "var:lastSendBack", "var:stateToPhase", "var:casesAsked", "var:pathFiles", "var:advisories"] },
   (d) => {
     const summary = text(d.get("file:/out/logs/check/summary.txt"));
-    const { pass, bad, lint } = summaryOf(summary);
-    if (pass.length && !bad.length && !lint.length) return { event: "verified", assign: { verified: true, triesVerify: 0 } };
-    // Every path passed and only description lines remain: Chart rewords in place; the paths are kept.
-    if (pass.length && !bad.length) {
-      const rounds = Number(d.get("var:verifyRounds") ?? 0) + 1;
-      const reason = `Check: texts only, every path passed: ${lint.slice(0, 4).join("; ")}. Change only the texts these lines name (events, outcomes, descriptions): no key, transition or data, so the paths are kept.`;
-      if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
-      return { event: "toChart", facts: { reason }, assign: { verifyRounds: rounds, textOnly: true, triesVerify: 0 } };
+    if (/^STAGE FAILED|^CHECK TIMED OUT/m.test(summary)) return { event: "roundsOut", facts: { reason: "Check: the check did not finish." }, assign: { verified: false } };
+    const { design, cases } = layerFaults(summary);
+    // A rule its hand cases were given for (cases.json assembled) and that still has no input making it hold is the
+    // chart's (or the case's) error; one the check calls unproved (a warning) is recorded below.
+    const assembled = list(d.get("var:pathFiles")).includes("out/processes/cases.json");
+    const asked = list(d.get("var:casesAsked")).map(String);
+    const caseKey = (l: string) => /NO CASE (\S+): (\w+):/.exec(l)?.slice(1, 3).join(":") ?? l;
+    const stillErrors = assembled ? cases.filter((l) => l.startsWith("ERROR") && asked.includes(caseKey(l))) : [];
+    const smoke = SMOKE_BAD.exec(summary)?.[0];
+    const faults = [...design, ...stillErrors, ...(smoke ? [smoke] : [])];
+    if (faults.length) {
+      const stateToPhase = (d.get("var:stateToPhase") as Record<string, string>) ?? {};
+      const phases = [...new Set(Object.values(stateToPhase).map(String))];
+      const byPhase = faultsByPhase(faults, stateToPhase, phases);
+      const detailReasons = Object.fromEntries(Object.entries(byPhase).map(([id, ps]) => [id, `Check (static): ${brief(ps).join("; ")}. Change the states these lines name so that the finding no longer holds, as the source says.`]));
+      return proveSendBack(d, "chart", faults, `Check (static): ${brief(faults).join("; ")}. A fault of the chart found without a run: change the states these lines name so that the finding no longer holds, as the source says.`, { detailRedo: Object.keys(byPhase), detailReasons });
     }
-    const verdict = json(d.get("file:/model/verify.json"));
-    const problems: string[] = [];
-    if (!verdict || !FAULTS.includes(verdict.fault))
-      problems.push(`the summary has failing lines (${[...bad, ...lint].slice(0, 3).join(" | ") || "no path line at all"}), so model/verify.json's fault must be one of ${FAULTS.join(", ")}, not "${verdict?.fault}"`);
-    if (verdict && NO_DEFECT.test(norm(verdict.reason)))
-      problems.push(`model/verify.json's reason ("${norm(verdict.reason).slice(0, 100)}") finds nothing wrong while paths fail: name what is wrong and the change that fixes it, read from the failing paths' logs (out/logs/check/<path>.txt) and inspect's lines in the summary`);
-    // Every path stopped, all in one state: the chart's structure (a leaf whose form never opens, a leaf with no
-    // table or a rule that never holds), never the paths alone.
-    const stopped = stoppedStates(summary);
-    const states = [...new Set(stopped.map((s) => s.state))];
-    const structural = !pass.length && bad.length > 0 && stopped.length === bad.length && states.length === 1 && states[0] !== "";
-    if (structural && verdict?.fault !== "chart")
-      problems.push(`every path is NOT ENDED in the same state, ${states[0]}: a likely structural fault of the chart (forms not opening, a leaf without its table, a rule that never holds), so the fault is chart, with the fix for ${states[0]}, not "${verdict?.fault}"`);
-    if (problems.length) return bounded(problems, d.get("var:triesVerify"), "triesVerify", "verified");
-    const structuralNote = structural ? ` Every path is NOT ENDED in ${states[0]}: a likely structural fault (forms not opening, a leaf without its table, a rule that never holds).` : "";
-    const reason = `Check: ${[...bad, ...lint].slice(0, 4).join("; ") || "no path ran"}.${structuralNote} ${norm(verdict.reason)}`.trim();
-    // Counted, and refused when it repeats the last one over the same library (proveSendBack). v1 final (layered
-    // verification): what layers 1 and 2 prove never reaches here (Check routes their lines); these are path faults.
-    return proveSendBack(d, String(verdict.fault), [...bad, ...lint], reason);
+    const fresh = cases.filter((l) => !assembled || !asked.includes(caseKey(l)));
+    if (fresh.length)
+      return proveSendBack(d, "paths", fresh, `Check (static): ${brief(fresh).join("; ")}. Write in out/processes/cases.json a case for each rule named, with the inputs that make it hold and the event it sends.`, { casesAsked: [...new Set([...asked, ...fresh.map(caseKey)])] });
+    // A rule still unproved after its hand cases: recorded for RESULT.md, not sent back again.
+    const old = list(d.get("var:advisories"));
+    const left = cases.filter((l) => !old.some((o: any) => o?.check === l)).map((l) => ({ stage: "Verify", check: l, reason: "the static check could not prove it, even with the hand cases" }));
+    return { event: "verified", assign: { verified: true, ...(left.length ? { advisories: [...old, ...left] } : {}) } };
   },
 );
 
-function reportProblems(mapping: string, result: string, lint: string, summary: string, model: any, answers: any, exportedTo: unknown, target: unknown): string[] {
+function reportProblems(mapping: string, result: string, lint: string, summary: string, model: any, answers: any, exportedTo: unknown, target: unknown, failures: unknown = [], processes: unknown = ["?"], advisories: unknown = []): string[] {
   const problems: string[] = [];
+  // v1.1: each failed stage named under ## Stage failures (the work exported unverified).
+  const failed = list(failures);
+  if (failed.length && !/^## Stage failures/m.test(result)) problems.push(`RESULT.md has no ## Stage failures section: name each failed stage (${failed.map((f: any) => f?.stage).join(", ")}) with its reason, and say the work so far is exported unproved`);
+  else for (const f of failed) if (!result.split(/^## Stage failures/m)[1]?.split(/^## /m)[0]?.includes(String(f?.stage))) problems.push(`RESULT.md's ## Stage failures does not name ${f?.stage}`);
+  // v1.1 (v1/s1: RESULT.md quoted the layers Validate ran, not the final check's): the static check's count line and
+  // smoke line are the final summary's, and every error line it holds is named.
+  for (const l of summary.split("\n").filter((l) => /^(static|smoke): /.test(l) || /^ERROR\s/.test(l)))
+    if (!norm(result).includes(norm(l).slice(0, 160))) problems.push(`RESULT.md's ## Verification does not quote the final check's line "${norm(l).slice(0, 120)}" (out/logs/check/summary.txt)`);
+  // v1.1: the advisory checks no stage settled, each listed for the owner.
+  if (list(advisories).length && !/^## Contested checks/m.test(result)) problems.push(`RESULT.md has no ## Contested checks section: list each of advisories (${list(advisories).length}) with its stage, check and reason`);
+  // No library (Draw failed before Merge): nothing to lint, MAPPING.md holds what the model names.
+  const noLibrary = !list(processes).length;
   // The exported summary is current: the check's MAPPING.md lines (written before MAPPING.md existed) replaced by the lint's.
   const stale = summary.split("\n").filter((l) => /^MAPPING\.md/.test(l) && !/^MAPPING\.md: ok/.test(l));
   if (stale.length) problems.push(`out/logs/check/summary.txt still holds the check's MAPPING.md lines ("${stale[0].slice(0, 80)}"): replace them with out/logs/mapping.txt's`);
-  else if (!/^MAPPING\.md: ok/m.test(summary)) problems.push("out/logs/check/summary.txt does not hold the lint's MAPPING.md: ok");
+  else if (!noLibrary && !/^MAPPING\.md: ok/m.test(summary)) problems.push("out/logs/check/summary.txt does not hold the lint's MAPPING.md: ok");
   if (/^MAPPING\.md(: missing| lacks)/m.test(result)) problems.push("RESULT.md quotes the summary from before MAPPING.md: quote the current out/logs/check/summary.txt");
   if (!mapping.trim()) problems.push("out/MAPPING.md is empty");
   if (!result.trim()) problems.push("out/RESULT.md is empty");
@@ -710,14 +756,14 @@ function reportProblems(mapping: string, result: string, lint: string, summary: 
   for (const a of list(answers))
     if (a?.mergedWith && result.split("\n").some((l) => l.replace(/`/g, "").startsWith(`| ${a.id} |`)))
       problems.push(`RESULT.md lists ${a.id} as a row of its own: it was merged with ${a.mergedWith}, so name it in that row's id cell (\`${a.mergedWith} (also ${a.id})\`)`);
-  if (!/MAPPING\.md: ok/.test(lint)) problems.push(`out/logs/mapping.txt does not hold "MAPPING.md: ok": ${norm(lint).slice(0, 200) || "empty"}`);
+  if (!noLibrary && !/MAPPING\.md: ok/.test(lint)) problems.push(`out/logs/mapping.txt does not hold "MAPPING.md: ok": ${norm(lint).slice(0, 200) || "empty"}`);
   if (norm(exportedTo).replace(/\/+$/, "") !== norm(target).replace(/\/+$/, "")) problems.push(`exportedTo is "${norm(exportedTo)}", not the target`);
   return problems;
 }
 
 export const Report = observe(
   {
-    watch: ["file:/out/MAPPING.md", "file:/out/RESULT.md", "file:/out/logs/mapping.txt", "file:/out/logs/check/summary.txt", "file:/model/model.json", "file:/model/answers.json", "var:exportedTo", "var:target", "var:triesReport"],
+    watch: ["file:/out/MAPPING.md", "file:/out/RESULT.md", "file:/out/logs/mapping.txt", "file:/out/logs/check/summary.txt", "file:/model/model.json", "file:/model/answers.json", "var:exportedTo", "var:target", "var:triesReport", "var:stageFailures", "var:processes", "var:advisories"],
   },
   (d) =>
     bounded(
@@ -730,6 +776,9 @@ export const Report = observe(
         json(d.get("file:/model/answers.json")),
         d.get("var:exportedTo"),
         d.get("var:target"),
+        d.get("var:stageFailures"),
+        d.get("var:processes") ?? [],
+        d.get("var:advisories"),
       ),
       d.get("var:triesReport"),
       "triesReport",
@@ -737,4 +786,7 @@ export const Report = observe(
     ),
 );
 
-export const Outcome = observe({ watch: ["var:verified"] }, (d) => (d.get("var:verified") === true ? "formalized" : "unverified"));
+// v1.1: a stage that failed (its work kept and checked as it stood) leaves the run unverified, whatever the paths say.
+export const Outcome = observe({ watch: ["var:verified", "var:stageFailures"] }, (d) =>
+  d.get("var:verified") === true && !list(d.get("var:stageFailures")).length ? "formalized" : "unverified",
+);

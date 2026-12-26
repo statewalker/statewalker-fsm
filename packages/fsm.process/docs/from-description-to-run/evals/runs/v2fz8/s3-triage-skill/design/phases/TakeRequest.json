@@ -1,0 +1,135 @@
+{
+ "id": "TakeRequest",
+ "purpose": "Take the maintainer's /triage request, answer it when it only asks for a list, and otherwise settle which issue or PR is to be triaged or moved.",
+ "perItem": false,
+ "subProcess": null,
+ "dependsOn": [],
+ "topLevelRead": false,
+ "initial": "CheckLabelMapping",
+ "states": [
+  {
+   "name": "CheckLabelMapping",
+   "actor": "agent",
+   "does": "Check that the mapping from the canonical role names to the tracker's label strings was provided.",
+   "from": 43,
+   "to": 43,
+   "answers": ["q19"],
+   "events": [
+    { "name": "mappingPresent", "to": "InterpretRequest", "note": "The label mapping was provided." },
+    { "name": "mappingMissing", "to": "ReportStop", "note": "No label mapping was provided." }
+   ]
+  },
+  {
+   "name": "InterpretRequest",
+   "actor": "agent",
+   "does": "Read the maintainer's natural-language request and decide what is wanted; keep the reference named and, for a move, the target state and the maintainer's words.",
+   "from": 47,
+   "to": 54,
+   "answers": ["q28", "q29", "q30"],
+   "events": [
+    { "name": "attentionAsked", "to": "ListAttention", "note": "The maintainer asks what needs attention." },
+    { "name": "readyAsked", "to": "ListReady", "note": "The maintainer asks what is ready for agents to pick up." },
+    { "name": "itemNamed", "to": "ResolveItem", "note": "The maintainer names an issue or PR to look at." },
+    { "name": "moveAsked", "to": "ResolveItem", "note": "The maintainer asks to move a named issue or PR to a state role." },
+    { "name": "notUnderstood", "to": "ReportStop", "note": "The request cannot be understood." }
+   ]
+  },
+  {
+   "name": "ResolveItem",
+   "actor": "agent",
+   "does": "Resolve the reference (a bare #42) to an issue or a PR per the tracker config and find it in the tracker. A named PR is accepted whoever its author is and whether or not PRs are a request surface.",
+   "from": 11,
+   "to": 11,
+   "alsoFrom": [{ "from": 64, "to": 64 }],
+   "answers": ["q27", "q30", "q32"],
+   "events": [
+    { "name": "foundToTriage", "to": "end:ItemToTriage", "note": "The item exists and is to be looked at." },
+    { "name": "foundToMove", "to": "end:MoveRequested", "note": "The item exists and is to be moved to the named state." },
+    { "name": "notFound", "to": "ReportStop", "note": "The named issue or PR does not exist." },
+    { "name": "toolFailed", "to": "ReportStop", "note": "The issue tracker could not be read." }
+   ]
+  },
+  {
+   "name": "ListAttention",
+   "actor": "agent",
+   "does": "Query the tracker and show three buckets, oldest first, with counts and a one-line summary per item: unlabeled; needs-triage; needs-info with reporter activity since the last triage notes. When PRs are in scope, include external PRs only and tag each line [PR] or [issue]. When all three are empty, say so.",
+   "from": 56,
+   "to": 66,
+   "answers": ["q4", "q28", "q32"],
+   "events": [
+    { "name": "listShown", "to": "PickItem", "note": "At least one item was shown." },
+    { "name": "nothingToShow", "to": "end:RequestEnded", "note": "All three buckets are empty and the maintainer was told." },
+    { "name": "toolFailed", "to": "ReportStop", "note": "The issue tracker could not be queried." }
+   ]
+  },
+  {
+   "name": "PickItem",
+   "actor": "maintainer",
+   "does": "Pick one item from the list shown, or none. Waits with no time limit and changes nothing meanwhile.",
+   "from": 66,
+   "to": 66,
+   "answers": ["q28", "q31"],
+   "events": [
+    { "name": "itemPicked", "to": "end:ItemToTriage", "note": "The maintainer picked an item from the list." },
+    { "name": "nothingPicked", "to": "end:RequestEnded", "note": "The maintainer picked nothing." }
+   ]
+  },
+  {
+   "name": "ListReady",
+   "actor": "agent",
+   "does": "Query the tracker and show the ready-for-agent items, oldest first, with a one-line summary each; when there are none, say so.",
+   "from": 54,
+   "to": 54,
+   "answers": ["q29", "q32"],
+   "events": [
+    { "name": "readyShown", "to": "end:RequestEnded", "note": "The list, or that it is empty, was shown." },
+    { "name": "toolFailed", "to": "ReportStop", "note": "The issue tracker could not be queried." }
+   ]
+  },
+  {
+   "name": "ReportStop",
+   "actor": "agent",
+   "does": "Tell the maintainer why triage stops: run /setup-matt-pocock-skills and invoke /triage again (mapping missing); the request was not understood; the item was not found; or which tool failed and what was already done.",
+   "from": 43,
+   "to": 43,
+   "answers": ["q19", "q30", "q32"],
+   "events": [
+    { "name": "told", "to": "end:Stopped", "note": "The maintainer was told the reason." }
+   ]
+  }
+ ],
+ "rules": [
+  { "state": "CheckLabelMapping", "event": "mappingPresent", "when": "the label mapping was provided" },
+  { "state": "CheckLabelMapping", "event": "mappingMissing", "when": "the label mapping was not provided" },
+  { "state": "InterpretRequest", "event": "attentionAsked", "when": "the request asks what needs the maintainer's attention" },
+  { "state": "InterpretRequest", "event": "readyAsked", "when": "the request asks what is ready for agents to pick up" },
+  { "state": "InterpretRequest", "event": "moveAsked", "when": "the request names an issue or PR and one of the five state roles to move it to" },
+  { "state": "InterpretRequest", "event": "itemNamed", "when": "the request names an issue or PR and asks for no move" },
+  { "state": "InterpretRequest", "event": "notUnderstood", "when": "none of the other four applies" },
+  { "state": "ResolveItem", "event": "toolFailed", "when": "the tracker could not be read" },
+  { "state": "ResolveItem", "event": "notFound", "when": "the tracker was read and has no such issue or PR" },
+  { "state": "ResolveItem", "event": "foundToMove", "when": "the item was found and the request was a move" },
+  { "state": "ResolveItem", "event": "foundToTriage", "when": "the item was found and the request was not a move" },
+  { "state": "ListAttention", "event": "toolFailed", "when": "the tracker could not be queried" },
+  { "state": "ListAttention", "event": "nothingToShow", "when": "the tracker was queried and the three buckets hold 0 items in total" },
+  { "state": "ListAttention", "event": "listShown", "when": "the tracker was queried and the three buckets hold 1 item or more in total" },
+  { "state": "PickItem", "event": "itemPicked", "when": "the maintainer chose an item of the list" },
+  { "state": "PickItem", "event": "nothingPicked", "when": "the maintainer chose none" },
+  { "state": "ListReady", "event": "toolFailed", "when": "the tracker could not be queried" },
+  { "state": "ListReady", "event": "readyShown", "when": "the tracker was queried, whatever the number of items" },
+  { "state": "ReportStop", "event": "told", "when": "always, once the reason was given" }
+ ],
+ "ends": [
+  { "name": "ItemToTriage", "note": "One issue or PR is settled and is to be triaged.", "gives": ["item"] },
+  { "name": "MoveRequested", "note": "One issue or PR is settled and the maintainer asked to move it to a named state (quick override).", "gives": ["item", "targetState", "maintainerWords"] },
+  { "name": "RequestEnded", "note": "The request is answered with nothing left to do: list empty, nothing picked, or the ready-for-agent list shown." },
+  { "name": "Stopped", "note": "Triage cannot go on and the maintainer was told why.", "gives": ["stopReason"] }
+ ],
+ "loops": [],
+ "assumptions": [
+  "design/top-level.json did not exist in the work folder when this phase was drawn (the design folder was absent). The names of the ends, the phase's boundary and dependsOn being empty were therefore derived from source.md, model.json and the owner's answers, not taken from the top level; they must be checked against it once it exists.",
+  "The phase stops once the item is settled: conflicting state labels, applying needs-triage, prior triage notes and the override confirmation are left to the phases that follow.",
+  "A move request whose target is missing or is not one of the five state roles counts as a request that cannot be understood.",
+  "The ready-for-agent list includes PRs only when the tracker config treats PRs as a request surface, as the attention list does."
+ ]
+}

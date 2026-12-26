@@ -1,0 +1,69 @@
+{
+  "scenario": "s1-purchase-request",
+  "iteration": "v2",
+  "scores": { "C1": 3, "C2": 2, "C3": 2, "C4": 3, "C5": 2, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 20,
+  "C9": "n/a",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A sent-back request resubmitted unchanged is asked again and never reaches the manager (chart:213), so the expected robustness path cannot pass. reference/people.md asks for a path repeating a round exactly but never says an unchanged resubmission must be accepted.",
+      "fix": "reference/people.md, 'Asked until given': a form sent back for editing is answered once submitted with its needed fields filled, changed or not; only blank or invalid text is asked again."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "WriteLibrary added that rule itself and returned it under newAssumptions; the design has no such rule and the owner was never asked, although the prompt says to add no rule of its own.",
+      "fix": "Formalize v2 prompts/WriteLibrary.md: a rule may not refuse an answer the design accepts, except for blank or invalid fields; a stricter condition goes back as a question for the owner."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "CheckCoverage reported 'No path shows: answer q2' (who orders), which only sets a form's addressee and cannot be shown by a path. This false fault caused 7 of the 8 rework calls and a 900 s pass, 54% of the machine time; the mend was a fixed text plus a check for that text, which tells nothing.",
+      "fix": "Formalize v2 prompts/CheckCoverage.md and prompts/WritePaths.md: an answer that only sets a role, addressee or wording is shown by the chart state that holds it. Formalize/process.fsm.json: accept that in the CheckCoverage rules and send a pure path gap to WritePaths, not WriteLibrary."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "ProveRules writes its own test driver on every visit. The second one ran each sample through separate CLI processes, hit its 590 s timeout (exit code 124) and made the visit take 769 s.",
+      "fix": "Formalize v2 prompts/ProveRules.md: use the skill's check.sh --cases with processes/cases.json (needs the current scripts, not the frozen snapshot), and skip tables unchanged since the last pass."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The delivered mapping.md has only Step, States and Paths. The skill's lint reports MAPPING.md missing, 18 chart keys absent and no Goals naming the ends.",
+      "fix": "Formalize v2 prompts/WriteReport.md: write MAPPING.md in the shape of the skill's example/MAPPING.md, with a row per decision, person and end and a Goals section, then run check.sh --mapping. Update the file name in prompts/CopyToTarget.md and process.fsm.json."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Every declined form is asked again without end (5 DECLINE lines in the current check), against reference/people.md 'Declines'. The owner was not asked about the first form, where a requester who changes their mind cannot leave.",
+      "fix": "Formalize v2 prompts/ModelProcess.md: list 'a person declines this form' as a gap for each form whose outcome the source does not give."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "A stale send-back reason from ProveDataPaths ('A pass needs: pathRuns listing every path file; passed true for each.') was given to the second WriteLibrary and the second ProveRules as why they were visited again.",
+      "fix": "Clear the reason when a state is left by a normal event, or have SendBackFault set it from fault.reason."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The current check stops on NO CASE for approvedAbove1000 although four passing paths take that event: the generated cases never combine an approval with an amount above 1000.",
+      "fix": "scripts/cases.mjs: build a compared variable's boundary cases together with each form answer the same rule reads, or only warn when a path covers the event."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The export carries run leftovers (.home with its git objects, .fsm-process). CopyToTarget took 127 s and 43677 output tokens, the most of any step.",
+      "fix": "Formalize v2 prompts/CopyToTarget.md: copy only the source, model, design, library, paths, mapping, report and logs/check."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "FillInRequest, FinanceApproval and OrderRequest each wrap one leaf and repeat its outcome.",
+      "fix": "Formalize v2 prompts/WriteLibrary.md: write a phase with one state as that state."
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+ "id": "receive-request",
+ "purpose": "Check that the label mapping was provided, read the issue-tracker config, interpret what the maintainer asks for (attention list, ready-for-agent list, look at an item, move an item) and resolve a bare number to an issue or PR.",
+ "perItem": false,
+ "subProcess": "",
+ "needs": ["maintainer's request", "label mapping", "issue-tracker config"],
+ "handsOn": ["request kind", "item reference", "requested state", "label mapping", "issue-tracker config"],
+ "start": "CheckSetup",
+ "states": [
+  {
+   "name": "CheckSetup",
+   "actor": "agent",
+   "does": "Check that the mapping from the canonical role names to the tracker's label strings was provided. If it was not, tell the maintainer to run /setup-matt-pocock-skills. If it was, read the issue-tracker config: whether external PRs are a request surface, who counts as external, and how a bare number is resolved. If the config cannot be read, tell the maintainer what failed and that nothing was changed.",
+   "needs": ["label mapping", "issue-tracker config"],
+   "produces": ["label mapping", "issue-tracker config"],
+   "events": [
+    { "name": "setupReady", "when": "the label mapping was provided and the issue-tracker config was read", "to": "InterpretRequest" },
+    { "name": "mappingMissing", "when": "the label mapping was not provided", "to": "end:mapping-missing" },
+    { "name": "actionFailed", "when": "the label mapping was provided but the issue-tracker config could not be read", "to": "end:action-failed" }
+   ],
+   "source": [11, 43],
+   "answers": ["q16", "q25"]
+  },
+  {
+   "name": "InterpretRequest",
+   "actor": "agent",
+   "does": "Interpret the maintainer's natural-language request as one request kind: attention-list, ready-for-agent-list, look-at-item or move-item. For look-at-item and move-item take the item named; for move-item also take the requested state, one of the five state roles. If the request is not one triage handles, tell the maintainer so and why; nothing is changed.",
+   "needs": ["maintainer's request"],
+   "produces": ["request kind", "item reference as named", "requested state"],
+   "events": [
+    { "name": "listAsked", "when": "the request kind is attention-list or ready-for-agent-list", "to": "end:show-items" },
+    { "name": "itemNamed", "when": "the request kind is look-at-item with one item named, or move-item with one item and one of the five state roles named", "to": "ResolveItem" },
+    { "name": "notHandled", "when": "the request is none of the four kinds, or it does not name the one item or the state role its kind needs", "to": "end:not-handled" }
+   ],
+   "source": [31, 37, 49, 54],
+   "answers": ["q23"]
+  },
+  {
+   "name": "ResolveItem",
+   "actor": "agent",
+   "does": "Resolve the item named, a bare number included, to an issue or a PR as the issue-tracker config says. A named PR is taken whoever its author is, but only when the config makes PRs a request surface; if it does not, tell the maintainer that PRs are not covered in this repo. If the item cannot be resolved in the tracker, tell the maintainer what failed and that nothing was changed.",
+   "needs": ["item reference as named", "issue-tracker config", "request kind"],
+   "produces": ["item reference"],
+   "events": [
+    { "name": "itemToAssess", "when": "the item is an issue or a covered PR, and the request kind is look-at-item", "to": "end:assess-item" },
+    { "name": "itemToMove", "when": "the item is an issue or a covered PR, and the request kind is move-item", "to": "end:confirm-override" },
+    { "name": "prNotCovered", "when": "the item is a PR and the config does not make PRs a request surface", "to": "end:pr-not-covered" },
+    { "name": "actionFailed", "when": "the tracker query failed or found no such item", "to": "end:action-failed" }
+   ],
+   "source": [11, 52, 53, 64],
+   "answers": ["q22", "q25"]
+  }
+ ],
+ "rules": [
+  { "state": "CheckSetup", "order": 1, "if": "the label mapping was not provided", "then": "mappingMissing" },
+  { "state": "CheckSetup", "order": 2, "if": "the issue-tracker config could not be read", "then": "actionFailed" },
+  { "state": "CheckSetup", "order": 3, "if": "otherwise", "then": "setupReady" },
+  { "state": "InterpretRequest", "order": 1, "if": "request kind is attention-list or ready-for-agent-list", "then": "listAsked" },
+  { "state": "InterpretRequest", "order": 2, "if": "request kind is look-at-item and exactly one item is named", "then": "itemNamed" },
+  { "state": "InterpretRequest", "order": 3, "if": "request kind is move-item, exactly one item is named and the requested state is one of the five state roles", "then": "itemNamed" },
+  { "state": "InterpretRequest", "order": 4, "if": "otherwise", "then": "notHandled" },
+  { "state": "ResolveItem", "order": 1, "if": "the tracker query failed or found no such item", "then": "actionFailed" },
+  { "state": "ResolveItem", "order": 2, "if": "the item is a PR and the config does not make PRs a request surface", "then": "prNotCovered" },
+  { "state": "ResolveItem", "order": 3, "if": "request kind is look-at-item", "then": "itemToAssess" },
+  { "state": "ResolveItem", "order": 4, "if": "otherwise (request kind is move-item)", "then": "itemToMove" }
+ ],
+ "ends": [
+  { "id": "show-items", "topLevel": "a list is asked for: go to show-items", "handsOn": ["request kind", "label mapping", "issue-tracker config"] },
+  { "id": "assess-item", "topLevel": "an item is named to look at: go to assess-item", "handsOn": ["request kind", "item reference", "label mapping", "issue-tracker config"] },
+  { "id": "confirm-override", "topLevel": "a direct move is asked for: go to confirm-override", "handsOn": ["request kind", "item reference", "requested state", "label mapping", "issue-tracker config"] },
+  { "id": "mapping-missing", "topLevel": "stopped: the label mapping is missing, the maintainer is told to run /setup-matt-pocock-skills", "handsOn": [] },
+  { "id": "pr-not-covered", "topLevel": "stopped: a PR is named but this repo does not cover PRs, the maintainer is told so", "handsOn": [] },
+  { "id": "not-handled", "topLevel": "stopped: the request is not one triage handles, the maintainer is told so", "handsOn": [] },
+  { "id": "action-failed", "topLevel": "stopped: an outside action failed, the maintainer is told what failed and what was already done", "handsOn": [] }
+ ],
+ "loops": [],
+ "assumptions": [
+  "A request to look at or move an item that does not name exactly one item, or a move that does not name one of the five state roles, is treated as a request triage does not handle: the maintainer is told what is missing, nothing is changed and the request ends.",
+  "An issue-tracker config that cannot be read, or a named item that is not found in the tracker, counts as a failed outside action: the maintainer is told and the request stops."
+ ]
+}

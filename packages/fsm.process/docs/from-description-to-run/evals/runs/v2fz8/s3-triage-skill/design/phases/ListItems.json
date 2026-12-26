@@ -1,0 +1,133 @@
+{
+  "id": "ListItems",
+  "description": "Show the maintainer the list they asked for: the items that need attention, from which they may pick one to triage, or the items ready for agents to pick up.",
+  "expectedOutcome": "The requested list was shown; for the attention list, the item the maintainer picked is known, or the request is finished.",
+  "source": [{ "from": 51, "to": 51 }, { "from": 54, "to": 54 }, { "from": 58, "to": 66 }],
+  "perItem": false,
+  "subProcess": "",
+  "initial": "SelectList",
+  "inputs": [
+    { "name": "requestedList", "values": ["attention", "readyForAgent"], "description": "Which list the maintainer asked for." },
+    { "name": "labelMapping", "description": "The tracker's label strings for the canonical roles; already checked to be present before this phase." },
+    { "name": "trackerConfig", "description": "Whether PRs are a request surface, and who counts as external." }
+  ],
+  "outputs": [
+    { "name": "pickedItem", "description": "The issue or PR the maintainer picked; set only on the end `picked`." },
+    { "name": "failure", "description": "What failed and what was already done; set only on the end `failed`." }
+  ],
+  "states": [
+    {
+      "name": "SelectList",
+      "actor": "rule",
+      "description": "Pick the list from what the maintainer asked for.",
+      "source": [{ "from": 49, "to": 54 }],
+      "events": [
+        { "name": "attention", "to": "CollectAttention" },
+        { "name": "readyForAgent", "to": "CollectReady" }
+      ]
+    },
+    {
+      "name": "CollectAttention",
+      "actor": "agent",
+      "description": "Query the issue tracker for three buckets, each oldest first: unlabeled; `needs-triage`; `needs-info` with reporter activity since the last triage notes. When PRs are in scope include external PRs only. Changes no label.",
+      "source": [{ "from": 58, "to": 64 }],
+      "answers": ["q4", "q5", "q32"],
+      "events": [
+        { "name": "found", "to": "AwaitPick" },
+        { "name": "empty", "to": "TellNothingFound" },
+        { "name": "failed", "to": "ReportFailure" }
+      ]
+    },
+    {
+      "name": "AwaitPick",
+      "actor": "maintainer",
+      "description": "Show the buckets with counts and a one-line summary per item, each line tagged `[PR]` or `[issue]` when PRs are in scope, and wait, without a time limit, for the maintainer to pick an item.",
+      "source": [{ "from": 64, "to": 66 }],
+      "answers": ["q28", "q30", "q31"],
+      "events": [
+        { "name": "picked", "to": "end:picked" },
+        { "name": "nothingPicked", "to": "end:finished" },
+        { "name": "notUnderstood", "to": "TellNotUnderstood" }
+      ]
+    },
+    {
+      "name": "TellNothingFound",
+      "actor": "agent",
+      "description": "Tell the maintainer that nothing needs attention.",
+      "answers": ["q28"],
+      "events": [{ "name": "told", "to": "end:finished" }]
+    },
+    {
+      "name": "TellNotUnderstood",
+      "actor": "agent",
+      "description": "Tell the maintainer that their pick could not be understood or found; do not ask again.",
+      "answers": ["q30"],
+      "events": [{ "name": "told", "to": "end:finished" }]
+    },
+    {
+      "name": "CollectReady",
+      "actor": "agent",
+      "description": "Query the issue tracker for the `ready-for-agent` items, oldest first.",
+      "source": [{ "from": 54, "to": 54 }],
+      "answers": ["q29", "q32"],
+      "events": [
+        { "name": "collected", "to": "ShowReady" },
+        { "name": "failed", "to": "ReportFailure" }
+      ]
+    },
+    {
+      "name": "ShowReady",
+      "actor": "agent",
+      "description": "Show the `ready-for-agent` items, oldest first with a one-line summary each, or say that there are none. No pick is offered.",
+      "source": [{ "from": 54, "to": 54 }],
+      "answers": ["q29"],
+      "events": [{ "name": "shown", "to": "end:finished" }]
+    },
+    {
+      "name": "ReportFailure",
+      "actor": "agent",
+      "description": "Tell the maintainer what failed and what was already done; do not retry.",
+      "answers": ["q32"],
+      "events": [{ "name": "reported", "to": "end:failed" }]
+    }
+  ],
+  "rules": [
+    { "state": "SelectList", "event": "attention", "when": "requestedList is `attention`" },
+    { "state": "SelectList", "event": "readyForAgent", "when": "requestedList is `readyForAgent`" },
+    { "state": "CollectAttention", "event": "failed", "when": "the tracker query failed" },
+    { "state": "CollectAttention", "event": "empty", "when": "the query succeeded and all three buckets together hold 0 items" },
+    { "state": "CollectAttention", "event": "found", "when": "the query succeeded and the three buckets together hold at least 1 item" },
+    { "state": "AwaitPick", "event": "picked", "when": "the maintainer's answer identifies one issue or PR" },
+    { "state": "AwaitPick", "event": "nothingPicked", "when": "the maintainer answers that they pick nothing" },
+    { "state": "AwaitPick", "event": "notUnderstood", "when": "the maintainer answered, but the answer is neither of the two above" },
+    { "state": "TellNothingFound", "event": "told", "when": "always" },
+    { "state": "TellNotUnderstood", "event": "told", "when": "always" },
+    { "state": "CollectReady", "event": "failed", "when": "the tracker query failed" },
+    { "state": "CollectReady", "event": "collected", "when": "the query succeeded, whatever the number of items" },
+    { "state": "ShowReady", "event": "shown", "when": "always" },
+    { "state": "ReportFailure", "event": "reported", "when": "always" }
+  ],
+  "ends": [
+    { "name": "picked", "description": "The maintainer picked an item to triage; the list is not shown again after it." },
+    { "name": "finished", "description": "The request ends here: nothing to show, nothing picked, a pick not understood, or the ready list shown." },
+    { "name": "failed", "description": "A tool failed; the maintainer was told what failed and what was already done." }
+  ],
+  "loops": [],
+  "assumptions": [
+    {
+      "id": "ListItems-a1",
+      "text": "`design/top-level.json` did not exist when this phase was drawn. The end names `picked`, `finished` and `failed`, and the input and output names, were chosen here and have not been checked against the top level; they must be matched to the names it uses.",
+      "needsCheck": true
+    },
+    {
+      "id": "ListItems-a2",
+      "text": "For the same reason the phase's scope is taken from its id: it covers both the attention list, including the maintainer's pick, and the `ready-for-agent` list. No dependency on another phase could be read; the label mapping check and the reading of the request are taken to happen before it.",
+      "needsCheck": true
+    },
+    {
+      "id": "ListItems-a3",
+      "text": "A pick that cannot be understood or found is treated like a request that cannot be understood (q30): tell the maintainer and stop.",
+      "needsCheck": false
+    }
+  ]
+}

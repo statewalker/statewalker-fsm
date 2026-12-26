@@ -3,8 +3,8 @@
   "roles": [
     "formalizer"
   ],
-  "description": "Write the path files and fixtures that carry data through the library, and the cases its rules need. Its part of the build is out/paths/*.json, out/fixtures/, out/processes/<Name>/scripted/standins.json (the stand-ins' rows), out/processes/cases.json and model/paths.json: one happy path, a path for each data-flow crossing no path checks, a case for each rule the layers cannot derive one for, what an expert answer decided, the repeat of a loop through a person, a real-* path when the library has agent states; never the charts or the prompts, which are the Detail children's. Routes, loops, bounds, send-backs and declines are proved by the layers, with no path.",
-  "outcome": "shared build/paths.json holds the path files, fixtures, stand-in rows and cases.json, the happy path and every data-flow crossing checked by a path or given a reason; or the check failed three times, shared failures/paths.md naming why; or the work failed.",
+  "description": "v1.1 (static verification): write the hand cases the static check cannot derive. Its part of the build is out/processes/cases.json: for each cross-field rule check.sh --static reports unproved (a rule reading several inputs together, a NO CASE line naming processes/cases.json), the inputs that make it hold and, where it can fail on a mismatch, the inputs that do not; never paths, fixtures, stand-ins, charts or prompts. Everything else (reachability, triggers, data flow) the static check proves with no run.",
+  "outcome": "shared build/paths.json holds out/processes/cases.json with a case for each rule the static check named; or the check failed three times, shared failures/paths.md naming why; or the work failed.",
   "agent": {
     "tier": "normal",
     "effort": "low"
@@ -23,6 +23,16 @@
       {
         "name": "reason",
         "description": "Why the parent sent the build back (\"\" on the first round)."
+      },
+      {
+        "name": "keepDir",
+        "required": false,
+        "description": "A host folder the writer mirrors its files into as it works, so that a timeout keeps them (Salvage copies them back)."
+      },
+      {
+        "name": "writeDeadline",
+        "required": false,
+        "description": "The caller's deadline for the writer (epoch milliseconds): past it WriteCases ends as on its timeout."
       }
     ]
   },
@@ -49,35 +59,35 @@
     [
       "Prepare",
       "prepared",
-      "WritePaths"
+      "WriteCases"
     ],
     [
-      "WritePaths",
+      "WriteCases",
       "written",
-      "CheckPaths"
+      "CheckCases"
     ],
     [
-      "WritePaths",
+      "WriteCases",
       "failed",
-      ""
+      "TimedOut"
     ],
     [
-      "WritePaths",
+      "WriteCases",
       "timedOut",
       "TimedOut"
     ],
     [
-      "CheckPaths",
+      "CheckCases",
       "listed",
       "Publish"
     ],
     [
-      "CheckPaths",
+      "CheckCases",
       "revise",
-      "WritePaths"
+      "WriteCases"
     ],
     [
-      "CheckPaths",
+      "CheckCases",
       "checkFailed",
       "Stopped"
     ],
@@ -93,8 +103,28 @@
     ],
     [
       "TimedOut",
+      "kept",
+      "Salvage"
+    ],
+    [
+      "Salvage",
+      "salvaged",
+      "CheckCases"
+    ],
+    [
+      "Salvage",
       "failed",
-      ""
+      "CheckCases"
+    ],
+    [
+      "Salvage",
+      "timedOut",
+      "CheckCases"
+    ],
+    [
+      "WriteCases",
+      "deadlinePassed",
+      "TimedOut"
     ]
   ],
   "states": [
@@ -109,6 +139,10 @@
           },
           {
             "name": "previous",
+            "required": false
+          },
+          {
+            "name": "reason",
             "required": false
           }
         ]
@@ -130,7 +164,8 @@
             "description": "The previous parameter, on a later round."
           },
           {
-            "path": "model/brief.md"
+            "path": "model/brief.md",
+            "description": "The rules the static check could not prove and the charts' leaves they sit in."
           }
         ]
       },
@@ -139,13 +174,13 @@
       }
     },
     {
-      "key": "WritePaths",
+      "key": "WriteCases",
       "roles": [
         "formalizer"
       ],
-      "timeout": "20m",
-      "description": "Write the path files, fixtures, stand-in rows and hand cases that carry data through the library.",
-      "outcome": "out/paths/*.json and out/fixtures/ give one happy path, a path checking each data-flow crossing the brief names NEEDED (or a reason in model/paths.json untaken), every event an expert answer decided, the repeat of each loop through a person, and a library with agent states a real-* path; out/processes/cases.json a case for each rule the brief lists under Cases to write; out/processes/<Name>/scripted/standins.json rows for every agent state, keyed on inputs; model/paths.json indexes them.",
+      "timeout": "10m",
+      "description": "Write the hand cases of the rules the static check could not prove.",
+      "outcome": "out/processes/cases.json holds, for each rule the brief lists, a case whose inputs make the rule hold (expect its event) and, where a mismatch can fail it, one that does not; check.sh --static on out/ no longer reports the rule unproved. Each file is mirrored into keepDir as it is written.",
       "agent": {
         "tools": [
           "read_data",
@@ -160,16 +195,10 @@
             "path": "model/brief.md"
           },
           {
-            "path": "model/model.json"
-          },
-          {
-            "path": "model/events.json"
-          },
-          {
             "path": "source.md"
           },
           {
-            "path": "out/logs/residue.json",
+            "path": "out/processes/cases.json",
             "required": false
           }
         ],
@@ -179,35 +208,27 @@
           },
           {
             "name": "fsmCli"
+          },
+          {
+            "name": "keepDir",
+            "required": false
+          },
+          {
+            "name": "writeDeadline",
+            "required": false
+          },
+          {
+            "name": "round",
+            "required": false
           }
         ]
       },
       "outputs": {
         "files": [
           {
-            "path": "out/paths/*.json",
-            "required": false
-          },
-          {
-            "path": "out/fixtures/**",
-            "required": false
-          },
-          {
-            "path": "model/paths.json"
-          },
-          {
-            "path": "out/processes/*/scripted/standins.json",
-            "required": false
-          },
-          {
             "path": "out/processes/cases.json",
             "required": false,
-            "description": "The hand cases layer 2 needs: a rule reading several inputs together, keyed by leaf."
-          },
-          {
-            "path": "out/logs/check/*.trace.json",
-            "required": false,
-            "description": "The traces of the paths check.sh ran here."
+            "description": "The hand cases, keyed by leaf."
           }
         ],
         "variables": [
@@ -218,38 +239,36 @@
           {
             "name": "chartFault",
             "required": false,
-            "description": "When a path fails because of the chart, not the rows or answers: { paths, reason, fix }, the failing paths, why, and the chart change that made them pass."
+            "description": "When a rule cannot hold for any input the source allows (the chart is wrong, not the cases): { rules, reason, fix }."
           }
         ]
       },
       "events": {
-        "written": "The formalizer wrote the paths."
+        "written": "The formalizer returned the hand cases.",
+        "deadlinePassed": "The clock found the caller's write deadline passed."
+      },
+      "at": {
+        "writeDeadline": "deadlinePassed"
       }
     },
     {
-      "key": "CheckPaths",
-      "description": "Write the generated paths (a decline-* path per distinct end the root's declines lead to, sendback-* for every checked agent state a path reaches and one bound-* per process) and their stand-in rows, then check the paths against the model: every end, loop, person decline and form re-ask named by a path whose file exists.",
-      "outcome": "pathProblems lists what is missing, once each (empty when the happy path, every NEEDED crossing, each expert answer, each person loop's repeat and each listed hand case have their path or case, every agent state its stand-in rows, and a library with agent states a real-* path); a chartFault the formalizer returned goes on to Publish whatever is missing.",
+      "key": "CheckCases",
+      "description": "Check that out/processes/cases.json gives each rule the brief lists a case expecting its event.",
+      "outcome": "caseProblems lists what is missing, once each (empty when every listed rule has a case expecting its event); a chartFault the formalizer returned goes on to Publish whatever is missing; after a salvage the kept file goes on as it stands, caseProblems naming what is missing.",
       "inputs": {
         "files": [
           {
-            "path": "model/model.json"
+            "path": "model/brief.md"
           },
           {
-            "path": "model/paths.json"
-          },
-          {
-            "path": "out/logs/residue.json",
-            "required": false
-          },
-          {
-            "path": "model/events.json",
+            "path": "out/processes/cases.json",
             "required": false
           }
         ],
         "variables": [
           {
-            "name": "written"
+            "name": "written",
+            "required": false
           },
           {
             "name": "given"
@@ -257,44 +276,30 @@
           {
             "name": "chartFault",
             "required": false
+          },
+          {
+            "name": "salvage",
+            "required": false
           }
         ]
       },
       "outputs": {
-        "files": [
-          {
-            "path": "model/paths.json",
-            "required": false
-          },
-          {
-            "path": "out/paths/*.json",
-            "required": false
-          },
-          {
-            "path": "out/processes/*/scripted/standins.json",
-            "required": false
-          }
-        ],
         "variables": [
           {
-            "name": "pathProblems"
-          },
-          {
-            "name": "written",
-            "required": false
+            "name": "caseProblems"
           }
         ]
       },
       "events": {
-        "listed": "The check found the paths ready to publish.",
-        "revise": "The check found the paths failing its check.",
-        "checkFailed": "The check found the paths failing a third time."
+        "listed": "The check found the cases ready to publish.",
+        "revise": "The check found the cases failing its check.",
+        "checkFailed": "The check found the cases failing a third time."
       }
     },
     {
       "key": "Publish",
       "description": "Copy the checked result to the run's shared data for the parent.",
-      "outcome": "shared build/paths.json holds this round's result, and the chart fault the formalizer found when it returned one.",
+      "outcome": "shared build/paths.json holds this round's result, and the chart fault the formalizer found when it returned one. After a salvage, it also holds salvaged (why) and problems (what the check still found).",
       "outputs": {
         "variables": [
           {
@@ -308,13 +313,22 @@
       "inputs": {
         "variables": [
           {
-            "name": "written"
+            "name": "written",
+            "required": false
           },
           {
             "name": "round"
           },
           {
             "name": "chartFault",
+            "required": false
+          },
+          {
+            "name": "salvage",
+            "required": false
+          },
+          {
+            "name": "caseProblems",
             "required": false
           }
         ]
@@ -337,10 +351,69 @@
     },
     {
       "key": "TimedOut",
-      "description": "Fail the child, so the parent does not read a timed-out child as done.",
-      "outcome": "The child ended failed.",
+      "description": "Record that the writer ran out of time or failed, so Salvage copies back what it kept and the check goes on with it.",
+      "outcome": "salvage names why the writer stopped.",
       "events": {
-        "failed": "The work ran out of time."
+        "kept": "The handler recorded why the writer stopped."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "salvage"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Salvage",
+      "roles": [
+        "formalizer"
+      ],
+      "timeout": "5m",
+      "description": "Copy back the files the writer kept in keepDir as it worked, unchanged.",
+      "outcome": "Every file kept in keepDir is at its path in this folder; written lists them (empty when nothing was kept).",
+      "agent": {
+        "tier": "small",
+        "effort": "low",
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "keepDir",
+            "required": false
+          },
+          {
+            "name": "salvage"
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/processes/cases.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "written",
+            "required": false,
+            "description": "Every file copied back, as a list of paths."
+          },
+          {
+            "name": "salvaged",
+            "description": "What was copied back, in a line."
+          }
+        ]
+      },
+      "events": {
+        "salvaged": "The formalizer copied back the kept files."
       }
     }
   ],
@@ -348,23 +421,11 @@
     "files": [
       {
         "path": "model/brief.md",
-        "description": "The compact view of the model and the charts the formalizer reads."
+        "description": "The rules the static check could not prove, for the writer."
       },
       {
-        "path": "model/model.json",
-        "description": "The model: inventory, cast, data, outside systems, states, ends and loops."
-      },
-      {
-        "path": "model/paths.json",
-        "description": "The paths' index: each file, its end, what it covers."
-      },
-      {
-        "path": "out/paths/*.json",
-        "description": "The path files."
-      },
-      {
-        "path": "out/processes/*/scripted/standins.json",
-        "description": "The stand-ins' rows per agent state."
+        "path": "out/processes/cases.json",
+        "description": "The hand cases the static check needs."
       },
       {
         "path": "source.md",
@@ -374,11 +435,19 @@
     "variables": [
       {
         "name": "chartFault",
-        "description": "When a path fails because of the chart, not the rows or answers: { paths, reason, fix }, the failing paths, why, and the chart change that made them pass."
+        "description": "When a listed rule cannot hold for any input the source allows: { rules, reason, fix }."
       },
       {
         "name": "given",
         "description": "The files Prepare wrote from the parent's files."
+      },
+      {
+        "name": "caseProblems",
+        "description": "What the cases' check found missing."
+      },
+      {
+        "name": "salvage",
+        "description": "Why the writer stopped before it returned (a timeout or a failure); its kept file is checked and published as it stands."
       }
     ]
   }
