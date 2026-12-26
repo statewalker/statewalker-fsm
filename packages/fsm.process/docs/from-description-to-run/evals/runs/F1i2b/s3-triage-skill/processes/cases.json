@@ -1,0 +1,1348 @@
+{
+  "CheckSetup": [
+    {
+      "name": "full setup",
+      "vars": {
+        "trackerConfig": {
+          "repo": "acme/widgets"
+        },
+        "labels": {
+          "bug": "bug",
+          "enhancement": "enhancement",
+          "needs-triage": "needs-triage",
+          "needs-info": "needs-info",
+          "ready-for-agent": "ready-for-agent",
+          "ready-for-human": "ready-for-human",
+          "wontfix": "wontfix"
+        }
+      },
+      "expect": "configured"
+    },
+    {
+      "name": "partial label mapping",
+      "vars": {
+        "trackerConfig": {
+          "repo": "acme/widgets"
+        },
+        "labels": {
+          "bug": "bug"
+        }
+      },
+      "expect": "setupMissing"
+    }
+  ],
+  "Interpret": [
+    {
+      "name": "one item to look at",
+      "vars": {
+        "event": "itemNamed",
+        "ref": "#42"
+      },
+      "expect": "itemNamed"
+    },
+    {
+      "name": "a direct move of one item",
+      "vars": {
+        "event": "itemNamed",
+        "ref": "#42",
+        "move": {
+          "state": "ready-for-agent"
+        }
+      },
+      "expect": "itemNamed"
+    },
+    {
+      "name": "no item reference is sent back",
+      "vars": {
+        "event": "itemNamed"
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "a list of one state",
+      "vars": {
+        "event": "listAsked",
+        "listState": "ready-for-agent"
+      },
+      "expect": "listAsked"
+    }
+  ],
+  "ListItems": [
+    {
+      "name": "attention buckets, oldest first",
+      "vars": {
+        "trackerConfig": {
+          "repo": "acme/widgets",
+          "prsInScope": true
+        },
+        "askedState": "",
+        "event": "listed",
+        "attentionList": [
+          {
+            "bucket": "unlabeled",
+            "number": 3,
+            "kind": "issue",
+            "summary": "a",
+            "createdAt": "2026-01-01T00:00:00Z"
+          },
+          {
+            "bucket": "unlabeled",
+            "number": 5,
+            "kind": "pr",
+            "summary": "b",
+            "createdAt": "2026-02-01T00:00:00Z"
+          },
+          {
+            "bucket": "needs-triage",
+            "number": 1,
+            "kind": "issue",
+            "summary": "c",
+            "createdAt": "2025-12-01T00:00:00Z"
+          }
+        ]
+      },
+      "expect": "listed"
+    },
+    {
+      "name": "newest first is sent back",
+      "vars": {
+        "trackerConfig": {
+          "repo": "acme/widgets"
+        },
+        "askedState": "",
+        "event": "listed",
+        "attentionList": [
+          {
+            "bucket": "unlabeled",
+            "number": 5,
+            "kind": "issue",
+            "summary": "b",
+            "createdAt": "2026-02-01T00:00:00Z"
+          },
+          {
+            "bucket": "unlabeled",
+            "number": 3,
+            "kind": "issue",
+            "summary": "a",
+            "createdAt": "2026-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "a PR out of scope is sent back",
+      "vars": {
+        "trackerConfig": {
+          "repo": "acme/widgets",
+          "prsInScope": false
+        },
+        "askedState": "ready-for-agent",
+        "event": "listed",
+        "attentionList": [
+          {
+            "bucket": "ready-for-agent",
+            "number": 5,
+            "kind": "pr",
+            "summary": "b",
+            "createdAt": "2026-02-01T00:00:00Z"
+          }
+        ]
+      },
+      "expect": "revise"
+    }
+  ],
+  "PickItem": [
+    {
+      "name": "a number picked",
+      "forms": {
+        "pickItem": {
+          "status": "answered",
+          "value": {
+            "number": 42
+          }
+        }
+      },
+      "vars": {
+        "attentionList": [],
+        "askedState": "",
+        "notice": ""
+      },
+      "expect": "picked"
+    },
+    {
+      "name": "no number",
+      "forms": {
+        "pickItem": {
+          "status": "answered",
+          "value": {}
+        }
+      },
+      "vars": {
+        "attentionList": [],
+        "askedState": "",
+        "notice": ""
+      },
+      "expect": "listShown"
+    },
+    {
+      "name": "the pick declined",
+      "forms": {
+        "pickItem": {
+          "status": "declined",
+          "value": {}
+        }
+      },
+      "vars": {
+        "attentionList": [],
+        "askedState": "",
+        "notice": ""
+      },
+      "expect": "listShown"
+    }
+  ],
+  "LoadItem": [
+    {
+      "name": "one state role",
+      "vars": {
+        "ref": "#42",
+        "event": "loaded",
+        "candidate": {
+          "number": 42,
+          "kind": "issue",
+          "title": "t",
+          "url": "u",
+          "author": "a",
+          "state": "needs-info"
+        },
+        "stateRoles": [
+          "needs-info"
+        ]
+      },
+      "expect": "loaded"
+    },
+    {
+      "name": "two state roles",
+      "vars": {
+        "ref": "#42",
+        "event": "conflicting",
+        "candidate": {
+          "number": 42,
+          "kind": "issue",
+          "title": "t",
+          "url": "u",
+          "author": "a"
+        },
+        "stateRoles": [
+          "needs-info",
+          "wontfix"
+        ]
+      },
+      "expect": "conflicting"
+    }
+  ],
+  "SettleRoles": [
+    {
+      "name": "a carried role chosen",
+      "forms": {
+        "settleRoles": {
+          "status": "answered",
+          "value": {
+            "state": "wontfix"
+          }
+        }
+      },
+      "vars": {
+        "candidate": {
+          "number": 42,
+          "kind": "issue",
+          "title": "t",
+          "url": "u",
+          "author": "a"
+        },
+        "stateRoles": [
+          "needs-info",
+          "wontfix"
+        ]
+      },
+      "expect": "settled"
+    },
+    {
+      "name": "a role it does not carry is asked again",
+      "forms": {
+        "settleRoles": {
+          "status": "answered",
+          "value": {
+            "state": "needs-triage"
+          }
+        }
+      },
+      "vars": {
+        "candidate": {
+          "number": 42,
+          "kind": "issue",
+          "title": "t",
+          "url": "u",
+          "author": "a"
+        },
+        "stateRoles": [
+          "needs-info",
+          "wontfix"
+        ]
+      },
+      "expect": "reask"
+    },
+    {
+      "name": "the conflict left unsettled",
+      "forms": {
+        "settleRoles": {
+          "status": "declined",
+          "value": {}
+        }
+      },
+      "vars": {
+        "candidate": {
+          "number": 42,
+          "kind": "issue",
+          "title": "t",
+          "url": "u",
+          "author": "a"
+        },
+        "stateRoles": [
+          "needs-info",
+          "wontfix"
+        ]
+      },
+      "expect": "unsettled"
+    }
+  ],
+  "Route": [
+    {
+      "name": "a direct move",
+      "vars": {
+        "isMove": true,
+        "candidate": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "move": {
+          "state": "ready-for-agent"
+        }
+      },
+      "expect": "overrideAsked"
+    },
+    {
+      "name": "no move",
+      "vars": {
+        "isMove": false,
+        "candidate": {
+          "number": 42,
+          "kind": "issue"
+        }
+      },
+      "expect": "itemChosen"
+    }
+  ],
+  "Investigate": [
+    {
+      "name": "an unlabelled item is due the label",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "event": "assessed",
+        "reporterReplied": false,
+        "assessment": {
+          "category": "bug",
+          "state": "ready-for-agent",
+          "reasoning": "Clear steps.",
+          "codebaseSummary": "Export lives in src/export.",
+          "searchedIn": [
+            "src/export"
+          ],
+          "priorRejections": [],
+          "established": [],
+          "openQuestions": []
+        }
+      },
+      "expect": "triageLabelDue"
+    },
+    {
+      "name": "a needs-info item whose reporter replied is due the label",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue",
+          "state": "needs-info"
+        },
+        "event": "assessed",
+        "reporterReplied": true,
+        "assessment": {
+          "category": "bug",
+          "state": "ready-for-agent",
+          "reasoning": "The reply gives the steps.",
+          "codebaseSummary": "Export lives in src/export.",
+          "searchedIn": [
+            "src/export"
+          ],
+          "priorRejections": [],
+          "established": [
+            "It fails on CSV."
+          ],
+          "openQuestions": []
+        }
+      },
+      "expect": "triageLabelDue"
+    },
+    {
+      "name": "a needs-info item without a reply keeps its label",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue",
+          "state": "needs-info"
+        },
+        "event": "assessed",
+        "reporterReplied": false,
+        "assessment": {
+          "category": "bug",
+          "state": "needs-info",
+          "reasoning": "Still no steps.",
+          "codebaseSummary": "Export lives in src/export.",
+          "searchedIn": [
+            "src/export"
+          ],
+          "priorRejections": [],
+          "established": [],
+          "openQuestions": [
+            "Which format fails?"
+          ]
+        }
+      },
+      "expect": "assessed"
+    },
+    {
+      "name": "a needs-triage item keeps its label",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "pr",
+          "state": "needs-triage"
+        },
+        "event": "assessed",
+        "reporterReplied": true,
+        "assessment": {
+          "category": "enhancement",
+          "state": "wontfix",
+          "reasoning": "It exists.",
+          "codebaseSummary": "Dark mode exists.",
+          "alreadyImplementedAt": "src/theme.ts",
+          "searchedIn": [
+            "src"
+          ],
+          "priorRejections": [],
+          "established": [],
+          "openQuestions": []
+        }
+      },
+      "expect": "assessed"
+    },
+    {
+      "name": "an already implemented request not recommended as wontfix is sent back",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "event": "assessed",
+        "reporterReplied": false,
+        "assessment": {
+          "category": "enhancement",
+          "state": "ready-for-agent",
+          "reasoning": "Small change.",
+          "codebaseSummary": "Dark mode exists.",
+          "alreadyImplementedAt": "src/theme.ts",
+          "searchedIn": [
+            "src"
+          ],
+          "priorRejections": [],
+          "established": [],
+          "openQuestions": []
+        }
+      },
+      "expect": "revise"
+    }
+  ],
+  "MarkNeedsTriage": [
+    {
+      "name": "the tracker shows needs-triage alone",
+      "vars": {
+        "labels": {
+          "needs-triage": "triage",
+          "needs-info": "waiting"
+        },
+        "event": "labelled",
+        "labelsNow": [
+          "bug",
+          "triage"
+        ]
+      },
+      "expect": "labelled"
+    },
+    {
+      "name": "the needs-info label left behind is sent back",
+      "vars": {
+        "labels": {
+          "needs-triage": "triage",
+          "needs-info": "waiting"
+        },
+        "event": "labelled",
+        "labelsNow": [
+          "triage",
+          "waiting"
+        ]
+      },
+      "expect": "revise"
+    }
+  ],
+  "CheckVerification": [
+    {
+      "name": "verification asked for",
+      "vars": {
+        "direction": {
+          "verify": true
+        },
+        "assessment": {}
+      },
+      "expect": "verificationAsked"
+    },
+    {
+      "name": "verification skipped for an already implemented request",
+      "vars": {
+        "direction": {
+          "verify": false,
+          "note": "It exists already."
+        },
+        "assessment": {
+          "alreadyImplementedAt": "src/export.ts",
+          "established": [
+            "CSV is meant."
+          ],
+          "openQuestions": []
+        }
+      },
+      "expect": "verificationSkipped"
+    }
+  ],
+  "Verify": [
+    {
+      "name": "enhancement issue with nothing to check",
+      "vars": {
+        "item": {
+          "number": 7,
+          "kind": "issue"
+        },
+        "direction": {
+          "verify": true
+        },
+        "assessment": {
+          "category": "enhancement"
+        },
+        "event": "nothingToCheck",
+        "findings": {
+          "verification": "skipped",
+          "report": "No behaviour is claimed.",
+          "established": [],
+          "openQuestions": []
+        }
+      },
+      "expect": "nothingToCheck"
+    },
+    {
+      "name": "the maintainer's category makes it a bug, which must be verified",
+      "vars": {
+        "item": {
+          "number": 7,
+          "kind": "issue"
+        },
+        "direction": {
+          "verify": true,
+          "category": "bug"
+        },
+        "assessment": {
+          "category": "enhancement"
+        },
+        "event": "nothingToCheck",
+        "findings": {
+          "verification": "skipped",
+          "report": "No behaviour is claimed.",
+          "established": [],
+          "openQuestions": []
+        }
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "a PR always has a diff to check",
+      "vars": {
+        "item": {
+          "number": 8,
+          "kind": "pr"
+        },
+        "direction": {
+          "verify": true
+        },
+        "assessment": {
+          "category": "enhancement"
+        },
+        "event": "nothingToCheck",
+        "findings": {
+          "verification": "skipped",
+          "report": "Not run.",
+          "established": [],
+          "openQuestions": []
+        }
+      },
+      "expect": "revise"
+    }
+  ],
+  "CheckGrilling": [
+    {
+      "name": "grilling ruled out",
+      "vars": {
+        "direction": {
+          "verify": true,
+          "grill": false
+        }
+      },
+      "expect": "grillingRuledOut"
+    },
+    {
+      "name": "grilling left to need",
+      "vars": {
+        "direction": {
+          "verify": true
+        }
+      },
+      "expect": "grillingOpen"
+    }
+  ],
+  "GrillRound": [
+    {
+      "name": "grilling asked for, ended before any round",
+      "vars": {
+        "direction": {
+          "verify": true,
+          "grill": true
+        },
+        "grillAnswers": "",
+        "event": "requestShaped"
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "grilling asked for, ended after an answered round",
+      "vars": {
+        "direction": {
+          "verify": true,
+          "grill": true
+        },
+        "grillAnswers": "1. Yes.",
+        "event": "requestShaped"
+      },
+      "expect": "requestShaped"
+    },
+    {
+      "name": "grilling left open and not needed",
+      "vars": {
+        "direction": {
+          "verify": true
+        },
+        "grillAnswers": "",
+        "event": "requestShaped"
+      },
+      "expect": "requestShaped"
+    }
+  ],
+  "ChooseOutcome": [
+    {
+      "name": "a wontfix with its reason",
+      "forms": {
+        "chooseOutcome": {
+          "status": "answered",
+          "value": {
+            "category": "bug",
+            "state": "wontfix",
+            "wontfixReason": "rejected",
+            "reason": "It works as intended."
+          }
+        }
+      },
+      "expect": "outcomeProposed"
+    },
+    {
+      "name": "a wontfix without its reason is asked again",
+      "forms": {
+        "chooseOutcome": {
+          "status": "answered",
+          "value": {
+            "category": "bug",
+            "state": "wontfix",
+            "reason": "It works as intended."
+          }
+        }
+      },
+      "expect": "reask"
+    },
+    {
+      "name": "the maintainer declines to choose",
+      "forms": {
+        "chooseOutcome": {
+          "status": "declined"
+        }
+      },
+      "expect": "choiceWithheld"
+    },
+    {
+      "name": "the choice expires",
+      "forms": {
+        "chooseOutcome": {
+          "status": "expired"
+        }
+      },
+      "expect": "choiceWithheld"
+    }
+  ],
+  "TakeProposal": [
+    {
+      "name": "wontfix-without-reason-already-implemented",
+      "vars": {
+        "proposal": {
+          "category": "enhancement",
+          "state": "wontfix",
+          "reason": "Built."
+        },
+        "assessment": {
+          "category": "enhancement",
+          "state": "wontfix",
+          "reasoning": "Built.",
+          "codebaseSummary": "Export.",
+          "searchedIn": [
+            "src"
+          ],
+          "alreadyImplementedAt": "src/export.ts"
+        }
+      },
+      "expect": "taken"
+    }
+  ],
+  "Draft": [
+    {
+      "name": "needs-triage-without-comment",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "needs-triage",
+          "wontfixReason": "none"
+        },
+        "event": "drafted",
+        "hasComment": false,
+        "questions": [],
+        "whyNotDelegated": "",
+        "implementedAt": "",
+        "outOfScopeFile": ""
+      },
+      "expect": "drafted"
+    },
+    {
+      "name": "needs-info-without-questions",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "needs-info",
+          "wontfixReason": "none"
+        },
+        "event": "drafted",
+        "hasComment": true,
+        "questions": [],
+        "whyNotDelegated": "",
+        "implementedAt": "",
+        "outOfScopeFile": ""
+      },
+      "files": {
+        "comment.md": "> *This was generated by AI during triage.*\n\n## Triage Notes\n"
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "rejected-enhancement-with-entry",
+      "vars": {
+        "target": {
+          "category": "enhancement",
+          "state": "wontfix",
+          "wontfixReason": "rejected"
+        },
+        "event": "drafted",
+        "hasComment": true,
+        "questions": [],
+        "whyNotDelegated": "",
+        "implementedAt": "",
+        "outOfScopeFile": ".out-of-scope/dark-mode.md"
+      },
+      "files": {
+        "comment.md": "> *This was generated by AI during triage.*\n\nNot planned: see .out-of-scope/dark-mode.md\n",
+        "entry.md": "# Dark mode\n"
+      },
+      "expect": "drafted"
+    }
+  ],
+  "Confirm": [
+    {
+      "name": "apply-as-drafted",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "ready-for-agent",
+          "wontfixReason": "none"
+        }
+      },
+      "forms": {
+        "confirm": {
+          "status": "answered",
+          "value": {
+            "decision": "apply",
+            "category": "bug",
+            "state": "ready-for-agent",
+            "wontfixReason": "none"
+          }
+        }
+      },
+      "expect": "confirmed"
+    },
+    {
+      "name": "apply-with-another-state",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "ready-for-agent",
+          "wontfixReason": "none"
+        }
+      },
+      "forms": {
+        "confirm": {
+          "status": "answered",
+          "value": {
+            "decision": "apply",
+            "category": "bug",
+            "state": "ready-for-human",
+            "wontfixReason": "none"
+          }
+        }
+      },
+      "expect": "corrected"
+    },
+    {
+      "name": "change-without-any-change",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "ready-for-agent",
+          "wontfixReason": "none"
+        }
+      },
+      "forms": {
+        "confirm": {
+          "status": "answered",
+          "value": {
+            "decision": "change",
+            "category": "bug",
+            "state": "ready-for-agent",
+            "wontfixReason": "none"
+          }
+        }
+      },
+      "expect": "reask"
+    },
+    {
+      "name": "wontfix-without-reason",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "needs-info",
+          "wontfixReason": "none"
+        }
+      },
+      "forms": {
+        "confirm": {
+          "status": "answered",
+          "value": {
+            "decision": "change",
+            "category": "bug",
+            "state": "wontfix",
+            "wontfixReason": "none"
+          }
+        }
+      },
+      "expect": "reask"
+    },
+    {
+      "name": "declined",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "needs-info",
+          "wontfixReason": "none"
+        }
+      },
+      "forms": {
+        "confirm": {
+          "status": "declined"
+        }
+      },
+      "expect": "notConfirmed"
+    },
+    {
+      "name": "expired",
+      "vars": {
+        "target": {
+          "category": "bug",
+          "state": "needs-info",
+          "wontfixReason": "none"
+        }
+      },
+      "forms": {
+        "confirm": {
+          "status": "expired"
+        }
+      },
+      "expect": "notConfirmed"
+    }
+  ],
+  "Act": [
+    {
+      "name": "exact-role-labels",
+      "vars": {
+        "labels": {
+          "bug": "bug",
+          "enhancement": "enhancement",
+          "needs-triage": "needs-triage",
+          "needs-info": "needs-info",
+          "ready-for-agent": "ready-for-agent",
+          "ready-for-human": "ready-for-human",
+          "wontfix": "wontfix"
+        },
+        "target": {
+          "category": "bug",
+          "state": "needs-info",
+          "wontfixReason": "none"
+        },
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "hasComment": true,
+        "outOfScopeFile": "",
+        "event": "applied",
+        "labelsOnItem": [
+          "bug",
+          "needs-info",
+          "p1"
+        ],
+        "commentUrl": "https://example.test/c/1",
+        "closed": false,
+        "outOfScopeWritten": "",
+        "problem": ""
+      },
+      "expect": "applied"
+    },
+    {
+      "name": "stale-state-label",
+      "vars": {
+        "labels": {
+          "bug": "bug",
+          "enhancement": "enhancement",
+          "needs-triage": "needs-triage",
+          "needs-info": "needs-info",
+          "ready-for-agent": "ready-for-agent",
+          "ready-for-human": "ready-for-human",
+          "wontfix": "wontfix"
+        },
+        "target": {
+          "category": "bug",
+          "state": "needs-info",
+          "wontfixReason": "none"
+        },
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "hasComment": true,
+        "outOfScopeFile": "",
+        "event": "applied",
+        "labelsOnItem": [
+          "bug",
+          "needs-info",
+          "needs-triage"
+        ],
+        "commentUrl": "https://example.test/c/1",
+        "closed": false,
+        "outOfScopeWritten": "",
+        "problem": ""
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "wontfix-left-open",
+      "vars": {
+        "labels": {
+          "bug": "bug",
+          "enhancement": "enhancement",
+          "needs-triage": "needs-triage",
+          "needs-info": "needs-info",
+          "ready-for-agent": "ready-for-agent",
+          "ready-for-human": "ready-for-human",
+          "wontfix": "wontfix"
+        },
+        "target": {
+          "category": "bug",
+          "state": "wontfix",
+          "wontfixReason": "rejected"
+        },
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "hasComment": true,
+        "outOfScopeFile": "",
+        "event": "applied",
+        "labelsOnItem": [
+          "bug",
+          "wontfix"
+        ],
+        "commentUrl": "https://example.test/c/1",
+        "closed": false,
+        "outOfScopeWritten": "",
+        "problem": ""
+      },
+      "expect": "revise"
+    }
+  ],
+  "Report": [
+    {
+      "name": "closed-as-built",
+      "vars": {
+        "applied": {
+          "number": 42,
+          "state": "wontfix",
+          "wontfixReason": "alreadyImplemented",
+          "closed": true
+        }
+      },
+      "expect": "closedImplemented"
+    },
+    {
+      "name": "closed-as-rejected",
+      "vars": {
+        "applied": {
+          "number": 42,
+          "state": "wontfix",
+          "wontfixReason": "rejected",
+          "closed": true
+        }
+      },
+      "expect": "closedRejected"
+    }
+  ],
+  "SettleOverride": [
+    {
+      "name": "no category anywhere",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "override": {
+          "state": "needs-triage"
+        }
+      },
+      "expect": "categoryMissing"
+    },
+    {
+      "name": "wontfix without a reason",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue",
+          "category": "bug"
+        },
+        "override": {
+          "state": "wontfix"
+        }
+      },
+      "expect": "reasonMissing"
+    },
+    {
+      "name": "ready-for-agent before the brief answer",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue",
+          "category": "bug"
+        },
+        "override": {
+          "state": "ready-for-agent"
+        }
+      },
+      "expect": "briefOpen"
+    },
+    {
+      "name": "no brief wanted",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue",
+          "category": "bug"
+        },
+        "override": {
+          "state": "ready-for-agent"
+        },
+        "overrideBrief": false
+      },
+      "expect": "commentFree"
+    },
+    {
+      "name": "brief wanted",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue",
+          "category": "bug"
+        },
+        "override": {
+          "state": "ready-for-agent"
+        },
+        "overrideBrief": true
+      },
+      "expect": "draftNeeded"
+    }
+  ],
+  "DraftOverrideComment": [
+    {
+      "name": "rejected enhancement with its file",
+      "vars": {
+        "override": {
+          "state": "wontfix"
+        },
+        "overrideReason": "rejected",
+        "overrideCategory": "enhancement",
+        "event": "drafted",
+        "overrideDraft": "> *This was generated by AI during triage.*\n\nNot planned, see .out-of-scope/dark-mode.md.",
+        "overrideScopePath": ".out-of-scope/dark-mode.md",
+        "overrideScopeContent": "# Dark mode",
+        "overrideLocation": "",
+        "overrideConcern": ""
+      },
+      "expect": "drafted"
+    },
+    {
+      "name": "comment without the disclaimer",
+      "vars": {
+        "override": {
+          "state": "ready-for-human"
+        },
+        "overrideReason": "",
+        "overrideCategory": "bug",
+        "event": "drafted",
+        "overrideDraft": "A brief.",
+        "overrideScopePath": "",
+        "overrideScopeContent": "",
+        "overrideLocation": "",
+        "overrideConcern": ""
+      },
+      "expect": "revise"
+    },
+    {
+      "name": "needs-triage without a comment",
+      "vars": {
+        "override": {
+          "state": "needs-triage"
+        },
+        "overrideReason": "",
+        "overrideCategory": "bug",
+        "event": "drafted",
+        "overrideDraft": "",
+        "overrideScopePath": "",
+        "overrideScopeContent": "",
+        "overrideLocation": "",
+        "overrideConcern": ""
+      },
+      "expect": "drafted"
+    }
+  ],
+  "ConfirmOverride": [
+    {
+      "name": "apply",
+      "vars": {
+        "overrideReason": "",
+        "overrideLocation": ""
+      },
+      "forms": {
+        "confirmOverride": {
+          "status": "answered",
+          "value": {
+            "decision": "apply"
+          }
+        }
+      },
+      "expect": "confirmed"
+    },
+    {
+      "name": "implemented but no location",
+      "vars": {
+        "overrideReason": "alreadyImplemented",
+        "overrideLocation": ""
+      },
+      "forms": {
+        "confirmOverride": {
+          "status": "answered",
+          "value": {
+            "decision": "apply"
+          }
+        }
+      },
+      "expect": "reask"
+    },
+    {
+      "name": "change",
+      "vars": {
+        "overrideReason": "",
+        "overrideLocation": ""
+      },
+      "forms": {
+        "confirmOverride": {
+          "status": "answered",
+          "value": {
+            "decision": "change",
+            "change": "Shorter."
+          }
+        }
+      },
+      "expect": "changeAsked"
+    },
+    {
+      "name": "withdraw",
+      "vars": {
+        "overrideReason": "",
+        "overrideLocation": ""
+      },
+      "forms": {
+        "confirmOverride": {
+          "status": "answered",
+          "value": {
+            "decision": "withdraw"
+          }
+        }
+      },
+      "expect": "overrideWithdrawn"
+    }
+  ],
+  "ApplyOverride": [
+    {
+      "name": "closed as already implemented",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "override": {
+          "state": "wontfix"
+        },
+        "overrideCategory": "bug",
+        "overrideReason": "alreadyImplemented",
+        "overrideDraft": "> *This was generated by AI during triage.*\n\nSee src/a.ts.",
+        "overrideScopePath": "",
+        "event": "applied",
+        "overrideApplied": {
+          "number": 42,
+          "category": "bug",
+          "state": "wontfix",
+          "wontfixReason": "alreadyImplemented",
+          "commentUrl": "https://example.test/c/1",
+          "closed": true
+        },
+        "overrideItemLabels": [
+          "bug",
+          "wontfix"
+        ],
+        "overridePosted": "> *This was generated by AI during triage.*\n\nSee src/a.ts."
+      },
+      "expect": "applied"
+    },
+    {
+      "name": "old state label left on the item",
+      "vars": {
+        "item": {
+          "number": 42,
+          "kind": "issue"
+        },
+        "override": {
+          "state": "needs-triage"
+        },
+        "overrideCategory": "bug",
+        "overrideReason": "",
+        "overrideDraft": "",
+        "overrideScopePath": "",
+        "event": "applied",
+        "overrideApplied": {
+          "number": 42,
+          "category": "bug",
+          "state": "needs-triage",
+          "closed": false
+        },
+        "overrideItemLabels": [
+          "bug",
+          "needs-triage",
+          "needs-info"
+        ],
+        "overridePosted": ""
+      },
+      "expect": "revise"
+    }
+  ],
+  "RouteOverride": [
+    {
+      "name": "implemented",
+      "vars": {
+        "override": {
+          "state": "wontfix"
+        },
+        "overrideReason": "alreadyImplemented"
+      },
+      "expect": "closedImplemented"
+    },
+    {
+      "name": "rejected",
+      "vars": {
+        "override": {
+          "state": "wontfix"
+        },
+        "overrideReason": "rejected"
+      },
+      "expect": "closedRejected"
+    }
+  ],
+  "_params": {
+    "OverrideAlone": {
+      "labels": {
+        "bug": "bug",
+        "enhancement": "enhancement",
+        "needs-triage": "needs-triage",
+        "needs-info": "needs-info",
+        "ready-for-agent": "ready-for-agent",
+        "ready-for-human": "ready-for-human",
+        "wontfix": "wontfix"
+      }
+    }
+  }
+}

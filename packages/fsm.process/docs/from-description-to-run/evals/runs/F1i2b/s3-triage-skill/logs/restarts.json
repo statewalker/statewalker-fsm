@@ -1,0 +1,139 @@
+{
+  "restarts": [
+    {
+      "level": 0,
+      "owner": "root",
+      "askedBy": "Assess",
+      "round": 1,
+      "changes": [
+        {
+          "kind": "addExit",
+          "name": "directionWithheld",
+          "why": "TakeDirection asks a person, who can decline or let the form expire. directionGiven does not cover that: there is no direction to hand to Substantiate. Route it out of the process (to \"\")."
+        }
+      ],
+      "why": "The part has one exit, directionGiven, so a maintainer who gives no direction cannot leave it. Until the exit exists, phase.json keeps to the contract by asking again. Once it does, only [\"TakeDirection\", \"directionWithheld\", \"TakeDirection\"] changes, to lead out of the part. An item already labelled needs-triage keeps that label, and the root outcome should allow for a run that ends this way.",
+      "outcome": "to Revise"
+    },
+    {
+      "level": 0,
+      "owner": "root",
+      "askedBy": "Substantiate",
+      "round": 1,
+      "changes": [
+        {
+          "kind": "addExit",
+          "name": "choiceWithheld",
+          "why": "After a failed verification the proposal is the maintainer's choice; when they decline to make it there is no outcome to propose, which outcomeProposed does not cover. Meaning: the maintainer chose no outcome for an item whose verification failed, and nothing is changed by an outcome; it would end the run (to \"\"), and the root outcome would name this end."
+        }
+      ],
+      "why": "A declined choice has no exit. Until one exists, phase.json keeps to the contract by asking the maintainer again; if the change is refused, that fragment stands as it is.",
+      "outcome": "to Revise"
+    },
+    {
+      "level": 0,
+      "owner": "root",
+      "askedBy": "Apply",
+      "round": 1,
+      "changes": [
+        {
+          "kind": "addExit",
+          "name": "notConfirmed",
+          "why": "The confirmation form can be declined or expire. No exit of the contract covers that: each of the six says a confirmed outcome left the item in a state. Its meaning would be: the maintainer did not confirm the outcome, nothing changed on the item. Override has the same kind of exit (overrideWithdrawn)."
+        }
+      ],
+      "why": "Apply has the maintainer confirm before anything changes, so it needs a way to end when they do not. Until the exit exists, phase.json asks the form again after a decline; once granted, route [Confirm, notConfirmed] out of the part. The root outcome also needs to list this unchanged ending.",
+      "outcome": "to Revise"
+    },
+    {
+      "level": 0,
+      "owner": "root",
+      "round": 2,
+      "revision": true,
+      "contractsChanged": [
+        "Assess",
+        "Substantiate",
+        "Apply"
+      ],
+      "rerefined": [
+        "Assess",
+        "Substantiate",
+        "Apply"
+      ],
+      "decisions": [
+        {
+          "part": "Assess",
+          "accepted": true,
+          "why": "Step 2 says \"Wait for direction\", so without one the item must not go on to verification, and directionGiven cannot stand for a maintainer who declines or lets the form expire. Added the exit directionWithheld, leading out of the process, with its end; the part's and the root's outcome name it, including the needs-triage label the item may keep. No other part reads anything new.",
+          "changed": [
+            "Assess"
+          ]
+        },
+        {
+          "part": "Substantiate",
+          "accepted": true,
+          "why": "Step 3 only says to report a failed verification; the contract leaves the outcome then to the maintainer, so with no choice there is no proposal to hand to Apply. Added the exit choiceWithheld, leading out of the process, with its end; the part's and the root's outcome name it. Apply is still reached only on outcomeProposed, with a proposal written.",
+          "changed": [
+            "Substantiate"
+          ]
+        },
+        {
+          "part": "Apply",
+          "accepted": true,
+          "why": "The contract has the maintainer confirm before anything changes (the source's \"Confirm what you're about to do ... then act\"), and all six exits say a confirmed outcome was applied. Added the exit notConfirmed, leading out of the process, with its end, as Override has overrideWithdrawn; the part's and the root's outcome name it.",
+          "changed": [
+            "Apply"
+          ]
+        }
+      ]
+    },
+    {
+      "level": 0,
+      "owner": "root",
+      "askedBy": "Intake",
+      "round": 3,
+      "changes": [
+        {
+          "kind": "addInput",
+          "name": "labels",
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {
+              "bug": "bug",
+              "enhancement": "enhancement",
+              "needs-triage": "needs-triage",
+              "needs-info": "needs-info",
+              "ready-for-agent": "ready-for-agent",
+              "ready-for-human": "ready-for-human",
+              "wontfix": "wontfix"
+            }
+          },
+          "why": "Not a new input: replace the schema of the existing parameter labels in contracts.parameters so it has this default. A fragment's own parameters are ignored for names the plan already has, so Intake cannot add it. The path generator sets only one parameter without a default at a time, so with neither labels nor trackerConfig defaulted it never passes CheckSetup."
+        }
+      ],
+      "why": "The 'not generated end ... CheckSetup' findings cannot be fixed inside Intake without changing what CheckSetup checks. Tested with the new phase.json and stand-ins for the sibling parts: with this default the static check passes, with 12/12 ends and 32/32 decision branches generated; without it only the setupMissing end is reachable. Cost: a run given trackerConfig but no labels would use the canonical role names as labels instead of ending setupMissing, which departs from the source line 'If not, tell the user to run /setup-matt-pocock-skills'. A missing trackerConfig, or a labels map lacking a role, still ends setupMissing. If that cost is not acceptable, keep the contract and give the library a hand path instead (paths/setup-missing.json: process Triage, expect setupMissing, params.labels with all seven roles, answers []). It changes no behaviour and also generated 12/12 ends, but the static layers other than path generation still reported 12 errors, and Intake cannot write that file.",
+      "outcome": "to Revise"
+    },
+    {
+      "level": 0,
+      "owner": "root",
+      "round": 4,
+      "revision": true,
+      "contractsChanged": [],
+      "rerefined": [
+        "Intake"
+      ],
+      "decisions": [
+        {
+          "part": "Intake",
+          "accepted": false,
+          "why": "The source says of the label mapping: \"The mapping should have been provided to you. If not, tell the user to run /setup-matt-pocock-skills\", and that the tracker's actual label strings may differ from the canonical names. With the proposed default a run given trackerConfig but no labels would never reach setupMissing for the missing mapping, and would apply guessed label strings to the tracker; it would also contradict the contract of labels (\"Absent when the setup was not run\"), Intake's exit setupMissing and that end. The finding is a limit of the path generator, not of the contract: it varies one start parameter at a time from the defaults, so it never supplies both labels and trackerConfig. It takes its start values from a hand path's params when one gives them, so the remedy belongs to the check's fixtures: a path file for Triage that expects setupMissing with params.labels holding all seven roles and no trackerConfig, as the proposal itself describes. Intake keeps its contract and its CheckSetup keeps checking both parameters.",
+          "changed": []
+        }
+      ]
+    }
+  ]
+}

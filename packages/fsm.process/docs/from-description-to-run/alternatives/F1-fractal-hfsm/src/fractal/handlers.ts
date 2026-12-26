@@ -151,7 +151,8 @@ export async function Verify(ctx: Ctx) {
     v.verifyRounds = rounds + 1;
     v.verdict = "fault";
   } else {
-    v.verdict = errors.length ? "unresolved" : "clean";
-    v.residualErrors = errors;
+    // Uncovered ends stay unresolved (F1i2/s6, F1i2b/s3: "clean" with the main end never run): the run ends unverified.
+    v.verdict = errors.length || gaps.length ? "unresolved" : "clean";
+    v.residualErrors = [...errors, ...gaps];
   }
 }
