@@ -151,6 +151,33 @@ fresh p "$P"; rm -rf "$tmp/p/paths"; edit "$tmp/p/$PR" 'delete leaf("FinanceRevi
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --smoke --paths "$tmp/p" 2>&1)
 if grep -q "^smoke: PASS" <<<"$out" && grep -q "decision branches 13/13" <<<"$out" && ! grep -q "takes approved" <<<"$out"; then echo "ok    an approval ask without a schema takes the engine's (smoke and --paths)"
 else echo "FAIL  approval ask without a schema"; grep -E "^smoke|^paths|FinanceReview" <<<"$out" | sed 's/^/        /' | head -6; fails=$((fails + 1)); fi
+# an agent leaf whose acceptance rule is cross-field (B1/s5's Outline: sizes and items matched against the inputs): no
+# schema-minimal output takes it, the library's stand-in row does once filled from the route's inputs ({{inputs.…}})
+fresh p "$P"; rm -rf "$tmp/p/paths"; edit "$tmp/p/$PR" 'const i=c.states.findIndex(s=>s.key==="CheckAmount");
+  c.states.splice(i,0,{key:"Quote",roles:["assistant"],description:"Split the amount into a quote.",outcome:"lines hold the item and its delivery, adding up to the amount.",
+    inputs:{variables:[{name:"request",description:"The request."}]},
+    outputs:{variables:[{name:"event",description:"quoted, once the quote is made."},{name:"lines",description:"The quote lines: { item, amount }.",creates:true,schema:{type:"array",items:{type:"object",properties:{item:{type:"string"},amount:{type:"number"}},required:["item","amount"]}}}]},
+    agent:{tools:["read_data"]},rounds:{max:3,onExhausted:"checkFailed"},
+    events:[{event:"quoted",description:"The quote passed the check.",message:"Check: two lines, one of them Delivery, adding up to the amount.",
+      when:"outputs.event == \"quoted\" && size(outputs.lines) == 2 && outputs.lines.exists(l, l.item == \"Delivery\") && outputs.lines[0].amount + outputs.lines[1].amount == vars.request.amount"}]});
+  c.transitions=c.transitions.map(t=>t[0]==="ManagerReview"&&t[1]==="approved"?[t[0],t[1],"Quote"]:t);
+  c.transitions.push(["Quote","quoted","CheckAmount"],["Quote","revise","Quote"],["Quote","checkFailed",""],["Quote","failed",""])'
+mkdir -p "$tmp/p/processes/PurchaseRequest/prompts" "$tmp/p/processes/PurchaseRequest/scripted"
+echo 'Split the `request` amount into two quote lines, the item and `Delivery`, adding up to it. Return `lines` and `event`: `quoted`.' > "$tmp/p/processes/PurchaseRequest/prompts/Quote.md"
+QS="$tmp/p/processes/PurchaseRequest/scripted/standins.json"
+cat > "$QS" <<'EOF'
+{ "Quote": [ { "outputs": { "event": "quoted", "lines": [ { "item": "{{inputs.request.what}}", "amount": "{{inputs.request.amount}}" }, { "item": "Delivery", "amount": 0 } ] } } ] }
+EOF
+n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1); st=$?
+gen=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).Quote.filter((r)=>r.when?.path)))' "$QS")
+if [ $st -eq 0 ] && grep -q "^paths: 11 generated for PurchaseRequest (11 pass, 0 fail), 1 not generated; ends 2/2, decision branches 13/13" <<<"$out" \
+  && ! grep "not generated" <<<"$out" | grep -q Quote && grep -q '"item":"Delivery"' <<<"$gen" && ! grep -q '{{' <<<"$gen"; then
+  echo "ok    --paths: a cross-field agent rule only a stand-in row meets, the row filled from the route's inputs"
+else echo "FAIL  --paths with a cross-field agent rule: exit $st"; grep -E "^paths|^  " <<<"$out" | sed 's/^/        /' | head -8; fails=$((fails + 1)); fi
+echo '{}' > "$QS"; rm -f "$tmp/p/paths"/gen-*.json
+n=$((n + 1)); out=$(bash "$scripts/check.sh" --static --paths "$tmp/p" 2>&1)
+if grep -q "not generated end ordered (PurchaseRequest/Quote: no output of its agent takes quoted" <<<"$out"; then echo "ok      and named when no row meets it"
+else echo "FAIL  cross-field rule without a row"; grep -E "^paths|not generated" <<<"$out" | sed 's/^/        /' | head -4; fails=$((fails + 1)); fi
 # v1/s2's known fault: PageBackup and Escalate declare `event` required, already set by the agent before them, so their
 # first visits fail (declared outputs did not change: event); four of its paths failed on it in the evaluation
 S2="$here/../../../../../packages/fsm.process/docs/from-description-to-run/evals/runs/v1/s2-incident-runbook"
