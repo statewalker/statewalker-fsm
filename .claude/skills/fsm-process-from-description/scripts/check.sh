@@ -3,6 +3,8 @@
 # Validates, builds and runs the paths of a work folder, CHECK_JOBS paths at a time (default: the CPUs less one).
 #   check.sh <work> [<agent>] [<path name>…]     agent: scripted (default), claude, codex; no names: every path
 #   check.sh --mapping <work>                     only the MAPPING.md lint (mapping.mjs): runs before validate, prints MAPPING.md: ok or the problems
+#   check.sh --static [--witness] [--smoke] <work>   the static verification (static.mjs), no run: validate --strict,
+#                     reachability with witnesses, triggers, data flow along routes; --smoke adds one generated path, run once
 #   check.sh --routes|--cases|--paths-needed <work>   only those layers (layers.mjs; several flags together), no run:
 #     --routes        layer 1 (routes.mjs): every state reachable, every configuration with a way to an end, every event
 #                     routed at its own level, child ends tested exist, the chart's moves the model's (logs/model/states.json);
@@ -30,16 +32,28 @@
 # (no form open, no job running, no timer armed on its active states: trace.mjs waits; NOT ENDED: waits on nothing: <state>,
 # inspect's lines indented below it in the summary). FSM_CLI: the CLI, when the script is
 # copied (a CLI run from source is bundled once, into <work>/.home/_cli). CHECK_JOBS: paths run at once (the CPUs less one).
+# CHECK_FROM_STAGE=1: a Formalize stage's call: 1 or 2 named paths (else REFUSED, exit 2), CHECK_LIMIT 30 by default.
 set -u
-[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --mapping <work> | check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
+[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --static [--witness] [--smoke] <work> | check.sh --mapping <work> | check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
 if [ "$1" = --mapping ]; then [ $# -ge 2 ] || { echo "usage: check.sh --mapping <work>"; exit 2; }
   node "$(cd "$(dirname "$0")" && pwd)/mapping.mjs" "$(cd "$2" && pwd)" && echo "MAPPING.md: ok"; exit; fi
+if [ "$1" = --static ]; then shift; sflags=(); while [ $# -gt 0 ] && case "$1" in --witness|--smoke) true;; *) false;; esac; do sflags+=("$1"); shift; done
+  [ $# -ge 1 ] || { echo "usage: check.sh --static [--witness] [--smoke] <work>"; exit 2; }
+  sw=$(cd "$1" && pwd); mkdir -p "$sw/.home/_cli" "$sw/logs/check"
+  FSM_CLI=${FSM_CLI:-"$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"} ENGINE_CACHE="$sw/.home/_cli" \
+    node "$(cd "$(dirname "$0")" && pwd)/static.mjs" "$sw" ${sflags[@]+"${sflags[@]}"} --json "$sw/logs/check/static.json" | tee "$sw/logs/check/static.txt"; exit "${PIPESTATUS[0]}"; fi
 layer_flags=(); while [ $# -gt 0 ] && case "$1" in --routes|--cases|--paths-needed) true;; *) false;; esac; do layer_flags+=("$1"); shift; done
 if [ ${#layer_flags[@]} -gt 0 ]; then [ $# -ge 1 ] || { echo "usage: check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
   lw=$(cd "$1" && pwd); lcli=${FSM_CLI:-"$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}; mkdir -p "$lw/.home/_cli" "$lw/logs/check"
   FSM_CLI="$lcli" ENGINE_CACHE="$lw/.home/_cli" node "$(cd "$(dirname "$0")" && pwd)/layers.mjs" "$lw" "${layer_flags[@]}" --out "$lw/logs/check"; exit; fi
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 [ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
+# CHECK_FROM_STAGE=1 (a Formalize stage's agent: WritePaths): at most 2 named paths a call, CHECK_LIMIT 30 unless given
+# (fz8/s3: a call of every path at 300 s each outran the stage's timeout and lost its work).
+if [ "${CHECK_FROM_STAGE:-}" = 1 ]; then
+  [ $# -ge 1 ] && [ $# -le 2 ] || { echo "REFUSED: CHECK_FROM_STAGE=1 runs 1 or 2 named paths a call (got $#): run the happy path first, then the rest in pairs"; exit 2; }
+  : "${CHECK_LIMIT:=30}"; echo "CHECK_FROM_STAGE: $# path(s), CHECK_LIMIT=${CHECK_LIMIT}s each"
+fi
 here="$(cd "$(dirname "$0")" && pwd)"
 cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}
 src_cli=$cli   # the layers bundle the engine's table functions from the CLI's sources (engine.mjs)

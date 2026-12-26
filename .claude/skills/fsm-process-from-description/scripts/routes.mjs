@@ -53,7 +53,7 @@ export const spawnedBy = (s) => [
   ...(s.spawns ?? []).map((x) => (typeof x === "string" ? x : x?.process)).filter(Boolean),
 ];
 
-function Machine(chart) {
+export function Machine(chart) {
   const index = (s, parent) => {
     s._parent = parent;
     s._trans = new Map();
@@ -145,7 +145,7 @@ function step(m, cfg, ev) {
 }
 const cfgKey = (c) => (c.end !== undefined ? `END:${c.end}` : `${keyOf(c.stack)}#${c.counter}`);
 
-function explore(m) {
+export function explore(m) {
   const s = m.start();
   const problems = s.problem ? [`start: ${s.problem}`] : [];
   const init = { stack: s.stack, counter: 0 };
