@@ -8,4 +8,4 @@ Return `event`:
 - `moveAsked`: they name one item and the state it is to be moved to ("Move #42 to ready-for-agent"). Return `namedItem`, and `namedOutcome`: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix-implemented` (they say it already exists) or `wontfix-rejected` (any other wontfix).
 - `unmatched`: anything triage does not do.
 
-Return `said`: what else they said that bears on the item (a reason, a hint), in their words. A value that does not apply is empty (`""`), `namedItem` 0.
+Return `said`: what else they said that bears on the item (a reason, a hint), in their words; never the request itself repeated, so for "Move #42 to ready-for-agent" or "Show me anything that needs my attention" it is empty. A value that does not apply is empty (`""`), `namedItem` 0.

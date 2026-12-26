@@ -1,0 +1,59 @@
+{
+  "_params": {
+    "Triage": {
+      "repo": "$FIXTURES/repos/notes",
+      "labels": {
+        "bug": "type: bug", "enhancement": "type: feature", "needs-triage": "triage", "needs-info": "waiting on reporter",
+        "ready-for-agent": "agent-ready", "ready-for-human": "human-ready", "wontfix": "wontfix"
+      }
+    }
+  },
+  "Pick": [
+    { "name": "a listed item", "vars": { "view": "attention", "listed": [{ "number": 42, "bucket": "unlabeled" }] }, "forms": { "pick": { "status": "answered", "value": { "item": 42 } } }, "expect": "picked" },
+    { "name": "a number not listed", "vars": { "view": "attention", "listed": [{ "number": 42, "bucket": "unlabeled" }] }, "forms": { "pick": { "status": "answered", "value": { "item": 7 } } }, "expect": "reask" }
+  ],
+  "CheckMove": [
+    { "name": "an override out of no role asks once, flagged in the confirmation (owner: override-unusual)", "vars": { "mode": "override", "currentState": "", "replied": false, "outcome": "ready-for-agent" }, "expect": "overrideReady" },
+    { "name": "an evaluated item without a role moves on", "vars": { "mode": "triage", "currentState": "", "replied": false, "outcome": "ready-for-agent" }, "expect": "usual" },
+    { "name": "an answered needs-info moves on once evaluated", "vars": { "mode": "triage", "currentState": "needs-info", "replied": true, "outcome": "ready-for-agent" }, "expect": "usual" },
+    { "name": "needs-info without a reply", "vars": { "mode": "triage", "currentState": "needs-info", "replied": false, "outcome": "ready-for-agent" }, "expect": "unusual" },
+    { "name": "out of ready-for-agent", "vars": { "mode": "triage", "currentState": "ready-for-agent", "replied": false, "outcome": "wontfix-rejected" }, "expect": "unusual" }
+  ],
+  "Direct": [
+    { "name": "no grilling before the claim is verified", "forms": { "direct": { "status": "answered", "value": { "next": "grill", "category": "bug", "outcome": "ready-for-agent" } } }, "vars": { "note": "" }, "expect": "reask" },
+    { "name": "an implemented request is directed by the maintainer (owner: already-implemented)", "forms": { "direct": { "status": "answered", "value": { "next": "apply", "category": "enhancement", "outcome": "wontfix-implemented" } } }, "vars": { "note": "" }, "expect": "decided" }
+  ],
+  "NeedComment": [
+    { "name": "an override to ready-for-agent, no brief wanted", "vars": { "mode": "override", "outcome": "ready-for-agent", "note": "", "writeBrief": false }, "expect": "roleOnly" },
+    { "name": "an override to ready-for-agent, a brief wanted", "vars": { "mode": "override", "outcome": "ready-for-agent", "note": "", "writeBrief": true }, "expect": "commentDue" }
+  ],
+  "ResolveConflict": [
+    { "name": "one of the roles it carries", "vars": { "stateRoles": ["needs-info", "ready-for-agent"] }, "forms": { "conflict": { "status": "answered", "value": { "state": "needs-info" } } }, "expect": "resolved" },
+    { "name": "a role it does not carry", "vars": { "stateRoles": ["needs-info", "ready-for-agent"] }, "forms": { "conflict": { "status": "answered", "value": { "state": "wontfix" } } }, "expect": "reask" }
+  ],
+  "ConfirmUnusual": [
+    { "name": "another outcome", "vars": { "outcome": "ready-for-human" }, "forms": { "unusual": { "status": "answered", "value": { "decision": "change", "outcome": "needs-triage" } } }, "expect": "changed" },
+    { "name": "the same outcome is no change", "vars": { "outcome": "ready-for-human" }, "forms": { "unusual": { "status": "answered", "value": { "decision": "change", "outcome": "ready-for-human" } } }, "expect": "reask" }
+  ],
+  "Survey": [
+    { "name": "oldest first", "vars": { "view": "attention" }, "outputs": { "event": "surveyed", "prsInScope": false, "listed": [{ "number": 1, "kind": "issue", "title": "a", "summary": "a", "bucket": "unlabeled", "created": "2026-01-01" }, { "number": 2, "kind": "issue", "title": "b", "summary": "b", "bucket": "unlabeled", "created": "2026-01-02" }] }, "expect": "surveyed" },
+    { "name": "newest first", "vars": { "view": "attention" }, "outputs": { "event": "surveyed", "prsInScope": false, "listed": [{ "number": 2, "kind": "issue", "title": "b", "summary": "b", "bucket": "unlabeled", "created": "2026-01-02" }, { "number": 1, "kind": "issue", "title": "a", "summary": "a", "bucket": "unlabeled", "created": "2026-01-01" }] }, "expect": "revise" }
+  ],
+  "Gather": [
+    { "name": "an issue without earlier notes", "vars": { "kind": "issue", "hasNotes": false }, "files": { "dossier.md": "## Item\n\n## Codebase\n\n## Redundancy\n\nsrc/a.js\n\n## Prior rejections\n\nNone\n" }, "outputs": { "event": "gathered", "implementedAt": "", "searched": ["src/a.js"], "resembling": [] }, "expect": "gathered" },
+    { "name": "earlier notes without the updated picture", "vars": { "kind": "issue", "hasNotes": true }, "files": { "dossier.md": "## Item\n\n## Codebase\n\n## Redundancy\n\nsrc/a.js\n\n## Prior rejections\n\nNone\n" }, "outputs": { "event": "gathered", "implementedAt": "", "searched": ["src/a.js"], "resembling": [] }, "expect": "revise" }
+  ],
+  "Compose": [
+    { "name": "no disclaimer", "vars": { "outcome": "needs-triage", "category": "bug" }, "files": { "comment.md": "Progress so far.\n" }, "outputs": { "event": "composed", "keptFile": "", "whyHuman": "", "asked": [], "livesAt": "" }, "expect": "revise" },
+    { "name": "an implemented request kept in .out-of-scope/", "vars": { "outcome": "wontfix-implemented", "category": "enhancement" }, "files": { "comment.md": "> *This was generated by AI during triage.*\n\nsrc/a.js .out-of-scope/a.md\n", "kept.md": "# A\n" }, "outputs": { "event": "composed", "keptFile": ".out-of-scope/a.md", "whyHuman": "", "asked": [], "livesAt": "src/a.js" }, "expect": "revise" },
+    { "name": "a rejected enhancement linked", "vars": { "outcome": "wontfix-rejected", "category": "enhancement" }, "files": { "comment.md": "> *This was generated by AI during triage.*\n\nSee .out-of-scope/a.md\n", "kept.md": "# A\n" }, "outputs": { "event": "composed", "keptFile": ".out-of-scope/a.md", "whyHuman": "", "asked": [], "livesAt": "" }, "expect": "composed" },
+    { "name": "a settled point left out of the notes", "vars": { "outcome": "needs-info", "category": "bug", "established": ["An empty export is no error."] }, "files": { "comment.md": "> *This was generated by AI during triage.*\n\n## Triage Notes\n\n**What we've established so far:**\n\n- x\n\n**What we still need from you (@sam):**\n\n- Which word?\n" }, "outputs": { "event": "composed", "keptFile": "", "whyHuman": "", "asked": ["Which word?"], "livesAt": "" }, "expect": "revise" }
+  ],
+  "Apply": [
+    { "name": "the role alone", "vars": { "outcome": "ready-for-agent", "category": "bug", "withComment": false }, "outputs": { "event": "applied", "appliedRoles": ["bug", "ready-for-agent"], "commentUrl": "", "closed": false, "keptIn": "", "problem": "" }, "expect": "applied" },
+    { "name": "an old state role left on it", "vars": { "outcome": "ready-for-agent", "category": "bug", "withComment": false }, "outputs": { "event": "applied", "appliedRoles": ["bug", "ready-for-agent", "needs-triage"], "commentUrl": "", "closed": false, "keptIn": "", "problem": "" }, "expect": "revise" }
+  ],
+  "Settle": [
+    { "name": "triage notes posted: the run ends (owner: needs-info-end)", "vars": { "outcome": "needs-info" }, "expect": "needsInfo" }
+  ]
+}
