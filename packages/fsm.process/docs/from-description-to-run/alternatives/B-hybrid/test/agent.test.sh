@@ -30,7 +30,7 @@ s2=$(grep '"state":"Design"' "$T/resume/fake.log" | sed -n 2p | python3 -c "impo
 grep '"state":"Design"' "$T/resume/fake.log" | sed -n 2p | grep -q "\"cwd\":\"$T/resume/work\"" && ok "resume: design runs in the work folder" || bad "resume: design cwd"
 grep -q "turn resumed: Review: 1 finding" "$T/resume/work/LOG.md" && ok "resume: the finding reached the session" || bad "resume: LOG.md $(cat "$T/resume/work/LOG.md")"
 grep -q "^# Hard refusals" "$T/resume/work/logs/check/shell-summary.txt" && ok "check: summary written" || bad "check: no summary"
-grep -q "## smoke run" "$T/resume/work/logs/check/shell-summary.txt" && ok "check: smoke section" || bad "check: no smoke section"
+grep -q "## generated paths" "$T/resume/work/logs/check/shell-summary.txt" && ok "check: generated paths section" || bad "check: no generated paths section"
 grep -q "Verified: yes" "$T/resume/work/RESULT.md" && ok "report: Verified: yes in RESULT.md" || bad "report: $(tail -3 "$T/resume/work/RESULT.md")"
 n=$(wc -l < "$T/resume/b/calls.jsonl"); [ "$n" -ge 8 ] && ok "metrics: $n calls logged" || bad "metrics: $n calls logged"
 now=$(node -e 'console.log(Date.now()+8000)')

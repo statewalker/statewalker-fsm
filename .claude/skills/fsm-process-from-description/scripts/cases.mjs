@@ -23,7 +23,10 @@ import { fileURLToPath } from "node:url";
 import { findingLine, loadLibrary, routesOf } from "./routes.mjs";
 
 const CAP = Number(process.env.CASE_CAP ?? 3000);
-const IMPURE = [/\bnow\b/, /timestamp\(/, /state\.enteredAt/, /random/i, /\bget(Seconds|Hours|Date|FullYear)\b/];
+const IMPURE = [/(?<![.\w])now\b/, /timestamp\(/, /state\.enteredAt/, /random/i, /\bget(Seconds|Hours|Date|FullYear)\b/];
+// v1.1 (fz8/s3: "apply-now" read as the clock): string literals are dropped before the IMPURE test, so a name only
+// counts where the expression reads it.
+const withoutLiterals = (e) => String(e ?? "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
 const ENGINE = new Set(["failed", "timedOut", "childFailed"]); // events the engine sends itself (a failed child: childFailed)
 const ABSENT = Symbol("absent");
 const LIT = String.raw`("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)`;
@@ -96,7 +99,7 @@ function accepts(prop, v) {
   if (t === "boolean") return typeof v === "boolean";
   return true;
 }
-function slotsOf(leaf, params, mat) {
+function slotsOf(leaf, params, mat, paramSchemas = {}) {
   const rules = leaf.table;
   const text = rules.map((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""].join(" \n ")).join(" \n ");
   const slots = new Map();
@@ -132,6 +135,15 @@ function slotsOf(leaf, params, mat) {
     s.values.push(v === undefined ? ABSENT : v, ABSENT);
     if (v && typeof v === "object" && !Array.isArray(v)) s.values.push(Object.fromEntries(Object.entries(v).slice(1)));
     if (typeof v === "number") s.values.push(v - 1, v + 1);
+    // a start parameter is free: any value its schema allows, the default being one sample of them
+    const sch = paramSchemas[m[1]] ?? {};
+    const e = m[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const lits = [...text.matchAll(new RegExp(`params\\.${e}\\s*(?:==|!=)\\s*${LIT}`, "g"))].map((x) => litVal(x[1]));
+    if (sch.enum) s.values.push(...sch.enum);
+    else if (sch.type === "string" || (!sch.type && typeof v === "string")) s.values.push(...lits.filter((x) => typeof x === "string"), "x", "");
+    else if (sch.type === "boolean" || typeof v === "boolean") s.values.push(true, false);
+    else if (sch.type === "number" || sch.type === "integer") s.values.push(...lits.filter((x) => typeof x === "number"), sch.minimum ?? 0, 1);
+    s.values = [...new Map(s.values.map((x) => [x === ABSENT ? "\u0000absent" : JSON.stringify(x), x])).values()];
   }
   for (const m of text.matchAll(/files\["([^"]+)"\]/g)) slot(`file:${m[1]}`, "file", [m[1]]);
   for (const m of text.matchAll(/"([^"]+)" in files/g)) slot(`file:${m[1]}`, "file", [m[1]]);
@@ -388,10 +400,10 @@ export function casesOf(work, loaded, routes) {
       if (!table) continue;
       totals.leaves++;
       const exprs = leaf.table.flatMap((x) => [x.when, ...Object.values(x.set ?? {}), x.reason ?? ""]);
-      for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(e)))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
+      for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(withoutLiterals(e))))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
       const outEvents = (parent?.transitions ?? []).filter((t) => t[0] === leaf.key && !ENGINE.has(t[1])).map((t) => t[1]);
       const ruleEvents = [...new Set(leaf.table.map((x) => x.event))];
-      const { slots, outside, redundant } = slotsOf(leaf, params, mat);
+      const { slots, outside, redundant } = slotsOf(leaf, params, mat, manifest.parameters?.properties ?? {});
       for (const o of outside) findings.push({ kind: "ENUM", where, reason: o });
       for (const r of redundant) warnings.push({ kind: "redundant", where, reason: r });
       const set = must[`${pname}/${leaf.key}`];

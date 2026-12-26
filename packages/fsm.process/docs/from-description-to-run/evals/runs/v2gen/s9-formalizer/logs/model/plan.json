@@ -1,0 +1,371 @@
+{
+  "process": "Formalize",
+  "description": "Turn a written process into a runnable process library that is proven to behave as the text says.",
+  "outcome": "The target folder holds the library, its paths, the mapping and the report with the run ended verified or unverified, or a report says why the work cannot be done.",
+  "roles": ["process owner", "formalizer", "engine command line", "check script"],
+  "agent": {"tier": "big", "effort": "high"},
+  "outputs": {"variables": [{"name": "proofResults", "required": false}, {"name": "failureReason", "required": false}]},
+  "workflows": [
+    {
+      "key": "FormalizeProcess",
+      "purpose": "Turn one written process into a proven process library and deliver it",
+      "entity": "written process",
+      "driver": "formalizer",
+      "ends": ["verified", "unverified", "inputsUnusable"],
+      "becomes": "root"
+    },
+    {
+      "key": "DesignPhaseInside",
+      "purpose": "Draw the inside of one phase of the top level: its states, events and rules",
+      "entity": "phase design",
+      "driver": "formalizer",
+      "ends": ["drawn"],
+      "becomes": "child"
+    }
+  ],
+  "lifecycles": [
+    {
+      "key": "QuestionStatus",
+      "entity": "question",
+      "states": ["gap", "asked", "answered", "declined", "open", "defaulted"],
+      "driver": "Ask",
+      "becomes": "tracked",
+      "transitions": [
+        {"from": "gap", "to": "asked", "drivenBy": {"phase": "Ask", "step": "send the questions in one form", "event": "formWritten"}},
+        {"from": "asked", "to": "answered", "drivenBy": {"phase": "Ask", "step": "check the answers", "event": "answersChecked"}},
+        {"from": "asked", "to": "declined", "drivenBy": {"phase": "Ask", "step": "check the answers: a declined question keeps its default as an assumption", "event": "answersChecked"}},
+        {"from": "asked", "to": "open", "drivenBy": {"phase": "Ask", "step": "check the answers: no answer, or one that contradicts the source", "event": "answersChecked"}},
+        {"from": "open", "to": "asked", "drivenBy": {"phase": "Ask", "step": "another form, fewer than three rounds asked", "event": "formWritten"}},
+        {"from": "open", "to": "defaulted", "drivenBy": {"phase": "Ask", "step": "settle by default after the third round", "event": "defaultsRecorded"}}
+      ]
+    },
+    {
+      "key": "LibraryStage",
+      "entity": "process library",
+      "states": ["designed", "written", "validated", "routesProven", "rulesProven", "pathsPassed", "delivered"],
+      "driver": "FormalizeProcess",
+      "becomes": "tracked",
+      "transitions": [
+        {"from": "designed", "to": "written", "drivenBy": {"phase": "Write", "step": "write the library", "event": "libraryWritten"}},
+        {"from": "written", "to": "validated", "drivenBy": {"phase": "Prove", "step": "validate and build the library", "event": "valid"}},
+        {"from": "validated", "to": "routesProven", "drivenBy": {"phase": "Prove", "step": "prove routes", "event": "routesPassed"}},
+        {"from": "routesProven", "to": "rulesProven", "drivenBy": {"phase": "Prove", "step": "prove rule tables", "event": "rulesPassed"}},
+        {"from": "rulesProven", "to": "pathsPassed", "drivenBy": {"phase": "Prove", "step": "prove data paths", "event": "pathsPassed"}},
+        {"from": "validated", "to": "written", "drivenBy": {"phase": "Write", "step": "mend the library after a fault sent back", "event": "libraryWritten"}},
+        {"from": "routesProven", "to": "written", "drivenBy": {"phase": "Write", "step": "write the library again after a fault sent back", "event": "libraryWritten"}},
+        {"from": "rulesProven", "to": "written", "drivenBy": {"phase": "Write", "step": "mend the library after a data fault", "event": "libraryWritten"}},
+        {"from": "pathsPassed", "to": "written", "drivenBy": {"phase": "Write", "step": "add a missing path", "event": "libraryWritten"}},
+        {"from": "written", "to": "delivered", "drivenBy": {"phase": "Deliver", "step": "copy the work folder to the target", "event": "copied"}},
+        {"from": "validated", "to": "delivered", "drivenBy": {"phase": "Deliver", "step": "copy the work folder to the target", "event": "copied"}},
+        {"from": "routesProven", "to": "delivered", "drivenBy": {"phase": "Deliver", "step": "copy the work folder to the target", "event": "copied"}},
+        {"from": "rulesProven", "to": "delivered", "drivenBy": {"phase": "Deliver", "step": "copy the work folder to the target", "event": "copied"}},
+        {"from": "pathsPassed", "to": "delivered", "drivenBy": {"phase": "Deliver", "step": "copy the work folder to the target", "event": "copied"}}
+      ]
+    }
+  ],
+  "phases": [
+    {
+      "id": "Read",
+      "kind": "composite",
+      "purpose": "Copy the source into a fresh work folder, check the tools can be run, list what the source names and model it",
+      "outcome": "The source is modelled: every state, event and end is traced to its lines and every point the source does not say is listed as a gap",
+      "roles": ["formalizer", "engine command line", "check script"],
+      "sourceLines": [[5, 11], [19, 19], [24, 25], [29, 31], [50, 51], [53, 53], [61, 61]],
+      "items": ["I20", "I21", "I23"],
+      "states": ["CopySource", "ListItems", "ModelProcess"],
+      "stages": [{"name": "Read", "lines": [29, 29], "states": ["CopySource", "ListItems"]}, {"name": "Model", "lines": [31, 31], "states": ["ModelProcess"]}],
+      "inputs": ["source", "engineCli", "checkScript", "ownerNotes"],
+      "outputs": ["workFolder", "gaps", "questions", "assumptions", "fault", "sendBacks", "joinRounds", "failureReason"],
+      "exits": [
+        {"event": "gapsFound", "meaning": "the model lists at least one gap", "to": "Ask"},
+        {"event": "noGaps", "meaning": "the model lists no gap", "to": "Design"},
+        {"event": "unusable", "meaning": "the source cannot be read or the tools cannot be run", "to": "Abort"}
+      ]
+    },
+    {
+      "id": "Ask",
+      "kind": "composite",
+      "purpose": "Put every gap to the process owner and settle each question by an answer or a recorded default, in at most three rounds",
+      "outcome": "No gap or question is open: each is answered or holds its default recorded as an assumption",
+      "roles": ["process owner", "formalizer"],
+      "sourceLines": [[23, 24], [33, 33], [50, 51], [53, 53]],
+      "items": ["I15", "I16", "I25", "I26", "I27", "I28", "I29", "I30"],
+      "states": ["WriteQuestions", "AnswerQuestions", "CheckAnswers", "AskAgain", "SettleByDefault"],
+      "stages": [{"name": "Ask", "lines": [33, 33], "states": ["WriteQuestions", "AnswerQuestions", "CheckAnswers", "AskAgain", "SettleByDefault"]}],
+      "inputs": ["workFolder", "gaps", "questions", "assumptions", "ownerNotes", "maxQuestionRounds", "defaultLoopLimit"],
+      "outputs": ["questions", "assumptions"],
+      "exits": [{"event": "settled", "meaning": "no question or gap is open", "to": "Design"}]
+    },
+    {
+      "id": "Design",
+      "kind": "composite",
+      "purpose": "Draw the top level, then the inside of each phase, and join them into one chart",
+      "outcome": "The library is designed: one chart joins all phases, or the events still unhandled after the last join are listed",
+      "roles": ["formalizer"],
+      "sourceLines": [[24, 24], [35, 35], [44, 44], [50, 51], [53, 55]],
+      "items": ["I32", "I33", "I35", "I36"],
+      "states": ["DrawTopLevel", "DetailPhases", "JoinPhases"],
+      "stages": [{"name": "Design top-down", "lines": [35, 35], "states": ["DrawTopLevel", "DetailPhases", "JoinPhases"]}],
+      "inputs": ["workFolder", "questions", "assumptions", "fault", "joinRounds", "defaultLoopLimit"],
+      "outputs": ["unhandledEvents", "assumptions", "joinRounds"],
+      "exits": [{"event": "designed", "meaning": "the join is over: every leaving event is handled, or the four joins are used up and the unhandled events are listed", "to": "Write"}]
+    },
+    {
+      "id": "Write",
+      "kind": "composite",
+      "purpose": "Write the library with its stand-ins and the paths that show every end, loop and owner answer",
+      "outcome": "The library is written, with one path file for each scripted run",
+      "roles": ["formalizer"],
+      "sourceLines": [[13, 19], [24, 24], [37, 37], [44, 44], [50, 55]],
+      "items": ["I37", "I38"],
+      "states": ["WriteLibrary", "WritePaths"],
+      "stages": [{"name": "Write", "lines": [37, 37], "states": ["WriteLibrary", "WritePaths"]}],
+      "inputs": ["workFolder", "questions", "assumptions", "fault", "unhandledEvents", "defaultLoopLimit"],
+      "outputs": ["libraryStage", "proofResults", "assumptions"],
+      "exits": [
+        {"event": "written", "meaning": "the library and the paths are written from a chart with every event handled", "to": "Prove"},
+        {"event": "writtenUnproven", "meaning": "the library is written from a join that left events unhandled, so it is not proven", "to": "Deliver"}
+      ]
+    },
+    {
+      "id": "Prove",
+      "kind": "composite",
+      "purpose": "Validate and build the library, prove routes, rule tables and data paths, check coverage, and send each fault back to the step that made it",
+      "outcome": "The library is proven, or its fault is sent back, or the send-backs are used up and the failing checks are recorded",
+      "roles": ["formalizer", "engine command line", "check script"],
+      "sourceLines": [[25, 25], [39, 44], [50, 52], [59, 61]],
+      "items": ["I39", "I40", "I41", "I42", "I43", "I44"],
+      "states": ["ValidateLibrary", "ProveRoutes", "ProveRules", "ProveDataPaths", "CheckCoverage", "SendBackFault"],
+      "stages": [{"name": "Prove", "lines": [39, 44], "states": ["ValidateLibrary", "ProveRoutes", "ProveRules", "ProveDataPaths", "CheckCoverage", "SendBackFault"]}],
+      "inputs": ["workFolder", "engineCli", "checkScript", "questions", "libraryStage", "proofResults", "sendBacks", "maxSendBacks"],
+      "outputs": ["proofResults", "libraryStage", "fault", "sendBacks", "failureReason"],
+      "exits": [
+        {"event": "proofEnded", "meaning": "every check passed with full coverage, or the faulty step's send-backs are used up and the failing checks or unshown items are recorded", "to": "Deliver"},
+        {"event": "redesign", "meaning": "a route or rule fault is sent back to the design, within its limit", "to": "Design"},
+        {"event": "rewrite", "meaning": "a data fault or a missing path is sent back to the writing, within its limit", "to": "Write"},
+        {"event": "unusable", "meaning": "the tools can no longer be run", "to": "Abort"}
+      ]
+    },
+    {
+      "id": "Deliver",
+      "kind": "composite",
+      "purpose": "Measure the library, write the mapping and the report, copy the work folder to the target and choose the end",
+      "outcome": "The library is delivered: the target holds the mapping, the report, and the library and paths as far as written",
+      "roles": ["formalizer"],
+      "sourceLines": [[13, 17], [46, 46], [50, 53], [59, 61]],
+      "items": ["I46", "I47", "I48", "I56", "I57"],
+      "states": ["MeasureLibrary", "WriteReport", "CopyToTarget", "ChooseEnd"],
+      "stages": [{"name": "Report", "lines": [46, 46], "states": ["MeasureLibrary", "WriteReport", "CopyToTarget"]}],
+      "inputs": ["workFolder", "target", "questions", "assumptions", "unhandledEvents", "proofResults", "libraryStage", "sendBacks", "joinRounds"],
+      "outputs": [],
+      "exits": [
+        {"event": "verified", "meaning": "no check fails and every end, loop and owner answer is shown by a path", "to": ""},
+        {"event": "unverified", "meaning": "a check still fails, the library was not proven, or a path shows no end, loop or owner answer", "to": ""}
+      ]
+    },
+    {
+      "id": "Abort",
+      "kind": "composite",
+      "purpose": "Report why the work cannot be done",
+      "outcome": "The run is reported as failed: a report in the target says why the source cannot be read or the tools cannot be run",
+      "roles": ["formalizer"],
+      "sourceLines": [[9, 9], [61, 61]],
+      "items": ["I58"],
+      "states": ["ReportFailure"],
+      "stages": [],
+      "inputs": ["target", "failureReason"],
+      "outputs": [],
+      "exits": [{"event": "inputsUnusable", "meaning": "the failure report is written", "to": ""}]
+    }
+  ],
+  "contracts": {
+    "parameters": [
+      {"name": "source", "schema": {"type": "string"}, "description": "Path of the written process, one file."},
+      {"name": "target", "schema": {"type": "string"}, "description": "Path of the empty folder where the result goes."},
+      {"name": "engineCli", "schema": {"type": "string"}, "description": "Path of the engine's command line, which validates, builds and runs a library; called and read, never edited."},
+      {"name": "checkScript", "schema": {"type": "string"}, "description": "Path of the check script, which runs every scripted path and reports which passed; called and read, never edited."},
+      {"name": "ownerNotes", "schema": {"type": "string"}, "description": "Path of the optional file of owner notes; empty when there is none.", "default": ""},
+      {"name": "maxQuestionRounds", "schema": {"type": "integer"}, "description": "Most rounds of questions asked.", "default": 3},
+      {"name": "maxSendBacks", "schema": {"type": "integer"}, "description": "Most times each step (the design, each phase, the writing) is sent back.", "default": 3},
+      {
+        "name": "defaultLoopLimit",
+        "schema": {"type": "integer"},
+        "description": "Limit of a loop that neither the source nor the owner bounds; recorded as an assumption each time used.",
+        "default": 3
+      }
+    ],
+    "variables": [
+      {
+        "name": "workFolder",
+        "schema": {"type": "string"},
+        "description": "Fresh folder of this run, never the target; holds source.md, the inventory, the model, the design, the library, the paths, the mapping and the report.",
+        "producedBy": ["Read"],
+        "usedBy": ["Ask", "Design", "Write", "Prove", "Deliver"]
+      },
+      {
+        "name": "gaps",
+        "schema": {"type": "array", "items": {"type": "string"}},
+        "description": "What the source does not say, as found by the model; empty when none.",
+        "producedBy": ["Read"],
+        "usedBy": ["Ask"]
+      },
+      {
+        "name": "questions",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "question": {"type": "string"},
+              "options": {"type": "array", "items": {"type": "string"}},
+              "default": {"type": "string"},
+              "status": {"type": "string", "enum": ["gap", "asked", "answered", "declined", "open", "defaulted"]},
+              "answer": {"type": "string"},
+              "round": {"type": "integer"}
+            }
+          }
+        },
+        "description": "Every question with its status and answer; empty when the source left no gap.",
+        "producedBy": ["Read", "Ask"],
+        "usedBy": ["Ask", "Design", "Write", "Prove", "Deliver"]
+      },
+      {
+        "name": "assumptions",
+        "schema": {"type": "array", "items": {"type": "string"}},
+        "description": "Every assumption made so far; later phases add to it, never replace it.",
+        "producedBy": ["Read", "Ask", "Design", "Write"],
+        "usedBy": ["Ask", "Design", "Write", "Deliver"]
+      },
+      {
+        "name": "fault",
+        "schema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["none", "route", "rule", "data"]}, "phase": {"type": "string"}, "reason": {"type": "string"}}},
+        "description": "The fault last sent back; kind none at the start.",
+        "producedBy": ["Read", "Prove"],
+        "usedBy": ["Design", "Write"]
+      },
+      {
+        "name": "sendBacks",
+        "schema": {"type": "object", "properties": {"design": {"type": "integer"}, "writing": {"type": "integer"}, "phases": {"type": "object"}}},
+        "description": "Send-backs used by the design, by each phase and by the writing, each its own count; all zero at the start and kept for the whole run.",
+        "producedBy": ["Read", "Prove"],
+        "usedBy": ["Prove", "Deliver"]
+      },
+      {
+        "name": "joinRounds",
+        "schema": {"type": "integer"},
+        "description": "Joins made so far in the whole run, against four in all; zero at the start.",
+        "producedBy": ["Read", "Design"],
+        "usedBy": ["Design", "Deliver"]
+      },
+      {
+        "name": "unhandledEvents",
+        "schema": {"type": "array", "items": {"type": "string"}},
+        "description": "Events that leave a phase and are still not handled after the last join; empty when the chart is whole.",
+        "producedBy": ["Design"],
+        "usedBy": ["Write", "Deliver"]
+      },
+      {
+        "name": "libraryStage",
+        "schema": {"type": "string", "enum": ["written", "validated", "routesProven", "rulesProven", "pathsPassed"]},
+        "description": "How far the library has come; set back to written by every writing.",
+        "producedBy": ["Write", "Prove"],
+        "usedBy": ["Prove", "Deliver"]
+      },
+      {
+        "name": "proofResults",
+        "schema": {
+          "type": "object",
+          "properties": {"paths": {"type": "array", "items": {"type": "object"}}, "failures": {"type": "array", "items": {"type": "object"}}, "unshown": {"type": "array", "items": {"type": "string"}}}
+        },
+        "description": "Results of the paths run, the failing checks, and the ends, loops and owner answers no path shows; all empty after every writing.",
+        "producedBy": ["Write", "Prove"],
+        "usedBy": ["Prove", "Deliver"]
+      },
+      {
+        "name": "failureReason",
+        "schema": {"type": "string"},
+        "description": "Why the source cannot be read or the tools cannot be run; empty otherwise.",
+        "producedBy": ["Read", "Prove"],
+        "usedBy": ["Abort"]
+      }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Read"],
+    ["Read", "gapsFound", "Ask"],
+    ["Read", "noGaps", "Design"],
+    ["Read", "unusable", "Abort"],
+    ["Ask", "settled", "Design"],
+    ["Design", "designed", "Write"],
+    ["Write", "written", "Prove"],
+    ["Write", "writtenUnproven", "Deliver"],
+    ["Prove", "proofEnded", "Deliver"],
+    ["Prove", "redesign", "Design"],
+    ["Prove", "rewrite", "Write"],
+    ["Prove", "unusable", "Abort"],
+    ["Deliver", "verified", ""],
+    ["Deliver", "unverified", ""],
+    ["Abort", "inputsUnusable", ""]
+  ],
+  "ends": [
+    {
+      "name": "verified",
+      "requires": "the library validates and builds, every path passes, every end and loop of the source is reached by some path, every owner answer is shown by a path, and the report is in the target folder"
+    },
+    {
+      "name": "unverified",
+      "requires": "the report and the library as far as it was written are in the target folder, and the report lists the failing checks or the ends, loops and owner answers no path shows"
+    },
+    {"name": "inputsUnusable", "requires": "a report says why the source cannot be read or the tools cannot be run"}
+  ],
+  "seams": [
+    {"kind": "data", "from": "Read", "to": "Ask", "what": "Ask turns the model's gaps into questions", "data": ["gaps", "workFolder"]},
+    {
+      "kind": "data",
+      "from": "Read",
+      "to": "Design",
+      "what": "Read starts the run's records: empty questions, assumptions and failure reason, fault kind none, join count at zero",
+      "data": ["questions", "assumptions", "fault", "joinRounds"]
+    },
+    {"kind": "data", "from": "Read", "to": "Prove", "what": "The send-back counts start at zero and are never reset when Prove is entered again", "data": ["sendBacks"]},
+    {"kind": "data", "from": "Ask", "to": "Design", "what": "The design follows the answers and the assumptions", "data": ["questions", "assumptions"]},
+    {"kind": "data", "from": "Ask", "to": "Write", "what": "Each owner answer needs a path that shows it changes what the process does", "data": ["questions"]},
+    {
+      "kind": "data",
+      "from": "Design",
+      "to": "Write",
+      "what": "With unhandled events the library is written from the last join, with its paths, and Write leaves by writtenUnproven; else by written",
+      "data": ["unhandledEvents"]
+    },
+    {
+      "kind": "data",
+      "from": "Design",
+      "to": "Deliver",
+      "what": "The report lists each unhandled event as a failing check and says the library was not proven; the run ends unverified",
+      "data": ["unhandledEvents"]
+    },
+    {"kind": "drives", "from": "Write", "to": "LibraryStage", "what": "Writing the library sets its stage to written and empties the proof results", "data": ["libraryStage", "proofResults"]},
+    {"kind": "drives", "from": "Prove", "to": "LibraryStage", "what": "Each passed check moves the stage: validated, routesProven, rulesProven, pathsPassed", "data": ["libraryStage"]},
+    {"kind": "drives", "from": "Deliver", "to": "LibraryStage", "what": "Copying the work folder to the target delivers the library"},
+    {"kind": "drives", "from": "Ask", "to": "QuestionStatus", "what": "Ask moves each question from gap to asked, then answered, declined, open or defaulted", "data": ["questions"]},
+    {
+      "kind": "event",
+      "from": "Prove",
+      "to": "Design",
+      "event": "redesign",
+      "what": "A route fault is mended at DrawTopLevel; a rule fault enters at DetailPhases and mends the phase named in the fault; then join, write and prove again. A library that does not validate or build and a missing path are data faults",
+      "data": ["fault"]
+    },
+    {"kind": "event", "from": "Prove", "to": "Write", "event": "rewrite", "what": "A data fault or a missing path is mended in WriteLibrary (then WritePaths) from its reason", "data": ["fault"]},
+    {
+      "kind": "data",
+      "from": "Prove",
+      "to": "Deliver",
+      "what": "The report holds the path results, the failing checks and what no path shows; ChooseEnd ends verified only with none of them and no unhandled event",
+      "data": ["proofResults", "libraryStage"]
+    },
+    {"kind": "event", "from": "Read", "to": "Abort", "event": "unusable", "what": "The source cannot be read or the tools cannot be run at the start", "data": ["failureReason"]},
+    {"kind": "event", "from": "Prove", "to": "Abort", "event": "unusable", "what": "The tools stop being runnable during the proof", "data": ["failureReason"]}
+  ]
+}

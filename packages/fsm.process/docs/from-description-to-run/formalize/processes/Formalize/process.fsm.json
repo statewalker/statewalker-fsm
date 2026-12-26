@@ -5,8 +5,8 @@
     "formalizer",
     "owner"
   ],
-  "description": "Turn a written process into a checked FSM process library and export it: read the source, model it and ask what it leaves open, design it top-down (a plan of phases and contracts, each phase detailed in parallel, merged and checked, reviewed once for gaps), make the paths, prove every path, then report and export.",
-  "outcome": "target holds the work folder (MAPPING.md, RESULT.md, processes/, paths/, fixtures/) and every path passed; or Verify's rounds ran out, or the check ran out of time, and RESULT.md names the failing paths or the timeout; or a stage's check failed three times, the reason naming the stage; or the work failed.",
+  "description": "Turn a written process into a checked FSM process library and export it: read the source, model it and ask what it leaves open, design it top-down (a plan of phases and contracts, each phase detailed in parallel, merged and checked, reviewed once for gaps), prove it statically (every state and end reachable with a witness, every trigger deterministic and able to produce the events its transitions need, every read written on the way in, one generated smoke path run once), then report and export.",
+  "outcome": "target holds the work folder (MAPPING.md, RESULT.md, processes/) and the static check found no error; or Verify's rounds ran out, the check ran out of time, or a stage failed, and RESULT.md names the findings, the timeout or the stage; or an early stage's check failed three times, the reason naming the stage; or the work failed.",
   "agent": {
     "tier": "normal",
     "effort": "medium"
@@ -132,21 +132,16 @@
     [
       "Draw",
       "single",
-      "Build"
+      "Check"
     ],
     [
       "Draw",
       "checked",
-      "Build"
+      "Check"
     ],
     [
       "Draw",
       "reviewed",
-      "Build"
-    ],
-    [
-      "Draw",
-      "kept",
       "Check"
     ],
     [
@@ -157,22 +152,22 @@
     [
       "Draw",
       "checkFailed",
-      ""
+      "DrawFailed"
     ],
     [
       "Draw",
       "childFailed",
-      ""
+      "DrawFailed"
     ],
     [
       "Draw",
       "failed",
-      ""
+      "DrawFailed"
     ],
     [
       "Draw",
       "timedOut",
-      ""
+      "DrawFailed"
     ],
     [
       "Build",
@@ -187,12 +182,12 @@
     [
       "Build",
       "checkFailed",
-      ""
+      "BuildFailed"
     ],
     [
       "Build",
       "childFailed",
-      ""
+      "BuildFailed"
     ],
     [
       "Assemble",
@@ -212,27 +207,12 @@
     [
       "Check",
       "checkFailed",
-      ""
+      "ProveFailed"
     ],
     [
       "Check",
       "failed",
-      ""
-    ],
-    [
-      "Check",
-      "toChart",
-      "Draw"
-    ],
-    [
-      "Check",
-      "toPaths",
-      "Build"
-    ],
-    [
-      "Check",
-      "roundsOut",
-      "Measure"
+      "ProveFailed"
     ],
     [
       "Check",
@@ -248,6 +228,26 @@
       "CheckTimedOut",
       "outOfTime",
       "Measure"
+    ],
+    [
+      "DrawFailed",
+      "stopped",
+      "Measure"
+    ],
+    [
+      "BuildFailed",
+      "stopped",
+      "Measure"
+    ],
+    [
+      "ProveFailed",
+      "stopped",
+      "Measure"
+    ],
+    [
+      "MeasureFailed",
+      "stopped",
+      "Report"
     ],
     [
       "Verify",
@@ -270,26 +270,6 @@
       "Measure"
     ],
     [
-      "Verify",
-      "revise",
-      "Verify"
-    ],
-    [
-      "Verify",
-      "checkFailed",
-      ""
-    ],
-    [
-      "Verify",
-      "failed",
-      ""
-    ],
-    [
-      "Verify",
-      "timedOut",
-      ""
-    ],
-    [
       "Measure",
       "measured",
       "Report"
@@ -297,7 +277,7 @@
     [
       "Measure",
       "failed",
-      ""
+      "MeasureFailed"
     ],
     [
       "Report",
@@ -333,6 +313,16 @@
       "Outcome",
       "unverified",
       ""
+    ],
+    [
+      "Build",
+      "failed",
+      "BuildFailed"
+    ],
+    [
+      "Build",
+      "timedOut",
+      "BuildFailed"
     ]
   ],
   "states": [
@@ -936,7 +926,7 @@
     },
     {
       "key": "Draw",
-      "description": "Design the library top-down: plan its workflows, lifecycles and phases with their contracts and seams, detail every phase in parallel (one Detail child each: its states, events and prompts), merge the fragments by code with the seam and contract checks, validate and lint the library, then review it once for missing interactions; a fault goes back to the phases at fault alone.",
+      "description": "Design the library top-down: plan its workflows, lifecycles and phases with their contracts and seams, detail every phase in parallel (one Detail child each: its states, events and prompts), merge the fragments by code with the seam and contract checks, validate and lint the library, then review it once for missing interactions; a fault goes back to the phases at fault alone, a phase grouped wrong to Plan, and the cells the phases share are declared by the merge.",
       "outcome": "model/plan.json holds the workflows, lifecycles, phases, contracts and seams; out/processes/<Name>/ holds the merged charts (an events table on every leaf), manifests and prompts, validating clean and passing the lint; model/events.json the phases' events; out/logs/residue.json the departures (what the source says that the tables do not express, each with its reason); out/logs/merge.json no seam fault; processes names the processes; or a departure that changes the source's routes goes to the owner's questions first; or a stage failed its check three times; or a phase's child failed; or the work failed.",
       "inputs": {
         "files": [
@@ -1082,13 +1072,13 @@
         ],
         [
           "Validate",
-          "kept",
-          ""
+          "sendBack",
+          "Slice"
         ],
         [
           "Validate",
-          "sendBack",
-          "Slice"
+          "toPlan",
+          "Plan"
         ],
         [
           "Validate",
@@ -1200,10 +1190,6 @@
               },
               {
                 "path": "source.lines.md"
-              },
-              {
-                "path": "model/verify.json",
-                "required": false
               }
             ],
             "variables": [
@@ -1249,6 +1235,10 @@
               },
               {
                 "name": "detailRedo",
+                "required": false
+              },
+              {
+                "name": "detailReasons",
                 "required": false
               }
             ]
@@ -1381,6 +1371,11 @@
               },
               {
                 "path": "out/logs/chart-texts.json"
+              },
+              {
+                "path": "out/logs/contested.json",
+                "required": false,
+                "description": "The advisory checks the phases contest, each with its reason: { contested: [{ phase, check, reason }] }."
               }
             ],
             "variables": [
@@ -1405,6 +1400,11 @@
               {
                 "name": "phaseItems",
                 "description": "The phases' items without their files."
+              },
+              {
+                "name": "libraryDigest",
+                "required": false,
+                "description": "A digest of the library, which Verify compares two send-backs by."
               }
             ]
           },
@@ -1438,15 +1438,15 @@
               },
               {
                 "path": "out/logs/residue.json"
+              },
+              {
+                "path": "out/logs/contested.json",
+                "required": false
               }
             ],
             "variables": [
               {
                 "name": "processes"
-              },
-              {
-                "name": "textOnly",
-                "required": false
               },
               {
                 "name": "gapRounds",
@@ -1461,30 +1461,20 @@
               },
               {
                 "path": "out/logs/layers.txt",
-                "description": "Layers 1 and 2 on the merged library and the data-flow crossings (check.sh --routes --cases --paths-needed): ROUTE and RULE lines are faults of the phase whose state they name.",
-                "required": false
-              },
-              {
-                "path": "out/logs/check/paths-needed.json",
                 "required": false,
-                "description": "The crossings and the paths covering them, for Paths."
-              },
-              {
-                "path": "out/logs/check/routes.json",
-                "required": false,
-                "description": "The covering routes and what no trace takes, for Paths."
+                "description": "The static check on the merged library (check.sh --static out): its ERROR lines are faults of the phase whose state they name; a rule it cannot prove goes to the hand cases later."
               }
             ]
           },
           "events": {
             "valid": "The check found the library valid for its first review.",
             "checked": "The check found the reviewed library valid.",
-            "kept": "The check found the reworded texts passing, the build kept as it was.",
             "sendBack": "The check found a phase chart failing its checks.",
             "revise": "The check found the validator's output missing.",
             "checkFailed": "The check found the library failing a third time.",
             "departures": "The check found a departure that changes the source's routes, not asked yet.",
-            "single": "The check found one workflow in one phase with no seams."
+            "single": "The check found one phase whose only seams are the spawns of its children.",
+            "toPlan": "The check found a phase grouping states that share less data than crosses it."
           }
         },
         {
@@ -1546,6 +1536,10 @@
           {
             "path": "out/logs/merge.json",
             "description": "The seams Merge checked, the state-to-phase map and each phase's round."
+          },
+          {
+            "path": "out/logs/contested.json",
+            "description": "The advisory checks the phases contest, with their reasons (Merge writes it, Validate reads it)."
           }
         ],
         "variables": [
@@ -1566,10 +1560,6 @@
             "description": "The phases' items without their files."
           },
           {
-            "name": "stateToPhase",
-            "description": "The phase each state of the library belongs to."
-          },
-          {
             "name": "triesDesign",
             "description": "The design's check attempts (Merge and Validate together)."
           }
@@ -1581,8 +1571,8 @@
       "roles": [
         "formalizer"
       ],
-      "description": "Start the Paths child (when this round redoes the paths) and wait for it.",
-      "outcome": "shared build/paths.json holds this round's path files, fixtures and stand-in rows, passing the child's check; or the child ended on its check's bound, reason naming it; or the paths' child reported a chart fault (at most twice), its reason and fix given to the phases' Detail children (through Slice); or no child runs this round (the paths kept when a chart change touched no route, ask or rule).",
+      "description": "Start the hand cases' writer (the Paths child) for the rules the static check could not prove, and wait for it.",
+      "outcome": "shared build/paths.json holds out/processes/cases.json with a case for each rule named; or the child ended on its check's bound, reason naming it; or the child reported a chart fault, its reason given to the phases' Detail children (through Slice).",
       "spawns": [
         "Paths"
       ],
@@ -1595,27 +1585,17 @@
             "path": "model/model.json"
           },
           {
-            "path": "model/events.json"
-          },
-          {
             "path": "out/logs/check/summary.txt",
             "required": false
           },
           {
-            "path": "out/logs/residue.json"
+            "path": "out/logs/check/static.txt",
+            "required": false
           }
         ],
         "variables": [
           {
             "name": "processes"
-          },
-          {
-            "name": "redo",
-            "required": false
-          },
-          {
-            "name": "pathFiles",
-            "required": false
           },
           {
             "name": "fsmCli"
@@ -1624,11 +1604,10 @@
             "name": "skillDir"
           },
           {
-            "name": "chartFaults",
-            "required": false
+            "name": "target"
           },
           {
-            "name": "chartSignature",
+            "name": "pathsDeadline",
             "required": false
           }
         ]
@@ -1637,24 +1616,20 @@
         "variables": [
           {
             "name": "buildPending"
-          },
-          {
-            "name": "chartSignature",
-            "required": false,
-            "description": "The charts' routes, asks and rules when the paths were last written: a chart change that keeps them keeps the paths."
           }
         ]
       },
       "events": {
-        "built": "The join found the Paths child of this round published.",
-        "checkFailed": "The join found the Paths child ended on its check's bound.",
-        "chartFault": "The join found the paths' child reporting a chart fault."
+        "built": "The join found the hand cases' writer published.",
+        "checkFailed": "The join found the writer ended on its check's bound.",
+        "chartFault": "The join found the writer reporting a chart fault.",
+        "childFailed": "The join found the writer failed."
       }
     },
     {
       "key": "Assemble",
-      "description": "Copy the paths' files into out/ with the stand-in player.",
-      "outcome": "out/ holds the paths' files, and lib/standins.ts and scripted/index.ts for every process with agent states; pathFiles lists them.",
+      "description": "Copy the hand cases into out/.",
+      "outcome": "out/processes/cases.json holds the hand cases the writer published; pathFiles lists the files copied.",
       "outputs": {
         "variables": [
           {
@@ -1666,37 +1641,13 @@
         "assembled": "The handler copied the paths' files into out/."
       },
       "inputs": {
-        "files": [
-          {
-            "path": "source.md"
-          },
-          {
-            "path": "model/model.json"
-          },
-          {
-            "path": "model/events.json"
-          },
-          {
-            "path": "out/logs/residue.json"
-          },
-          {
-            "path": "out/logs/check/summary.txt",
-            "required": false
-          }
-        ],
         "variables": [
           {
             "name": "processes"
           },
           {
-            "name": "redo",
+            "name": "pathFiles",
             "required": false
-          },
-          {
-            "name": "fsmCli"
-          },
-          {
-            "name": "skillDir"
           }
         ]
       },
@@ -1709,9 +1660,9 @@
       "roles": [
         "formalizer"
       ],
-      "timeout": "30m",
-      "description": "Run the check over the work folder once, in the background, polling its exit status, and keep its summary, logs and traces.",
-      "outcome": "out/logs/check/summary.txt is this round's summary of every path (or of the paths a chart-only fix named, when one still fails), out/logs/check/exit.txt its exit status, and out/logs/check/<path>.txt each path's log.",
+      "timeout": "15m",
+      "description": "Run the static check (check.sh --static --smoke) over the work folder once and keep its output.",
+      "outcome": "out/logs/check/static.txt and out/logs/check/summary.txt hold this round's static check (validate --strict, reachability with witnesses, triggers, data flow, the smoke path), out/logs/check/static.json its findings and out/logs/check/exit.txt its exit status.",
       "agent": {
         "tier": "small",
         "effort": "low",
@@ -1723,12 +1674,6 @@
         ]
       },
       "inputs": {
-        "files": [
-          {
-            "path": "model/verify.json",
-            "required": false
-          }
-        ],
         "variables": [
           {
             "name": "checkDeadline",
@@ -1745,24 +1690,25 @@
             "path": "out/logs/check/exit.txt"
           },
           {
-            "path": "out/logs/check/*.trace.json",
+            "path": "out/logs/check/static.txt",
+            "required": false
+          },
+          {
+            "path": "out/logs/check/static.json",
             "required": false
           },
           {
             "path": "out/logs/check/*.txt",
             "required": false,
-            "description": "Each path's log (the route taken, the run's end or why it did not end, inspect's lines): Verify reads the failing ones."
+            "description": "The smoke path's log."
           }
         ]
       },
       "events": {
-        "checked": "The check found the summary and the exit status written.",
+        "checked": "The check found the static output and the exit status written.",
         "revise": "The check found an output of the run missing.",
         "checkFailed": "The check found an output missing a third time.",
-        "deadlinePassed": "The clock found the caller's check deadline passed.",
-        "toChart": "The check found a fault of the chart before any path ran.",
-        "toPaths": "The check found a rule that needs a hand case.",
-        "roundsOut": "The check found the layer faults out of rounds."
+        "deadlinePassed": "The clock found the caller's check deadline passed."
       },
       "at": {
         "checkDeadline": "deadlinePassed"
@@ -1800,39 +1746,19 @@
       }
     },
     {
-      "key": "Verify",
-      "roles": [
-        "formalizer"
-      ],
-      "timeout": "45m",
-      "description": "Read the check's summary and the failing paths' logs and traces, and name the stage at fault for each failing path.",
-      "outcome": "model/verify.json names fault (none, chart or paths) and the failing paths, from this round's summary and the failing paths' logs and traces (every path stopping in one state is a structural fault of the chart, never none); verified is true when every path passed with no AMBIGUOUS and no lint line.",
-      "agent": {
-        "tools": [
-          "read_data",
-          "Read",
-          "Write",
-          "Bash"
-        ]
-      },
+      "key": "DrawFailed",
+      "description": "Record that the design stage failed (a check bound, a child failure or a timeout), so the work so far is measured, reported and exported unverified.",
+      "outcome": "out/logs/check/summary.txt holds the summary so far, its first line STAGE FAILED naming the design (Draw) and its reason; stageFailures names it; verified is false.",
       "inputs": {
         "files": [
           {
-            "path": "out/logs/residue.json"
-          },
-          {
-            "path": "model/verify.json",
+            "path": "out/logs/check/summary.txt",
             "required": false
-          },
+          }
+        ],
+        "variables": [
           {
-            "path": "out/logs/check/summary.txt"
-          },
-          {
-            "path": "model/events.json",
-            "required": false
-          },
-          {
-            "path": "model/answers.json",
+            "name": "stageFailures",
             "required": false
           }
         ]
@@ -1840,39 +1766,246 @@
       "outputs": {
         "files": [
           {
-            "path": "model/verify.json"
+            "path": "out/logs/check/summary.txt"
           },
+          {
+            "path": "model/events.json",
+            "required": false,
+            "description": "Written empty ({ \"events\": [] }) when no merge ran, so Report reads it."
+          },
+          {
+            "path": "out/logs/chart-texts.json",
+            "required": false,
+            "description": "Written empty when no merge ran."
+          }
+        ],
+        "variables": [
+          {
+            "name": "stageFailures"
+          },
+          {
+            "name": "verified"
+          }
+        ]
+      },
+      "events": {
+        "stopped": "The handler recorded the failure of the design (Draw)."
+      }
+    },
+    {
+      "key": "BuildFailed",
+      "description": "Record that the paths stage failed (its check bound or its child failure), so the library and the paths so far are measured, reported and exported unverified.",
+      "outcome": "out/logs/check/summary.txt holds the summary so far, its first line STAGE FAILED naming the paths (Build) and its reason; stageFailures names it; verified is false.",
+      "inputs": {
+        "files": [
           {
             "path": "out/logs/check/summary.txt",
             "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "stageFailures",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt"
           },
           {
-            "path": "out/logs/check/*.trace.json",
+            "path": "model/events.json",
+            "required": false,
+            "description": "Written empty ({ \"events\": [] }) when no merge ran, so Report reads it."
+          },
+          {
+            "path": "out/logs/chart-texts.json",
+            "required": false,
+            "description": "Written empty when no merge ran."
+          }
+        ],
+        "variables": [
+          {
+            "name": "stageFailures"
+          },
+          {
+            "name": "verified"
+          }
+        ]
+      },
+      "events": {
+        "stopped": "The handler recorded the failure of the paths (Build)."
+      }
+    },
+    {
+      "key": "ProveFailed",
+      "description": "Record that the check or the verdict failed (a bound, an agent failure or a timeout), so the work so far is reported and exported unverified.",
+      "outcome": "out/logs/check/summary.txt holds the summary so far, its first line STAGE FAILED naming the proof (Check or Verify) and its reason; stageFailures names it; verified is false.",
+      "inputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "stageFailures",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt"
+          },
+          {
+            "path": "model/events.json",
+            "required": false,
+            "description": "Written empty ({ \"events\": [] }) when no merge ran, so Report reads it."
+          },
+          {
+            "path": "out/logs/chart-texts.json",
+            "required": false,
+            "description": "Written empty when no merge ran."
+          }
+        ],
+        "variables": [
+          {
+            "name": "stageFailures"
+          },
+          {
+            "name": "verified"
+          }
+        ]
+      },
+      "events": {
+        "stopped": "The handler recorded the failure of the proof."
+      }
+    },
+    {
+      "key": "MeasureFailed",
+      "description": "Record that the measure failed (a passing path with no trace, or the handler failed), so the work is still reported and exported unverified.",
+      "outcome": "out/logs/check/summary.txt holds the summary so far, its first line STAGE FAILED naming the measure (Measure) and its reason; stageFailures names it; verified is false.",
+      "inputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "stageFailures",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt"
+          },
+          {
+            "path": "model/events.json",
+            "required": false,
+            "description": "Written empty ({ \"events\": [] }) when no merge ran, so Report reads it."
+          },
+          {
+            "path": "out/logs/chart-texts.json",
+            "required": false,
+            "description": "Written empty when no merge ran."
+          },
+          {
+            "path": "out/logs/coverage.json",
+            "required": false
+          },
+          {
+            "path": "out/logs/size.json",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "stageFailures"
+          },
+          {
+            "name": "verified"
+          }
+        ]
+      },
+      "events": {
+        "stopped": "The handler recorded the failure of the measure (Measure)."
+      }
+    },
+    {
+      "key": "Verify",
+      "description": "Read the static check's findings and route each to the stage that owns it.",
+      "outcome": "verified is true when the static check found no error and the smoke path passed or was not generated; else the errors go back to the Detail of the phase owning each state they name (toChart), a rule the static check could not prove goes once to the hand cases' writer (toPaths), and the same findings twice over an unchanged library, or a third round, end the proof unverified (roundsOut).",
+      "inputs": {
+        "files": [
+          {
+            "path": "out/logs/check/summary.txt"
+          }
+        ],
+        "variables": [
+          {
+            "name": "stateToPhase",
+            "required": false
+          },
+          {
+            "name": "verifyRounds",
+            "required": false
+          },
+          {
+            "name": "libraryDigest",
+            "required": false
+          },
+          {
+            "name": "lastSendBack",
+            "required": false
+          },
+          {
+            "name": "casesAsked",
+            "required": false
+          },
+          {
+            "name": "advisories",
+            "required": false
+          },
+          {
+            "name": "pathFiles",
             "required": false
           }
         ]
       },
       "events": {
-        "verified": "The check found every path passing.",
-        "toChart": "The check found the chart at fault.",
-        "toPaths": "The check found a path failing on its own checks.",
-        "roundsOut": "The check found the failing paths out of rounds.",
-        "revise": "The check found the verdict failing its check.",
-        "checkFailed": "The check found the verdict failing a third time."
+        "verified": "The check found no static error.",
+        "toChart": "The check found a static error a phase's chart owns.",
+        "toPaths": "The check found a rule it could not prove without a hand case.",
+        "roundsOut": "The check found the findings out of rounds."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "casesAsked",
+            "required": false,
+            "description": "The rules already sent to the hand cases' writer, once each."
+          }
+        ]
       }
     },
     {
       "key": "Measure",
-      "description": "Count what the library holds and what its paths take: the table leaves, rules and uses of ${}, spawn and write per process, the agent states by tier and effort, and the state:event pairs of each passing path's trace.",
-      "outcome": "out/logs/size.json holds per process the table leaves and rules of its charts, the stand-in rows, the count of ${} interpolations, spawn and write entries, and the agent states by tier and effort; out/logs/coverage.json holds the state:event pairs each passing path took (from logs/check/<path>.trace.json), the pairs no path took, the agent states and the real-* paths; or a passing path has no trace, untraced naming it.",
+      "description": "Count what the library holds and what the static check proved: the table leaves, rules and uses of ${}, spawn and write per process, the agent states by tier and effort, and the states and ends the check reached.",
+      "outcome": "out/logs/size.json holds per process the table leaves and rules of its charts, the count of ${} interpolations, spawn and write entries, and the agent states by tier and effort; out/logs/coverage.json holds the static check's counts (states reached, ends witnessed, cases, reads checked) and the smoke path's line.",
       "inputs": {
         "variables": [
           {
             "name": "processes"
-          },
-          {
-            "name": "pathFiles",
-            "required": false
           }
         ],
         "files": [
@@ -1893,10 +2026,6 @@
         "variables": [
           {
             "name": "measured"
-          },
-          {
-            "name": "untraced",
-            "required": false
           }
         ]
       },
@@ -1912,7 +2041,7 @@
       ],
       "timeout": "20m",
       "description": "Write MAPPING.md and RESULT.md, lint the mapping, and export out/ to target.",
-      "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md names the paths run and their ends (or the check's timeout), the assumptions, the questions and their answers, the departures, and what is untested; out/logs/mapping.txt holds MAPPING.md: ok, and out/logs/check/summary.txt holds it in place of the check's MAPPING.md lines; exportedTo is target.",
+      "outcome": "out/MAPPING.md has a row per stage of the source with its quote, a Cast and Goals naming every end and loop of the model; out/RESULT.md quotes the static check (its counts, findings and smoke line, or the check's timeout, and every stage failure under ## Stage failures), the assumptions, the questions and their answers, the departures, and what is unproved; out/logs/mapping.txt holds MAPPING.md: ok, and out/logs/check/summary.txt holds it in place of the check's MAPPING.md lines; exportedTo is target.",
       "agent": {
         "tools": [
           "read_data",
@@ -1940,22 +2069,13 @@
             "path": "out/logs/check/summary.txt"
           },
           {
-            "path": "model/verify.json",
-            "required": false
-          },
-          {
             "path": "out/logs/coverage.json"
           },
           {
             "path": "out/logs/size.json"
           },
           {
-            "path": "out/logs/residue.json",
-            "required": false
-          },
-          {
-            "path": "out/logs/layers.txt",
-            "required": false
+            "path": "out/logs/residue.json"
           }
         ],
         "variables": [
@@ -1968,6 +2088,18 @@
           },
           {
             "name": "checkTimedOut",
+            "required": false
+          },
+          {
+            "name": "stageFailures",
+            "required": false
+          },
+          {
+            "name": "processes",
+            "required": false
+          },
+          {
+            "name": "advisories",
             "required": false
           }
         ]
@@ -2002,11 +2134,15 @@
     {
       "key": "Outcome",
       "description": "End by whether every path passed.",
-      "outcome": "The end follows verified: formalized when true, unverified otherwise.",
+      "outcome": "The end follows verified and stageFailures: formalized when verified is true and no stage failed, unverified otherwise.",
       "inputs": {
         "variables": [
           {
             "name": "verified",
+            "required": false
+          },
+          {
+            "name": "stageFailures",
             "required": false
           }
         ]
@@ -2040,16 +2176,12 @@
         "description": "Absent when Merge did not run."
       },
       {
-        "path": "out/logs/check/*.trace.json",
-        "description": "The traces of the paths the check ran."
-      },
-      {
         "path": "out/logs/check/*.txt",
-        "description": "Each path's log (the route taken, the run's end or why it did not end, inspect's lines): Verify reads the failing ones."
+        "description": "The static check's output (static.txt) and the smoke path's log."
       },
       {
         "path": "out/logs/coverage.json",
-        "description": "The state:event pairs each path took and those no path took."
+        "description": "The static check's counts: states reached, ends witnessed, cases, reads checked, and the smoke path's line."
       },
       {
         "path": "out/logs/residue.json",
@@ -2070,6 +2202,10 @@
     ],
     "variables": [
       {
+        "name": "advisories",
+        "description": "The advisory checks recorded instead of sending the work back (contested with a reason, or still standing at a stage's bound): { stage, check, reason }, for Verify and RESULT.md."
+      },
+      {
         "name": "chartFaults",
         "description": "How often the paths' child reported a chart fault (at most twice)."
       },
@@ -2083,11 +2219,11 @@
       },
       {
         "name": "libraryDigest",
-        "description": "A digest of the library and the paths in out/, to tell a send-back that changed nothing."
+        "description": "A digest of the library and its hand cases in out/, to tell a send-back that changed nothing."
       },
       {
         "name": "pathFiles",
-        "description": "The files the paths' child wrote into out/."
+        "description": "The files the hand cases' writer put into out/."
       },
       {
         "name": "processes",
@@ -2095,19 +2231,19 @@
       },
       {
         "name": "redo",
-        "description": "What the next round redoes: the paths, the chart or both."
+        "description": "What the next round redoes: the hand cases (paths) or the chart."
       },
       {
-        "name": "textOnly",
-        "description": "Whether the last fix changed only texts (the paths are kept)."
+        "name": "stageFailures",
+        "description": "The stages that failed or ran out of time (a stage, its reason), each one named in RESULT.md; the work so far is exported unverified."
       },
       {
-        "name": "triesVerify",
-        "description": "Verify's check attempts."
+        "name": "stateToPhase",
+        "description": "The phase each state of the library belongs to."
       },
       {
         "name": "verified",
-        "description": "Whether every path passed."
+        "description": "Whether the static check found no error."
       },
       {
         "name": "verifyRounds",

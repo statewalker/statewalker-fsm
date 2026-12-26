@@ -1,0 +1,126 @@
+{
+ "phases": [
+  {
+   "id": "receive-request",
+   "purpose": "Check that the label mapping was provided, read the issue-tracker config, interpret what the maintainer asks for (attention list, ready-for-agent list, look at an item, move an item) and resolve a bare number to an issue or PR.",
+   "needs": ["maintainer's request", "label mapping", "issue-tracker config"],
+   "handsOn": ["request kind", "item reference", "requested state", "label mapping", "issue-tracker config"],
+   "ends": [
+    "a list is asked for: go to show-items",
+    "an item is named to look at: go to assess-item",
+    "a direct move is asked for: go to confirm-override",
+    "stopped: the label mapping is missing, the maintainer is told to run /setup-matt-pocock-skills",
+    "stopped: a PR is named but this repo does not cover PRs, the maintainer is told so",
+    "stopped: the request is not one triage handles, the maintainer is told so",
+    "stopped: an outside action failed, the maintainer is told what failed and what was already done"
+   ],
+   "dependsOn": [],
+   "wave": 1,
+   "perItem": false
+  },
+  {
+   "id": "show-items",
+   "purpose": "Query the issue tracker and show, oldest first with counts and a one-line summary each, either the three attention buckets (unlabeled, needs-triage, needs-info with reporter activity since the last triage notes; only external PRs, when PRs are in scope) for the maintainer to pick from, or the ready-for-agent items.",
+   "needs": ["request kind", "label mapping", "issue-tracker config", "items in the issue tracker"],
+   "handsOn": ["item reference"],
+   "ends": [
+    "the maintainer picks an item from the attention list: go to assess-item",
+    "ended: the attention list is empty",
+    "ended: the maintainer picks nothing",
+    "ended: the ready-for-agent list is shown",
+    "stopped: an outside action failed, the maintainer is told what failed and what was already done"
+   ],
+   "dependsOn": ["receive-request"],
+   "wave": 2,
+   "perItem": false
+  },
+  {
+   "id": "assess-item",
+   "purpose": "Read the item in full, have the maintainer settle conflicting state roles before anything else, apply needs-triage to an unlabeled item or to a needs-info item whose reporter replied, take up earlier triage notes and present the updated picture with unanswered questions still open, check the codebase for an existing implementation and .out-of-scope/ for a similar rejection, then recommend a category and a state with reasoning and wait, without time limit, for the maintainer's direction; an unusual move is flagged and needs the maintainer's yes, and a missing or double category is settled by the maintainer.",
+   "needs": ["item reference", "label mapping", "issue-tracker config", "issue or PR content", "prior triage notes", "codebase, domain glossary and ADRs", ".out-of-scope/ records"],
+   "handsOn": ["item context", "current roles", "updated picture", "redundancy check result", "prior rejection matches", "category and state recommendation", "maintainer direction", "requested state", "settled outcome"],
+   "ends": [
+    "direction given for a bug or a PR: go to verify-claim",
+    "direction given for an enhancement without code, nothing to verify: go to grill-request",
+    "the maintainer agrees the behavior is already implemented: go to apply-outcome with wontfix",
+    "the maintainer moves the item directly to a state: go to confirm-override",
+    "ended: the maintainer says no to a flagged unusual move, the move is not made",
+    "stopped: an outside action failed, the maintainer is told what failed and what was already done"
+   ],
+   "dependsOn": ["receive-request", "show-items"],
+   "wave": 3,
+   "perItem": false
+  },
+  {
+   "id": "verify-claim",
+   "purpose": "Before any grilling, reproduce the bug from the reporter's steps, or check out the PR and run the relevant tests or commands, and report the result: confirmed with the code path, failed, or insufficient detail. On a failure the maintainer decides the outcome; on insufficient detail the agent recommends needs-info and the maintainer decides; an unusual move is flagged and needs the maintainer's yes.",
+   "needs": ["item reference", "item context", "current roles", "maintainer direction", "codebase, domain glossary and ADRs"],
+   "handsOn": ["verification report", "maintainer direction", "settled outcome"],
+   "ends": [
+    "claim confirmed: go to grill-request",
+    "claim failed or detail insufficient, and the maintainer chooses to go on: go to grill-request",
+    "claim failed or detail insufficient, and the maintainer chooses the outcome: go to apply-outcome",
+    "ended: the maintainer says no to a flagged unusual move, the move is not made",
+    "stopped: an outside action failed, the maintainer is told what failed and what was already done"
+   ],
+   "dependsOn": ["assess-item"],
+   "wave": 4,
+   "perItem": false
+  },
+  {
+   "id": "grill-request",
+   "purpose": "When the agent proposes grilling and the maintainer agrees, call the grilling and domain-modeling skills and grill the request into shape, a round of questions answered by the maintainer at a time, updating GLOSSARY.md and ADRs as decisions land, with no limit of rounds and the maintainer free to stop and choose the outcome in any round. Then settle the outcome: ask the maintainer again if the picture has changed, otherwise keep the earlier direction; an unusual move is flagged and needs the maintainer's yes.",
+   "needs": ["item context", "current roles", "updated picture", "maintainer direction", "verification report", "codebase, domain glossary and ADRs"],
+   "handsOn": ["grilling decisions", "open questions", "settled outcome"],
+   "ends": [
+    "no grilling needed or wanted, outcome settled: go to apply-outcome",
+    "request in shape, outcome settled: go to apply-outcome",
+    "the maintainer stops the grilling and chooses the outcome: go to apply-outcome",
+    "ended: the maintainer says no to a flagged unusual move, the move is not made",
+    "stopped: an outside action failed, the maintainer is told what failed and what was already done"
+   ],
+   "dependsOn": ["assess-item", "verify-claim"],
+   "wave": 5,
+   "perItem": false
+  },
+  {
+   "id": "apply-outcome",
+   "purpose": "Carry out the settled outcome in the issue tracker: apply the state role together with the one category role, post the comment that goes with the state (agent brief, brief saying why a human has to take it, triage notes, or wontfix comment), each starting with the AI disclaimer, close a wontfix item, write the .out-of-scope/ record of a rejected enhancement, and remove or update an earlier rejection record when the request is now accepted.",
+   "needs": ["item reference", "label mapping", "settled outcome", "brief wanted", "item context", "current roles", "updated picture", "redundancy check result", "prior rejection matches", "verification report", "grilling decisions", "open questions", "AGENT-BRIEF.md", "OUT-OF-SCOPE.md"],
+   "handsOn": ["final roles of the item", "posted comment", ".out-of-scope/ record"],
+   "ends": [
+    "ended: ready-for-agent, with an agent brief posted",
+    "ended: ready-for-agent without a brief, declined by the maintainer on a quick override",
+    "ended: ready-for-human, with a brief saying why a human has to take it",
+    "ended: needs-info, with triage notes posted for the reporter",
+    "ended: wontfix, closed as already implemented",
+    "ended: wontfix, closed as a rejected bug",
+    "ended: wontfix, closed as a rejected enhancement and recorded in .out-of-scope/",
+    "ended: needs-triage, with evaluation still in progress",
+    "stopped: an outside action failed, the maintainer is told what failed and what was already done"
+   ],
+   "dependsOn": ["receive-request", "show-items", "assess-item", "verify-claim", "grill-request", "confirm-override"],
+   "wave": 6,
+   "perItem": false
+  },
+  {
+   "id": "confirm-override",
+   "purpose": "For a direct move asked for by the maintainer, read the item's current roles, have the maintainer settle conflicting state roles first and a missing or double category, ask whether a brief is wanted when moving to ready-for-agent without a grilling session, then say once what will be done (role changes, comment, close), flagging an unusual move in that same confirmation, and wait for the maintainer's yes. Verification and grilling are skipped.",
+   "needs": ["item reference", "requested state", "label mapping", "issue or PR content"],
+   "handsOn": ["item context", "current roles", "brief wanted", "settled outcome"],
+   "ends": [
+    "the maintainer says yes: go to apply-outcome",
+    "ended: the maintainer says no, nothing is changed",
+    "stopped: an outside action failed, the maintainer is told what failed and what was already done"
+   ],
+   "dependsOn": ["receive-request", "assess-item"],
+   "wave": 4,
+   "perItem": false
+  }
+ ],
+ "assumptions": [
+  "One request handles at most one item (the one named, or the one picked from the list), so no phase is repeated over a list of items.",
+  "A request that is none of the kinds the source gives as examples (attention list, ready-for-agent list, look at an item, move an item) ends with the maintainer being told so; nothing is changed.",
+  "On a quick override to wontfix, the reason (already implemented, rejected bug or rejected enhancement) is taken from the maintainer's request; if the request does not give it, the agent asks before the confirmation, because the closing comment depends on it."
+ ]
+}

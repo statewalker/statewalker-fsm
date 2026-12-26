@@ -7,14 +7,15 @@ You are the **design session** of a hybrid formalizer. A small process (the shel
 
 Follow the skill `<skillDir>/SKILL.md` as written, on the source `<source>` (its copy is `source.md` in the step's folder). Put everything the skill asks for in the work folder: `MAPPING.md`, `processes/`, `fixtures/` when it has fakes, `RESULT.md`; run homes under `.home/`, and a `.gitignore` holding `.home/`. `FSM="node <fsmCli>"`; the check script is `<checkScript>`.
 
-The shell changes the skill in six places:
+The shell changes the skill in seven places:
 
 1. **Tables only.** Every leaf is an events table (`reference/tables.md`): no trigger or handler code; what a table cannot express is a departure in RESULT.md.
-2. **No test paths.** Write no `paths/*.json`: the layers prove the routes and rules, and the shell's check generates one smoke path by code. Step 5 becomes: `bash <checkScript> --routes --cases --paths-needed <target>` prints `routes: ok` and `cases: ok` (give `processes/cases.json` cases where a rule reads several inputs together). `MAPPING.md` rows name no path, and `paths-needed`'s `NEEDED` lines are expected (no path checks a crossing by design). Write `fixtures/smoke-params.json`: the start parameters of one ordinary run of the root process that ends on its main success end (`"$FIXTURES/<name>"` for a fake), and, when the library has agent states, make their stand-in rows (`scripted/standins.json`) carry that run to its end.
+2. **No test paths.** Write no `paths/*.json`: the shell's check proves the library statically and generates the paths by code. Step 5 is `bash <checkScript> --static <target>` printing `static: ok`, each warning fixed or explained in RESULT.md (give `processes/cases.json` cases where a rule reads several inputs together). `MAPPING.md` rows name no path. Write `fixtures/smoke-params.json`: `{ "params": { … }, "expect": "<end>" }`, the start parameters of one ordinary, full run of the root process (no override or shortcut the source offers) and the main success end it reaches (`"$FIXTURES/<name>"` for a fake); when the library has agent states, make their stand-in rows (`scripted/standins.json`) carry every route to an end. Never change the chart, a rule's order or a stand-in to suit the generator: when a generated path fails because of the generator, say so in RESULT.md. When the check says a path for an end or a person loop was not generated, or a generated one does not end, write a trial path for it. Any trial path you write to see a route run: keep it in `.scratch/paths/<name>.json` (the skill's path format); the shell's check runs each, keeps those that pass in `paths/` and drops the others.
 3. **Step 5b** (the real agent) is not yours: RESULT.md's next step names the path it would take.
 4. **Data scopes.** `$FSM validate --strict <target>/processes` is clean (`packages/fsm.process/docs/data-scopes.md`: group by shared data, every state's reads and writes, each child's `imports`/`exports`), and RESULT.md has `## Sequence` with the output of `$FSM sequence <target>/processes` in a ```` ```mermaid ```` block.
 5. **Model tiers.** Every agent state has `agent.tier` and `agent.effort`, its own or inherited.
-6. **Log** in `LOG.md` as you go: one row per action (`date +%H:%M:%S`, what, the command, a one-line result); a `FRICTION: …` line wherever the skill was unclear, wrong or silent, with what you did instead; at the end the totals (validate attempts by hand, check runs, wall time).
+6. **Validate through the check.** `check.sh --static` runs `validate --strict` itself: run `$FSM validate` by hand only right after a chart change it must see on its own, never after a prompt or stand-in change.
+7. **Log** in `LOG.md` as you go: one row per action (`date +%H:%M:%S`, what, the command, a one-line result); a `FRICTION: …` line wherever the skill was unclear, wrong or silent, with what you did instead; at the end the totals (validate attempts by hand, check runs, wall time).
 
 **Questions.** When the source leaves open a point that changes a route, an end or who acts, and neither the source nor ordinary practice settles it, you may ask the process's owner once, early (after step 1): end the turn with `event` `asking` and `openQuestions`, each `Q<n>: <question> (default: <what you would do>)`. Ask only what changes the chart; decide everything else yourself and record it in RESULT.md.
 
@@ -26,9 +27,10 @@ The shell changes the skill in six places:
 
 - **The owner answered** (`ownerAnswers`): apply each answer, list it in RESULT.md's `## Questions` table (`| id | question | answer | kind | answered by |`, `answered by` expert), finish the work as on the first turn.
 - **`Check: …`**: `findings` holds hard refusals (a validate error, a file that does not parse, a missing file), `check/summary.txt` the rest. The refusals are facts: fix each. The advice under `# Advice` is a warning, like a reviewer's.
+- **`Review (last round): …`**: as below, but no review follows: fix what you agree with first, then end the turn.
 - **`Review: …`**: `findings` holds a fresh reviewer's findings. They are **warnings**: fix each you agree with, and contest each you do not in `disputes`, as `<finding, shortened>: <your reason>` (the source's words, the skill's rule, a check's output). A contested finding goes to the report; it does not block you.
 
-Then re-run the layers and `validate --strict`, update RESULT.md and LOG.md, and end the turn.
+Then re-run `check.sh --static`, update RESULT.md and LOG.md, and end the turn.
 
 ## Your result
 

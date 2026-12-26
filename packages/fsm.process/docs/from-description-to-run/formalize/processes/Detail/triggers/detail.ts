@@ -1,7 +1,7 @@
 // Detail's triggers: the phase's check (its events' lint over its slice of the model, its contract against the plan,
 // the harness's validator output against its residue), bounded like every agent stage.
 import { observe } from "@statewalker/fsm.process/triggers";
-import { eventProblems, chartProblems, ENGINE_EVENTS } from "../lib/checks.ts";
+import { eventProblems, chartProblems, DATA_SCOPE, ENGINE_EVENTS } from "../lib/checks.ts";
 
 const ENGINE_EXITS = [...ENGINE_EVENTS, "checkFailed"];
 const exitsOf = (c: any): string[] => [...new Set(list(c?.transitions).filter((t) => t?.[2] === "" && t?.[0] !== "").map((t) => String(t[1])))];
@@ -22,6 +22,8 @@ const brief = (problems: string[]) => (problems.length > 8 ? [...problems.slice(
 function bounded(problems: string[], tries: unknown, ok: string) {
   if (!problems.length) return { event: ok, assign: { tries: 0 } };
   const n = Number(tries ?? 0) + 1;
+  // v1.1: advisory problems alone at the bound go on (the parent's Validate records them for Verify and RESULT.md).
+  if (n >= 3 && problems.every((p) => p.startsWith("advisory: "))) return { event: ok, assign: { tries: 0 } };
   const reason = `Check: ${brief(problems).join("; ")}.`;
   return n >= 3 ? { event: "checkFailed", facts: { reason } } : { event: "revise", facts: { reason }, assign: { tries: n } };
 }
@@ -67,7 +69,9 @@ export const WritePhase = observe(
     const problems = [
       ...phaseProblems(frag, context),
       ...eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/events.json")), keysOf(json(d.get("file:/phase.json")))).map((p) => p.replace(/^model\/events\.json/, "events.json")),
-      ...chartProblems(text(d.get("file:/logs/validate.txt")), [harness, ...children], local).map((p) => p.replace(/out\/logs\/validate\.txt/g, "logs/validate.txt").replace(/out\/logs\/residue\.json/g, "residue.json").replace(/validate out\/processes after writing it/, "run node tools/harness.mjs <fsmCli> after writing it")),
+      // v1.2: a data-scope warning is advisory, and the harness's root is no composite of the library: the merged
+      // library's Validate routes them (Merge declares the crossing cells, Plan regroups a phase).
+      ...chartProblems(text(d.get("file:/logs/validate.txt")), [harness, ...children], local).filter((p) => !p.startsWith(`advisory: ${DATA_SCOPE}`)).map((p) => p.replace(/out\/logs\/validate\.txt/g, "logs/validate.txt").replace(/out\/logs\/residue\.json/g, "residue.json").replace(/validate out\/processes after writing it/, "run node tools/harness.mjs <fsmCli> after writing it")),
       ...(list(d.get("var:written")).length ? [] : ["written lists no file"]),
     ];
     return bounded(problems, d.get("var:tries"), "listed");

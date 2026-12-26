@@ -1,0 +1,577 @@
+{
+  "key": "PurchaseRequest",
+  "roles": [
+    "requester",
+    "manager",
+    "finance",
+    "orderer"
+  ],
+  "description": "Get a purchase request approved, then ordered.",
+  "outcome": "The request is ordered and orderNumber holds its order number (`ordered`), or it is not to be ordered and status says who stopped it (`rejected`).",
+  "outputs": {
+    "variables": [
+      {
+        "name": "orderNumber",
+        "description": "The number of the order placed for the request.",
+        "schema": {
+          "type": "string"
+        },
+        "required": false
+      },
+      {
+        "name": "status",
+        "description": "Why the request ended without an order.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "withdrawn",
+            "rejectedByManager",
+            "rejectedByFinance",
+            "orderCancelled"
+          ]
+        },
+        "required": false
+      }
+    ]
+  },
+  "cells": {
+    "variables": [
+      {
+        "name": "item",
+        "description": "What the requester wants to buy.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "why",
+        "description": "Why the requester wants to buy it.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "amount",
+        "description": "How much it costs, in euros.",
+        "schema": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      {
+        "name": "question",
+        "description": "The manager's last question on a request sent back.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Request"
+    ],
+    [
+      "Request",
+      "submitted",
+      "ManagerReview"
+    ],
+    [
+      "Request",
+      "rejected",
+      ""
+    ],
+    [
+      "ManagerReview",
+      "approved",
+      "AmountCheck"
+    ],
+    [
+      "ManagerReview",
+      "sentBack",
+      "Request"
+    ],
+    [
+      "ManagerReview",
+      "rejected",
+      ""
+    ],
+    [
+      "AmountCheck",
+      "aboveThreshold",
+      "FinanceReview"
+    ],
+    [
+      "AmountCheck",
+      "withinThreshold",
+      "Order"
+    ],
+    [
+      "FinanceReview",
+      "approved",
+      "Order"
+    ],
+    [
+      "FinanceReview",
+      "rejected",
+      ""
+    ],
+    [
+      "Order",
+      "ordered",
+      ""
+    ],
+    [
+      "Order",
+      "rejected",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Request",
+      "roles": [
+        "requester"
+      ],
+      "description": "Ask the requester what they want to buy, why and how much it costs in euros; when the manager sent the request back, show the question and the request to edit.",
+      "outcome": "item, why and amount hold the request as the requester last submitted it, or status is withdrawn.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "What the requester wants to buy.",
+            "required": false
+          },
+          {
+            "name": "why",
+            "description": "Why the requester wants to buy it.",
+            "required": false
+          },
+          {
+            "name": "amount",
+            "description": "How much it costs, in euros.",
+            "required": false
+          },
+          {
+            "name": "question",
+            "description": "The manager's last question on a request sent back.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "What the requester wants to buy.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "why",
+            "description": "Why the requester wants to buy it.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "amount",
+            "description": "How much it costs, in euros.",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            },
+            "required": false
+          },
+          {
+            "name": "status",
+            "description": "Why the request ended without an order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "withdrawn",
+                "rejectedByManager",
+                "rejectedByFinance",
+                "orderCancelled"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "message": "${has(vars.question) ? \"Your manager sent this request back with a question:\\n\\n\" + vars.question + \"\\n\\nAnswer it by editing the request.\" : \"What do you want to buy for work?\"}",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "requester"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "title": "What you want to buy",
+                "minLength": 1
+              },
+              "why": {
+                "type": "string",
+                "title": "Why you want to buy it",
+                "minLength": 1
+              },
+              "amount": {
+                "type": "number",
+                "title": "How much it costs, in euros",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "item",
+              "why",
+              "amount"
+            ]
+          },
+          "defaults": {
+            "item": "has(vars.item) ? dyn(vars.item) : dyn(null)",
+            "why": "has(vars.why) ? dyn(vars.why) : dyn(null)",
+            "amount": "has(vars.amount) ? dyn(vars.amount) : dyn(null)"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "submitted",
+          "description": "The requester submitted the request.",
+          "when": "forms.request.status == \"answered\" && trim(forms.request.value.item) != \"\" && trim(forms.request.value.why) != \"\"",
+          "message": "Say both what you want to buy and why: one of them was blank.",
+          "set": {
+            "item": "trim(forms.request.value.item)",
+            "why": "trim(forms.request.value.why)",
+            "amount": "forms.request.value.amount"
+          }
+        },
+        {
+          "event": "rejected",
+          "description": "The requester withdrew the request.",
+          "when": "forms.request.status == \"declined\"",
+          "set": {
+            "status": "\"withdrawn\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "ManagerReview",
+      "roles": [
+        "manager"
+      ],
+      "description": "Ask the requester's manager to approve the request, reject it or send it back to the requester with a question.",
+      "outcome": "The manager approved the request, or status is rejectedByManager, or question holds what the manager asks the requester.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "What the requester wants to buy."
+          },
+          {
+            "name": "why",
+            "description": "Why the requester wants to buy it."
+          },
+          {
+            "name": "amount",
+            "description": "How much it costs, in euros."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "question",
+            "description": "The manager's last question on a request sent back.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "status",
+            "description": "Why the request ended without an order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "withdrawn",
+                "rejectedByManager",
+                "rejectedByFinance",
+                "orderCancelled"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "managerReview": {
+          "kind": "questions",
+          "message": "Review this purchase request.\n\nWhat: ${vars.item}\nWhy: ${vars.why}\nCost: ${string(vars.amount)} euros",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "manager"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "title": "Decision",
+                "enum": [
+                  "approve",
+                  "reject",
+                  "sendBack"
+                ]
+              },
+              "question": {
+                "type": "string",
+                "title": "Question to the requester",
+                "description": "Needed to send the request back."
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The manager approved the request.",
+          "when": "forms.managerReview.status == \"answered\" && forms.managerReview.value.decision == \"approve\""
+        },
+        {
+          "event": "sentBack",
+          "description": "The manager asked the requester a question.",
+          "when": "forms.managerReview.status == \"answered\" && forms.managerReview.value.decision == \"sendBack\" && has(forms.managerReview.value.question) && trim(forms.managerReview.value.question) != \"\"",
+          "message": "Write the question the requester must answer.",
+          "set": {
+            "question": "trim(forms.managerReview.value.question)"
+          }
+        },
+        {
+          "event": "rejected",
+          "description": "The manager did not approve the request.",
+          "when": "forms.managerReview.status == \"declined\" || (forms.managerReview.status == \"answered\" && forms.managerReview.value.decision == \"reject\")",
+          "set": {
+            "status": "\"rejectedByManager\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "AmountCheck",
+      "description": "Compare the amount the manager approved with financeThreshold.",
+      "outcome": "aboveThreshold when amount is above financeThreshold, withinThreshold when it is equal or below.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "amount",
+            "description": "How much it costs, in euros."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "aboveThreshold",
+          "description": "The amount is above financeThreshold.",
+          "when": "vars.amount > params.financeThreshold"
+        },
+        {
+          "event": "withinThreshold",
+          "description": "The amount is not above financeThreshold.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "FinanceReview",
+      "roles": [
+        "finance"
+      ],
+      "description": "Ask the finance team to approve or reject the request the manager approved.",
+      "outcome": "The finance team approved the request, or status is rejectedByFinance.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "What the requester wants to buy."
+          },
+          {
+            "name": "why",
+            "description": "Why the requester wants to buy it."
+          },
+          {
+            "name": "amount",
+            "description": "How much it costs, in euros."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "Why the request ended without an order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "withdrawn",
+                "rejectedByManager",
+                "rejectedByFinance",
+                "orderCancelled"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "financeReview": {
+          "kind": "approval",
+          "message": "The manager approved this purchase request, and its cost is above ${string(params.financeThreshold)} euros. Approve it too?\n\nWhat: ${vars.item}\nWhy: ${vars.why}\nCost: ${string(vars.amount)} euros",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "finance"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The finance team approved the request.",
+          "when": "forms.financeReview.status == \"answered\" && forms.financeReview.value.decision == \"approve\""
+        },
+        {
+          "event": "rejected",
+          "description": "The finance team did not approve the request.",
+          "when": "forms.financeReview.status == \"declined\" || (forms.financeReview.status == \"answered\" && forms.financeReview.value.decision == \"reject\")",
+          "set": {
+            "status": "\"rejectedByFinance\""
+          }
+        }
+      ]
+    },
+    {
+      "key": "Order",
+      "roles": [
+        "orderer"
+      ],
+      "description": "Ask whoever orders to order the approved request and record the order number.",
+      "outcome": "orderNumber holds the number of the order placed, or status is orderCancelled.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "What the requester wants to buy."
+          },
+          {
+            "name": "why",
+            "description": "Why the requester wants to buy it."
+          },
+          {
+            "name": "amount",
+            "description": "How much it costs, in euros."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "orderNumber",
+            "description": "The number of the order placed for the request.",
+            "schema": {
+              "type": "string"
+            },
+            "creates": true,
+            "required": false
+          },
+          {
+            "name": "status",
+            "description": "Why the request ended without an order.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "withdrawn",
+                "rejectedByManager",
+                "rejectedByFinance",
+                "orderCancelled"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "order": {
+          "kind": "questions",
+          "message": "This purchase request is approved. Order it, then record the order number.\n\nWhat: ${vars.item}\nWhy: ${vars.why}\nCost: ${string(vars.amount)} euros",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "orderer"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "orderNumber": {
+                "type": "string",
+                "title": "Order number",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "orderNumber"
+            ]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "ordered",
+          "description": "The orderer recorded the order number.",
+          "when": "forms.order.status == \"answered\" && trim(forms.order.value.orderNumber) != \"\"",
+          "message": "Give the order number: it was blank.",
+          "set": {
+            "orderNumber": "trim(forms.order.value.orderNumber)"
+          }
+        },
+        {
+          "event": "rejected",
+          "description": "The orderer declined to order the request.",
+          "when": "forms.order.status == \"declined\"",
+          "set": {
+            "status": "\"orderCancelled\""
+          }
+        }
+      ]
+    }
+  ]
+}
