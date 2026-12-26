@@ -1,0 +1,165 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff on one axis alone, never looking at the other, and publish the report.",
+  "outcome": "reviews/<axis>.md in the run's shared data holds the axis's findings, and summaries/<axis>.txt their number and the worst one if any.",
+  "roles": ["standards reviewer", "spec reviewer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "constants": {
+    "smells": ["Mysterious Name", "Duplicated Code", "Feature Envy", "Data Clumps", "Primitive Obsession", "Repeated Switches", "Shotgun Surgery", "Divergent Change", "Speculative Generality", "Message Chains", "Middle Man", "Refused Bequest"]
+  },
+  "cells": {
+    "variables": [
+      { "name": "axisReport", "description": "The axis's findings, in Markdown without headings." },
+      { "name": "axisSummary", "description": "The number of findings and the worst one, on one line." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "PickAxis"],
+    ["PickAxis", "standards", "ReviewStandards"],
+    ["PickAxis", "spec", "ReviewSpec"],
+    ["ReviewStandards", "reviewed", "Publish"],
+    ["ReviewStandards", "revise", "ReviewStandards"],
+    ["ReviewStandards", "checkFailed", ""],
+    ["ReviewStandards", "failed", ""],
+    ["ReviewSpec", "reviewed", "Publish"],
+    ["ReviewSpec", "revise", "ReviewSpec"],
+    ["ReviewSpec", "checkFailed", ""],
+    ["ReviewSpec", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "PickAxis",
+      "description": "Send the child to its axis's reviewer.",
+      "outcome": "axis is standards or spec, and its reviewer starts.",
+      "roles": ["standards reviewer", "spec reviewer"],
+      "inputs": { "variables": [{ "name": "axis", "description": "The axis." }] },
+      "events": [
+        { "event": "standards", "description": "The decision read the Standards axis.", "when": "params.axis == \"standards\"" },
+        { "event": "spec", "description": "The decision read the Spec axis.", "when": "true" }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Report where the diff breaks the repository's documented standards, and the baseline smells it shows.",
+      "outcome": "standardsFindings lists each breach with the standards file and rule it breaks, and each smell by its baseline name with the hunk quoted, a smell always a judgement call; standardsWorst is the title of the worst one, if any.",
+      "roles": ["standards reviewer"],
+      "agent": { "tools": ["read_data", "Bash", "Read"] },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "The git repository: its absolute path." },
+          { "name": "diffCommand", "description": "The diff command to run." },
+          { "name": "commits", "description": "The commits since the fixed point." },
+          { "name": "standards", "description": "The repository's standards files, relative to it." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "standardsFindings",
+            "description": "The findings (empty when there is none).",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string" },
+                  "basis": { "type": "string", "enum": ["standard", "smell"] },
+                  "severity": { "type": "string", "enum": ["hard", "judgement"] },
+                  "source": { "type": "string" },
+                  "rule": { "type": "string" },
+                  "where": { "type": "string" },
+                  "quote": { "type": "string" },
+                  "note": { "type": "string" }
+                },
+                "required": ["title", "basis", "severity", "source", "rule", "where", "quote", "note"]
+              }
+            }
+          },
+          { "name": "standardsWorst", "description": "The title of the worst finding; \"\" when there is none.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The standards reviewer's report passed its check.",
+          "when": "outputs.standardsFindings.all(f, trim(f.title) != \"\" && trim(f.where) != \"\" && trim(f.rule) != \"\" && (f.basis == \"standard\" ? f.source in params.standards : f.basis == \"smell\" && f.severity == \"judgement\" && f.rule in constants.smells && f.title.startsWith(\"possible \" + f.rule) && trim(f.quote) != \"\")) && (size(outputs.standardsFindings) == 0 ? outputs.standardsWorst == \"\" : outputs.standardsFindings.exists(f, f.title == outputs.standardsWorst))",
+          "message": "Every finding needs title, where and rule. A finding of basis standard names as source one of the files in standards. A finding of basis smell has severity judgement, rule one of the twelve baseline names exactly, a title starting \"possible <that name>\", and the hunk in quote. standardsWorst repeats one finding's title exactly, or is \"\" when there is no finding.",
+          "set": {
+            "axisReport": "size(outputs.standardsFindings) == 0 ? \"No findings.\" : join(outputs.standardsFindings.map(f, \"- **\" + f.title + \"** (\" + (f.severity == \"hard\" ? \"hard violation\" : \"judgement call\") + \", \" + (f.basis == \"standard\" ? f.source + \": \" + f.rule : \"baseline smell\") + \"), \" + f.where + \": \" + join(lines(trim(f.note)), \" \") + (trim(f.quote) != \"\" ? \"\\n  > \" + join(lines(trim(f.quote)), \"\\n  > \") : \"\")), \"\\n\")",
+            "axisSummary": "size(outputs.standardsFindings) == 0 ? \"0 findings\" : string(size(outputs.standardsFindings)) + \" finding(s), worst: \" + join(lines(outputs.standardsWorst), \" \")"
+          }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Report where the diff and the spec differ: what is missing, what was not asked for, what looks implemented wrongly.",
+      "outcome": "specFindings lists each difference with its kind and the spec line it is about, quoted from the spec; specWorst is the title of the worst one, if any.",
+      "roles": ["spec reviewer"],
+      "agent": { "tools": ["read_data", "Bash", "Read"] },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "The git repository: its absolute path." },
+          { "name": "diffCommand", "description": "The diff command to run." },
+          { "name": "commits", "description": "The commits since the fixed point." },
+          { "name": "spec", "description": "The spec's text." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "specFindings",
+            "description": "The findings (empty when there is none).",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string" },
+                  "kind": { "type": "string", "enum": ["missing", "scope creep", "wrong"] },
+                  "specLine": { "type": "string" },
+                  "where": { "type": "string" },
+                  "note": { "type": "string" }
+                },
+                "required": ["title", "kind", "specLine", "where", "note"]
+              }
+            }
+          },
+          { "name": "specWorst", "description": "The title of the worst finding; \"\" when there is none.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The spec reviewer's report passed its check.",
+          "when": "outputs.specFindings.all(f, trim(f.title) != \"\" && f.kind in [\"missing\", \"scope creep\", \"wrong\"] && trim(f.specLine) != \"\" && containsLoose(params.spec, f.specLine)) && (size(outputs.specFindings) == 0 ? outputs.specWorst == \"\" : outputs.specFindings.exists(f, f.title == outputs.specWorst))",
+          "message": "Every finding needs a title, a kind (missing, scope creep or wrong) and specLine, one line copied word for word from the spec. specWorst repeats one finding's title exactly, or is \"\" when there is no finding.",
+          "set": {
+            "axisReport": "size(outputs.specFindings) == 0 ? \"No findings.\" : join(outputs.specFindings.map(f, \"- **\" + f.title + \"** (\" + f.kind + \")\" + (trim(f.where) != \"\" ? \", \" + f.where : \"\") + \": \" + join(lines(trim(f.note)), \" \") + \"\\n  > Spec: \" + join(lines(trim(f.specLine)), \" \")), \"\\n\")",
+            "axisSummary": "size(outputs.specFindings) == 0 ? \"0 findings\" : string(size(outputs.specFindings)) + \" finding(s), worst: \" + join(lines(outputs.specWorst), \" \")"
+          }
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the axis's report and its summary to the run's shared data, as they are.",
+      "outcome": "reviews/<axis>.md and summaries/<axis>.txt hold them.",
+      "roles": ["standards reviewer", "spec reviewer"],
+      "inputs": {
+        "variables": [
+          { "name": "axisReport", "description": "The axis's findings." },
+          { "name": "axisSummary", "description": "The number of findings and the worst one." }
+        ]
+      },
+      "write": [
+        { "path": "\"reviews/\" + params.axis + \".md\"", "content": "vars.axisReport", "shared": true },
+        { "path": "\"summaries/\" + params.axis + \".txt\"", "content": "vars.axisSummary", "shared": true }
+      ],
+      "events": [{ "event": "published", "description": "The handler published the review.", "when": "true" }]
+    }
+  ]
+}

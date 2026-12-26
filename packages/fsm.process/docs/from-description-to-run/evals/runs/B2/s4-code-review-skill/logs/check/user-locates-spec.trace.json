@@ -1,0 +1,301 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckFixedPoint"
+   ],
+   "event": "configured",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "AskFixedPoint"
+   ],
+   "event": "missing",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "AskFixedPoint"
+   ],
+   "event": "reask",
+   "from": [
+    "CodeReview",
+    "AskFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "PinDiff"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "AskFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinDiff"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "notFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "reask",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "located",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "found",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "ReviewAxes"
+   ],
+   "event": "listed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "ReviewAxes"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "CheckFixedPoint": 1,
+  "AskFixedPoint": 2,
+  "PinDiff": 1,
+  "FindSpec": 2,
+  "AskSpec": 2,
+  "FindStandards": 1,
+  "ReviewAxes": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 2
+ },
+ "files": {
+  "report.md": "## Standards\n\nNo findings.\n\n## Spec\n\nNo findings.\n\nStandards: 0 findings; Spec: 0 findings\n",
+  "spec.md": "# 45: Retry failed fetches\n\nThe feed loader gives up on the first network error.\n\n- A failed fetch is retried at most three times.\n- The delay between two attempts doubles each time, starting at 100 ms.\n- Each retry is logged with its attempt number.\n",
+  "shared/reviews/spec.md": "No findings.",
+  "shared/reviews/standards.md": "No findings.",
+  "shared/summaries/spec.txt": "0 findings",
+  "shared/summaries/standards.txt": "0 findings",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker\n\nIssues are Markdown files, one per issue, in the folder `tracker/` beside the folder of this doc.\n\n- To fetch issue `#45`, read `../tracker/45.md`, relative to this file.\n- An issue with no file does not exist. The tracker is read by hand: there is no command for it.\n",
+  "fixtures/repo/CODING_STANDARDS.md": "# Coding standards\n\n- Throw an `Error`, never a string.\n- Every exported function has a JSDoc comment.\n",
+  "fixtures/repo/CONTRIBUTING.md": "# Contributing\n\n- Name a constant for every number that has a meaning.\n",
+  "fixtures/repo/README.md": "# Feeds\n\n`loadFeed(url)` loads a feed.\n",
+  "fixtures/repo/src/cache.js": "const seen = new Map();\n\nexport function cached(url, load) {\n  if (!seen.has(url)) seen.set(url, load(url));\n  return seen.get(url);\n}\n",
+  "fixtures/repo/src/load.js": "/** Loads a feed as JSON. */\nexport async function loadFeed(url, options = {}) {\n  let delay = 100;\n  for (let attempt = 0; attempt < 5; attempt++) {\n    try {\n      const response = await fetch(url);\n      return response.json();\n    } catch {\n      await new Promise((done) => setTimeout(done, delay));\n      delay = delay * 2;\n    }\n  }\n  throw \"feed not loaded: \" + url;\n}\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Builds repo/: main, then the branch fetch-retries (HEAD) with three commits. Dates are fixed, so the SHAs are too.\nset -e\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null\nexport GIT_AUTHOR_NAME=Dev GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME=Dev GIT_COMMITTER_EMAIL=dev@example.com\nsave() { git add -A; GIT_AUTHOR_DATE=\"$1\" GIT_COMMITTER_DATE=\"$1\" git commit -q -m \"$2\" ${3:+-m \"$3\"}; }\nmkdir repo; cd repo; git init -q; git symbolic-ref HEAD refs/heads/main\nmkdir src\ncat > CODING_STANDARDS.md <<'X'\n# Coding standards\n\n- Throw an `Error`, never a string.\n- Every exported function has a JSDoc comment.\nX\ncat > CONTRIBUTING.md <<'X'\n# Contributing\n\n- Name a constant for every number that has a meaning.\nX\ncat > src/load.js <<'X'\n/** Loads a feed as JSON. */\nexport async function loadFeed(url) {\n  const response = await fetch(url);\n  return response.json();\n}\nX\nsave \"2026-01-05T10:00:00Z\" \"Load feeds\"\ngit checkout -q -b fetch-retries\ncat > src/load.js <<'X'\n/** Loads a feed as JSON. */\nexport async function loadFeed(url, options = {}) {\n  let delay = 100;\n  for (let attempt = 0; attempt < 5; attempt++) {\n    try {\n      const response = await fetch(url);\n      return response.json();\n    } catch {\n      await new Promise((done) => setTimeout(done, delay));\n      delay = delay * 2;\n    }\n  }\n  throw \"feed not loaded: \" + url;\n}\nX\nsave \"2026-01-06T10:00:00Z\" \"Retry failed fetches\" \"Closes #45\"\ncat > src/cache.js <<'X'\nconst seen = new Map();\n\nexport function cached(url, load) {\n  if (!seen.has(url)) seen.set(url, load(url));\n  return seen.get(url);\n}\nX\nsave \"2026-01-07T10:00:00Z\" \"Cache loaded feeds\"\ncat > README.md <<'X'\n# Feeds\n\n`loadFeed(url)` loads a feed.\nX\nsave \"2026-01-08T10:00:00Z\" \"Describe loadFeed\"\n",
+  "fixtures/smoke-params.json": "{ \"params\": { \"repo\": \"$FIXTURES/repo\", \"fixedPoint\": \"main\", \"trackerDoc\": \"$FIXTURES/docs/issue-tracker.md\" }, \"expect\": \"reported\" }\n",
+  "fixtures/tracker/45.md": "# 45: Retry failed fetches\n\nThe feed loader gives up on the first network error.\n\n- A failed fetch is retried at most three times.\n- The delay between two attempts doubles each time, starting at 100 ms.\n- Each retry is logged with its attempt number.\n"
+ },
+ "vars": {
+  "repo": "/tmp/claude-0/s/447329204693/scratchpad/runs/B2/s4-code-review-skill/work/.home/user-locates-spec/world/repo",
+  "trackerDoc": "/tmp/claude-0/s/447329204693/scratchpad/runs/B2/s4-code-review-skill/work/.home/user-locates-spec/world/docs/issue-tracker.md",
+  "AskFixedPoint_rounds": 0,
+  "pin": "HEAD~1",
+  "event": "found",
+  "sha": "f1e102b4c5d6e7f8091a2b3c4d5e6f708192a3b4",
+  "changedFiles": [
+   "README.md"
+  ],
+  "log": [
+   "1d024c9 Describe loadFeed"
+  ],
+  "diffCommand": "git -C '/tmp/claude-0/s/447329204693/scratchpad/runs/B2/s4-code-review-skill/work/.home/user-locates-spec/world/repo' diff 'HEAD~1...HEAD'",
+  "commits": [
+   "1d024c9 Describe loadFeed"
+  ],
+  "tried": [
+   {
+    "source": "answer",
+    "refs": "docs/retry.md",
+    "found": true
+   }
+  ],
+  "AskSpec_rounds": 0,
+  "specAnswer": "docs/retry.md",
+  "hasSpec": true,
+  "spec": "# 45: Retry failed fetches\n\nThe feed loader gives up on the first network error.\n\n- A failed fetch is retried at most three times.\n- The delay between two attempts doubles each time, starting at 100 ms.\n- Each retry is logged with its attempt number.\n",
+  "named": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "standards": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standards",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "AxisReview",
+     "PickAxis"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewSpec"
+    ],
+    "event": "spec",
+    "from": [
+     "AxisReview",
+     "PickAxis"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "AxisReview",
+     "ReviewSpec"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "fixedPoint",
+   "message": "Review the changes in /tmp/claude-0/s/447329204693/scratchpad/runs/B2/s4-code-review-skill/work/.home/user-locates-spec/world/repo since which fixed point?"
+  },
+  {
+   "instance": "root",
+   "id": "fixedPoint",
+   "message": "Review the changes in /tmp/claude-0/s/447329204693/scratchpad/runs/B2/s4-code-review-skill/work/.home/user-locates-spec/world/repo since which fixed point?\n\nThe fixed point was blank: name a commit, a branch or a tag."
+  },
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No spec was found for this change. Searched: issue (no reference); argument (no path passed); file (no matching file). Where is the spec?"
+  },
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No spec was found for this change. Searched: issue (no reference); argument (no path passed); file (no matching file). Where is the spec?\n\nSay where the spec is: a path, a URL, an issue reference."
+  }
+ ],
+ "errors": []
+}
