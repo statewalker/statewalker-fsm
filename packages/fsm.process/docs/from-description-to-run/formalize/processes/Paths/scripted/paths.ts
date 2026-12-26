@@ -1,5 +1,7 @@
-// Paths' stand-in: a path per end, the loop's rounds (twice, bound, exit; repeat through a person) and each person's decline; a source with an expiry leaves
-// its end without a path on every visit (the check's bound).
+// Paths' stand-in: a path per end, the repeat of a loop through a person and what an answer decided; v1 final (layered
+// verification): no loop round, bound, decline or re-ask path (layers 1 and 2 prove them), the data-flow crossings the
+// brief names NEEDED on the first end's path, and the hand cases a reason asks for in out/processes/cases.json. A source
+// with an expiry names no crossing on any visit (the check's bound); MISSES_CROSSING names none on the first visit.
 type Call = {
   prompt: string;
   inputs: Record<string, any>;
@@ -41,8 +43,8 @@ const PROOF = "The owner settles how the lead approves.";
 const SEEN = "The check counts the assistant's drafts.";
 // fz8 (small fixes): the root declares dates (Detail's stand-in); Draft's row is keyed on it, and every path gives it.
 const ANCESTOR = "The assistant drafts from the dates the request holds.";
-// fz8 (small fixes): every event a person can take needs a path or a reason; the stand-in gives neither at first.
-const PERSON_EVENTS = "Every answer of the lead and the head is taken by a path.";
+// v1 final (layered verification): the first visit names no data-flow crossing; the check's send-back names them.
+const MISSES_CROSSING = "The paths' stage misses a crossing once.";
 export async function WritePaths(call: Call) {
   const model = (await readJson(call, "/model/model.json")) ?? {};
   const source = (await read(call, "/source.md")) ?? "";
@@ -51,7 +53,7 @@ export async function WritePaths(call: Call) {
   const ends = list(model.states?.ends).map((e) => String(e.name)).filter((e) => !skip.has(e));
   const index: any[] = [];
   const written: string[] = [];
-  // fz6: with declines the stage generates the decline paths; the stand-in answers the forms on its first end's path
+  // fz6: with declines the stand-in answers the forms on its first end's path (layer 2 proves the decline and re-ask)
   // and writes the re-ask path only once the check asks for it.
   const declines = source.includes(DECLINES);
   const reasonNow = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1] ?? "";
@@ -79,9 +81,6 @@ export async function WritePaths(call: Call) {
   const throughPerson = (l: any) => states.some((s) => [l.from, l.back].includes(s.id) && s.kind === "person" && list(s.next).some((n) => ![l.from, l.back].includes(n.to)));
   for (const l of list(model.states?.loops)) {
     const to = ends[0] ?? "done";
-    await add(`${l.item}-twice`, to, [`loop:${l.item}:twice`]);
-    if (l.bound !== null && l.bound !== undefined) await add(`${l.item}-bound`, to, [`loop:${l.item}:bound`]);
-    await add(`${l.item}-exit`, to, [`loop:${l.item}:exit`]);
     // fz7: with the lead's form pre-filled, the repeat resubmits the shown reason unchanged; under RESUBMIT the first
     // visit gets past the chart's re-ask with a changed third answer instead (fz6/s1), which CheckPaths refuses.
     const prefill = source.includes(INVENTED) || source.includes(RESUBMIT);
@@ -93,15 +92,21 @@ export async function WritePaths(call: Call) {
         : { route: ["Review:done"], visits: { Review: 2 }, answers: [{ request: "review", answer: { reason: "Covered." } }, { request: "review", answer: { reason: "Covered." } }] };
     if (throughPerson(l) && !noRepeat) await add(`${l.item}-repeat`, to, [`loop:${l.item}:repeat`], repeat);
   }
-  if (!declines) for (const s of list(model.states?.states).filter((s) => s.kind === "person")) await add(`decline-${s.id}`, ends[ends.length - 1] ?? "done", [`decline:${s.id}`]);
   // fz7: the owner's answer decided Review:approved; the stand-in takes it only once the check names it.
   if (source.includes(PROOF) && /no path takes Leave\/Review:approved/.test(reason)) await add("answer-review-approved", ends[0] ?? "done", [], { route: ["Review:approved"] });
   // fz8: an event an answer decided that the check names untaken (a two-phase chart's HeadApproval decline): its path.
   for (const m of new Set([...reason.matchAll(/no path takes Leave\/(\w+):(\w+)/g)].map((m) => `${m[1]}:${m[2]}`)))
     if (!(source.includes(PROOF) && m === "Review:approved")) await add(`answer-${m.replace(":", "-").toLowerCase()}`, /declin/.test(m) ? (ends[ends.length - 1] ?? "done") : (ends[0] ?? "done"), [], { route: [m] });
-  if (declines)
-    for (const st of new Set([...reasonNow.matchAll(/"(\w+):reask"/g)].map((m) => m[1])))
-      await add(`reask-${st.toLowerCase()}`, ends[0] ?? "done", [], { route: [`${st}:reask`], visits: { [st]: 2 } });
+  // The hand cases a send-back asks for (a rule that reads several inputs together: "RULE NO CASE Leave/<State>: <event>:
+  // … give a case in processes/cases.json"), or the brief lists under "Cases to write": one case each, making it hold.
+  const brief = (await read(call, "/model/brief.md")) ?? "";
+  const asked = [...`${reasonNow}\n${(await read(call, "/previous.json")) ?? ""}\n${brief}`.matchAll(/RULE NO CASE (\w+)\/(\w+): (\w+):[^\n]*?give a case in processes\/cases\.json/g)];
+  if (asked.length) {
+    const cases: Record<string, any[]> = {};
+    for (const [, , leaf, event] of asked) (cases[leaf] ??= []).some((c) => c.expect === event) || cases[leaf].push({ name: `the inputs ${event} needs`, forms: { head: { status: "answered", value: { days: 3 } } }, vars: { balance: 10 }, expect: event });
+    await put(call, "/out/processes/cases.json", cases);
+    written.push("out/processes/cases.json");
+  }
   // The stand-ins' rows for the agent states (the fixed player plays them), and the real-agent path.
   const agents = states.filter((s) => s.kind === "agent");
   if (agents.length) {
@@ -134,21 +139,11 @@ export async function WritePaths(call: Call) {
     await put(call, "/out/fixtures/calendar/team.json", { entries: [] });
     written.push("out/fixtures/calendar/team.json");
   }
-  // fz8 (small fixes): the stand-in's paths name few routes, so it excuses every event a person can take (a form
-  // leaf's rule reading forms.*) in untaken; under PERSON_EVENTS it excuses none, and the check's refusal names the
-  // untaken ones, which the answer-* paths above then take.
-  const untaken: { pair: string; reason: string }[] = [];
-  if (!source.includes(PERSON_EVENTS))
-    for (const proc of ["Leave", "Task"]) {
-      const chart = await readJson(call, `/out/processes/${proc}/process.fsm.json`);
-      const walk = (st: any) => {
-        if (!st?.agent && Array.isArray(st?.events))
-          for (const r of st.events) if (/\bforms\./.test(String(r?.when ?? ""))) untaken.push({ pair: `${proc}/${st.key}:${r.event}`, reason: "the stand-in's paths take it without naming it in a route" });
-        for (const k of list(st?.states)) walk(k);
-      };
-      if (chart) walk(chart);
-    }
-  await put(call, "/model/paths.json", { paths: index, ...(untaken.length ? { untaken } : {}) });
+  // The crossings no path checks (paths-needed.json): the first end's path checks them all, except under the blind spots.
+  const needed = list((await readJson(call, "/out/logs/check/paths-needed.json"))?.needed).map((c: any) => `${c.proc}: ${c.kind === "param" ? `parameter ${c.name} of ${c.child}` : `${c.kind} ${c.name}`}`);
+  const blind = source.includes("Expired requests are never reopened.") || (source.includes(MISSES_CROSSING) && !/no path checks the crossing/.test(reasonNow));
+  if (needed.length && index[0] && !blind) index[0].crossings = needed;
+  await put(call, "/model/paths.json", { paths: index });
   // fz6: on its first round the stand-in finds the chart at fault and proves the fix (the parent's Detail children make it).
   const chartFault =
     source.includes(FAULT) && !(await read(call, "/previous.json"))

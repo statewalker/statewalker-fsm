@@ -14,6 +14,12 @@ async function share(ctx: Ctx, path: string, text: string) {
   if (old?.content !== text) await ctx.shared.write(path, text, old ? { version: old.version } : undefined);
 }
 
+// An end no happy path takes (a decline, a refusal, a failure): the happy path ends on another.
+const UNHAPPY = /^(declin|reject|refus|fail|timedOut|timeout|checkFailed|childFailed|abandon|cancel|expired|withdraw|unconfirm|missing|stopped)/i;
+// A crossing as paths-needed.mjs names it: "<Process>: var <name>", "<Process>: file <path>", "<Process>: parameter <name> of <Child>".
+const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+const crossingName = (c: any) => `${c?.proc}: ${c?.kind === "param" ? `parameter ${c?.name} of ${c?.child}` : `${c?.kind} ${c?.name}`}`;
+
 export async function Prepare(ctx: Ctx) {
   if (ctx.variables.previous) await ctx.files.write("previous.json", `${JSON.stringify(ctx.variables.previous, null, 2)}\n`); // a later round: the last result and why
   const files: Record<string, string> = ctx.variables.files ?? {};
@@ -30,7 +36,7 @@ function brief(files: Record<string, string>): string {
   const out: string[] = ["# Brief (generated from model/model.json and the charts)", "", "## Model", ""];
   for (const e of st.ends ?? []) out.push(`- end \`${e?.name}\`${e?.requires ? `: ${e.requires}` : ""}`);
   for (const l of st.loops ?? []) out.push(`- loop \`${l?.item}\`: ${l?.from} back to ${l?.back}, ${l?.bound === null || l?.bound === undefined ? "no bound (a person leaves it)" : `bound ${l.bound}`}`);
-  for (const s of st.states ?? []) if (s?.kind === "person") out.push(`- person state \`${s.id}\` (its decline needs a cover)`);
+  for (const s of st.states ?? []) if (s?.kind === "person") out.push(`- person state \`${s.id}\``);
   for (const [path, text] of Object.entries(files)) {
     const m = /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(path);
     const chart = m && parse(text);
@@ -53,6 +59,24 @@ function brief(files: Record<string, string>): string {
     };
     walk(chart, 0);
   }
+  // v1 final (layered verification): what layers 1 and 2 proved before this round (Validate's check.sh --routes
+  // --cases --paths-needed), the crossings that need a path, and the rules that need a hand case.
+  const routes = parse(files["out/logs/check/routes.json"]);
+  if (routes?.processes) {
+    out.push("", "## Proved without a run (layer 1: the covering routes; layer 2: every table rule)", "");
+    for (const [name, o] of Object.entries(routes.processes) as [string, any][]) {
+      out.push(`- ${name}: ${o.reachablePairs} state:event pairs, every one on one of these ${list(o.cover).length} routes:`);
+      for (const r of list(o.cover).slice(0, 24)) out.push(`  - ${list(r).map((p: string) => p.slice(name.length + 1)).join(" → ")}`);
+      if (list(o.cover).length > 24) out.push(`  - and ${list(o.cover).length - 24} more`);
+    }
+  }
+  const needed = parse(files["out/logs/check/paths-needed.json"]);
+  if (needed?.crossings) {
+    out.push("", "## Data-flow crossings (a path checks each where it is used)", "");
+    for (const c of list(needed.crossings)) out.push(`- ${crossingName(c)} (${list(c.writers).join(", ")} → ${list(c.readers).join(", ")}): ${list(c.coveredBy).length ? `checked by ${list(c.coveredBy).join(", ")}` : "NEEDED"}`);
+  }
+  const cases = ((files["out/logs/layers.txt"] ?? "").match(/^RULE +NO CASE .*give a case in processes\/cases\.json.*$/gm) ?? []).map((l) => l.replace(/ {2,}/g, " "));
+  if (cases.length) out.push("", "## Cases to write (out/processes/cases.json)", "", ...cases.map((l) => `- ${l}`));
   return `${out.join("\n")}\n`;
 }
 export async function Publish(ctx: Ctx) {
@@ -74,246 +98,11 @@ export async function Stopped(ctx: Ctx) {
   ctx.variables.stopped = reason;
 }
 
-// The engine's rounds give every checked agent state two mechanical paths: `sendback-<state>` (one malformed answer
-// sent back, then the route the source path takes) and `bound-<state>` (malformed every time, ending on the rounds'
-// onExhausted). They are written here from the chart's `rounds` and a source path through the state, with one
-// stand-in row each selected by the path's name (`when: { path }`, check.sh's $CHECK_PATH), never by the agent.
-async function generateRounds(ctx: Ctx, written: string[]): Promise<string[]> {
-  const parse = (t: string | undefined): any => { try { return t?.trim() ? JSON.parse(t) : undefined; } catch { return undefined; } };
-  const index = parse(await ctx.files.read("model/paths.json"));
-  if (!index || !Array.isArray(index.paths)) return [];
-  const sources: { file: string; body: any }[] = [];
-  for (const p of index.paths) {
-    const file = String(p?.file ?? "");
-    if (p?.real || p?.generated || /\/(real|bound|sendback)-[^/]+\.json$/.test(file)) continue;
-    const body = parse(await ctx.files.read(file));
-    if (body?.process && Array.isArray(body.route)) sources.push({ file, body });
-  }
-  const made: string[] = [];
-  const names = new Set<string>();
-  for (const w of [...written, ...(Array.isArray(ctx.variables.given) ? ctx.variables.given : [])]) {
-    const m = /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(String(w));
-    if (m) names.add(m[1]);
-  }
-  for (const name of names) {
-    const chart = parse(await ctx.files.read(`out/processes/${name}/process.fsm.json`));
-    if (!chart) continue;
-    const rowsFile = `out/processes/${name}/scripted/standins.json`;
-    const rows = parse(await ctx.files.read(rowsFile));
-    if (!rows || typeof rows !== "object") continue;
-    // Each form's state, by its ask id: a bound path keeps only the answers it plays (fz7/s5: no spare answers).
-    const askState: Record<string, string> = {};
-    const asks = (st: any) => { for (const id of Object.keys(st?.asks ?? {})) askState[id] = String(st.key); (st?.states ?? []).forEach(asks); };
-    asks(chart);
-    // Where an event leaving `key` ends the run: up the parents while the transition leaves them ("" target).
-    const endOf = (chain: any[], key: string, event: string): string | undefined => {
-      let cur = key;
-      for (let i = chain.length - 1; i >= 0; i--) {
-        const t = (chain[i].transitions ?? []).find((x: any) => (x[0] === cur || x[0] === "*") && x[1] === event);
-        if (!t) return undefined;
-        if (t[2] !== "") return undefined;
-        cur = chain[i].key;
-      }
-      return event;
-    };
-    const leaves: { st: any; chain: any[] }[] = [];
-    const walk = (st: any, chain: any[]) => {
-      const kids = st?.states ?? [];
-      if (!kids.length && st?.agent && st?.rounds) leaves.push({ st, chain });
-      for (const k of kids) walk(k, [...chain, st]);
-    };
-    walk(chart, []);
-    let changed = false;
-    let bounded = false; // one bound-* path per process: the rounds' exhaustion is the engine's, the same for every state
-    // sendback-* once per distinct shape of agent state (its rounds, its claim, the kinds of evidence its rule checks):
-    // rounds is one mechanism, a second state of the same shape proves nothing new (fz5/s3: 46 of 83 paths generated).
-    const shapes = new Set<string>();
-    for (const { st, chain } of leaves) {
-      const key = String(st.key);
-      const at = (r: unknown) => typeof r === "string" && (r === key || r.startsWith(`${key}:`));
-      // A path whose route reaches the state's first visit: an implicit one (the state entered before the first route
-      // item naming it, its visits pinned higher, fz6 trial s5: "ApproveOutline:sendBack" before "Outline") puts the
-      // send-back first and drops the items before it, which may come after that first visit.
-      const implicitFirst = (body: any) => {
-        const named = body.route.filter((r: unknown) => typeof r === "string" && !r.startsWith("!") && (r === key || r.startsWith(`${key}:`))).length;
-        return typeof body.visits?.[key] === "number" && body.visits[key] > named;
-      };
-      const through = sources.filter((s) => s.body.process === name && s.body.route.some(at));
-      // How often a path's run entered the state: its pinned visits, else the trace of its last check run.
-      const seenIn = async (s: { file: string; body: any }): Promise<number | undefined> => {
-        if (typeof s.body.visits?.[key] === "number") return s.body.visits[key];
-        const trace = parse(await ctx.files.read(s.file.replace(/^out\/paths\/(.+)\.json$/, "out/logs/check/$1.trace.json")));
-        const n = trace?.visits?.[key];
-        return typeof n === "number" && n > 0 ? n : undefined;
-      };
-      const src = through.find((s) => !implicitFirst(s.body)) ?? through[0];
-      if (!src) continue;
-      const cut = implicitFirst(src.body) ? 0 : src.body.route.findIndex(at);
-      const tail = implicitFirst(src.body) ? src.body.route.slice(src.body.route.findIndex(at)) : src.body.route.slice(cut);
-      const slug = key.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
-      const base = { process: src.body.process, params: src.body.params, ...(src.body.answers ? { answers: src.body.answers } : {}) };
-      const max = Number(st.rounds?.max ?? 3);
-      const exhausted = String(st.rounds?.onExhausted ?? "checkFailed");
-      // A malformed answer: the claim of the first rule that checks evidence beyond it, and every required output
-      // empty of its type (a schema's minimum for a number), so the rule refuses it and rounds send it back. A row the
-      // agent wrote for the path itself (`when: { path }`, not marked generated) wins.
-      const claim = (st.events ?? []).find((e: any) => e?.message && /&&/.test(String(e?.when ?? "")))?.event;
-      if (!claim) continue;
-      const empty = (schema: any): unknown => {
-        const t = Array.isArray(schema?.type) ? schema.type[0] : schema?.type;
-        if (t === "array") return [];
-        if (t === "number" || t === "integer") return schema?.minimum ?? 0;
-        if (t === "boolean") return false;
-        if (t === "object") return {};
-        return "";
-      };
-      const outputs: Record<string, unknown> = { event: claim };
-      for (const v of st.outputs?.variables ?? []) if (v?.name !== "event" && v?.required !== false) outputs[v.name] = empty(v.schema);
-      const files: Record<string, string> = {};
-      for (const f of st.outputs?.files ?? []) if (f?.required !== false && !/[*?]/.test(String(f?.path))) files[String(f.path)] = "\n";
-      const mine = (r: any) => /\(generated\)\.?$/.test(String(r?.summary ?? ""));
-      const own: any[] = (rows[key] ?? []).filter((r: any) => !mine(r));
-      const byAgent = (p: string) => own.some((r: any) => r?.when?.path === p);
-      const added: any[] = [];
-      const end = bounded ? undefined : endOf(chain, key, exhausted);
-      if (end) {
-        bounded = true;
-        const file = `out/paths/bound-${slug}.json`;
-        const route = [...src.body.route.slice(0, cut), ...Array(Math.max(0, max - 1)).fill(`${key}:revise`), `${key}:${exhausted}`];
-        // The run ends at this state: an answer to a form only the source path's tail reaches is never played.
-        const named = (part: unknown[]) => new Set(part.filter((r): r is string => typeof r === "string" && !r.startsWith("!")).map((r) => r.split(":")[0].split("/").pop() as string));
-        const before = named(src.body.route.slice(0, cut));
-        const after = named(tail);
-        const spare = (a: any) => { const s = askState[String(a?.request)]; return !!s && after.has(s) && !before.has(s) && s !== key; };
-        const played = implicitFirst(src.body) ? base.answers : (base.answers ?? []).filter((a: any) => !spare(a));
-        await ctx.files.write(file, `${JSON.stringify({ ...base, ...(played ? { answers: played } : {}), expect: end, route, visits: { [key]: max } }, null, 2)}\n`);
-        made.push(file);
-        index.paths = index.paths.filter((p: any) => p?.file !== file).concat([{ file, expect: end, covers: [], generated: true }]);
-        if (!byAgent(`bound-${slug}`)) added.push({ when: { path: `bound-${slug}` }, files, outputs, summary: `${key}: malformed every time (generated).` });
-      }
-      const shape = JSON.stringify([
-        max,
-        exhausted,
-        Object.entries(outputs).filter(([k]) => k !== "event").map(([, v]) => (Array.isArray(v) ? "array" : typeof v)).sort(),
-        Object.keys(files).length > 0,
-        (st.events ?? []).filter((e: any) => e?.message).length,
-      ]);
-      if (!shapes.has(shape)) {
-        shapes.add(shape);
-        const file = `out/paths/sendback-${slug}.json`;
-        const route = [...src.body.route.slice(0, cut), `${key}:revise`, ...tail];
-        // One more visit than the source path makes: an extra revise round fails the path (fz5/s5: sendback-* pinned nothing).
-        // fz8 (small fixes, fz6/s3): the visits the source path's run made (its trace, when the check ran it), not the
-        // route items naming the state (a loop path enters it more often than its route says).
-        const seen = (await seenIn(src)) ?? (src.body.route.filter(at).length === 1 ? 1 : undefined);
-        const visits = typeof seen === "number" ? { visits: { ...(src.body.visits ?? {}), [key]: seen + 1 } } : {};
-        await ctx.files.write(file, `${JSON.stringify({ ...base, expect: src.body.expect, route, ...visits }, null, 2)}\n`);
-        made.push(file);
-        // Pin the state's visits in the source path and in every other base path through it with the same end, or
-        // each one's route also matches the send-back's longer run (AMBIGUOUS, one pair a round in fz6/s3).
-        for (const other of through.filter((s) => s.body.expect === src.body.expect && typeof s.body.visits?.[key] !== "number")) {
-          const n = other === src ? seen : ((await seenIn(other)) ?? (other.body.route.filter(at).length === 1 ? 1 : undefined));
-          if (typeof n !== "number") continue;
-          other.body.visits = { ...(other.body.visits ?? {}), [key]: n };
-          await ctx.files.write(other.file, `${JSON.stringify(other.body, null, 2)}\n`);
-          made.push(other.file);
-        }
-        index.paths = index.paths.filter((p: any) => p?.file !== file).concat([{ file, expect: src.body.expect, covers: [], generated: true }]);
-        if (!byAgent(`sendback-${slug}`)) added.push({ when: { path: `sendback-${slug}` }, attempt: 1, files, outputs, summary: `${key}: malformed once (generated).` });
-      }
-      rows[key] = [...added, ...own];
-      changed = true;
-    }
-    if (changed) { await ctx.files.write(rowsFile, `${JSON.stringify(rows, null, 2)}\n`); made.push(rowsFile); }
-  }
-  // A bound-* or sendback-* path an earlier round generated for a state no longer chosen is no longer indexed.
-  index.paths = index.paths.filter((p: any) => !(p?.generated && /\/(bound|sendback)-[^/]+\.json$/.test(String(p?.file)) && !made.includes(String(p?.file))));
-  if (made.length) await ctx.files.write("model/paths.json", `${JSON.stringify(index, null, 2)}\n`);
-  return made;
-}
-
-// A person's decline is a mechanical path too: answer the forms before it as a path that reaches the form does, then
-// decline. One path per distinct end the root's declines lead to (fz5/s1: five decline paths, one per form, all ending
-// rejected), covering every decline that ends there; the agent writes none. A decline whose end the chart does not
-// give statically (it goes through work, not a funnel whose one rule is "true") is left to the agent.
-async function generateDeclines(ctx: Ctx, written: string[], answered: Set<string> = new Set()): Promise<{ made: string[]; covered: Set<string> }> {
-  const parse = (t: string | undefined): any => { try { return t?.trim() ? JSON.parse(t) : undefined; } catch { return undefined; } };
-  const covered = new Set<string>();
-  const made: string[] = [];
-  const index = parse(await ctx.files.read("model/paths.json"));
-  if (!index || !Array.isArray(index.paths)) return { made, covered };
-  const sources: { file: string; body: any }[] = [];
-  for (const p of index.paths) {
-    const file = String(p?.file ?? "");
-    if (p?.real || p?.generated || /\/(real|bound|sendback|decline)-[^/]+\.json$/.test(file)) continue;
-    const body = parse(await ctx.files.read(file));
-    if (body?.process && Array.isArray(body.answers)) sources.push({ file, body });
-  }
-  const names = new Set<string>();
-  for (const w of [...written, ...(Array.isArray(ctx.variables.given) ? ctx.variables.given : [])]) {
-    const m = /^out\/processes\/([^/]+)\/process\.fsm\.json$/.exec(String(w));
-    if (m) names.add(m[1]);
-  }
-  // Keyed by the end, or by the end and the state for a decline an expert's answer decided (fz7: fz6/s1's
-  // states:decline-after:Order made Order:rejected, which shared ManagerReview's end and so had no path).
-  const ends = new Map<string, { end: string; file: string; body: any; covers: string[] }>();
-  for (const name of names) {
-    const chart = parse(await ctx.files.read(`out/processes/${name}/process.fsm.json`));
-    if (!chart || !sources.some((s) => s.body.process === name)) continue; // only a process the paths run as their root
-    // Where `event` leaving `key` (its parents `chain`) ends the run, through funnels: leaves whose first rule is "true".
-    const resolve = (chain: any[], key: string, event: string, hops = 0): string | undefined => {
-      if (hops > 5 || !chain.length) return undefined;
-      const parent = chain[chain.length - 1];
-      const t = (parent.transitions ?? []).find((x: any) => (x[0] === key || x[0] === "*") && x[1] === event);
-      if (!t) return undefined;
-      if (t[2] === "") return chain.length === 1 ? event : resolve(chain.slice(0, -1), String(parent.key), event, hops + 1);
-      const next = (parent.states ?? []).find((x: any) => x?.key === t[2]);
-      const rule = Array.isArray(next?.events) ? next.events[0] : undefined;
-      if (!next || next.states?.length || next.agent || next.asks || String(rule?.when ?? "").trim() !== "true") return undefined;
-      return resolve(chain, String(next.key), String(rule.event), hops + 1);
-    };
-    const walk = (st: any, chain: any[]) => {
-      const kids = st?.states ?? [];
-      if (!kids.length && st?.asks && !st?.agent && Array.isArray(st?.events)) {
-        for (const rule of st.events) {
-          const m = /\bforms\.(\w+)\.status\s*==\s*"declined"/.exec(String(rule?.when ?? ""));
-          if (!m) continue;
-          const end = resolve(chain, String(st.key), String(rule.event));
-          if (!end) continue;
-          const cover = `decline:${st.key}`;
-          const slot = answered.has(`${name}/${st.key}`) ? `${end}|${st.key}` : end;
-          const have = ends.get(slot);
-          if (have) { have.covers.push(cover); continue; }
-          const ask = m[1];
-          const src = sources.find((s) => s.body.process === name && s.body.answers.some((a: any) => a?.request === ask));
-          if (!src) continue;
-          const before = src.body.answers.slice(0, src.body.answers.findIndex((a: any) => a?.request === ask));
-          const slug = String(st.key).replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
-          const body = {
-            process: name,
-            expect: end,
-            ...(src.body.params ? { params: src.body.params } : {}),
-            route: [`${st.key}:${rule.event}`],
-            visits: { [st.key]: 1 },
-            answers: [...before, { request: ask, decline: "Not now." }],
-          };
-          ends.set(slot, { end, file: `out/paths/decline-${slug}.json`, body, covers: [cover] });
-        }
-      }
-      for (const k of kids) walk(k, [...chain, st]);
-    };
-    walk(chart, []);
-  }
-  for (const { end, file, body, covers } of ends.values()) {
-    await ctx.files.write(file, `${JSON.stringify(body, null, 2)}\n`);
-    made.push(file);
-    for (const c of covers) covered.add(c);
-    index.paths = index.paths.filter((p: any) => p?.file !== file).concat([{ file, expect: end, covers: [end, ...covers], generated: true }]);
-  }
-  index.paths = index.paths.filter((p: any) => !(p?.generated && /\/decline-[^/]+\.json$/.test(String(p?.file)) && !made.includes(String(p?.file))));
-  await ctx.files.write("model/paths.json", `${JSON.stringify(index, null, 2)}\n`);
-  return { made, covered };
-}
+// v1 final (layered verification): no path is generated any more. The send-backs and bounds of the engine's rounds
+// and every person's decline are proved by layer 1 (routes.mjs: each on a covering route) and layer 2 (cases.mjs: the
+// re-ask, the decline taken, no gap), so the paths are only those that carry data (paths-needed.mjs's crossings),
+// the cases code cannot derive (processes/cases.json), what an expert's answer decided, the repeat of a person loop
+// and one happy path.
 
 // fz7: the state/event pairs an expert's answer decided, each of which a path must take: an event of
 // model/events.json naming its answer (`answer`), and the decline of a state an answer about its decline names
@@ -416,7 +205,6 @@ export async function CheckPaths(ctx: Ctx) {
       return undefined;
     }
   };
-  const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
   const problems: string[] = [];
   const model = parse(await ctx.files.read("model/model.json")) ?? {};
   const events = parse(await ctx.files.read("model/events.json"));
@@ -427,10 +215,6 @@ export async function CheckPaths(ctx: Ctx) {
   }
   const leaves = chartLeaves(charts);
   const pairs = answeredPairs(leaves, model, events);
-  const declinesAnswered = new Set(pairs.filter((p) => declineOf(leaves.find((l) => l.proc === p.proc && String(l.st?.key) === p.state)?.st, list(events?.events)) === p.event).map((p) => `${p.proc}/${p.state}`));
-  const declines = await generateDeclines(ctx, list(ctx.variables.written).map(String), declinesAnswered);
-  const generated = [...declines.made, ...(await generateRounds(ctx, list(ctx.variables.written).map(String)))];
-  if (generated.length) ctx.variables.written = [...new Set([...list(ctx.variables.written).map(String), ...generated])];
   const written = list(ctx.variables.written).map(String);
   const index = parse(await ctx.files.read("model/paths.json"));
   if (!index || !Array.isArray(index.paths)) problems.push("model/paths.json is not { paths: [{ file, expect, covers }] }");
@@ -447,10 +231,11 @@ export async function CheckPaths(ctx: Ctx) {
     covers.add(String(p?.expect));
     for (const c of list(p?.covers)) covers.add(String(c));
   }
-  for (const e of list(model?.states?.ends)) if (!covers.has(String(e?.name))) problems.push(`no path ends on ${e?.name}`);
-  // Every loop: twice and exit; its bound only when it has one (a loop through a person may have none); a loop
-  // through a person (a person's state in it with a way out of it) also the repeat: the same question twice, the
-  // work back unchanged, the visits pinned and the reviewer's next form checked.
+  // v1 final (layered verification): one plain happy path (an end no decline, refusal or failure names), the rest
+  // proved by layers 1 and 2; the repeat of a loop through a person (a person's state in it with a way out of it):
+  // the same question twice, the work back unchanged, which no route shows.
+  const runnableIndex = paths.filter((p) => !p?.real);
+  if (!runnableIndex.some((p) => !UNHAPPY.test(String(p?.expect ?? "")))) problems.push(`no happy path: write one plain path to the main end (${list(model?.states?.ends).map((e) => e?.name).filter((n) => !UNHAPPY.test(String(n))).join(", ") || "an end the source wants"}), every form answered once and validly`);
   const states = list(model?.states?.states);
   const throughPerson = (l: any) => {
     const inLoop = [String(l?.from), String(l?.back)];
@@ -458,14 +243,25 @@ export async function CheckPaths(ctx: Ctx) {
   };
   for (const l of list(model?.states?.loops)) {
     const id = String(l?.item ?? `${l?.from}-${l?.back}`);
-    const bounded = l?.bound !== null && l?.bound !== undefined;
-    // A loop a person drives: one path asks the same question twice, so it covers twice and repeat at once.
-    const person = throughPerson(l);
-    const hows = [...(person ? ["repeat"] : ["twice"]), ...(bounded ? ["bound"] : []), "exit"];
-    for (const how of hows) if (!covers.has(`loop:${id}:${how}`)) problems.push(`no path covers loop:${id}:${how}`);
-    if (!bounded && covers.has(`loop:${id}:bound`)) problems.push(`loop ${id} has no bound: drop the loop:${id}:bound cover and its path`);
+    if (throughPerson(l) && !covers.has(`loop:${id}:repeat`)) problems.push(`no path covers loop:${id}:repeat (the same question twice, the work back unchanged)`);
   }
-  for (const s of list(model?.states?.states)) if (s?.kind === "person" && !covers.has(`decline:${s.id}`)) problems.push(`no path covers decline:${s.id}`);
+  // The data-flow crossings no path checks (paths-needed.json, from the layers before this round): each named by a
+  // path's crossings or given a reason in untaken; the cases the layers ask for (layers.txt): each leaf in cases.json.
+  const needed = list(parse(await ctx.files.read("out/logs/check/paths-needed.json"))?.needed).map(crossingName);
+  const named = new Set([...paths.flatMap((p) => list(p?.crossings).map(String)), ...list(index?.untaken).filter((u: any) => String(u?.reason ?? "").trim()).map((u: any) => String(u?.crossing ?? ""))]);
+  for (const c of needed) if (!named.has(c)) problems.push(`no path checks the crossing "${c}": write a path whose checks see it where it is used and name it in its crossings, or give the reason in model/paths.json's untaken ({ "crossing": "${c}", "reason": "..." })`);
+  const asked = [...((await ctx.files.read("out/logs/layers.txt")) ?? "").matchAll(/^RULE +NO CASE +(\S+): (\w+): .*give a case in processes\/cases\.json/gm)].map((m) => ({ leaf: m[1], event: m[2] }));
+  if (asked.length) {
+    const cases = parse(await ctx.files.read("out/processes/cases.json"));
+    if (!cases || typeof cases !== "object") problems.push(`out/processes/cases.json is missing or not JSON: give a case for ${asked.map((a) => `${a.leaf}:${a.event}`).join(", ")}`);
+    else {
+      if (!written.includes("out/processes/cases.json")) problems.push("out/processes/cases.json is not in written");
+      for (const a of asked) {
+        const own = [...list(cases[a.leaf]), ...list(cases[a.leaf.split("/").pop() ?? ""])];
+        if (!own.some((c: any) => String(c?.expect) === a.event)) problems.push(`out/processes/cases.json has no case of ${a.leaf} expecting ${a.event}: give the inputs that make its rule hold`);
+      }
+    }
+  }
   // fz7: the repeat of a person loop whose edit form is pre-filled resubmits those values unchanged (repeatProblems).
   const formLeaf = (id: unknown) => leaves.find((l) => String(l.st?.key) === String(id) && l.st?.asks && !l.st?.agent);
   for (const l of list(model?.states?.loops)) {
@@ -486,24 +282,9 @@ export async function CheckPaths(ctx: Ctx) {
   for (const p of paths) if (!p?.real) { const b = parse(await ctx.files.read(String(p?.file ?? ""))); if (b) runnable.push(b); }
   for (const pr of pairs)
     if (!runnable.some((b) => takes(b, pr.state, pr.event)))
-      problems.push(`no path takes ${pr.proc}/${pr.state}:${pr.event}, which the answer ${pr.answer} decided: write a path whose route has "${pr.state}:${pr.event}"${declinesAnswered.has(`${pr.proc}/${pr.state}`) ? ` (for a decline, one of your paths answering the forms before ${pr.state} is enough: the decline path is then generated)` : ""}`);
-  // fz8 (small fixes, fz7/s1: AnswerQuestion:rejected untaken): every event a scripted person can take (a rule of a
-  // form leaf whose when reads forms.*) is in some path's route, or model/paths.json's untaken gives the reason
-  // ({ pair: "<Process>/<State>:<event>", reason }), which Report copies into RESULT.md's Coverage.
-  const excused = new Map(list(index?.untaken).map((u: any) => [String(u?.pair ?? ""), String(u?.reason ?? "").trim()]));
-  for (const { proc, st } of leaves) {
-    if (st?.agent || !Array.isArray(st?.events)) continue; // a form leaf: its rules read forms.* (asks, or the default form)
-    for (const r of st.events) {
-      if (!/\bforms\./.test(String(r?.when ?? ""))) continue;
-      const pair = `${proc}/${st.key}:${r.event}`;
-      if (runnable.some((b) => takes(b, String(st.key), String(r.event))) || excused.get(pair)) continue;
-      problems.push(`no path takes ${pair}, an event a person can take: write a path whose route has "${st.key}:${r.event}", or give the reason no path can in model/paths.json's untaken ({ "pair": "${pair}", "reason": "..." })`);
-    }
-  }
-  // A form leaf whose rule tests a field's value is asked again when no rule holds (the engine's reask): one path
-  // answers it blank or invalid and checks "<State>:reask" with the state visited twice.
-  const bodies: any[] = [];
-  for (const p of paths) { const b = parse(await ctx.files.read(String(p?.file ?? ""))); if (b) bodies.push(b); }
+      problems.push(`no path takes ${pr.proc}/${pr.state}:${pr.event}, which the answer ${pr.answer} decided: write a path whose route has "${pr.state}:${pr.event}"`);
+  // v1 final (layered verification): every event a person can take is on a covering route (layer 1) and made by a
+  // case (layer 2); no path is asked for it.
   // fz8 (fz6/s5): an answer whose request no form of the library asks is never played.
   const askIds = new Set<string>();
   for (const l of leaves) for (const id of Object.keys(l.st?.asks ?? {})) askIds.add(id);
@@ -514,7 +295,6 @@ export async function CheckPaths(ctx: Ctx) {
       if (r && !/^agent-ask-\d+$/.test(r) && !askIds.has(r)) problems.push(`${p?.file}: the answer to "${r}" is never asked (no form of the library asks "${r}"): drop it`);
     }
   }
-  const reasked = (key: string) => bodies.some((b) => list(b?.route).some((r) => typeof r === "string" && (r === `${key}:reask` || r.endsWith(`/${key}:reask`))));
   // The stand-ins' rows: every agent state of the charts has rows (v1 final: no coded stand-in), each with outputs; a
   // library with agent states has a real-* path.
   let agents = 0;
@@ -528,15 +308,6 @@ export async function CheckPaths(ctx: Ctx) {
       kids.forEach((k) => walk(k, false));
     };
     walk(chart, true);
-    const formWalk = (st: any) => {
-      const kids = list(st?.states);
-      if (!kids.length && st?.asks && !st?.agent && Array.isArray(st?.events)) {
-        const guarded = st.events.some((r: any) => /\bforms\.\w+\.value\b/.test(String(r?.when ?? "")) && /trim\(|size\(|!=\s*""|[<>]=?|matches\(|startsWith\(|endsWith\(|contains/.test(String(r?.when ?? "")));
-        if (guarded && !reasked(String(st.key))) problems.push(`no path answers ${name}/${st.key}'s form with a blank or invalid value: write one whose route has "${st.key}:reask" and visits { "${st.key}": 2 }`);
-      }
-      kids.forEach(formWalk);
-    };
-    formWalk(chart);
     agents += leaves.length;
     if (!leaves.length) continue;
     const file = `out/processes/${name}/scripted/standins.json`;
@@ -550,5 +321,5 @@ export async function CheckPaths(ctx: Ctx) {
     }
   }
   if (agents && !paths.some((p) => /^out\/paths\/real-[^/]+\.json$/.test(String(p?.file)))) problems.push("the library has agent states but no real-* path: write one, run only with the real agent");
-  ctx.variables.pathProblems = problems;
+  ctx.variables.pathProblems = [...new Set(problems)];
 }

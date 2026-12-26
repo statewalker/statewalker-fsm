@@ -458,8 +458,8 @@ function rootOutputs(plan: any, states: any[], transitions: any[][]): any {
 }
 
 /**
- * fz8 (fz6/s5: eight leaves, no composite, the root declaring no outputs): a stage the source names or numbers that
- * maps to two or more states is a composite. Each phase's `stages` (`{ name, states }`) with two or more states must
+ * fz8 (fz6/s5: eight leaves, no composite, the root declaring no outputs); v1 final (data scopes): a stage of two or
+ * more states that share cells (the plan's `shares`) is a composite; a stage sharing none stays flat. Each phase's `stages` (`{ name, states }`) with two or more states must
  * sit inside one composite of the phase's fragment that holds no state of another stage, the phase's own composite
  * counting when the stage is the whole phase (with one phase: the root, when the stage is the whole library).
  */
@@ -469,7 +469,7 @@ export function stageSeams(plan: any, fragments: Record<string, Fragment | undef
   for (const p of phases) {
     const c = parse(fragments[p.id]?.files?.["phase.json"])?.state;
     if (!c) continue;
-    const stages = list(p.stages).filter((s) => list(s?.states).length >= 2);
+    const stages = list(p.stages).filter((s) => list(s?.states).length >= 2 && list(s?.shares).length > 0);
     const leavesOf = (s: any): string[] => (list(s?.states).length ? list(s.states).flatMap(leavesOf) : [String(s?.key)]);
     const composites = allStates(c).filter((s) => list(s?.states).length);
     for (const st of stages) {
@@ -481,7 +481,7 @@ export function stageSeams(plan: any, fragments: Record<string, Fragment | undef
         return want.every((w) => leaves.includes(w)) && !leaves.some((l) => others.has(l));
       });
       if (!fits)
-        out.push({ kind: "stageFlat", phase: p.id, detail: `the source's stage "${norm(st.name)}" maps to ${want.join(", ")}, which no composite of the phase groups alone: make the stage a composite with a description, an outcome and the outputs its leaves write` });
+        out.push({ kind: "stageFlat", phase: p.id, detail: `the source's stage "${norm(st.name)}" maps to ${want.join(", ")}, which share ${list(st.shares).join(", ")} and no composite of the phase groups alone: make the stage a composite declaring them in its cells, with a description, an outcome and the outputs its leaves write` });
     }
   }
   return out;

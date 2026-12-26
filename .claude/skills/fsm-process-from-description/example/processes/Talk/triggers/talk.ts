@@ -42,7 +42,7 @@ export const Committee = observe({ watch: ["form:committee"] }, (d) => {
 });
 
 // A pass-through: several inner paths leave the composite through one event.
-export const Accepted = observe({ watch: ["state:visit"] }, () => "accepted");
+
 
 // Checking an agent's output: every fact of the outcome a later step reads, a bounded send-back (no person in the loop),
 // `checkFailed` (the check's own event, never `failed`) on the third failure.

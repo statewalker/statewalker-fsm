@@ -20,6 +20,8 @@ When it exists: `[ -s out/logs/check/summary.txt ] || cp out/logs/check/run.txt 
 
 **After a chart-only fix**: when `model/verify.json` exists with `"fault": "chart"` and failing paths, first run only those (the same command with their names after `out`, `bash "<checkScript>" out <name> <name>…`, in the background and polled the same way). If any of them still fails, stop there: that summary is this round's. Only when they all pass, run the full command above.
 
+**The layers first**: `check.sh` checks the routes (layer 1: every state reached, every exit led somewhere, the traces replayed) and the rules (layer 2: every table leaf over generated cases and `out/processes/cases.json`) before any path. A finding there ends the run with `LAYERS FAILED` and one `ROUTE …` or `RULE …` line per finding, naming the leaf and the case; no path runs, and the next stage sends it to the chart (or, for a rule that needs a hand case, to the paths) without your judgement.
+
 Done when `out/logs/check/summary.txt` and `out/logs/check/exit.txt` are this round's, and `out/logs/check/<path>.txt` holds each path's log.
 
 Commands you run keep any temporary file or copy in `./.scratch/` inside your folder (`mkdir -p .scratch`), never a fixed `/tmp/...` path: other runs share `/tmp`.

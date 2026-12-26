@@ -125,7 +125,7 @@ export async function Plan(call: Call) {
     const exits = ends.map((e) => ({ event: String(e.name), meaning: String(e.requires ?? ""), to: "" }));
     plan = {
       ...base,
-      phases: [{ id: "Leave", kind: "composite", purpose: "Take the request through its states.", outcome: "The request ends as one of the model's ends.", roles, sourceLines: [[1, lines]], items: [], states: states.map((s) => String(s.id)), stages: has(STAGES) ? [{ name: "Review", lines: [5, 10], states: ["Draft", "Review"] }] : [], inputs: [], outputs: [], exits }],
+      phases: [{ id: "Leave", kind: "composite", purpose: "Take the request through its states.", outcome: "The request ends as one of the model's ends.", roles, sourceLines: [[1, lines]], items: [], states: states.map((s) => String(s.id)), stages: has(STAGES) ? [{ name: "Review", lines: [5, 10], states: ["Draft", "Review"], shares: ["items"] }] : [], inputs: [], outputs: [], exits }],
       contracts: { parameters: [], variables: [] },
       transitions: [["", "*", "Leave"], ...exits.map((e) => ["Leave", e.event, ""])],
       ends: ends.map((e) => ({ name: String(e.name), requires: String(e.requires ?? "") })),
@@ -147,8 +147,35 @@ export async function Validate(call: Call) {
     if (!code) lines.push(`error P1 ${r.process} ${r.process}/${r.state}: leaf "${r.state}" has no trigger in triggers/ and no events table`);
   }
   await put(call, "/out/logs/validate.txt", lines.length ? `${lines.join("\n")}\n` : `valid: ${names.join(", ")}\n`);
+  // v1 final (layered verification): the layers' output, as check.sh --routes --cases --paths-needed prints it. Under
+  // RULE_FAULT the first run finds Review's rule holding in no case (layer 2), sent back to its phase; the next is clean.
+  const source = (await read(call, "/source.md")) ?? "";
+  // once: the send-back that follows names it (the reason this visit's prompt shows)
+  const fault = source.split("\n").includes(RULE_FAULT) && !/layers: RULE/.test(reasonOf(call) ?? "") && !/layers: RULE/.test(call.prompt);
+  const layers = [
+    ...(fault ? ['RULE  NO CASE     Leave/Review: approved: no case makes its rule hold (when forms.review.status == "answered" && forms.review.value.decision == "aprove")', 'RULE  ENUM        Leave/Review: forms.review.value.decision == "aprove", outside its enum (approve, decline)'] : []),
+    `routes: ok (${names.map((n) => `${n} 9 pairs, 3 covering routes`).join("; ")}; 2 ms)`,
+    fault ? "cases: 2 finding(s) (4 table leaves, 120 cases, 0 from cases.json; 9 ms)" : "cases: ok (4 table leaves, 120 cases, 0 from cases.json; 9 ms)",
+    "  paths-needed: 1 crossings, 0 covered, 1 no path checks; keep 0 of 0 paths: ",
+    "  NEEDED      Leave: var note (Draft → Review): no path checks it where it is used",
+  ];
+  if (!lines.length) {
+    await put(call, "/out/logs/layers.txt", `${layers.join("\n")}\n`);
+    // routes.json (the covering routes: one through every leaf of each chart) and paths-needed.json (the note handed
+    // from Draft to Review, which no path checks yet), as layers.mjs writes them for Paths' brief.
+    const processes: Record<string, any> = {};
+    for (const n of names) {
+      const chart = await readJson(call, `/out/processes/${n}/process.fsm.json`);
+      const pairs = list(chart?.transitions).filter((t) => t[0] && t[1] && !["failed", "timedOut", "checkFailed", "childFailed"].includes(t[1])).map((t) => `${n}/${t[0]}:${t[1]}`);
+      processes[n] = { pairs: pairs.length, reachablePairs: pairs.length, ends: [], routes: 1, cover: [pairs], cycles: [], traces: 0, unproved: pairs };
+    }
+    await put(call, "/out/logs/check/routes.json", pretty({ findings: [], traces: 0, processes }));
+    const crossing = { proc: "Leave", kind: "var", name: "note", writers: ["Draft"], readers: ["Review"], coveredBy: [] };
+    await put(call, "/out/logs/check/paths-needed.json", pretty({ crossings: [crossing], paths: [], keep: [], happy: {}, needed: [crossing] }));
+  }
   return { outputs: {}, summary: "Validated." };
 }
+const RULE_FAULT = "The lead's rule has a typo.";
 
 // The gap review: nothing missing, but under GAP the head's decline in Booking (once: the second visit finds it).
 export async function GapReview(call: Call) {
@@ -168,10 +195,32 @@ export async function GapReview(call: Call) {
 // v1 final: "The check runs past its deadline." The check never ends (the caller's checkDeadline passes, and Check's
 // at timer ends the visit): the stand-in writes a partial summary and waits until it is cancelled.
 const PAST_DEADLINE = "The check runs past its deadline.";
+// v1 final (layered verification): check.sh's layers stop it before any path (LAYERS FAILED, exit 1). ROUTE_FAULT: the
+// first check finds a state no route enters (to the chart, then clean); ROUTE_FAULT_AGAIN: every check finds it (the
+// same send-back over an unchanged library: unverified); CASE_NEEDED: the first check finds a rule that needs a hand
+// case (to the paths, which write cases.json, then clean).
+const ROUTE_FAULT = "The check finds a state no route enters.";
+const ROUTE_FAULT_AGAIN = "The check finds a state no route enters, every time.";
+const CASE_NEEDED = "The head's rule needs a hand case.";
 export async function Check(call: Call) {
-  if (((await read(call, "/source.md")) ?? "").split("\n").includes(PAST_DEADLINE)) {
+  const source = ((await read(call, "/source.md")) ?? "").split("\n");
+  if (source.includes(PAST_DEADLINE)) {
     await put(call, "/out/logs/check/summary.txt", "validate: ok; build: ok\n");
     await new Promise((resolve) => setTimeout(resolve, 120000));
+  }
+  const rounds = Number((await read(call, "/out/logs/check/layers-round.txt")) ?? 0) + 1;
+  await put(call, "/out/logs/check/layers-round.txt", `${rounds}\n`);
+  const layer = source.includes(ROUTE_FAULT_AGAIN) || (source.includes(ROUTE_FAULT) && rounds === 1)
+    ? "ROUTE UNREACHABLE  Leave/Booked: no route from the start enters it"
+    : source.includes(CASE_NEEDED) && rounds === 1 && (await read(call, "/out/processes/cases.json")) === undefined
+      ? 'RULE  NO CASE     Leave/HeadApproval: approved: no case makes its rule hold (when forms.head.status == "answered" && forms.head.value.days <= vars.balance); it reads forms.head.value.days, vars.balance together: give a case in processes/cases.json, or fix the rule'
+      : "";
+  if (layer) {
+    const cases = layer.startsWith("RULE") ? "cases: 1 finding(s) (4 table leaves, 120 cases, 0 from cases.json; 9 ms)" : "cases: ok (4 table leaves, 120 cases, 0 from cases.json; 9 ms)";
+    const routes = layer.startsWith("ROUTE") ? "routes: 1 finding(s) (Leave 9 pairs, 3 covering routes; 2 ms)" : "routes: ok (Leave 9 pairs, 3 covering routes; 2 ms)";
+    await put(call, "/out/logs/check/summary.txt", `validate: ok; build: ok\nMAPPING.md: missing or empty\n${layer}\n${routes}\n${cases}\nLAYERS FAILED: a route or rule finding above (ROUTE/RULE lines); the paths did not run\n`);
+    await put(call, "/out/logs/check/exit.txt", "1\n");
+    return { outputs: {}, summary: "Checked: the layers failed." };
   }
   await put(call, "/out/logs/check/summary.txt", "validate: ok; build: ok\n");
   await put(call, "/out/logs/check/exit.txt", "0\n");
@@ -281,6 +330,21 @@ export async function Report(call: Call) {
         const also = answers.filter((x) => x.mergedWith === a.id).map((x) => x.id);
         return `| ${a.id}${also.length ? ` (also ${also.join(", ")})` : ""} | ${a.answer} | ${a.kind} | ${a.by === "expert" ? "expert" : "owner agent"} |`;
       }),
+    "",
+    "## Verification layers",
+    "",
+    ...((await read(call, "/out/logs/layers.txt")) ?? "").split("\n").filter((l) => /^(routes|cases): |^ +paths-needed: |^ +NEEDED /.test(l)).map((l) => `- ${l.trim().replace(/ {2,}/g, " ")}`),
+    "- Agents: measured only by real-* runs.",
+    "",
+    "## Sequence",
+    "",
+    "```mermaid",
+    "sequenceDiagram",
+    "  participant Leave as Leave",
+    "  actor Person",
+    "  Leave->>Person: Review: asks review",
+    "  Person-->>Leave: answers review",
+    "```",
     "",
     "## Library",
     "",

@@ -125,7 +125,11 @@ export function play(state: string) {
       }
       if (ok) { row = r; break; }
     }
-    if (!row) throw new Error(`standins.json has no row for ${state} (visit ${visit}, reason "${reason.slice(0, 80)}")`);
+    // check.sh ends the path at once on this line (NO ROW), naming the state and the inputs the rows did not match.
+    if (!row) {
+      const shown = Object.entries(inputs).map(([k, v]) => `${k}=${JSON.stringify(v)?.slice(0, 40)}`).join(", ").slice(0, 240);
+      throw new Error(`standins.json has no row for ${state} (visit ${visit}, reason "${reason.slice(0, 80)}"; inputs ${shown || "none"})`);
+    }
     const scope: Record<string, unknown> = { inputs, reason, visit, ask: [] };
     if (row.fail) throw new Error(String(fill(row.fail, scope)));
     const ask = call.tools.find((t) => t.name === "ask");

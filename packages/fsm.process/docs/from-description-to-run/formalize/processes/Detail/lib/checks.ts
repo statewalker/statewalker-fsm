@@ -104,7 +104,10 @@ export function chartProblems(validate: string, processes: unknown, residue: any
     if (/^error:/.test(line)) problems.push(`the validator stopped: ${line.slice(0, 160)}`);
     const m = /^(error|warning) (\S+)/.exec(line);
     if (!m) continue;
-    problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table (no leaf is left to code); what a table cannot express is a departure in out/logs/residue.json, the leaf keeping its table` : line.slice(0, 200));
+    // v1 final (data scopes): the validator runs --strict, so a D (cells and scopes) or X (process interface) warning is
+    // a fault of the phase it names, one line each, kept whole enough to name every cell (docs/data-scopes.md).
+    if (/^[DX]\d/.test(m[2])) problems.push(`${line.slice(0, 500)} (data scopes: group by shared data, declare each state's reads and writes, each child's imports and exports)`);
+    else problems.push(m[2] === "P1" ? `${line.slice(0, 200)}: give it an events table (no leaf is left to code); what a table cannot express is a departure in out/logs/residue.json, the leaf keeping its table` : line.slice(0, 200));
   }
   return problems;
 }

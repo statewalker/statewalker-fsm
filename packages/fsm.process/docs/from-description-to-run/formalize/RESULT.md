@@ -4,10 +4,13 @@ Formalize is `DESIGN.md` converted with the skill `fsm-process-from-description`
 
 ## Check
 
-`cli validate processes`: `valid: Cast, Data, Detail, Formalize, Outside, Paths, States`, no warning. `check.sh .` (scripted stand-ins, `logs/check/summary.txt`):
+`cli validate --strict processes`: `valid: Cast, Data, Detail, Formalize, Outside, Paths, States`, no warning (the data-scope rules D1–D5, X1–X3 included). `check.sh .` (scripted stand-ins, `logs/check/summary.txt`):
 
 ```
 validate: ok; build: ok
+routes: ok (Cast 9 pairs, 3 covering routes; Data 9 pairs, 3 covering routes; Detail 9 pairs, 3 covering routes; Formalize 89 pairs, 29 covering routes; Outside 9 pairs, 3 covering routes; Paths 10 pairs, 3 covering routes; States 9 pairs, 3 covering routes; 10 ms)
+cases: ok (1 table leaves, 426 cases, 0 from cases.json; 120 ms)
+  paths-needed: 53 crossings, 31 covered, 22 no path checks; keep 7 of 62 paths: crossing-sendback, decline-after-approval, dedup-conflict, formalized, gap-sendback, real-s1, real-s3
 PASS       ancestor-inputs (formalized)
 PASS       answer-proof (formalized)
 PASS       cast-bound (checkFailed)
@@ -16,6 +19,7 @@ PASS       chart-lint (formalized)
 PASS       check-timeout (unverified)
 PASS       child-fails (childFailed)
 PASS       computed-read (formalized)
+PASS       crossing-sendback (formalized)
 PASS       decline-after-approval (formalized)
 PASS       decline-asked-once (formalized)
 PASS       declines-generated (formalized)
@@ -23,7 +27,6 @@ PASS       dedup-conflict (formalized)
 PASS       dedup-open (formalized)
 PASS       dedup-options (formalized)
 PASS       dedup (formalized)
-PASS       deep-grouping (formalized)
 PASS       detail-fails (childFailed)
 PASS       fan-out (formalized)
 PASS       form-interp (formalized)
@@ -36,6 +39,10 @@ PASS       idle-role (formalized)
 PASS       invented-condition (formalized)
 PASS       inventory-bound (checkFailed)
 PASS       last-round (formalized)
+PASS       layers-case (formalized)
+PASS       layers-rounds-out (unverified)
+PASS       layers-route (formalized)
+PASS       layers-validate (formalized)
 PASS       lifecycle-tracked (formalized)
 PASS       missing-source (failed)
 PASS       one-phase (formalized)
@@ -66,7 +73,7 @@ PASS       verify-sendback (formalized)
 PASS       waits-nothing (formalized)
 ```
 
-No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok`. After v1 final (tables only) 56 paths, 82 s (LOG.md, v1 final (tables only)); after fz8's small fixes 53 paths (LOG.md, fz8 (small fixes)); after fz8 (top-down) 48 paths. After fz7's fixes from fz6 39 paths, 39 s (LOG.md, fz7 (fixes from fz6)); after fz7's tiers 35 paths, 40 s (LOG.md, fz7 (tiers)); after fz6's hierarchy change 34 paths (LOG.md, fz6 (hierarchy)); after the fz6 changes (33 paths): 31.8 s with `CHECK_JOBS` at its default (3 on this 4-CPU machine), 101.9 s with fz5's serial `check.sh`, the same lines; after fz5 28 paths; after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
+No `AMBIGUOUS` line, no lint line, no `REPLAY` line (after `check.sh . scripted real-s1 real-s3`: both PASS); `check.sh --mapping .` prints `MAPPING.md: ok`. Layers before the paths (v1 final, layered verification): the `routes:` and `cases:` lines above (layer 1: every state reached and every exit routed, 29 covering routes over Formalize's 89 pairs; layer 2: Detail's join table over 426 cases), `paths-needed` keeping 7 of the 62 paths for the 31 crossings they check (22 crossings no path checks: the children's Prepare files, read by their agent states). After v1 final (data scopes, layered verification) 60 scripted paths and 2 real-* paths; after v1 final (tables only) 56 paths, 82 s (LOG.md, v1 final (tables only)); after fz8's small fixes 53 paths (LOG.md, fz8 (small fixes)); after fz8 (top-down) 48 paths. After fz7's fixes from fz6 39 paths, 39 s (LOG.md, fz7 (fixes from fz6)); after fz7's tiers 35 paths, 40 s (LOG.md, fz7 (tiers)); after fz6's hierarchy change 34 paths (LOG.md, fz6 (hierarchy)); after the fz6 changes (33 paths): 31.8 s with `CHECK_JOBS` at its default (3 on this 4-CPU machine), 101.9 s with fz5's serial `check.sh`, the same lines; after fz5 28 paths; after fz4 22 paths, 73 s; earlier: after fz3 18 paths, 64 s; counts (before the fz1/s1 fixes; LOG.md has the later ones): 6 validate runs by hand (and one per check), 4 full check runs (one more stopped: see LOG.md), 9 single-path runs.
 
 ## Paths
 
@@ -81,7 +88,6 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `detail-fails` | `detail-fails.md` | `childFailed` | fz8: the Booking child's agent fails; Detail ends `childFailed`, no Merge |
 | `hierarchy-outputs` | `flat.md` | `formalized` | fz8 (fz6/s5 findings 1, 2): the root declares no outputs and the Task child's root does not declare its `task` parameter; Validate `sendBack`, the second fragment declares both |
 | `stage-composite` | `stages.md` | `formalized` | fz8 (fz6/s5 finding 1): the source's review stage (Draft, Review) is left flat; Merge `sendBack` (`stageFlat`), the second fragment groups it in `ReviewStage` |
-| `deep-grouping` | `sample.md`, `grouping: deep` | `formalized` | fz8 (the user's grouping hypothesis): Detail groups the review and the booking as `ReviewStage` and `BookingStage`; the head's rule reads `coverNote`, which BookingStage does not declare; Validate `sendBack`, the second fragment declares it as BookingStage's input; `size.json` names `deep` |
 | `two-rounds` | `two-rounds.md` | `formalized` | the questions loop twice (a new role, then its state's missing decline), then settles at the two-round bound |
 | `person` | `sample.md`, `answerer: person` | `formalized` | the form's message (id, item, the source's quote, the default), answered as `[{ id, answer, kind }]`; `by: expert`, `kind: fact` in answers.json and RESULT.md |
 | `invented-condition` | `invented.md` | `formalized` | fz7: the first chart's Review rule requires `forms.review.value.reason != vars.reason`, which its `defaults` pre-fill; ChartTexts `reword`, the second chart drops the comparison and keeps the defaults |
@@ -112,8 +118,8 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `untraced` | `untraced.md` | `failed` | fz5: Verify keeps no trace of a passing path; `Measure` `failed`, naming the path (`untraced`), Report not run |
 | `decline-after-approval` | `confirm.md` | `formalized` | fz5: the employee confirms the booked dates last, a decline there ending `closed` as the lead's refusal does; Gaps asks `gap:decline-after-approval:Confirm` (and no such question for the lead's or the head's own steps) |
 | `decline-asked-once` | `confirm-asked.md` | `formalized` | v1 final (fz8/s1): States asks `states:decline-after:Confirm` itself; Gaps asks no `gap:decline-after-approval:Confirm` beside it |
-| `rounds-generated` | `rounds.md` | `formalized` | fz5: the first end's path passes the agent state `Draft`; `CheckPaths` writes `sendback-draft` and its stand-in row (`when: { path }`, marked generated) and indexes it `generated`; no `bound-draft`, since the stand-in chart has no transition for the rounds' `checkFailed`; fz6: no `sendback-book` (Book has Draft's shape), and the source path names Draft only after `Review` with `visits` 2 (an implicit first visit), so the send-back comes first and `Review` is dropped |
-| `declines-generated` | `declines.md` | `formalized` | fz6: the two forms' `declined` rules both end the run: `CheckPaths` writes one `decline-review` (answers before the form, then the decline), none for `HeadApproval`; their value guard (`trim(...) != ""` with a `message`) makes `CheckPaths` send the paths back until each form has a `<State>:reask` path (`reask-review`, `reask-headapproval`) |
+| `rounds-generated` | `rounds.md` | `formalized` | v1 final (layered verification): no `sendback-*` or `bound-*` path is generated any more; the covering routes reach `Draft:revise` and `checkFailed` up to its rounds, and the stand-in rows carry no generated row |
+| `declines-generated` | `declines.md` | `formalized` | v1 final (layered verification): no `decline-*` or `reask-*` path is written; Paths' brief lists what is proved without a run (layer 1's covering routes, layer 2's cases), and the happy path answers the forms |
 | `computed-read` | `computed.md` | `formalized` | fz6: the first chart's agent rule reads `shared["cover/" + vars.task + ".md"]`; `ChartTexts` `reword`, the second chart drops it |
 | `required-output` | `shared-output.md` | `formalized` | fz6: both agent states require `items`; `ChartTexts` `reword` ("declared outputs did not change"), the second chart makes it `"required": false` |
 | `chart-fault` | `chart-fault.md` | `formalized` | fz6: the Paths child returns `chartFault`; `Build` `chartFault` → Chart; the new chart changes no route, ask or rule, so the second `Build` runs no Paths child (one in all) and keeps the paths |
@@ -121,9 +127,14 @@ No `AMBIGUOUS` line, no lint line; `check.sh --mapping .` prints `MAPPING.md: ok
 | `hierarchy-lint` | `hierarchy.md` | `formalized` | fz6 (hierarchy): the first chart groups the leaves in a composite `Handle` with no description or outcome, and its agent prompts read `teamSize`, which no state declares as an input; `ChartTexts` `reword`, the second chart gives `Handle` a description, an outcome, `teamSize` as an input and `items` as an output |
 | `dedup-options` | `dedup-options.md` | `formalized` | fz8 (small fixes, fz6/s3 finding 2): Cast and Data each ask two questions about the employee's item I1; one pair shares only the main actor (the starting role), the other also two words but other options: the four are asked apart (no `mergedWith`) |
 | `dedup-open` | `dedup-open.md` | `formalized` | fz8 (small fixes): Cast's and Data's questions on the head's refusal have the same options and are merged; the expert's answer names neither option, so `data:head-refusal` stays open and the second form asks it alone (`OwnerForm` twice, `Analyse` three times) |
-| `sendback-visits` | `seen.md` | `formalized` | fz8 (small fixes, fz6/s3 finding 1): the paths pin no visits, their traces say Draft ran twice; `sendback-draft` pins 3, and the source path and `draft-again` (same end, through Draft) get `"Draft": 2` |
+| `sendback-visits` | `seen.md` | `formalized` | v1 final (layered verification): no generated `sendback-draft`; the hand path `draft-again` (Draft twice) stays, the rounds proved by the routes |
 | `ancestor-inputs` | `ancestor.md` | `formalized` | fz8 (small fixes, fz6/s3 finding 5): the root declares `dates`, Draft does not; Draft's only stand-in row keys on `dates`, and the library's player (`ancestorInputs`) reads it from "Where this state sits" (the generated library is not run by the scripted Check: the player itself was tried by hand, LOG.md) |
-| `person-events` | `person-events.md` | `formalized` | fz8 (small fixes, fz7/s1 finding 4): the paths take neither `Review:done` nor `HeadApproval:done` and give no reason; `CheckPaths` `revise`, the second round writes `answer-review-done` and `answer-headapproval-done` |
+| `person-events` | `person-events.md` | `formalized` | v1 final (layered verification): `CheckPaths` asks no path for each event a person can take (the routes and cases prove them): no `revise`, no `answer-*` path, no `untaken` |
+| `layers-validate` | `rule-typo.md` | `formalized` | v1 final (layered verification): the layers after the first valid library find a rule fault (`RULE ENUM`, `RULE NO CASE` on `Leave/Review`); `Validate` `sendBack` to the phase, then clean; RESULT.md's `## Verification layers` and `## Sequence` (data scopes) |
+| `layers-route` | `route-fault.md` | `formalized` | the check stops with `LAYERS FAILED` (`ROUTE UNREACHABLE`) before any path; `Check` `toChart` to Draw, the next round clean |
+| `layers-rounds-out` | `route-fault-again.md` | `unverified` | the same route fault every round: `Check` `roundsOut`, no Verify |
+| `layers-case` | `case-needed.md` | `formalized` | a cross-field rule needs a hand case (`RULE NO CASE … give a case in processes/cases.json`): `Check` `toPaths`, Paths writes `out/processes/cases.json`, the next check clean |
+| `crossing-sendback` | `crossing.md` | `formalized` | the paths' first visit names no data-flow crossing; `CheckPaths` `revise` names `Leave: var note`, the second visit's happy path names it in `crossings`; the brief shows "Proved without a run" and "Data-flow crossings" |
 | `waits-nothing` | `stall.md` (and `fixtures/waits`) | `formalized` | v1 final: the fixture runs `check.sh` on a tiny library whose one leaf waits on nothing (`NOT ENDED  wait (expected done; waits on nothing: Idle/Wait)`, its inspect lines under it, about 12 s); in Formalize the first Verify blames the paths with "no defect found" while every path is NOT ENDED in `Leave/Review`: its check refuses (`revise`), the second names a chart fault (`toChart`), then `verified` |
 | `check-timeout` | `deadline.md`, `checkDeadline: $NOW` | `unverified` | v1 final: the check runs past its deadline: `Check` `deadlinePassed` → `CheckTimedOut` `outOfTime` → Measure, Report (`## Unverified`: the check ran out of time), the summary marked `CHECK TIMED OUT`; Verify never runs |
 | `repeat-sendback` | `twice.md` | `unverified` | v1 final: Verify sends the same paths fault twice and the second round's library is unchanged (`libraryDigest`): `roundsOut` ("same send-back … unverified") on the second visit, Paths twice |

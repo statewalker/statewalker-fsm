@@ -27,8 +27,13 @@ function bounded(problems: string[], tries: unknown, ok: string) {
 
 export const Prepare = observe({ watch: ["var:given"] }, (d) => (Array.isArray(d.get("var:given")) ? "prepared" : undefined));
 export const WritePaths = observe({ watch: ["file:/model/paths.json", "var:written"] }, (d) => (d.get("file:/model/paths.json") !== undefined ? "written" : undefined));
-export const CheckPaths = observe({ watch: ["var:pathProblems", "var:tries"] }, (d) => {
-  const problems = list(d.get("var:pathProblems")).map(String);
+// fz8 (fz7/s3, fz8/s5: a chart fault the formalizer proved was sent back to WritePaths three times and ended the run
+// checkFailed): a chartFault goes on to Publish at once, whatever the paths' problems, so the root sends the chart back
+// (Build chartFault → Draw); the problems are listed once each.
+export const CheckPaths = observe({ watch: ["var:pathProblems", "var:tries", "var:chartFault"] }, (d) => {
+  const fault = d.get("var:chartFault") as any;
+  if (fault && typeof fault === "object" && norm(fault.reason)) return { event: "listed", assign: { tries: 0 } };
+  const problems = [...new Set(list(d.get("var:pathProblems")).map((p) => norm(p)))].filter(Boolean);
   return bounded(problems, d.get("var:tries"), "listed");
 });
 

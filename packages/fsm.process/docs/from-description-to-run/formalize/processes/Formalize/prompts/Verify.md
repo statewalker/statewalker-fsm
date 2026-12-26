@@ -11,6 +11,8 @@ Read only what the verdict needs: `out/logs/check/summary.txt` (a `NOT ENDED` li
 
 **Every path stopped in one state**: when every path is `NOT ENDED` in the same state (the same `waits on nothing: <state>`, or the same `root:` line), the fault is structural and the chart's: a form that never opens (a leaf with `asks` and no table reading it), a leaf without its table, a rule that never holds. Say so in `reason`, naming the state and its fix. Never answer such a summary with "no defect found", and never send it back unchanged: the check refuses a verdict that finds nothing wrong while paths fail, and the same send-back twice with nothing changed ends the run unverified.
 
+**Layer faults never reach you**: a summary with `LAYERS FAILED` (a `ROUTE …` or `RULE …` line: a state no route enters, an exit leading nowhere, a rule no case makes hold, two rules that overlap, an input no rule takes) goes from Check straight to the chart's stage, with the leaf and the case, or to the paths' stage for a rule that needs a hand case in `out/processes/cases.json`. You judge the paths only: a `FAIL` whose route, files or variables do not match is `paths` when the path or its stand-in rows are wrong, `chart` when the chart does what the source does not say.
+
 When several stages are at fault, name the earliest (chart before paths). When every path prints `PASS` with no `AMBIGUOUS` and no lint line but those on `MAPPING.md`, the fault is `none`; with lint lines only, `chart`.
 
 ## Write

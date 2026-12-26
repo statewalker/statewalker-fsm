@@ -533,7 +533,7 @@ export async function Slice(ctx: Ctx) {
     const last = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
     // Under previous/: the child writes its fragment afresh (a first visit must change each required output).
     if (chosen.has(p.id) && last?.files) for (const [path, text] of Object.entries(last.files)) files[`previous/${path}`] = String(text);
-    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(reasons[p.id] ?? later ?? "") : "", grouping: groupingOf(ctx), files });
+    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(reasons[p.id] ?? later ?? "") : "", files });
   }
   ctx.variables.phaseItems = items;
   ctx.variables.detailRedo = [];
@@ -577,7 +577,7 @@ async function chartTexts(ctx: Ctx) {
   // fz8 (fz6/s5: a child's agents saw descriptions, not the subject): what each spawn gives its child, and per process
   // its parameters (required ones) and its root's declared inputs.
   const spawned: { proc: string; state: string; process: string; given: string[] }[] = [];
-  const procs: { proc: string; params: string[]; required: string[]; rootInputs: string[] }[] = [];
+  const procs: { proc: string; params: string[]; required: string[]; rootInputs: string[]; exports: boolean }[] = [];
   // For the set-unread lint: every rule's set target, and per process what reads variables (each piece an
   // expression or text, a set's own value marked with its target so a counter's self-read does not count).
   const sets: { proc: string; state: string; event: string; target: string }[] = [];
@@ -602,7 +602,7 @@ async function chartTexts(ctx: Ctx) {
       };
       // fz6 (hierarchy): a composite (the root too) says what its states do together and what they leave true.
       if (top || list(st?.states).length)
-        composites.push({ proc, state: String(st?.key), top, description: !!norm(st?.description), outcome: !!norm(st?.outcome), outputs: list(st?.outputs?.variables).length + list(st?.outputs?.files).length > 0, ...groupContract(st) });
+        composites.push({ proc, state: String(st?.key), top, description: !!norm(st?.description), outcome: !!norm(st?.outcome), outputs: list(st?.outputs?.variables).length + list(st?.outputs?.files).length > 0, children: list(st?.states).length });
       if (st?.spawn) spawned.push({ proc, state: String(st?.key), process: String(st.spawn.process ?? ""), given: Object.keys(st.spawn.parameters ?? {}) });
       for (const v of [...list(st?.inputs?.variables), ...list(st?.outputs?.variables)]) known.add(String(v?.name));
       for (const r of Array.isArray(st?.events) ? st.events : []) for (const t of Object.keys(r?.set ?? {})) known.add(t);
@@ -682,7 +682,7 @@ async function chartTexts(ctx: Ctx) {
     const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
     for (const name of Object.keys(manifest?.parameters?.properties ?? {})) known.add(name);
     walk(chart, true);
-    procs.push({ proc, params: Object.keys(manifest?.parameters?.properties ?? {}), required: list(manifest?.parameters?.required).map(String), rootInputs: list(chart?.inputs?.variables).map((v: any) => String(v?.name)) });
+    procs.push({ proc, params: Object.keys(manifest?.parameters?.properties ?? {}), required: list(manifest?.parameters?.required).map(String), rootInputs: list(chart?.inputs?.variables).map((v: any) => String(v?.name)), exports: list(manifest?.exports?.shared).length > 0 });
     for (const leaf of found) {
       if (leaf.agent) {
         const text = await ctx.files.read(`out/processes/${proc}/prompts/${leaf.state}.md`);
@@ -707,7 +707,9 @@ async function buildFiles(ctx: Ctx, extra: string[]) {
     const t = await ctx.files.read(p);
     if (t !== undefined) files[p] = t;
   };
-  for (const p of ["source.md", "model/model.json", "model/events.json", "out/logs/check/summary.txt", "out/logs/residue.json"]) await add(p);
+  // v1 final (layered verification): what layers 1 and 2 proved and the crossings no path checks (Validate's check.sh
+  // --routes --cases --paths-needed), which Paths' brief lists so that it writes only the paths no layer proves.
+  for (const p of ["source.md", "model/model.json", "model/events.json", "out/logs/check/summary.txt", "out/logs/residue.json", "out/logs/layers.txt", "out/logs/check/routes.json", "out/logs/check/paths-needed.json", "out/processes/cases.json"]) await add(p);
   for (const n of list(ctx.variables.processes)) {
     await add(`out/processes/${n}/process.fsm.json`);
     await add(`out/processes/${n}/process.json`);
@@ -727,31 +729,6 @@ function agentLeaves(chart: any): string[] {
   if (chart) walk(chart, true);
   return out;
 }
-// fz8 (grouping): a composite's contract as the deep grouping lints it: its children, the distinct events leaving it
-// (its exit interface), and the variables its states read
-// (`vars.<name>`) that no state inside writes and it does not declare as inputs.
-function groupContract(st: any): { children: number; exits: string[]; uncontracted: string[] } {
-  const inside = new Set<string>();
-  const written = new Set<string>();
-  const leaves: any[] = [];
-  const walk = (s: any) => {
-    inside.add(String(s?.key));
-    for (const v of list(s?.outputs?.variables)) written.add(String(v?.name));
-    for (const r of Array.isArray(s?.events) ? s.events : []) for (const k of Object.keys(r?.set ?? {})) written.add(k);
-    if (s?.spawn?.into) written.add(String(s.spawn.into));
-    if (list(s?.states).length) list(s.states).forEach(walk);
-    else leaves.push(s);
-  };
-  list(st?.states).forEach(walk);
-  // Its exits: the events of its own transitions that leave it (`[child, event, ""]`).
-  const exits = new Set<string>();
-  for (const tr of list(st?.transitions)) if (tr?.[0] !== "" && tr?.[2] === "" && !["failed", "timedOut", "childFailed"].includes(String(tr?.[1]))) exits.add(String(tr?.[1]));
-  const declared = new Set(list(st?.inputs?.variables).map((v: any) => String(v?.name)));
-  const reads = new Set<string>();
-  for (const m of JSON.stringify(st?.states ?? []).matchAll(/\bvars\.([A-Za-z_]\w*)/g)) reads.add(m[1]);
-  return { children: list(st?.states).length, exits: [...exits].sort(), uncontracted: [...reads].filter((n) => !written.has(n) && !declared.has(n)).sort() };
-}
-const groupingOf = (ctx: Ctx) => (ctx.variables.grouping === "deep" ? "deep" : "phases");
 
 // What the paths depend on in the charts: the transitions and, per state, its asks, rules, spawn, write and rounds
 // (not its texts, prompts or output flags). A chart change keeping it keeps the paths (fz5/s3 finding 1); one changing
@@ -916,7 +893,7 @@ export async function Measure(ctx: Ctx) {
   const sum = (k: string) => Object.values(size).reduce((n: number, s: any) => n + s[k], 0);
   await ctx.files.write(
     "out/logs/size.json",
-    pretty({ grouping: groupingOf(ctx), processes: size, tableLeaves: sum("tableLeaves"), rules: sum("rules"), interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
+    pretty({ processes: size, tableLeaves: sum("tableLeaves"), rules: sum("rules"), interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
   );
   const paths: Record<string, string[]> = {};
   const real = files

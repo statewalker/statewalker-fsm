@@ -295,10 +295,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     ],
     states: phase ? [handle] : leafStates,
   };
-  // fz8 (grouping "deep"): the review is grouped as a stage at once; the first visit gives the group no inputs, so
-  // the deep lint refuses the variables it reads from outside, and the fix declares them.
-  const deep = call.inputs.grouping === "deep";
-  if ((has(STAGES) && /no composite of the phase groups/.test(reason ?? "")) || deep) {
+  if (has(STAGES) && /no composite of the phase groups/.test(reason ?? "")) {
     const inStage = (st: any) => ["Draft", "Review"].includes(String(st?.key));
     const stage = {
       key: "ReviewStage",
@@ -310,26 +307,6 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
     };
     chart.states = [stage, ...leafStates.filter((st: any) => !inStage(st))];
     chart.transitions = [["", "*", "ReviewStage"]];
-    if (deep) {
-      // The head's approval and the booking as a second group; the head's rule reads the note's items (coverNote), set in
-      // ReviewStage: the group's input, which the first visit leaves undeclared.
-      const inBooking = (st: any) => ["HeadApproval", "Book"].includes(String(st?.key));
-      const booking: any = {
-        key: "BookingStage",
-        description: "Have the head approve the request and book the leave.",
-        outcome: "The leave is booked, or the head declined it.",
-        ...(/a group has a contract/.test(reason ?? "") ? { inputs: { variables: [{ name: "coverNote" }] } } : {}),
-        outputs: { files: [{ path: "calendar-entry.md", required: false }] },
-        transitions: [["", "*", "HeadApproval"]],
-        states: leafStates.filter(inBooking).map((st: any) =>
-          st.key === "HeadApproval" ? { ...st, events: list(st.events).map((e: any) => ({ ...e, when: `${e.when} && size(vars.coverNote) >= 0` })) } : st,
-        ),
-      };
-      // Draft hands the note's items on as coverNote (ReviewStage's output).
-      stage.states = stage.states.map((st: any) => (st.key === "Draft" ? { ...st, events: list(st.events).map((e: any) => ({ ...e, set: { ...(e.set ?? {}), coverNote: "outputs.items" } })) } : st));
-      (stage.outputs.variables as any[]).push({ name: "coverNote", required: false });
-      chart.states = [stage, booking, ...leafStates.filter((st: any) => !inStage(st) && !inBooking(st))];
-    }
   }
   if (phase) chart.transitions = [["", "*", "Handle"]];
   const properties = {
@@ -343,7 +320,7 @@ async function onePhase(call: Call, model: any, source: string, reason: string |
   if (fanout) {
     files["children/Task/process.fsm.json"] = pretty(task);
     const props = { task: { type: "string", description: "The open task." } };
-    files["children/Task/process.json"] = pretty({ name: "Task", version: 1, description: task.description, parameters: { type: "object", properties: props, required: ["task"] } });
+    files["children/Task/process.json"] = pretty({ name: "Task", version: 1, description: task.description, parameters: { type: "object", properties: props, required: ["task"] }, exports: { shared: [{ path: "cover/*.md", description: "One coverage line per task, keyed by the task." }] } });
   }
   // The stand-in's blind spot: on its first visit the overlap rule is listed as code (kind rule), which the check
   // refuses (tables only); the revise, and every visit once the owner answered it, records a departure.

@@ -30,6 +30,25 @@ const norm = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const brief = (problems: string[]) => (problems.length > 8 ? [...problems.slice(0, 8), `and ${problems.length - 8} more`] : problems);
 
+// v1 final (layered verification): check.sh's layer lines (layers.mjs). ROUTE <kind> <where>: <reason> (layer 1, the
+// chart's routes) and RULE <kind> <leaf>: <case and reason> (layer 2, a table's rules). A rule whose event no generated
+// case produces because it reads several inputs together asks for a hand case in processes/cases.json: that is the
+// paths' work (Paths writes cases.json), every other line the design's (the phase's Detail, by the state it names).
+// A REPLAY line (the walker and the engine disagreeing on a trace) is neither: it is reported, never sent back.
+const LAYER_LINE = /^(ROUTE|RULE) +(\S.*)$/;
+const NEEDS_CASE = /give a case in processes\/cases\.json/;
+function layerFaults(output: string): { design: string[]; cases: string[] } {
+  const design: string[] = [];
+  const cases: string[] = [];
+  for (const l of output.split("\n")) {
+    const m = LAYER_LINE.exec(l);
+    if (!m || /^ROUTE +REPLAY\b/.test(l)) continue;
+    const line = l.replace(/ {2,}/g, " ");
+    (NEEDS_CASE.test(l) ? cases : design).push(line);
+  }
+  return { design, cases };
+}
+
 // The bounded check every agent stage shares: one counter per checked state, reset when the state succeeds.
 function bounded(problems: string[], tries: unknown, counter: string, ok: string) {
   if (!problems.length) return { event: ok, assign: { [counter]: 0 } };
@@ -351,25 +370,6 @@ function unreadSets(texts: any): string[] {
 }
 // fz6 (hierarchy): a composite (the root too) has a description and an outcome, which the engine shows every agent
 // call inside it; an agent prompt reads only variables it or an ancestor declares as inputs, whose values it then shows.
-// fz8 (grouping "deep", the user's hypothesis against "never a group for its own sake"): at each level at most
-// DEEP_CHILDREN states, and every composite below the root a group with a contract: a small exit interface (at most
-// DEEP_EXITS events leaving it) and every variable its states read either written inside or declared as its input.
-const DEEP_CHILDREN = 7;
-const DEEP_EXITS = 5;
-function deepProblems(texts: any): string[] {
-  const problems: string[] = [];
-  for (const c of list(texts?.composites)) {
-    const where = `processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state}`;
-    if (Number(c?.children ?? 0) > DEEP_CHILDREN)
-      problems.push(`${where} has ${c.children} states at one level (grouping "deep": at most ${DEEP_CHILDREN}): group the states that serve one purpose into composites, each with a description, an outcome, inputs, outputs and few exits`);
-    if (c.top) continue;
-    if (list(c?.exits).length > DEEP_EXITS)
-      problems.push(`${where} has ${list(c.exits).length} exits (${list(c.exits).join(", ")}; grouping "deep": at most ${DEEP_EXITS}): give the group a smaller exit interface, one event per outcome its parent acts on differently`);
-    if (list(c?.uncontracted).length)
-      problems.push(`${where} reads ${list(c.uncontracted).map((n: string) => `\`${n}\``).join(", ")}, which no state inside writes and it does not declare as inputs (grouping "deep": a group has a contract): declare them in its inputs.variables`);
-  }
-  return problems;
-}
 function hierarchyProblems(texts: any): string[] {
   const problems: string[] = [];
   for (const c of list(texts?.composites)) {
@@ -378,9 +378,15 @@ function hierarchyProblems(texts: any): string[] {
       problems.push(`processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state} has no ${missing.join(" and no ")}: say what its states do together and what they leave true (every agent call inside it is shown both)`);
     // fz8 (fz6/s5: the root declared no outputs): a composite, the root of the library too, declares what its leaves
     // produce for later states or for the caller (a spawned child's root hands its result back by shared data instead).
+    // v1 final (fz7/s3, fz8/s5 evaluations): a spawned child's root declares its result too, as outputs or as the
+    // shared paths its manifest exports (what its parent reads back).
     const child = list(texts?.spawned).some((s) => s?.process === c.proc);
-    if (c.outputs === false && !(c.top && child))
-      problems.push(`processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state} declares no outputs: declare as outputs what its leaves write for ${c.top ? "the caller (the result files and variables)" : "later states"}, "required": false for what an exit leaves unwritten`);
+    const exports = list(texts?.procs).find((p) => p?.proc === c.proc)?.exports === true;
+    if (c.outputs === false && !(c.top && child && exports))
+      problems.push(`processes/${c.proc}/process.fsm.json: ${c.top ? "the root" : "composite"} ${c.state} declares no outputs: declare as outputs what its leaves write for ${c.top ? (child ? "the parent (or the shared paths it writes in process.json's exports)" : "the caller (the result files and variables)") : "later states"}, "required": false for what an exit leaves unwritten`);
+    // a composite of one state groups nothing: the state alone, at its parent's level
+    if (!c.top && Number(c?.children ?? 0) === 1)
+      problems.push(`processes/${c.proc}/process.fsm.json: composite ${c.state} holds one state: put that state in its parent's place (group only states that share cells)`);
   }
   // fz8 (fz6/s5): a spawned child's root declares every parameter as an input (its agents are shown the values), and
   // the spawn gives each required one.
@@ -418,13 +424,12 @@ function tierProblems(texts: any): string[] {
   }
   return problems;
 }
-function chartTextProblems(texts: any, model: any, events: any, grouping?: unknown): string[] {
+function chartTextProblems(texts: any, model: any, events: any): string[] {
   if (!texts || !Array.isArray(texts.events)) return ["out/logs/chart-texts.json is missing: the charts could not be read"];
   const problems: string[] = list(texts.unreadable).map((u) => `cannot read ${u}: write valid JSON`);
   problems.push(...tableProblems(texts));
   problems.push(...unreadSets(texts));
   problems.push(...hierarchyProblems(texts));
-  if (grouping === "deep") problems.push(...deepProblems(texts));
   problems.push(...tierProblems(texts));
   const names = roleNames(list(model?.cast?.roles));
   const senderOf = new Map(list(events?.events).map((e) => [`${e?.state}.${e?.event}`, String(e?.sender ?? "")]));
@@ -488,16 +493,22 @@ export const Merge = observe({ watch: ["file:/out/logs/merge.json", "file:/model
 const departureId = (r: any) => `gap:departure:${r?.process}/${r?.state}`;
 export const Validate = observe(
   {
-    watch: ["file:/out/logs/validate.txt", "file:/out/logs/residue.json", "file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "file:/model/plan.json", "file:/model/answers.json", "var:processes", "var:stateToPhase", "var:triesDesign", "var:triesValidate", "var:textOnly", "var:gapRounds", "var:grouping", "var:departuresAsked"],
+    watch: ["file:/out/logs/validate.txt", "file:/out/logs/layers.txt", "file:/out/logs/residue.json", "file:/out/logs/chart-texts.json", "file:/model/model.json", "file:/model/events.json", "file:/model/plan.json", "file:/model/answers.json", "var:processes", "var:stateToPhase", "var:triesDesign", "var:triesValidate", "var:textOnly", "var:gapRounds", "var:departuresAsked"],
   },
   (d) => {
     const validate = text(d.get("file:/out/logs/validate.txt"));
     if (!validate.trim()) return bounded(["out/logs/validate.txt is empty: run the validator on out/processes into it"], d.get("var:triesValidate"), "triesValidate", "valid");
+    // v1 final (layered verification): layers 1 and 2 on the merged library, once the validator passes (the layers
+    // need a chart the engine normalizes).
+    const layers = text(d.get("file:/out/logs/layers.txt"));
+    const valid = /^valid:/m.test(validate) && !/^(error|warning)/m.test(validate);
+    if (valid && !/^routes: /m.test(layers)) return bounded(["out/logs/layers.txt holds no routes: line: run the layers (check.sh --routes --cases --paths-needed out) into it"], d.get("var:triesValidate"), "triesValidate", "valid");
     const residue = json(d.get("file:/out/logs/residue.json"));
     const problems = [
       ...chartProblems(validate, d.get("var:processes"), residue),
-      ...chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), d.get("var:grouping")),
+      ...chartTextProblems(json(d.get("file:/out/logs/chart-texts.json")), json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json"))),
       ...eventProblems(json(d.get("file:/model/model.json")), json(d.get("file:/model/events.json")), (json(d.get("file:/out/logs/chart-texts.json"))?.states ?? []).map((s: any) => String(s?.state))),
+      ...(valid ? layerFaults(layers).design.map((l) => `layers: ${l}`) : []),
     ];
     const phases = phasesOf(json(d.get("file:/model/plan.json"))).map((p) => p.id);
     if (problems.length) return sendBack(problems, phases, (d.get("var:stateToPhase") as any) ?? {}, d.get("var:triesDesign"), "Check");
@@ -579,21 +590,49 @@ function summaryOf(summary: string) {
   const lines = summary.split("\n").filter((l) => l.trim());
   const pass = lines.filter((l) => /^PASS\b/.test(l));
   const bad = lines.filter((l) => PATH_LINE.test(l) && !/^PASS\b/.test(l));
-  const lint = lines.filter((l) => !PATH_LINE.test(l) && !/^\s/.test(l) && !/^validate: ok/.test(l) && !/^MAPPING\.md/.test(l) && !/^(error|warning) /.test(l));
+  const lint = lines.filter((l) => !PATH_LINE.test(l) && !/^\s/.test(l) && !/^validate: ok/.test(l) && !/^MAPPING\.md/.test(l) && !/^(error|warning) /.test(l) && !/^(routes|cases): /.test(l) && !/^ROUTE +REPLAY\b/.test(l));
   return { pass, bad, lint };
 }
 
+// A send-back out of Prove (to the chart's design or to the paths), counted in verifyRounds: the third round ends the
+// run unverified, and so does the same send-back as the last one over the same library (the stage sent back changed
+// nothing, and another round would repeat it).
+function proveSendBack(d: any, fault: string, lines: string[], reason: string, extra: Record<string, unknown> = {}) {
+  const rounds = Number(d.get("var:verifyRounds") ?? 0) + 1;
+  const send = { fault, lines: [...lines].sort(), digest: String(d.get("var:libraryDigest") ?? "") };
+  const last = d.get("var:lastSendBack") as any;
+  if (last && last.fault === send.fault && last.digest === send.digest && JSON.stringify(last.lines) === JSON.stringify(send.lines))
+    return { event: "roundsOut", facts: { reason: `Check: the same send-back to ${send.fault} again, with nothing changed in the library since the last one: unverified. ${reason}` }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
+  if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
+  return { event: ROUTE_BY_FAULT[fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[fault], triesVerify: 0, lastSendBack: send, ...extra } };
+}
+
 // The check ran once this round in its own state (fz6: no agent waits on it, Verify only reads its summary).
-export const Check = observe({ watch: ["file:/out/logs/check/summary.txt", "file:/out/logs/check/exit.txt", "var:triesCheck"] }, (d) =>
-  bounded(
-    [
-      ...(text(d.get("file:/out/logs/check/summary.txt")).trim() ? [] : ["out/logs/check/summary.txt is missing: copy out/logs/check/run.txt there when the check stopped early"]),
-      ...(text(d.get("file:/out/logs/check/exit.txt")).trim() ? [] : ["out/logs/check/exit.txt is missing: write the check's exit status"]),
-    ],
-    d.get("var:triesCheck"),
-    "triesCheck",
-    "checked",
-  ),
+// v1 final (layered verification): check.sh runs layers 1 and 2 before any path and stops on a finding (LAYERS
+// FAILED). Those lines need no judgement: a route or rule fault goes to the design (Draw: the phase whose state the
+// line names, with the leaf and the case), a hand case missing from processes/cases.json to the paths (Make). No
+// agent reads them; Verify judges only the paths' own lines.
+export const Check = observe(
+  { watch: ["file:/out/logs/check/summary.txt", "file:/out/logs/check/exit.txt", "var:triesCheck", "var:verifyRounds", "var:libraryDigest", "var:lastSendBack"] },
+  (d) => {
+    const summary = text(d.get("file:/out/logs/check/summary.txt"));
+    const r = bounded(
+      [
+        ...(summary.trim() ? [] : ["out/logs/check/summary.txt is missing: copy out/logs/check/run.txt there when the check stopped early"]),
+        ...(text(d.get("file:/out/logs/check/exit.txt")).trim() ? [] : ["out/logs/check/exit.txt is missing: write the check's exit status"]),
+      ],
+      d.get("var:triesCheck"),
+      "triesCheck",
+      "checked",
+    );
+    if (r.event !== "checked" || !/^LAYERS FAILED/m.test(summary)) return r;
+    const { design, cases } = layerFaults(summary);
+    if (design.length)
+      return proveSendBack(d, "chart", design, `Check (layers): ${brief(design).join("; ")}. A route or rule fault of the chart, found without a run: change the states these lines name so that the case named holds as the source says.`, { triesCheck: 0 });
+    if (cases.length)
+      return proveSendBack(d, "paths", cases, `Check (layers): ${brief(cases).join("; ")}. Write in out/processes/cases.json a case for each rule named, with the inputs that make it hold and the event it sends.`, { triesCheck: 0 });
+    return r;
+  },
 );
 // v1 final: the check ran out of time (fz7c/s1: 65 minutes, no export). The handler kept what it had; Report exports it.
 export const CheckTimedOut = observe({ watch: ["var:checkTimedOut"] }, (d) => (d.get("var:checkTimedOut") !== undefined ? "outOfTime" : undefined));
@@ -642,17 +681,11 @@ export const Verify = observe(
     if (structural && verdict?.fault !== "chart")
       problems.push(`every path is NOT ENDED in the same state, ${states[0]}: a likely structural fault of the chart (forms not opening, a leaf without its table, a rule that never holds), so the fault is chart, with the fix for ${states[0]}, not "${verdict?.fault}"`);
     if (problems.length) return bounded(problems, d.get("var:triesVerify"), "triesVerify", "verified");
-    const rounds = Number(d.get("var:verifyRounds") ?? 0) + 1;
     const structuralNote = structural ? ` Every path is NOT ENDED in ${states[0]}: a likely structural fault (forms not opening, a leaf without its table, a rule that never holds).` : "";
     const reason = `Check: ${[...bad, ...lint].slice(0, 4).join("; ") || "no path ran"}.${structuralNote} ${norm(verdict.reason)}`.trim();
-    // The same send-back as the last one, over the same library: the stage sent back changed nothing, and another
-    // round would repeat it. The run ends unverified, RESULT.md naming why.
-    const send = { fault: String(verdict.fault), lines: [...bad, ...lint].sort(), digest: String(d.get("var:libraryDigest") ?? "") };
-    const last = d.get("var:lastSendBack") as any;
-    if (last && last.fault === send.fault && last.digest === send.digest && JSON.stringify(last.lines) === JSON.stringify(send.lines))
-      return { event: "roundsOut", facts: { reason: `Check: the same send-back to ${send.fault} again, with nothing changed in the library since the last one: unverified. ${reason}` }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
-    if (rounds >= 3) return { event: "roundsOut", facts: { reason }, assign: { verified: false, verifyRounds: rounds, triesVerify: 0 } };
-    return { event: ROUTE_BY_FAULT[verdict.fault], facts: { reason }, assign: { verifyRounds: rounds, redo: REDO_BY_FAULT[verdict.fault], triesVerify: 0, lastSendBack: send } };
+    // Counted, and refused when it repeats the last one over the same library (proveSendBack). v1 final (layered
+    // verification): what layers 1 and 2 prove never reaches here (Check routes their lines); these are path faults.
+    return proveSendBack(d, String(verdict.fault), [...bad, ...lint], reason);
   },
 );
 
@@ -665,6 +698,8 @@ function reportProblems(mapping: string, result: string, lint: string, summary: 
   if (/^MAPPING\.md(: missing| lacks)/m.test(result)) problems.push("RESULT.md quotes the summary from before MAPPING.md: quote the current out/logs/check/summary.txt");
   if (!mapping.trim()) problems.push("out/MAPPING.md is empty");
   if (!result.trim()) problems.push("out/RESULT.md is empty");
+  // v1 final (data scopes): the processes' interactions, read off the definitions (cli sequence), as a Mermaid diagram.
+  else if (!/^## Sequence/m.test(result) || !/```mermaid\s*\n(%%[^\n]*\n)?sequenceDiagram/.test(result)) problems.push("RESULT.md has no ## Sequence section holding `node <fsmCli> sequence out/processes` in a ```mermaid block");
   for (const e of list(model?.states?.ends)) if (!mapping.includes(`\`${e?.name}\``)) problems.push(`MAPPING.md does not name the end \`${e?.name}\``);
   for (const l of list(model?.states?.loops)) {
     const named = [l?.from, l?.back].every((s) => new RegExp(`\\b${String(s).replace(/[^A-Za-z0-9_]/g, "")}\\b`).test(mapping));

@@ -3,6 +3,17 @@
 # Validates, builds and runs the paths of a work folder, CHECK_JOBS paths at a time (default: the CPUs less one).
 #   check.sh <work> [<agent>] [<path name>…]     agent: scripted (default), claude, codex; no names: every path
 #   check.sh --mapping <work>                     only the MAPPING.md lint (mapping.mjs): runs before validate, prints MAPPING.md: ok or the problems
+#   check.sh --routes|--cases|--paths-needed <work>   only those layers (layers.mjs; several flags together), no run:
+#     --routes        layer 1 (routes.mjs): every state reachable, every configuration with a way to an end, every event
+#                     routed at its own level, child ends tested exist, the chart's moves the model's (logs/model/states.json);
+#                     covering routes up to the loop bounds; replays logs/check/*.trace.json; the pairs no trace takes
+#     --cases         layer 2 (cases.mjs): each table leaf evaluated by the engine's evaluateTable over generated cases and
+#                     processes/cases.json: an event no case produces, a gap (answered, no rule, no re-ask), a decline
+#                     re-asked, nondeterministic or impure rules, set failures; rules no case reaches (warnings)
+#     --paths-needed  the variables, files and spawn parameters that cross a state boundary, and those no path checks
+# The default run does --routes and --cases (and prints paths-needed) after build and before any path, and stops there on
+# a finding (LAYERS FAILED); after the paths it replays their traces (a REPLAY line: the walker and the engine disagree).
+# CHECK_LAYERS=0 skips the layers. Their JSON goes to logs/check/{routes,cases,paths-needed}.json.
 # Each <work>/paths/<name>.json holds { "process", "expect", "params"?, "answers", and optional checks
 # "route", "visits", "children", "files" (see trace.mjs) }.
 # "$NOW" or "$NOW+<ms>" (with its quotes) in a path file becomes the epoch milliseconds when the path starts: absolute dates.
@@ -20,13 +31,18 @@
 # inspect's lines indented below it in the summary). FSM_CLI: the CLI, when the script is
 # copied (a CLI run from source is bundled once, into <work>/.home/_cli). CHECK_JOBS: paths run at once (the CPUs less one).
 set -u
-[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --mapping <work>"; exit 2; }
+[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…] | check.sh --mapping <work> | check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
 if [ "$1" = --mapping ]; then [ $# -ge 2 ] || { echo "usage: check.sh --mapping <work>"; exit 2; }
   node "$(cd "$(dirname "$0")" && pwd)/mapping.mjs" "$(cd "$2" && pwd)" && echo "MAPPING.md: ok"; exit; fi
+layer_flags=(); while [ $# -gt 0 ] && case "$1" in --routes|--cases|--paths-needed) true;; *) false;; esac; do layer_flags+=("$1"); shift; done
+if [ ${#layer_flags[@]} -gt 0 ]; then [ $# -ge 1 ] || { echo "usage: check.sh --routes|--cases|--paths-needed <work>"; exit 2; }
+  lw=$(cd "$1" && pwd); lcli=${FSM_CLI:-"$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}; mkdir -p "$lw/.home/_cli" "$lw/logs/check"
+  FSM_CLI="$lcli" ENGINE_CACHE="$lw/.home/_cli" node "$(cd "$(dirname "$0")" && pwd)/layers.mjs" "$lw" "${layer_flags[@]}" --out "$lw/logs/check"; exit; fi
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 [ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
 here="$(cd "$(dirname "$0")" && pwd)"
 cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}
+src_cli=$cli   # the layers bundle the engine's table functions from the CLI's sources (engine.mjs)
 logs="$work/logs/check"; mkdir -p "$logs"; status=0; export FSM_LIBRARY="$work/processes"
 limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo $((600 + 300 * $(ls "$work"/processes/*/prompts/*.md 2>/dev/null | wc -l))))}   # seconds per path: 600 + 300 per agent state
 # Build once: a CLI run from source (scripts/cli.mjs bundles itself on every call) is bundled here, and every call runs the bundle.
@@ -48,6 +64,11 @@ kill_left() { for d in /proc/[0-9]*; do   # an agent left running in a home (an 
 summary=$([ "$agent" != scripted ] && echo "summary-$agent${1:+-$1}.txt" || { [ $# -gt 0 ] && echo summary-some.txt || echo summary.txt; })   # a scripted run of some paths keeps the full summary
 exec > >(tee "$logs/$summary")
 node "$here/mapping.mjs" "$work"   # every chart key under the same name; rows naming a path check hold against the path file (a warning, not a failure)
+# Layers 1 and 2 before any path (no trace replay: logs/check's traces are the last run's); a finding stops the check here.
+if [ "${CHECK_LAYERS:-1}" != 0 ]; then
+  FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/layers.mjs" "$work" --no-replay --out "$logs" \
+    || { echo "LAYERS FAILED: a route or rule finding above (ROUTE/RULE lines); the paths did not run"; exit 1; }
+fi
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
 else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*) ;; *) files+=("$f");; esac; done   # real-*: agent runs only
   find "$logs" -maxdepth 1 \( -name "*.trace.json" -o -name "*.path.json" \) ! -name "real-*" -delete; fi
@@ -84,6 +105,7 @@ check_one() {
   rm -rf "$home"; mkdir -p "$home"; : > "$out"
   if [ -d "$work/fixtures" ]; then
     cp -r "$work/fixtures" "$home/world"
+    [ -d "$home/world/bin" ] && chmod +x "$home/world/bin"/* 2>/dev/null   # fixtures/bin/ is on PATH: its files run (fz8d C9: a fixtures/bin/gh not executable)
     [ -f "$home/world/setup.sh" ] && (cd "$home/world" && WORK="$work" sh setup.sh) >> "$out" 2>&1
   fi
   FIXTURES="$home/world" node -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8").split("$FIXTURES").join(process.env.FIXTURES).replace(/"\$NOW([+-]\d+)?"/g,(_,d)=>String(Date.now()+Number(d??0)));JSON.parse(t);fs.writeFileSync(process.argv[2],t)' "$file" "$path" \
@@ -94,9 +116,11 @@ check_one() {
   # for 6 s): one whose scripted answers were all played and that opened again after the last, or one answered
   # that no rule left; or once it waits on nothing at all (no form open, no job running, no timer armed: a leaf
   # that opens no form, a trigger that never fires), checked every 6 quiet seconds.
-  rm -f "$logs/$name.waits"
+  rm -f "$logs/$name.waits" "$logs/$name.norow"
   ( quiet=0; size=0
     for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5
+      # a stand-in with no row for the call (scripts/standins.ts): no retry can match it, so the path ends now
+      if grep -q "standins.json has no row for" "$out"; then grep -m1 -o "standins.json has no row for [^*]*" "$out" | sed 's/ *(scripted)$//; s/\*\*$//' > "$logs/$name.norow"; break; fi
       now=$(wc -c < "$out"); if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else quiet=0; size=$now; fi
       [ "$quiet" -ge 12 ] || continue
       [ -n "$(answered_out "$path" "$out" 1)" ] && break
@@ -113,7 +137,8 @@ check_one() {
     [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"
     stalled=$(stalled_now "$path" "$out" "$home" | paste -sd ';')
     unanswered=$(answered_out "$path" "$out" 0 | paste -sd ';')
-    if [ -s "$logs/$name.waits" ]; then say "NOT ENDED  $name (expected $expect; waits on nothing: $(cat "$logs/$name.waits"))"; rm -f "$logs/$name.waits"
+    if [ -s "$logs/$name.norow" ]; then say "NOT ENDED  $name (expected $expect; no stand-in row: $(sed 's/^standins.json has no row for //' "$logs/$name.norow" | cut -c1-300))"; rm -f "$logs/$name.norow"
+    elif [ -s "$logs/$name.waits" ]; then say "NOT ENDED  $name (expected $expect; waits on nothing: $(cat "$logs/$name.waits"))"; rm -f "$logs/$name.waits"
     elif [ -n "$stalled" ]; then say "NOT ENDED  $name (expected $expect; $stalled)"
     elif [ -n "$unanswered" ]; then say "NOT ENDED  $name (expected $expect; it waits on a form: $unanswered)"
     else say "NOT ENDED  $name (expected $expect; no end within ${limit}s: a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect)"; fi
@@ -152,4 +177,7 @@ if [ "$agent" != scripted ]; then   # agent states (those with a prompt) none of
     [ -n "$hit" ] || echo "$s"; done | sort -u | paste -sd ' ')
   [ -n "$missed" ] && echo "  not run by a real agent here: $missed"; fi
 if [ ${#files[@]} -gt 1 ] && [ $# -eq 0 ]; then node "$here/trace.mjs" ambiguous "$logs" || status=1; fi
+# The traces this run wrote, replayed by the walker: a REPLAY line is the walker and the engine disagreeing on a route.
+if [ "${CHECK_LAYERS:-1}" != 0 ] && [ $# -eq 0 ]; then
+  FSM_CLI="$src_cli" ENGINE_CACHE="$work/.home/_cli" node "$here/layers.mjs" "$work" --replay-only --out "$logs" || status=1; fi
 exit $status
