@@ -982,3 +982,49 @@ s8 lost two fidelity points to three cancel ends where the source names one: the
 - **A real run ending elsewhere:** classify it as fake, process or agent, and act on that.
 
 v19 is 3,027 words for a simple source and 8,543 for a complex one, 3% and 4% above v18. `overlap.py` finds no scenario text.
+
+## Iteration 17 (skill v19, 2026-12-26)
+
+| scenario | v18 (iteration 16) | v19 | C9 |
+|---|---|---|---|
+| s1 purchase request | 23 | 23 | none |
+| s2 incident runbook | 24 | 23 | pass |
+| s3 triage skill | 21 | 22 | pass |
+| s4 code review skill | 23 | 22 | pass |
+| s5 report generation | 23 | 24 | pass |
+| s6 to-tickets skill | 22 | 23 | pass |
+| s7 follow-up skill | 24 | 21 | pass (v18: fail) |
+| s8 onboarding (held out) | 20 | 22 | pass |
+
+- **Totals:** s1 to s7 come to 158 (v18: 160); all eight to 180, the same as v18. Every real-agent check passed, against six of seven for v18.
+- **Size:** v19 reads 3% more words than v18 for a simple source and 4% more for a complex one.
+
+**Where v19 helped:**
+- **s8 (held out):** it regained the two fidelity points v18 lost. The chart has one source cancel end with a `status` per cause, and the required date is required again.
+- **s3:** the missing-setup step is a notice end, not a form, and one bound path per shared check cut its paths from 28 to 22.
+- **s7:** its real run reached the main end after the session classified the first failure (fake wrong, process wrong) and fixed both.
+
+**Where it lost:**
+- **s7 (−3):**
+  - the gate moved into the child with no `MAPPING.md` reason;
+  - events joining facts with "and";
+  - a real run lost to a fake the rule says to try first, because that rule was buried mid-bullet.
+- **s2, s4 (−1 each):** event wording, again.
+
+The commonest C5 loss is unchanged: events joining two facts with "or" or "and", in six of eight scenarios, despite v19's explicit rule. A written rule has not fixed it; v20 should make the tool flag it.
+
+**v19 defect:** `check.sh --mapping` at step 3 reports `no path file` for rows naming paths that step 5 writes, so step 3's done-when cannot be met as written. Every session noticed it and went on, at the cost of an extra lint run. A second mapping bug made check keys after "path `x`" read as path names.
+
+**Engine:**
+- the claude adapter leaves `outcome.call.summary` undefined, although agents.md pointed at it;
+- the validator does not flag trigger-assigned variables the chart never declares;
+- a route step naming a child state without its `root.<n>/` prefix gets an unhelpful message.
+
+**v20 will:**
+- make the tools carry the recurring rules:
+  - a lint on " or " in event descriptions, and on check events worded as a person's act;
+  - `--mapping` skipping path files at step 3;
+  - root ends each needing a Goals line;
+- settle the conflicting end rules by the caller's next act;
+- move the release-file dry run into agents.md 5b's done-when;
+- and pay for this by cutting prose the tools now enforce, aiming at v18's size.
