@@ -1,0 +1,183 @@
+{
+  "key": "LaneWatch",
+  "description": "Watch the blocking pull request and the other lanes while the human is asked for a branch name.",
+  "outcome": "blockerMerged when the blocking pull request is merged; everyoneElseDone when at two looks in a row every other lane has ended, is asking, or is held by a lower lane.",
+  "roles": [
+    "session"
+  ],
+  "agent": {
+    "tier": "small",
+    "effort": "low"
+  },
+  "events": {
+    "lookDue": "The clock reached the next look at the blocking pull request."
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "others.json",
+        "description": "Every lane's status when last looked at."
+      }
+    ],
+    "variables": [
+      {
+        "name": "quietBefore",
+        "description": "Whether the last look found every other lane finished, asking or held."
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "LookAtLanes"
+    ],
+    [
+      "LookAtLanes",
+      "everyoneElseDone",
+      ""
+    ],
+    [
+      "LookAtLanes",
+      "lookDue",
+      "CheckBlocker"
+    ],
+    [
+      "CheckBlocker",
+      "stillOpen",
+      "LookAtLanes"
+    ],
+    [
+      "CheckBlocker",
+      "blockerMerged",
+      ""
+    ],
+    [
+      "CheckBlocker",
+      "revise",
+      "CheckBlocker"
+    ],
+    [
+      "CheckBlocker",
+      "checkFailed",
+      "LookAtLanes"
+    ],
+    [
+      "CheckBlocker",
+      "failed",
+      "LookAtLanes"
+    ]
+  ],
+  "states": [
+    {
+      "key": "LookAtLanes",
+      "description": "Look at the other lanes' status.",
+      "outcome": "others.json holds every lane's status; everyoneElseDone when this look and the one before found no other lane at work.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "quietBefore",
+            "description": "Whether the last look found every other lane finished, asking or held.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "others.json",
+            "description": "Every lane's status."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"others.json\"",
+          "content": "join([params.lanes.filter(l, (\"lanes/\" + l.slug + \".json\") in shared).map(l, parse(shared[\"lanes/\" + l.slug + \".json\"]))], \"\")"
+        }
+      ],
+      "after": {
+        "5m": "lookDue"
+      },
+      "roles": [
+        "session"
+      ],
+      "events": [
+        {
+          "event": "everyoneElseDone",
+          "description": "Two looks in a row found no other lane at work.",
+          "when": "has(vars.quietBefore) && vars.quietBefore && params.lanes.filter(l, l.slug != params.slug).all(l, parse(files[\"others.json\"]).exists(b, b.slug == l.slug && b.phase in [\"ended\", \"asking\", \"held\"]))"
+        }
+      ]
+    },
+    {
+      "key": "CheckBlocker",
+      "description": "Look up whether the blocking pull request is merged.",
+      "outcome": "blockerState is the pull request's state as the tracker shows it.",
+      "inputs": {
+        "files": [
+          {
+            "path": "others.json",
+            "description": "Every lane's status when last looked at."
+          }
+        ],
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The repository."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The blocking pull request."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "blockerState",
+            "description": "The pull request's state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED",
+                "MERGED"
+              ]
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "timeout": "10m"
+      },
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      },
+      "roles": [
+        "session"
+      ],
+      "events": [
+        {
+          "event": "blockerMerged",
+          "description": "The blocking pull request is merged.",
+          "when": "outputs.blockerState == \"MERGED\""
+        },
+        {
+          "event": "stillOpen",
+          "description": "The blocking pull request is not merged.",
+          "when": "outputs.blockerState in [\"OPEN\", \"CLOSED\"]",
+          "message": "blockerState is OPEN, CLOSED or MERGED.",
+          "set": {
+            "quietBefore": "\"others.json\" in files && files[\"others.json\"].startsWith(\"[\") && params.lanes.filter(l, l.slug != params.slug).all(l, parse(files[\"others.json\"]).exists(b, b.slug == l.slug && b.phase in [\"ended\", \"asking\", \"held\"]))"
+          }
+        }
+      ]
+    }
+  ]
+}

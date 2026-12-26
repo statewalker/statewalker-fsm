@@ -1,0 +1,160 @@
+process FollowUp
+cell                    scope                               readers                                                             writers
+file lane-brief.md      FollowUp                            RunLanes,StartLanes                                                 StartLanes
+file report.md          FollowUp                            HandOff,HandOffSetAside,ReportToHuman                               HandOff,HandOffSetAside
+file results.json       FollowUp                            GatherResults,HandOff                                               GatherResults
+var asideCheckpointUrl  local HandOffSetAside               -                                                                   HandOffSetAside
+var asideList           FollowUp                            HandOff,HandOffSetAside,PrepareRepositories                         CollectIssues,PrepareRepositories
+var checkpointUrl       local HandOff                       -                                                                   HandOff
+var ciWaitMinutes       local RunLanes (import)             RunLanes                                                            -
+var claimed             local CollectIssues                 -                                                                   CollectIssues
+var docs                FollowUp (import)                   CollectIssues,HandOff,HandOffSetAside,PrepareRepositories,RunLanes  -
+var label               local HandOff                       -                                                                   HandOff
+var laneNotes           FollowUp                            RunLanes                                                            StartLanes
+var lanes               FollowUp                            PrepareRepositories,RunLanes,StartLanes                             CollectIssues
+var maxPasses           local RunLanes (import)             RunLanes                                                            -
+var notePath            local HandOff                       -                                                                   HandOff
+var npmWaitMinutes      local RunLanes (import)             RunLanes                                                            -
+var repositories        FollowUp                            RunLanes,StartLanes                                                 PrepareRepositories
+var request             local CollectIssues (import)        CollectIssues                                                       -
+var rootTicket          FollowUp                            HandOff,HandOffSetAside                                             CollectIssues
+var running             FollowUp                            GatherResults,RunLanes                                              StartLanes
+var setAside            local CollectIssues                 -                                                                   CollectIssues
+var skillFolder         FollowUp (import)                   RunLanes,StartLanes                                                 -
+var startedLanes        local RunLanes                      -                                                                   RunLanes
+var unattached          local PrepareRepositories           -                                                                   PrepareRepositories
+var waiting             FollowUp                            HandOff,ReportToHuman                                               GatherResults
+var wayfinder           FollowUp                            HandOff                                                             CollectIssues
+var workspace           local PrepareRepositories (import)  PrepareRepositories                                                 -
+imports: parameters request, docs, skillFolder, workspace, ciWaitMinutes, npmWaitMinutes, maxPasses; shared lanes/*.json
+exports: ends resolved, waitingOnHuman, checkFailed, failed
+FollowUp: shares lane-brief.md, report.md, results.json, asideList, docs, laneNotes, lanes, repositories, rootTicket, running, skillFolder, waiting, wayfinder; reads from outside -; writes up -
+
+process Gate
+cell                scope                             readers                                                              writers
+var applyFiled      local ApplyFix                    -                                                                    ApplyFix
+var applyProblem    local ApplyFix                    -                                                                    ApplyFix
+var branch          local ApplyFix (import)           ApplyFix                                                             -
+var brief           local ApplyFix (import)           ApplyFix                                                             -
+var checkout        local ApplyFix (import)           ApplyFix                                                             -
+var ciWaitMinutes   local ApplyFix (import)           ApplyFix                                                             -
+var decision        Gate                              ApplyFix                                                             JudgeFindings,OpenGate
+var docs            Gate (import)                     ApplyFix,JudgeFindings,NameRisk,ReviewPullRequest                    -
+var filed           Gate                              ApplyFix,HoldGate,JudgeFindings,PassGate                             ApplyFix,JudgeFindings,OpenGate
+var findings        Gate                              ApplyFix                                                             JudgeFindings
+var fixCi           local ApplyFix                    -                                                                    ApplyFix
+var fixedFindings   Gate                              ApplyFix,HoldGate,PassGate                                           ApplyFix,OpenGate
+var fixedSha        local ApplyFix                    -                                                                    ApplyFix
+var gateLine        Gate                              ApplyFix,PassGate                                                    JudgeFindings
+var headSha         Gate (import)                     ApplyFix,HoldGate,JudgeFindings,NameRisk,PassGate,ReviewPullRequest  ApplyFix,OpenGate
+var judgeFiled      local JudgeFindings               -                                                                    JudgeFindings
+var judgedPass      local JudgeFindings               -                                                                    JudgeFindings
+var lastReviewed    Gate                              ReviewPullRequest                                                    JudgeFindings,OpenGate
+var maxPasses       local JudgeFindings (import)      JudgeFindings                                                        -
+var mode            Gate                              ReviewPullRequest                                                    ApplyFix,JudgeFindings,OpenGate
+var note            local NameRisk (import)           NameRisk                                                             -
+var openProblem     local JudgeFindings               -                                                                    JudgeFindings
+var pass            Gate                              ApplyFix,JudgeFindings,ReviewPullRequest                             ApplyFix,JudgeFindings,OpenGate
+var problem         Gate                              HoldGate                                                             ApplyFix,JudgeFindings,OpenGate
+var productionPath  local JudgeFindings               -                                                                    JudgeFindings
+var pullRequest     Gate (import)                     ApplyFix,JudgeFindings,NameRisk,ReviewPullRequest                    -
+var recordRow       Gate                              ApplyFix                                                             JudgeFindings
+var records         Gate                              HoldGate,JudgeFindings,PassGate,ReviewPullRequest                    JudgeFindings,OpenGate
+var repo            Gate (import)                     ApplyFix,JudgeFindings,NameRisk,ReviewPullRequest                    -
+var reproduceAsk    Gate                              ReviewPullRequest                                                    JudgeFindings
+var reviewText      Gate                              JudgeFindings                                                        ReviewPullRequest
+var reviewedPass    local ReviewPullRequest           -                                                                    ReviewPullRequest
+var reviewedSha     local ReviewPullRequest           -                                                                    ReviewPullRequest
+var riskNote        Gate                              ReviewPullRequest                                                    NameRisk
+var risks           Gate                              JudgeFindings,ReviewPullRequest                                      NameRisk
+var skillFolder     local ReviewPullRequest (import)  ReviewPullRequest                                                    -
+var ticket          Gate (import)                     ApplyFix,JudgeFindings,NameRisk,ReviewPullRequest                    -
+imports: parameters key, kind, repo, ticket, pullRequest, headSha, checkout, branch, brief, note, docs, skillFolder, ciWaitMinutes, maxPasses
+exports: shared gates/*.json (by key); ends mergeDecided, waitingOnHuman
+Gate: shares decision, docs, filed, findings, fixedFindings, gateLine, headSha, lastReviewed, mode, pass, problem, pullRequest, recordRow, records, repo, reproduceAsk, reviewText, riskNote, risks, ticket; reads from outside -; writes up -
+
+process Lane
+cell                       scope                                  readers                                                                                                                                                                                            writers
+file landing.json          local CheckLanding                     CheckLanding                                                                                                                                                                                       CheckLanding
+file lane.json             local CloseLane                        CloseLane                                                                                                                                                                                          CloseLane
+file order.json            local CheckReleaseOrder                CheckReleaseOrder                                                                                                                                                                                  CheckReleaseOrder
+file verdict.json          Lane                                   MergePullRequest,TakeVerdict                                                                                                                                                                       TakeVerdict
+file version-verdict.json  Lane › Release                         MergeVersion,TakeVersionVerdict                                                                                                                                                                    TakeVersionVerdict
+var blocker                Lane                                   AskBranchName,CloseLane,MarkUnstarted,SettleMerged                                                                                                                                                 MarkWaiting,OpenLane
+var branch                 Lane                                   AskBranchName,FixIssue,GatePullRequest,GateVersion                                                                                                                                                 AskBranchName,OpenLane
+var brief                  Lane (import)                          FixIssue,GatePullRequest,GateVersion,OpenVersionPullRequest                                                                                                                                        -
+var checkout               Lane (import)                          FixIssue,GatePullRequest,GateVersion,OpenVersionPullRequest                                                                                                                                        -
+var ci                     local FixIssue                         -                                                                                                                                                                                                  FixIssue
+var ciWaitMinutes          Lane (import)                          AwaitPublish,FixIssue,OpenVersionPullRequest                                                                                                                                                       -
+var closedIssue            local MergePullRequest                 -                                                                                                                                                                                                  MergePullRequest
+var deferredBugs           local FixIssue (import)                FixIssue                                                                                                                                                                                           -
+var docs                   Lane (import)                          FixIssue,SettleMerged                                                                                                                                                                              -
+var filed                  Lane                                   CloseLane,FixIssue,RerunPublish,TakeVerdict,TakeVersionVerdict                                                                                                                                     FixIssue,OpenLane,RerunPublish,TakeVerdict,TakeVersionVerdict
+var firstPublish           local OpenVersionPullRequest (import)  OpenVersionPullRequest                                                                                                                                                                             -
+var fixFiled               local FixIssue                         -                                                                                                                                                                                                  FixIssue
+var fixProblem             local FixIssue                         -                                                                                                                                                                                                  FixIssue
+var flakeIssue             local RerunPublish                     -                                                                                                                                                                                                  RerunPublish
+var headSha                Lane                                   GatePullRequest                                                                                                                                                                                    FixIssue
+var heldPackages           Lane › Release                         CommentWaiting                                                                                                                                                                                     AwaitPublish
+var issue                  Lane                                   FixIssue                                                                                                                                                                                           NextIssue
+var issueGate              local GatePullRequest                  -                                                                                                                                                                                                  GatePullRequest
+var issueRef               Lane                                   FixIssue,GatePullRequest,MarkWaiting,MergePullRequest,SettleMerged,TakeVerdict                                                                                                                     NextIssue
+var issues                 local MarkUnstarted (import)           MarkUnstarted                                                                                                                                                                                      -
+var lastPullRequest        Lane                                   FixIssue                                                                                                                                                                                           AskBranchName,MergePullRequest,OpenLane,SettleMerged
+var leftOpen               local MarkWaiting                      -                                                                                                                                                                                                  MarkWaiting
+var markedRefs             local MarkUnstarted                    -                                                                                                                                                                                                  MarkUnstarted
+var mergeCommit            Lane › Release                         AwaitPublish,RerunPublish                                                                                                                                                                          MergeVersion
+var mergeProblem           local MergeVersion                     -                                                                                                                                                                                                  MergeVersion
+var mergedAs               local MergePullRequest                 -                                                                                                                                                                                                  MergePullRequest
+var missing                local ConfirmVersions                  -                                                                                                                                                                                                  ConfirmVersions
+var needs                  Lane                                   CheckLanding                                                                                                                                                                                       FixIssue
+var notes                  Lane (import)                          FixIssue,GatePullRequest,GateVersion                                                                                                                                                               -
+var npmWaitMinutes         local ConfirmVersions (import)         ConfirmVersions                                                                                                                                                                                    -
+var publishError           local AwaitPublish                     -                                                                                                                                                                                                  AwaitPublish
+var publishJob             local AwaitPublish                     -                                                                                                                                                                                                  AwaitPublish
+var publishRun             local AwaitPublish                     -                                                                                                                                                                                                  AwaitPublish
+var pullRequest            Lane                                   GatePullRequest,MarkWaiting,MergePullRequest                                                                                                                                                       FixIssue
+var question               Lane                                   CloseLane                                                                                                                                                                                          AskBranchName,OpenLane
+var recordUrl              local MergePullRequest                 -                                                                                                                                                                                                  MergePullRequest
+var refusal                local MergePullRequest                 -                                                                                                                                                                                                  MergePullRequest
+var release                Lane                                   AnyMerged,AskBranchName,CheckLanding,CheckReleaseOrder,CloseLane,NextIssue                                                                                                                         AnyMerged,CommentWaiting,ConfirmVersions,OpenLane,OpenVersionPullRequest
+var releaseDetail          Lane › Release                         CommentWaiting                                                                                                                                                                                     AnyMerged,AwaitPublish,CheckFirstPublish,CheckReleaseOrder,ConfirmVersions,MergeVersion,OpenVersionPullRequest,TakeVersionVerdict
+var releaseKind            Lane › Release                         CommentWaiting                                                                                                                                                                                     AnyMerged,AwaitPublish,CheckFirstPublish,CheckReleaseOrder,ConfirmVersions,MergeVersion,OpenVersionPullRequest,TakeVersionVerdict
+var releaseMechanics       Lane › Release (import)                AwaitPublish,CommentWaiting,OpenVersionPullRequest                                                                                                                                                 -
+var releaseSteps           Lane                                   CloseLane                                                                                                                                                                                          AnyMerged,CommentWaiting,ConfirmVersions,OpenLane
+var repo                   Lane (import)                          AnyMerged,AskBranchName,AwaitPublish,CommentWaiting,FixIssue,GatePullRequest,GateVersion,MarkUnstarted,MarkWaiting,MergePullRequest,MergeVersion,OpenVersionPullRequest,RerunPublish,SettleMerged  -
+var reruns                 Lane › Release                         AwaitPublish,RerunPublish                                                                                                                                                                          AnyMerged,RerunPublish
+var results                Lane                                   AnyMerged,AskBranchName,CheckLanding,CheckReleaseOrder,CloseLane,MarkUnstarted,MarkWaiting,MergePullRequest,NextIssue,OpenVersionPullRequest                                                       AskBranchName,MarkUnstarted,MarkWaiting,MergePullRequest,OpenLane
+var servedVersions         local ConfirmVersions                  -                                                                                                                                                                                                  ConfirmVersions
+var settledHead            local SettleMerged                     -                                                                                                                                                                                                  SettleMerged
+var settledIssue           local SettleMerged                     -                                                                                                                                                                                                  SettleMerged
+var tests                  local FixIssue                         -                                                                                                                                                                                                  FixIssue
+var ticket                 local FixIssue                         -                                                                                                                                                                                                  FixIssue
+var versionCi              local OpenVersionPullRequest           -                                                                                                                                                                                                  OpenVersionPullRequest
+var versionFixed           Lane                                   CloseLane                                                                                                                                                                                          TakeVersionVerdict
+var versionGate            local GateVersion                      -                                                                                                                                                                                                  GateVersion
+var versionNeeds           Lane › Release                         CheckReleaseOrder                                                                                                                                                                                  OpenVersionPullRequest
+var versionProblem         local OpenVersionPullRequest           -                                                                                                                                                                                                  OpenVersionPullRequest
+var versionPull            Lane                                   CloseLane,CommentWaiting,GateVersion,MergeVersion                                                                                                                                                  OpenVersionPullRequest
+var versionSha             Lane › Release                         GateVersion                                                                                                                                                                                        OpenVersionPullRequest
+var versions               Lane                                   AwaitPublish,CheckFirstPublish,CloseLane,CommentWaiting,ConfirmVersions                                                                                                                            OpenVersionPullRequest
+var waitingComment         local CommentWaiting                   -                                                                                                                                                                                                  CommentWaiting
+var waitingReason          Lane                                   MarkWaiting                                                                                                                                                                                        CheckLanding,FixIssue,MergePullRequest,NextIssue,TakeVerdict
+var waitingRef             local MarkWaiting                      -                                                                                                                                                                                                  MarkWaiting
+var waitingSteps           local MarkWaiting                      -                                                                                                                                                                                                  MarkWaiting
+var watch                  local AskBranchName                    -                                                                                                                                                                                                  AskBranchName
+imports: parameters repo, slug, layer, lanes, issues, notes, brief, checkout, sessionBranch, deferredBugs, releaseMechanics, firstPublish, docs, skillFolder, ciWaitMinutes, npmWaitMinutes, maxPasses; shared gates/*-version.json, gates/*.json, lanes/*.json
+exports: shared lanes/*.json (by slug); ends laneDone
+Lane: shares verdict.json, blocker, branch, brief, checkout, ciWaitMinutes, docs, filed, headSha, issue, issueRef, lastPullRequest, needs, notes, pullRequest, question, release, releaseSteps, repo, results, versionFixed, versionPull, versions, waitingReason; reads from outside -; writes up -
+Lane › Release: shares version-verdict.json, heldPackages, mergeCommit, releaseDetail, releaseKind, releaseMechanics, reruns, versionNeeds, versionSha; reads from outside branch, brief, checkout, ciWaitMinutes, filed, notes, release, repo, results, versionPull, versions; writes up filed, release, releaseSteps, versionFixed, versionPull, versions
+
+process LaneWatch
+cell              scope                        readers                   writers
+file others.json  LaneWatch                    CheckBlocker,LookAtLanes  LookAtLanes
+var blockerState  local CheckBlocker           -                         CheckBlocker
+var pullRequest   local CheckBlocker (import)  CheckBlocker              -
+var quietBefore   LaneWatch                    LookAtLanes               CheckBlocker
+var repo          local CheckBlocker (import)  CheckBlocker              -
+imports: parameters slug, repo, pullRequest, lanes; shared lanes/*.json
+exports: ends everyoneElseDone, blockerMerged
+LaneWatch: shares others.json, quietBefore; reads from outside -; writes up -

@@ -69,10 +69,26 @@ loaded.engine = {
     return r;
   },
 };
+// C3: the Designer's hand cases (processes/cases.json) come first: their values are realistic
+let handCases = {};
+try {
+  handCases = JSON.parse(readFileSync(join(work, "processes", "cases.json"), "utf8"));
+} catch {}
 const routes = routesOf(work, loaded, { replay: false });
 for (const f of routes.findings) findings.push(f);
 lines.push(`routes: ${routes.findings.length ? `${routes.findings.length} finding(s)` : "ok"} (${Object.entries(routes.processes).map(([n, o]) => `${n} ${o.reachablePairs} pairs, ${o.cover.length} covering routes`).join("; ")})`);
 const cases = casesOf(work, loaded, routes);
+for (const [pname, { chart }] of Object.entries(lib)) {
+  const w = (st) => { for (const c of st.states ?? []) w(c);
+    for (const hc of [...(handCases[st.key] ?? []), ...(handCases[`${pname}/${st.key}`] ?? [])]) {
+      if (!hc?.expect || !hc.forms) continue;
+      const byEv = (examples[`${pname}/${st.key}`] ??= {});
+      const forms = structuredClone(hc.forms);
+      for (const f of Object.values(forms)) { f.value ??= {}; f.reason ??= ""; }
+      if (!(byEv[hc.expect]?.rank >= 3)) byEv[hc.expect] = { rank: 3, settled: true, forms, vars: { ...(byEv[hc.expect]?.vars ?? {}), ...(hc.vars ?? {}) } };
+    } };
+  w(chart);
+}
 for (const f of cases.findings) findings.push(f);
 lines.push(`cases: ${cases.findings.length ? `${cases.findings.length} finding(s)` : "ok"} (${cases.totals.leaves} table leaves, ${cases.totals.cases} cases, ${cases.totals.handCases} from cases.json)`);
 for (const w of cases.warnings) lines.push(`  ${w.kind.padEnd(9)} ${w.where}: ${w.reason}`);
@@ -118,8 +134,11 @@ lines.push(`dataflow: ${findings.filter((f) => f.layer === "FLOW").length ? `${f
 const spawned = new Set(Object.values(lib).flatMap(({ chart }) => { const o = []; const w = (s) => { o.push(...spawnedBy(s)); (s.states ?? []).forEach(w); }; w(chart); return o; }));
 const tops = Object.keys(lib).filter((p) => !spawned.has(p));
 let handParams = {};
+let shortParams = {};
 try {
-  handParams = JSON.parse(readFileSync(join(work, "processes", "cases.json"), "utf8"))._params ?? {};
+  const cj = JSON.parse(readFileSync(join(work, "processes", "cases.json"), "utf8"));
+  handParams = cj._params ?? {};
+  shortParams = cj._shortParams ?? {};
 } catch {}
 const FAIL = new Set(["failed", "timedOut", "childFailed"]);
 const pdir = join(work, "paths");
@@ -242,7 +261,28 @@ for (const pname of tops) {
     }
     loops.push(...Object.values(byEnd));
   }
-  const picked = [...r.cover.filter(okEnd), ...loops].filter((rt) => { const k = rt.join(">"); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, MAX);
+  // C3: every pair no route above takes, if some route takes it with no revise or failure: the shortest join of a
+  // prefix reaching that pair's state and a suffix from it (a pair only on routes through a revise stays with the layers)
+  const base = [...r.cover.filter(okEnd), ...loops];
+  const taken = new Set(base.flat());
+  const stOf = (p) => p.slice(0, p.lastIndexOf(":"));
+  const pool = [...all, ...r.cover];
+  const extra = [];
+  for (const pair of new Set(pool.flat())) {
+    if (taken.has(pair) || /:(revise|failed|timedOut|childFailed|checkFailed|reask)$/.test(pair)) continue;
+    let best;
+    for (const A of pool) {
+      const i = A.indexOf(pair);
+      if (i < 0) continue;
+      const head = A.slice(0, i + 1);
+      if (head.some((p) => /:(revise|failed|timedOut|childFailed|checkFailed)$/.test(p))) continue;
+      const next = A[i + 1];
+      const tails = next ? pool.map((B) => { const j = B.findIndex((p) => stOf(p) === stOf(next)); return j < 0 ? null : B.slice(j); }).filter(Boolean) : [[]];
+      for (const t of tails) { const rt = [...head, ...t]; if (okEnd(rt) && (!best || rt.length < best.length)) best = rt; }
+    }
+    if (best) { extra.push(best); for (const p of best) taken.add(p); }
+  }
+  const picked = [...base, ...extra].filter((rt) => { const k = rt.join(">"); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, MAX);
   const perEnd = {};
   for (const rt of picked) {
     const end = rt.at(-1).split(":").pop();
@@ -255,10 +295,17 @@ for (const pname of tops) {
     for (const p of rt) { const st = p.slice(pname.length + 1).split("/").at(-1).split(":")[0]; if (/:reask$/.test(p)) reasked.add(st); counts[st] = (counts[st] ?? 0) + 1; }
     for (const st of reasked) delete counts[st];
     const onRoute = new Set(rt.map((p) => p.slice(pname.length + 1).split("/").at(-1).split(":")[0]));
+    // C3: each file a leaf on the route must write (a required, literal output) was written by the end
+    const idx = stateIndex(pname);
+    const filesWritten = {};
+    for (const k of onRoute) for (const f of idx[k]?.outputs?.files ?? []) if (f.required !== false && !/[*?]/.test(f.path)) filesWritten[f.path] = "";
+    // C3: a route through a timer (a leaf with `at`, or a clock event) starts with the short timer parameters
+    const timed = rt.some((p) => { const k = p.slice(pname.length + 1).split("/").at(-1).split(":")[0]; return idx[k]?.at || idx[k]?.after || /:(expired|timedOut|deadlinePassed|overdue|elapsed)$/.test(p); });
+    const shortP = timed ? (shortParams[pname] ?? {}) : {};
     const never = Object.values(stateIndex(pname)).filter((st) => !st.states?.length && st.key !== pname && !onRoute.has(st.key)).map((st) => `!${st.key}`);
     wantedParams = {};
     const routeAnswers = [...answersFor(pname, rt), ...kids(pname, new Set([pname]))];
-    const params = { ...(handParams[pname] ?? {}), ...Object.fromEntries(Object.entries(wantedParams).filter(([k, v]) => !(typeof v === "string" && v.startsWith("/fixtures")) && !(k in (handParams[pname] ?? {}) && typeof handParams[pname][k] === "string" && handParams[pname][k].includes("$FIXTURES")))) };
+    const params = { ...(handParams[pname] ?? {}), ...shortP, ...Object.fromEntries(Object.entries(wantedParams).filter(([k, v]) => !(typeof v === "string" && v.startsWith("/fixtures")) && !(k in (handParams[pname] ?? {}) && typeof handParams[pname][k] === "string" && handParams[pname][k].includes("$FIXTURES")))) };
     for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
     const path = {
       process: pname,
@@ -266,6 +313,7 @@ for (const pname of tops) {
       ...(Object.keys(params).length ? { params } : {}),
       route: [...steps, ...never],
       visits: counts,
+      ...(Object.keys(filesWritten).length ? { files: filesWritten } : {}),
       answers: routeAnswers,
       _generated: `by static.mjs from the covering route ${rt.join(" → ")}`,
     };

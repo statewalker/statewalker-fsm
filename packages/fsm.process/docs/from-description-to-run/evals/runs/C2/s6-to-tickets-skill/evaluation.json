@@ -1,0 +1,22 @@
+{
+  "scenario": "s6-to-tickets-skill",
+  "iteration": "C2",
+  "alternative": "C-roles",
+  "scores": { "C1": 3, "C2": 3, "C3": 2, "C4": 2, "C5": 3, "C6": 2, "C7": 3, "C8": 2 },
+  "total": 20,
+  "C9": "fail",
+  "C9_note": "smoke-ToTickets-published-2 with --agent claude, CHECK_LIMIT=900: the real GatherContext read issue 12 through the fake gh and wrote a correct source.md; then check.sh printed NOT ENDED (waits on nothing: ToTickets/DraftTickets) 8 s into the Opus DraftTickets call. The job record was status 'started', which scripts/trace.mjs waits() does not count as live (only pending/blocked/running). This is a harness bug; DraftTickets and PublishToTracker were not judged with a real agent.",
+  "expert_answers": "q1-q5 all honoured; none overridden",
+  "agent_tiers": { "GatherContext": "small/low", "ExploreCodebase": "normal/medium (root)", "DraftTickets": "big/high", "PublishToTracker": "normal/medium (root)" },
+  "findings": [
+    { "target": "skill", "severity": "high", "text": "scripts/trace.mjs waits() treats only pending/blocked/running jobs as live; the engine leaves in-process agent jobs 'started' (src/core/jobs.ts:405), so a real agent's quiet first turn is killed after 6 s as 'waits on nothing'. C9 failed on this.", "fix": "Add 'started' to the live statuses in trace.mjs waits() (or exclude only done/failed/interrupted/cancelled), and add a test in scripts/test with a started job record." },
+    { "target": "engine", "severity": "medium", "text": "The in-flight job statuses 'started' and 'running' differ only in whether a handle exists, which tools misread.", "fix": "Document in-flight = started|running in src/core/job-records.ts, or export an isInFlight(status) helper for the inspect and debug tools." },
+    { "target": "skill", "severity": "medium", "text": "check.sh reports 12 NEEDED crossings, 'keep 1 of 11 paths' and '14 of 36 pairs unproved' as information only, with exit 0, so a library whose paths check no data reads as verified.", "fix": "In scripts/check.sh and paths-needed.mjs, print a WEAK summary line when no path checks any crossing; in SKILL.md's check step, require a files check on files a person reads." },
+    { "target": "scenario", "severity": "low", "text": "The expectation 'a draft with a cycle sent back or failed' has no fixture that yields a cyclic draft.", "fix": "Say in expectations.md that a rule rejecting any edge to an equal or later number counts as proof, or add a cyclic plan to the fixtures." }
+  ],
+  "alternative_changes": [
+    { "file": "alternatives/C-roles/tools/static.mjs", "change": "Take a path's start parameters also from decision cases that read vars.X where X is a declared parameter, not only params.X. Then ExploreCodebase:explored gets a full path, and rules need no has(params.*) clauses to steer the generator." },
+    { "file": "alternatives/C-roles/processes/Roles/prompts/Design.md (line 11) and tools/static.mjs", "change": "Emit files checks from the handler cases in generated paths, or allow paths/data-*.json for NEEDED crossings, so the ticket files and reports are asserted." },
+    { "file": "alternatives/C-roles/processes/Roles/prompts/Design.md (line 12) and prompts/Review.md", "change": "Ask for a composite per phase with its own description, outcome and outputs. Have the Reviewer reject stand-in rows keyed on 'path' where an input could carry the case, and rules that read params only to steer the generator." }
+  ]
+}

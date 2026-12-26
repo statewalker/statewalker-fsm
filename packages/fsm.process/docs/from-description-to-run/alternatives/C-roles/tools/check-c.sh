@@ -45,7 +45,14 @@ if ! grep -q . "$H"; then
     CHECK_LAYERS=0 CHECK_LIMIT=${CHECK_LIMIT:-90} FSM_CLI="$cli" "$skill/scripts/check.sh" "$work" $smokes > "$logs/smoke.txt" 2>&1
     grep -E '^(PASS|FAIL|REFUSED|NOT ENDED)' "$logs/smoke.txt" | while IFS= read -r l; do say "$l"; case "$l" in PASS*) ;; *) adv smoke "$l (logs/check/$(echo "$l" | awk '{print ($1=="NOT"?$3:$2)}').txt)";; esac; done
     grep -E '^(VALIDATE|BUILD|MISSING PROMPT)' "$logs/smoke.txt" | while IFS= read -r l; do adv smoke "$l"; done
+    # C3: keep the generated paths that reproduce; a route the library does not follow moves to logs/check/unreproduced/
+    # (still an advisory finding above: the Designer fixes the stand-ins or the chart, or contests it)
+    mkdir -p "$logs/unreproduced"; rm -f "$logs/unreproduced"/*.json
+    grep -E '^(FAIL|REFUSED|NOT ENDED)' "$logs/smoke.txt" | awk '{print ($1=="NOT"?$3:$2)}' | while read -r n; do [ -f "$work/paths/$n.json" ] && mv "$work/paths/$n.json" "$logs/unreproduced/"; done
+    say "smoke kept: $(ls "$work"/paths/smoke-*.json 2>/dev/null | wc -l) path(s); unreproduced: $(ls "$logs/unreproduced"/*.json 2>/dev/null | wc -l) (logs/check/unreproduced/)"
   fi
+  # a flat root (C3): more than eight leaves and no composite, advisory
+  for f in "$work"/processes/*/process.fsm.json; do node -e 'const c=require(process.argv[1]);const leaves=(c.states??[]).filter(s=>!s.states?.length).length;const comps=(c.states??[]).filter(s=>s.states?.length).length;if(leaves>8&&!comps)console.log(`${c.key}: ${leaves} leaves at the root and no composite: group the phases (Design.md, Phases)`)' "$f"; done | while IFS= read -r l; do adv hierarchy "$l"; done
   # 5. the mapping lint and the sequence diagram
   node "$skill/scripts/mapping.mjs" "$work" > "$logs/mapping.txt" 2>&1 && echo "MAPPING.md: ok" >> "$logs/mapping.txt"
   grep -v '^MAPPING.md: ok' "$logs/mapping.txt" | grep . | head -20 | while IFS= read -r l; do adv mapping "$l"; done
