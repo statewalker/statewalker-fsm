@@ -1,0 +1,439 @@
+{
+  "key": "ToTickets",
+  "description": "Break a plan, a spec or a conversation into tracer-bullet tickets, agree them with the user and publish them to the configured tracker.",
+  "outcome": "The approved tickets are published on the configured tracker, and each ticket names the tickets that block it; when the run stops earlier, what stopped it is recorded.",
+  "roles": ["user", "assistant", "implementer"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": {
+    "variables": [
+      { "name": "parent","description": "The existing issue the tickets come from (#12), empty when the source is no issue." },
+      { "name": "feedback", "description": "Every change the user asked for so far, one per line." }
+    ]
+  },
+  "outputs": {
+    "files": [
+      { "path": "setup.md", "required": false, "description": "What the user must set up first, when nothing is configured." }
+    ],
+    "variables": [
+      { "name": "feature", "required": false, "description": "The feature's slug, naming the tickets' folder." },
+      { "name": "tickets", "required": false, "description": "The tickets, blockers first." },
+      { "name": "issues", "required": false, "description": "The issues created on a real tracker, one per ticket." },
+      { "name": "missing", "required": false, "description": "The titles of the tickets without an issue, when publishing stopped partway." },
+      { "name": "problem", "required": false, "description": "What stopped the assistant, for the user." }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Setup"],
+    ["Setup", "configured", "CheckReference"],
+    ["Setup", "unconfigured", ""],
+    ["CheckReference", "given", "Fetch"],
+    ["CheckReference", "none", "CheckExplored"],
+    ["Fetch", "fetched", "CheckExplored"],
+    ["Fetch", "unreadable", ""],
+    ["Fetch", "revise", "Fetch"],
+    ["Fetch", "checkFailed", ""],
+    ["Fetch", "failed", ""],
+    ["CheckExplored", "known", "Draft"],
+    ["CheckExplored", "unknown", "Explore"],
+    ["Explore", "explored", "Draft"],
+    ["Explore", "noCodebase", "Draft"],
+    ["Explore", "revise", "Explore"],
+    ["Explore", "checkFailed", ""],
+    ["Explore", "failed", ""],
+    ["Draft", "drafted", "Quiz"],
+    ["Draft", "revise", "Draft"],
+    ["Draft", "checkFailed", ""],
+    ["Draft", "failed", ""],
+    ["Quiz", "approved", "ChooseTracker"],
+    ["Quiz", "changesAsked", "Draft"],
+    ["Quiz", "cancelled", ""],
+    ["ChooseTracker", "local", "WriteTicketFiles"],
+    ["ChooseTracker", "remote", "PublishIssues"],
+    ["WriteTicketFiles", "published", ""],
+    ["WriteTicketFiles", "childFailed", ""],
+    ["PublishIssues", "published", ""],
+    ["PublishIssues", "incomplete", ""],
+    ["PublishIssues", "revise", "PublishIssues"],
+    ["PublishIssues", "checkFailed", ""],
+    ["PublishIssues", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Setup",
+      "description": "Check that the issue tracker and the triage labels are configured.",
+      "outcome": "tracker and readyLabel both hold a value, or setup.md tells the user which command to run first.",
+      "inputs": {
+        "variables": [
+          { "name": "tracker", "required": false, "description": "The configured issue tracker." },
+          { "name": "readyLabel", "required": false, "description": "The triage vocabulary's ready label." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "setup.md", "required": false, "description": "What the user must set up first." }]
+      },
+      "write": [
+        {
+          "path": "\"setup.md\"",
+          "content": "\"The issue tracker and the triage label vocabulary are not configured. Run `/setup-matt-pocock-skills`, then ask for the tickets again.\\n\"",
+          "when": "!(has(params.tracker) && trim(params.tracker) != \"\" && has(params.readyLabel) && trim(params.readyLabel) != \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "configured",
+          "description": "The tracker and its ready label are configured.",
+          "when": "has(params.tracker) && trim(params.tracker) != \"\" && has(params.readyLabel) && trim(params.readyLabel) != \"\""
+        },
+        {
+          "event": "unconfigured",
+          "description": "The tracker configuration is missing.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "CheckReference",
+      "description": "Check whether the user passed a reference to read.",
+      "outcome": "reference holds a text to look up, or it is empty and the tickets have no parent issue.",
+      "inputs": {
+        "variables": [{ "name": "reference", "description": "The spec path, issue number or URL the user passed." }]
+      },
+      "outputs": {
+        "variables": [{ "name": "parent", "required": false, "description": "Empty when there is no reference." }]
+      },
+      "events": [
+        {
+          "event": "given",
+          "description": "The request names a reference.",
+          "when": "trim(params.reference) != \"\""
+        },
+        {
+          "event": "none",
+          "description": "The request names no reference.",
+          "when": "true",
+          "set": { "parent": "\"\"" }
+        }
+      ]
+    },
+    {
+      "key": "Fetch",
+      "description": "Fetch the reference the user passed and read its full body and comments.",
+      "outcome": "source.md holds the reference's full body and all its comments, and parent holds its issue number when it is an issue; when it cannot be read, problem says why.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Read", "Bash", "WebFetch", "Write"], "tier": "small", "effort": "low" },
+      "inputs": {
+        "variables": [
+          { "name": "reference", "description": "The spec path, issue number or URL to fetch." },
+          { "name": "repo", "description": "The project's codebase, where a relative spec path starts." },
+          { "name": "tracker", "description": "The configured issue tracker." },
+          { "name": "trackerRepo", "description": "The project on the tracker." },
+          { "name": "trackerDoc", "description": "The document saying how to work with the tracker." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "source.md", "required": false, "description": "The reference, with a section ## Body and a section ## Comments." }],
+        "variables": [
+          { "name": "event", "description": "fetched once source.md is written; unreadable when the reference cannot be read." },
+          { "name": "parent", "description": "The issue number (#12) when the reference is an issue on the tracker, else an empty string.", "schema": { "type": "string" } },
+          { "name": "problem", "required": false, "description": "Why the reference cannot be read.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "fetched",
+          "description": "The assistant's copy of the reference passed the check.",
+          "when": "outputs.event == \"fetched\" && hasHeading(files[\"source.md\"], \"Body\") && hasHeading(files[\"source.md\"], \"Comments\") && outputs.parent == trim(outputs.parent)",
+          "message": "source.md needs a section \"## Body\" with the full text and a section \"## Comments\" with every comment (or \"None.\"); parent must be returned: the bare issue number (#12), or an empty string when the reference is no issue on the tracker."
+        },
+        {
+          "event": "unreadable",
+          "description": "The assistant could not read the reference.",
+          "when": "outputs.event == \"unreadable\" && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "problem must say what was looked up and why it could not be read."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "CheckExplored",
+      "description": "Check whether the codebase was already explored.",
+      "outcome": "explored is true and its findings are in the request, or it is false and the codebase is still to be read.",
+      "inputs": {
+        "variables": [{ "name": "explored", "description": "Whether the codebase was already explored." }]
+      },
+      "events": [
+        {
+          "event": "known",
+          "description": "The codebase was explored before.",
+          "when": "params.explored"
+        },
+        {
+          "event": "unknown",
+          "description": "The codebase is still to be explored.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Explore",
+      "description": "Explore the codebase: its current state where the request touches it, its vocabulary, its decisions, and what to prefactor first.",
+      "outcome": "codebase.md holds the current state of the code the request touches, the project's glossary terms, the decision records (ADRs) that bind it and the prefactoring that would make the change easy; when repo holds no codebase, there is no codebase.md.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Read", "Glob", "Grep", "Bash", "Write"] },
+      "inputs": {
+        "files": [{ "path": "source.md", "required": false, "description": "The reference the user passed, when there is one." }],
+        "variables": [
+          { "name": "request", "description": "What the user asks to break into tickets." },
+          { "name": "repo", "description": "The absolute path of the codebase to explore." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "codebase.md", "required": false, "description": "The findings, with the sections Current state, Vocabulary, Decisions and Prefactoring." }],
+        "variables": [
+          { "name": "event", "description": "explored once codebase.md is written; noCodebase when repo is missing or holds no code." }
+        ]
+      },
+      "events": [
+        {
+          "event": "explored",
+          "description": "The assistant's findings passed the check.",
+          "when": "outputs.event == \"explored\" && hasHeading(files[\"codebase.md\"], \"Current state\") && hasHeading(files[\"codebase.md\"], \"Vocabulary\") && hasHeading(files[\"codebase.md\"], \"Decisions\") && hasHeading(files[\"codebase.md\"], \"Prefactoring\")",
+          "message": "codebase.md needs four sections: \"## Current state\", \"## Vocabulary\", \"## Decisions\" and \"## Prefactoring\" (write \"None.\" in one with nothing to say)."
+        },
+        {
+          "event": "noCodebase",
+          "description": "The assistant found no codebase to explore.",
+          "when": "outputs.event == \"noCodebase\""
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Draft",
+      "description": "Break the work into tracer-bullet tickets with their blocking edges, sequencing a wide refactor as expand, migrate, contract.",
+      "outcome": "tickets lists the work as tickets numbered from 1 with every blocker before the tickets it gates, each with what it delivers and its acceptance criteria: prefactoring first, each slice crossing at least two layers, each wide refactor as an expand, its migrate batches and a contract; feature names the whole in a slug.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Read"], "tier": "big", "effort": "high" },
+      "inputs": {
+        "files": [
+          { "path": "source.md", "required": false, "description": "The reference the user passed, when there is one." },
+          { "path": "codebase.md", "required": false, "description": "What the exploration of the codebase found, when there was one." }
+        ],
+        "variables": [
+          { "name": "request", "description": "What the user asks to break into tickets." },
+          { "name": "feedback", "required": false, "description": "Every change the user asked for so far; all of them still hold." },
+          { "name": "tickets", "required": false, "description": "The previous breakdown, when the user sent it back." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "drafted once the breakdown is complete." },
+          { "name": "feature", "description": "A short slug naming the feature: lower case, words joined by hyphens.", "schema": { "type": "string" } },
+          {
+            "name": "tickets",
+            "description": "The tickets in order of their numbers, blockers first.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "number": { "type": "integer", "description": "1, 2, 3… in dependency order." },
+                  "title": { "type": "string", "description": "A short descriptive name, without its number." },
+                  "kind": { "type": "string", "enum": ["prefactor", "slice", "expand", "migrate", "contract", "integrate"] },
+                  "refactor": { "type": "string", "description": "The wide refactor an expand, migrate, contract or integrate ticket belongs to; empty for the others." },
+                  "layers": { "type": "array", "items": { "type": "string" }, "description": "The layers it cuts through: schema, API, UI, tests." },
+                  "delivers": { "type": "string", "description": "The end-to-end behaviour it makes work, from the user's perspective." },
+                  "snippet": { "type": "string", "description": "A decision a prototype's snippet encodes, noted as coming from it; empty otherwise." },
+                  "blockedBy": { "type": "array", "items": { "type": "integer" }, "description": "The numbers of the tickets that must complete first." },
+                  "criteria": { "type": "array", "items": { "type": "string" }, "description": "Its acceptance criteria." }
+                },
+                "required": ["number", "title", "kind", "refactor", "layers", "delivers", "snippet", "blockedBy", "criteria"]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "drafted",
+          "description": "The assistant's breakdown passed the check.",
+          "when": "outputs.event == \"drafted\" && outputs.feature != \"\" && outputs.feature == slug(outputs.feature) && size(outputs.tickets) > 0 && outputs.tickets.all(t, t.number >= 1 && t.number <= size(outputs.tickets) && size(outputs.tickets.filter(u, u.number == t.number)) == 1) && outputs.tickets.map(t, t.number) == outputs.tickets.sortBy(\"number\").map(t, t.number) && outputs.tickets.all(t, trim(t.title) != \"\" && trim(t.delivers) != \"\" && size(t.criteria) > 0 && t.blockedBy.all(b, b >= 1 && b < t.number)) && outputs.tickets.all(t, t.kind != \"slice\" || size(t.layers) >= 2) && outputs.tickets.all(p, p.kind != \"prefactor\" || outputs.tickets.all(s, s.kind != \"slice\" || p.number < s.number)) && outputs.tickets.all(m, m.kind != \"migrate\" || (outputs.tickets.exists(e, e.kind == \"expand\" && e.refactor == m.refactor && e.number in m.blockedBy) && outputs.tickets.exists(c, c.kind == \"contract\" && c.refactor == m.refactor))) && outputs.tickets.all(c, !(c.kind in [\"contract\", \"integrate\"]) || outputs.tickets.all(m, m.kind != \"migrate\" || m.refactor != c.refactor || m.number in c.blockedBy))",
+          "message": "The breakdown must meet all of these: feature is a lower-case slug; tickets are numbered 1, 2, 3… without gaps and listed in that order; each has a title, what it delivers and at least one acceptance criterion; blockedBy holds only smaller numbers; a slice names at least two layers; every prefactor ticket comes before every slice; a migrate ticket is blocked by the expand of the same refactor, which also has a contract; a contract or integrate ticket is blocked by every migrate ticket of its refactor."
+        }
+      ],
+      "rounds": { "max": 3, "onExhausted": "checkFailed" }
+    },
+    {
+      "key": "Quiz",
+      "description": "Present the breakdown as a numbered list and ask the user whether its granularity, its blocking edges and its division are right.",
+      "outcome": "The user approved the breakdown as shown, or feedback holds the changes the user asked for.",
+      "roles": ["user"],
+      "inputs": {
+        "variables": [
+          { "name": "tickets", "description": "The proposed breakdown." },
+          { "name": "feedback", "required": false, "description": "The changes asked for before." }
+        ]
+      },
+      "outputs": {
+        "variables": [{ "name": "feedback", "required": false, "description": "Every change the user asked for so far, one per line." }]
+      },
+      "asks": {
+        "quiz": {
+          "kind": "questions",
+          "message": "The proposed breakdown:\n\n${join(vars.tickets.map(t, string(int(t.number)) + \". **\" + t.title + \"**\\n   - Blocked by: \" + (size(t.blockedBy) == 0 ? \"None (can start immediately)\" : join(vars.tickets.filter(u, u.number in t.blockedBy).map(u, string(int(u.number)) + \" (\" + u.title + \")\"), \", \")) + \"\\n   - What it delivers: \" + t.delivers), \"\\n\")}\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove publishes the tickets as listed; revise sends them back with your changes.",
+          "addressee": { "kinds": ["person"], "roles": ["user"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "title": "Decision", "enum": ["approve", "revise"] },
+              "granularity": { "type": "string", "title": "Granularity", "description": "Does the granularity feel right?", "enum": ["right", "too coarse", "too fine"] },
+              "edges": { "type": "string", "title": "Blocking edges to correct", "description": "Which edges are wrong, and what they should be." },
+              "mergeOrSplit": { "type": "string", "title": "Tickets to merge or split", "description": "Which tickets to merge or split further." },
+              "other": { "type": "string", "title": "Other changes", "description": "Anything else to change." }
+            },
+            "required": ["decision", "granularity"]
+          },
+          "defaults": { "granularity": "\"right\"" }
+        }
+      },
+      "events": [
+        {
+          "event": "approved",
+          "description": "The user approved the breakdown.",
+          "when": "forms.quiz.status == \"answered\" && forms.quiz.value.decision == \"approve\""
+        },
+        {
+          "event": "changesAsked",
+          "description": "The user asked for changes to the breakdown.",
+          "when": "forms.quiz.status == \"answered\" && forms.quiz.value.decision == \"revise\" && (forms.quiz.value.granularity != \"right\" || (has(forms.quiz.value.edges) && trim(forms.quiz.value.edges) != \"\") || (has(forms.quiz.value.mergeOrSplit) && trim(forms.quiz.value.mergeOrSplit) != \"\") || (has(forms.quiz.value.other) && trim(forms.quiz.value.other) != \"\"))",
+          "message": "Say what to change: the granularity, an edge, a ticket to merge or split, or another change.",
+          "reason": "\"The user asks to change the breakdown. \" + join([forms.quiz.value.granularity == \"right\" ? \"\" : \"Granularity: \" + forms.quiz.value.granularity, has(forms.quiz.value.edges) && trim(forms.quiz.value.edges) != \"\" ? \"Blocking edges: \" + forms.quiz.value.edges : \"\", has(forms.quiz.value.mergeOrSplit) && trim(forms.quiz.value.mergeOrSplit) != \"\" ? \"Merge or split: \" + forms.quiz.value.mergeOrSplit : \"\", has(forms.quiz.value.other) && trim(forms.quiz.value.other) != \"\" ? \"Other: \" + forms.quiz.value.other : \"\"].filter(x, x != \"\"), \"; \")",
+          "set": {
+            "feedback": "(has(vars.feedback) ? string(vars.feedback) + \"\\n\" : \"\") + join([forms.quiz.value.granularity == \"right\" ? \"\" : \"Granularity: \" + forms.quiz.value.granularity, has(forms.quiz.value.edges) && trim(forms.quiz.value.edges) != \"\" ? \"Blocking edges: \" + forms.quiz.value.edges : \"\", has(forms.quiz.value.mergeOrSplit) && trim(forms.quiz.value.mergeOrSplit) != \"\" ? \"Merge or split: \" + forms.quiz.value.mergeOrSplit : \"\", has(forms.quiz.value.other) && trim(forms.quiz.value.other) != \"\" ? \"Other: \" + forms.quiz.value.other : \"\"].filter(x, x != \"\"), \"\\n\")"
+          }
+        },
+        {
+          "event": "cancelled",
+          "description": "The user stopped the quiz without approving.",
+          "when": "forms.quiz.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "ChooseTracker",
+      "description": "Choose how to publish from the configured tracker.",
+      "outcome": "tracker reads local, for one file per ticket, or names a real tracker, for one issue per ticket.",
+      "inputs": {
+        "variables": [{ "name": "tracker", "description": "The configured issue tracker." }]
+      },
+      "events": [
+        {
+          "event": "local",
+          "description": "The tracker is local files.",
+          "when": "normalize(string(params.tracker)) == \"local\""
+        },
+        {
+          "event": "remote",
+          "description": "The tracker is a real issue tracker.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "WriteTicketFiles",
+      "description": "Write one file per ticket, numbered in dependency order.",
+      "outcome": ".scratch/<feature>/issues/<NN>-<slug>.md holds each ticket in the run's shared data, with the numbers and titles of the tickets that block it.",
+      "inputs": {
+        "variables": [
+          { "name": "tickets", "description": "The approved tickets." },
+          { "name": "feature", "description": "The feature's slug." },
+          { "name": "readyLabel", "description": "The status each ticket starts with." }
+        ]
+      },
+      "spawns": ["TicketFile"],
+      "spawn": {
+        "forEach": "vars.tickets",
+        "key": "\"ticket-\" + string(int(item.number))",
+        "process": "TicketFile",
+        "parameters": {
+          "feature": "vars.feature",
+          "number": "(int(item.number) < 10 ? \"0\" : \"\") + string(int(item.number))",
+          "title": "item.title",
+          "delivers": "item.delivers",
+          "snippet": "item.snippet",
+          "blockedBy": "size(item.blockedBy) == 0 ? \"None (can start immediately)\" : join(vars.tickets.filter(u, u.number in item.blockedBy).map(u, (int(u.number) < 10 ? \"0\" : \"\") + string(int(u.number)) + \" \" + u.title), \", \")",
+          "criteria": "item.criteria",
+          "status": "params.readyLabel"
+        }
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "Every ticket has its file.",
+          "when": "children.all(c, c.status == \"done\" && c.end == \"written\")"
+        }
+      ]
+    },
+    {
+      "key": "PublishIssues",
+      "description": "Publish one issue per approved ticket on the tracker, blockers first, without closing or modifying the parent issue.",
+      "outcome": "issues records one issue per ticket in the tickets' order: its identifier, the issues that block it, its parent when the source was an issue, and the ready label when labelTickets is true; blocking says whether the edges are native links or text. When not every ticket could be published, issues holds those that exist, missing the titles of the others and problem the cause.",
+      "roles": ["assistant"],
+      "agent": { "tools": ["read_data", "Read", "Bash", "Write"], "tier": "small", "effort": "medium" },
+      "inputs": {
+        "variables": [
+          { "name": "tickets", "description": "The approved tickets, blockers first." },
+          { "name": "parent", "description": "The existing issue the tickets come from, empty when there is none." },
+          { "name": "tracker", "description": "The tracker to publish on." },
+          { "name": "trackerRepo", "description": "The project on the tracker; name it in every command." },
+          { "name": "trackerDoc", "description": "The document saying how to work with the tracker." },
+          { "name": "readyLabel", "description": "The label for a ticket an agent can take." },
+          { "name": "labelTickets", "description": "Whether to apply that label." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "event", "description": "published when every ticket has its issue; incomplete when some have none." },
+          { "name": "blocking", "description": "native when the tracker links blockers itself, text when each issue lists them.", "schema": { "type": "string", "enum": ["native", "text"] } },
+          {
+            "name": "issues",
+            "description": "The issues that exist, in the tickets' order.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "number": { "type": "integer", "description": "The ticket's number." },
+                  "id": { "type": "string", "description": "The issue's identifier on the tracker (#13)." },
+                  "parent": { "type": "string", "description": "The parent issue it was made a sub-issue of, empty when none." },
+                  "blockedBy": { "type": "array", "items": { "type": "string" }, "description": "The identifiers of the issues that block it." },
+                  "labels": { "type": "array", "items": { "type": "string" }, "description": "The labels it carries." }
+                },
+                "required": ["number", "id", "parent", "blockedBy", "labels"]
+              }
+            }
+          },
+          { "name": "problem", "required": false, "description": "Why some tickets have no issue.", "schema": { "type": "string" } }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The assistant's record of the issues passed the check.",
+          "when": "outputs.event == \"published\" && size(outputs.issues) == size(vars.tickets) && vars.tickets.all(t, outputs.issues.exists(i, i.number == int(t.number) && trim(i.id) != \"\" && i.parent == vars.parent && size(i.blockedBy) == size(t.blockedBy) && t.blockedBy.all(b, outputs.issues.exists(j, j.number == int(b) && j.id in i.blockedBy)) && (!params.labelTickets || params.readyLabel in i.labels)))",
+          "message": "issues must record, as the tracker holds them, one issue per ticket: the ticket's number, the issue's id, parent exactly as the variable parent, in blockedBy the ids of the issues of all the tickets that block it, and among its labels the readyLabel when labelTickets is true. Read the tracker again and correct the record; add only a link or label the tracker lacks, and create no issue twice."
+        },
+        {
+          "event": "incomplete",
+          "description": "The assistant could not publish every ticket.",
+          "when": "outputs.event == \"incomplete\" && size(outputs.issues) < size(vars.tickets) && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "With incomplete, issues must hold only the issues that exist and problem must say what stopped the rest.",
+          "set": {
+            "missing": "vars.tickets.filter(t, !outputs.issues.exists(i, i.number == int(t.number))).map(t, t.title)"
+          }
+        }
+      ],
+      "rounds": { "max": 2, "onExhausted": "checkFailed" }
+    }
+  ]
+}

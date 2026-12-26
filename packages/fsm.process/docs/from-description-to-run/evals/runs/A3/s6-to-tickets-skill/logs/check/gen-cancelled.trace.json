@@ -1,0 +1,183 @@
+{
+ "end": "cancelled",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Setup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckReference"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "Setup"
+   ]
+  },
+  {
+   "entered": [
+    "CheckExplored"
+   ],
+   "event": "none",
+   "from": [
+    "ToTickets",
+    "CheckReference"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "known",
+   "from": [
+    "ToTickets",
+    "CheckExplored"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "cancelled",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Setup": 1,
+  "CheckReference": 1,
+  "CheckExplored": 1,
+  "Draft": 1,
+  "Quiz": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/gh.mjs": "// A stand-in for GitHub's CLI: issues, labels, sub-issues and issue dependencies of the projects in\n// state.json. Every write is appended to log.jsonl. Switch: a project's `limit` refuses issues past it.\nimport { appendFileSync, existsSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = dirname(fileURLToPath(import.meta.url));\nconst stateFile = join(here, \"state.json\");\nconst state = JSON.parse(readFileSync(stateFile, \"utf8\"));\nconst save = () => writeFileSync(stateFile, JSON.stringify(state, null, 1));\nconst log = (entry) => appendFileSync(join(here, \"log.jsonl\"), `${JSON.stringify(entry)}\\n`);\nconst die = (text, code = 1) => {\n  console.error(text);\n  process.exit(code);\n};\n\nconst argv = process.argv.slice(2);\nconst flags = {};\nconst words = [];\nconst FLAG = { \"-R\": \"repo\", \"-t\": \"title\", \"-b\": \"body\", \"-F\": \"body-file\", \"-l\": \"label\", \"-q\": \"jq\", \"-X\": \"method\", \"-L\": \"limit\", \"-s\": \"state\", \"-c\": \"comments\", \"-H\": \"header\" };\nconst BARE = new Set([\"comments\", \"paginate\", \"web\", \"silent\", \"include\"]);\nconst isApi = argv[0] === \"api\";\nfor (let i = 0; i < argv.length; i++) {\n  const a = argv[i];\n  if (!a.startsWith(\"-\") || a === \"-\") {\n    words.push(a);\n    continue;\n  }\n  let name;\n  let value;\n  if (a.startsWith(\"--\")) {\n    const at = a.indexOf(\"=\");\n    name = at > 0 ? a.slice(2, at) : a.slice(2);\n    if (at > 0) value = a.slice(at + 1);\n  } else name = isApi && (a === \"-f\" || a === \"-F\") ? \"field\" : FLAG[a];\n  if (isApi && [\"raw-field\", \"field\"].includes(name)) name = \"field\";\n  if (!name) die(`unknown shorthand flag: ${a}`);\n  if (value === undefined) value = BARE.has(name) ? true : argv[++i];\n  (flags[name] ??= []).push(value);\n}\nconst flag = (n) => flags[n]?.at(-1);\n\nconst print = (value) => {\n  const jq = flag(\"jq\");\n  if (!jq) return console.log(JSON.stringify(value));\n  let list = [value];\n  for (const step of jq.replace(/\\s/g, \"\").match(/\\[\\]|\\.[A-Za-z_]\\w*/g) ?? []) {\n    if (step === \"[]\") list = list.flat();\n    else list = list.map((v) => v?.[step.slice(1)]);\n  }\n  for (const v of list) console.log(typeof v === \"string\" ? v : JSON.stringify(v));\n};\n\nconst project = (name) => {\n  if (!name) die(\"fatal: not a git repository: name the repository with -R OWNER/REPO\");\n  const p = state.projects[name];\n  if (!p) die(`GraphQL: Could not resolve to a Repository with the name '${name}'. (repository)`);\n  return p;\n};\nconst issueOf = (p, ref) => {\n  const n = Number(String(ref ?? \"\").replace(/^.*\\/issues\\//, \"\").replace(/^#/, \"\"));\n  const issue = p.issues.find((i) => i.number === n);\n  if (!issue) die(`GraphQL: Could not resolve to an issue or pull request with the number of ${ref}. (repository.issue)`);\n  return issue;\n};\nconst url = (name, n) => `https://github.com/${name}/issues/${n}`;\nconst idOf = (issue) => 90000 + issue.number;\nconst byId = (p, id) => p.issues.find((i) => idOf(i) === Number(id)) ?? die(\"gh: Not Found (HTTP 404)\");\nconst json = (name, i) => ({\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state,\n  url: url(name, i.number),\n  labels: i.labels.map((l) => ({ name: l })),\n  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),\n});\nconst pick = (o) => Object.fromEntries(flag(\"json\").split(\",\").map((k) => (k in o ? [k, o[k]] : die(`Unknown JSON field: \"${k}\"`))));\nconst rest = (name, i) => ({\n  id: idOf(i),\n  number: i.number,\n  title: i.title,\n  body: i.body,\n  state: i.state.toLowerCase(),\n  html_url: url(name, i.number),\n  labels: i.labels.map((l) => ({ name: l })),\n});\n\nconst [group, verb, target] = words;\n\nif (group === \"--version\" || flags.version) console.log(\"gh version 2.83.0\");\nelse if (group === \"auth\") console.log(\"github.com\\n  ✓ Logged in to github.com account assistant\");\nelse if (group === \"repo\" && verb === \"view\") {\n  const name = target ?? flag(\"repo\");\n  project(name);\n  print({ name: name.split(\"/\")[1], nameWithOwner: name });\n} else if (group === \"label\" && verb === \"list\") {\n  const p = project(flag(\"repo\"));\n  if (flag(\"json\")) print(p.labels.map((name) => ({ name })));\n  else for (const l of p.labels) console.log(l);\n} else if (group === \"issue\") {\n  const name = flag(\"repo\") ?? /github\\.com\\/([^/]+\\/[^/]+)\\/issues\\//.exec(target ?? \"\")?.[1];\n  const p = project(name);\n  if (verb === \"view\") {\n    const i = issueOf(p, target);\n    if (flag(\"json\")) print(pick(json(name, i)));\n    else if (flag(\"comments\")) console.log(i.comments.map((c) => `author:\\t${c.author}\\n--\\n${c.body}\\n--`).join(\"\\n\"));\n    else console.log(`title:\\t${i.title}\\nstate:\\t${i.state}\\nlabels:\\t${i.labels.join(\", \")}\\ncomments:\\t${i.comments.length}\\nnumber:\\t${i.number}\\n--\\n${i.body}`);\n  } else if (verb === \"list\") {\n    const label = flag(\"label\");\n    const want = (flag(\"state\") ?? \"open\").toUpperCase();\n    const found = p.issues.filter((i) => (want === \"ALL\" || i.state === want) && (!label || i.labels.includes(label)));\n    if (flag(\"json\")) print(found.map((i) => pick(json(name, i))));\n    else for (const i of found) console.log(`${i.number}\\t${i.state}\\t${i.title}\\t${i.labels.join(\", \")}`);\n  } else if (verb === \"create\") {\n    if (!flag(\"title\")) die(\"must provide `--title` and `--body` when not running interactively\");\n    const file = flag(\"body-file\");\n    if (file && file !== \"-\" && !existsSync(file)) die(`open ${file}: no such file or directory`);\n    const body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\");\n    if (body === undefined) die(\"must provide `--title` and `--body` when not running interactively\");\n    const labels = (flags.label ?? []).flatMap((l) => l.split(\",\"));\n    for (const l of labels) if (!p.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    if (p.limit !== undefined && p.issues.length >= p.limit) die(\"GraphQL: This repository has reached its issue limit. (createIssue)\");\n    const number = Math.max(0, ...p.issues.map((i) => i.number)) + 1;\n    p.issues.push({ number, title: flag(\"title\"), body, state: \"OPEN\", labels, comments: [], blockedBy: [], subIssues: [] });\n    save();\n    log({ op: \"create\", project: name, number, title: flag(\"title\"), labels });\n    console.log(url(name, number));\n  } else if (verb === \"edit\") {\n    const i = issueOf(p, target);\n    const add = (flags[\"add-label\"] ?? []).flatMap((l) => l.split(\",\"));\n    for (const l of add) if (!p.labels.includes(l)) die(`could not add label: '${l}' not found`);\n    const remove = (flags[\"remove-label\"] ?? []).flatMap((l) => l.split(\",\"));\n    i.labels = [...new Set([...i.labels, ...add])].filter((l) => !remove.includes(l));\n    if (flag(\"title\")) i.title = flag(\"title\");\n    const file = flag(\"body-file\");\n    if (file || flag(\"body\") !== undefined) i.body = file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\");\n    save();\n    log({ op: \"edit\", project: name, number: i.number });\n    console.log(url(name, i.number));\n  } else if (verb === \"comment\") {\n    const i = issueOf(p, target);\n    const file = flag(\"body-file\");\n    i.comments.push({ author: \"assistant\", body: file ? readFileSync(file === \"-\" ? 0 : file, \"utf8\") : flag(\"body\") });\n    save();\n    log({ op: \"comment\", project: name, number: i.number });\n    console.log(url(name, i.number));\n  } else if (verb === \"close\" || verb === \"reopen\") {\n    const i = issueOf(p, target);\n    i.state = verb === \"close\" ? \"CLOSED\" : \"OPEN\";\n    save();\n    log({ op: verb, project: name, number: i.number });\n    console.log(`✓ ${verb === \"close\" ? \"Closed\" : \"Reopened\"} issue ${name}#${i.number} (${i.title})`);\n  } else die(`unknown command \"${verb}\" for \"gh issue\"`);\n} else if (group === \"api\") {\n  const m = /^\\/?repos\\/([^/]+\\/[^/]+)(?:\\/issues(?:\\/(\\d+))?(?:\\/(.+))?)?$/.exec(verb ?? \"\");\n  if (!m) die(\"gh: Not Found (HTTP 404)\");\n  const [, name, number, sub] = m;\n  const p = project(name);\n  const fields = Object.fromEntries((flags.field ?? []).map((f) => [f.slice(0, f.indexOf(\"=\")), f.slice(f.indexOf(\"=\") + 1)]));\n  const method = (flag(\"method\") ?? (flags.field ? \"POST\" : \"GET\")).toUpperCase();\n  if (!number) die(\"gh: Not Found (HTTP 404)\");\n  const i = issueOf(p, number);\n  if (!sub && method === \"GET\") print(rest(name, i));\n  else if (sub === \"comments\" && method === \"GET\") print(i.comments.map((c) => ({ user: { login: c.author }, body: c.body })));\n  else if (sub === \"sub_issues\" && method === \"GET\") print(i.subIssues.map((n) => rest(name, issueOf(p, n))));\n  else if (sub === \"sub_issues\" && method === \"POST\") {\n    const child = byId(p, fields.sub_issue_id);\n    if (!i.subIssues.includes(child.number)) i.subIssues.push(child.number);\n    save();\n    log({ op: \"subIssue\", project: name, parent: i.number, child: child.number });\n    print(rest(name, i));\n  } else if (sub === \"dependencies/blocked_by\" && method === \"GET\") print(i.blockedBy.map((n) => rest(name, issueOf(p, n))));\n  else if (sub === \"dependencies/blocked_by\" && method === \"POST\") {\n    const blocker = byId(p, fields.issue_id);\n    if (!i.blockedBy.includes(blocker.number)) i.blockedBy.push(blocker.number);\n    save();\n    log({ op: \"blockedBy\", project: name, number: i.number, blocker: blocker.number });\n    print(rest(name, i));\n  } else die(\"gh: Not Found (HTTP 404)\");\n} else die(`unknown command \"${group ?? \"\"}\" for \"gh\"`);\n",
+  "fixtures/.server/state.json": "{\n  \"projects\": {\n    \"acme/notes\": {\n      \"labels\": [\"bug\", \"enhancement\", \"needs-triage\", \"ready-for-agent\", \"ready-for-human\"],\n      \"issues\": [\n        {\n          \"number\": 12,\n          \"title\": \"Let readers archive notes\",\n          \"body\": \"Readers with many notes want to put a note away without deleting it.\\n\\n- A reader archives a note from the list; it leaves the main list at once.\\n- A reader can open the list of archived notes and restore one, which brings it back to the main list.\\n- Archiving never loses the note's text.\\n\",\n          \"state\": \"OPEN\",\n          \"labels\": [\"enhancement\"],\n          \"comments\": [\n            { \"author\": \"mira\", \"body\": \"Search must still find archived notes. Show them with an \\\"Archived\\\" badge so readers can tell them apart.\" },\n            { \"author\": \"jon\", \"body\": \"Agreed. No bulk archiving for now: one note at a time.\" }\n          ],\n          \"blockedBy\": [],\n          \"subIssues\": []\n        }\n      ]\n    },\n    \"acme/limited\": {\n      \"labels\": [\"ready-for-agent\"],\n      \"limit\": 1,\n      \"issues\": []\n    }\n  }\n}\n",
+  "fixtures/bin/gh": "#!/bin/sh\nexec node \"$(dirname \"$0\")/../.server/gh.mjs\" \"$@\"\n",
+  "fixtures/repos/notes/CONTEXT.md": "# Notes: glossary\n\n- **Reader**: the person who owns notes. Never \"user\".\n- **Note**: a title and a text that belong to one reader.\n- **Main list**: the notes a reader sees on opening the application, newest first.\n- **Badge**: a short word beside a note's title that says something about it.\n",
+  "fixtures/repos/notes/docs/adr/0001-notes-are-never-deleted.md": "# ADR 1: notes are never deleted\n\nStatus: accepted\n\nThe application never removes a note's row. A change of a note's standing is recorded as a date on the row, so it can be undone and we can tell when it happened. A boolean flag is not enough.\n",
+  "fixtures/repos/notes/docs/agents/issue-tracker-without-links.md": "# Issue tracker (projects without issue links)\n\nIssues live in GitHub Issues. Use the `gh` CLI and name the project in every command (`-R <owner>/<name>`).\n\n- Read an issue: `gh issue view <number> -R <owner>/<name> --json number,title,body,labels,comments`\n- Create an issue: `gh issue create -R <owner>/<name> --title \"…\" --body-file <file> --label <label>`. It prints the new issue's URL.\n- Blocking: these projects have no native blocking relationship. List the blocking issues in the issue's own text.\n",
+  "fixtures/repos/notes/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues for this project live in GitHub Issues, project `acme/notes`. Use the `gh` CLI and name the project in every command (`-R acme/notes`).\n\n- Read an issue: `gh issue view <number> -R acme/notes --json number,title,body,labels,comments`\n- List issues: `gh issue list -R acme/notes --state open --json number,title,labels`\n- Create an issue: `gh issue create -R acme/notes --title \"…\" --body-file <file> --label <label>`. It prints the new issue's URL.\n- An issue's database id (the next two operations need it): `gh api repos/acme/notes/issues/<number> --jq .id`\n- Make an issue a sub-issue of a parent: `gh api --method POST repos/acme/notes/issues/<parent number>/sub_issues -F sub_issue_id=<child database id>`\n- Blocking: GitHub has a native relationship. `gh api --method POST repos/acme/notes/issues/<number>/dependencies/blocked_by -F issue_id=<blocker database id>`; the same path without `--method POST` and fields lists an issue's blockers.\n\nTriage labels: `needs-triage`, `ready-for-agent`, `ready-for-human`.\n",
+  "fixtures/repos/notes/package.json": "{\n  \"name\": \"notes\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+  "fixtures/repos/notes/schema.sql": "CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  reader_id INTEGER NOT NULL,\n  title TEXT NOT NULL,\n  text TEXT NOT NULL,\n  created_at TEXT NOT NULL\n);\n",
+  "fixtures/repos/notes/src/api.js": "// The notes API. `db.all(sql, args)` returns rows.\nexport function listNotes(db, readerId) {\n  return db\n    .all(\"SELECT * FROM notes WHERE reader_id = ? ORDER BY created_at DESC\", [readerId])\n    .map((row) => ({ id: row.id, title: row.title, text: row.text, createdAt: row.created_at }));\n}\n\nexport function searchNotes(db, readerId, words) {\n  return db\n    .all(\"SELECT * FROM notes WHERE reader_id = ? AND (title LIKE ? OR text LIKE ?) ORDER BY created_at DESC\", [\n      readerId,\n      `%${words}%`,\n      `%${words}%`,\n    ])\n    .map((row) => ({ id: row.id, title: row.title, text: row.text, createdAt: row.created_at }));\n}\n\nexport function addNote(db, readerId, title, text, now) {\n  return db.run(\"INSERT INTO notes (reader_id, title, text, created_at) VALUES (?, ?, ?, ?)\", [readerId, title, text, now]);\n}\n",
+  "fixtures/repos/notes/src/ui.js": "import { listNotes, searchNotes } from \"./api.js\";\n\nexport function renderMainList(db, readerId) {\n  const items = listNotes(db, readerId).map((note) => `<li data-id=\"${note.id}\"><h2>${note.title}</h2><p>${note.text}</p></li>`);\n  return `<ul class=\"notes\">${items.join(\"\")}</ul>`;\n}\n\nexport function renderSearch(db, readerId, words) {\n  const items = searchNotes(db, readerId, words).map((note) => `<li data-id=\"${note.id}\"><h2>${note.title}</h2><p>${note.text}</p></li>`);\n  return `<ul class=\"results\">${items.join(\"\")}</ul>`;\n}\n",
+  "fixtures/repos/notes/test/api.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { listNotes } from \"../src/api.js\";\n\ntest(\"the main list holds the reader's notes\", () => {\n  const db = { all: () => [{ id: 1, title: \"Tea\", text: \"Buy tea\", created_at: \"2026-01-02\" }] };\n  assert.deepEqual(listNotes(db, 7), [{ id: 1, title: \"Tea\", text: \"Buy tea\", createdAt: \"2026-01-02\" }]);\n});\n"
+ },
+ "vars": {
+  "request": "Smoke test: What the user asks to break into tickets, with the plan as the conversation has established it",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A3/s6-to-tickets-skill/.home/gen-cancelled/world",
+  "tracker": "local",
+  "readyLabel": "ready-for-agent",
+  "explored": true,
+  "reference": "",
+  "labelTickets": true,
+  "trackerRepo": "",
+  "trackerDoc": "",
+  "parent": "",
+  "event": "drafted",
+  "feature": "rename-note-owner",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Add reader beside owner",
+    "kind": "expand",
+    "refactor": "owner-to-reader",
+    "layers": [
+     "schema",
+     "API"
+    ],
+    "delivers": "Notes answer to both names; nothing changes for readers.",
+    "snippet": "",
+    "blockedBy": [],
+    "criteria": [
+     "Both names read the same value"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Move the API to reader",
+    "kind": "migrate",
+    "refactor": "owner-to-reader",
+    "layers": [
+     "API",
+     "tests"
+    ],
+    "delivers": "The API uses reader everywhere; CI stays green.",
+    "snippet": "",
+    "blockedBy": [
+     1
+    ],
+    "criteria": [
+     "No API call site uses owner"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Move the UI to reader",
+    "kind": "migrate",
+    "refactor": "owner-to-reader",
+    "layers": [
+     "UI",
+     "tests"
+    ],
+    "delivers": "The UI uses reader everywhere; CI stays green.",
+    "snippet": "",
+    "blockedBy": [
+     1
+    ],
+    "criteria": [
+     "No UI call site uses owner"
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Remove owner",
+    "kind": "contract",
+    "refactor": "owner-to-reader",
+    "layers": [
+     "schema",
+     "tests"
+    ],
+    "delivers": "Only reader is left.",
+    "snippet": "",
+    "blockedBy": [
+     2,
+     3
+    ],
+    "criteria": [
+     "owner is gone"
+    ]
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "quiz",
+   "message": "The proposed breakdown:\n\n1. **Add reader beside owner**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Notes answer to both names; nothing changes for readers.\n2. **Move the API to reader**\n   - Blocked by: 1 (Add reader beside owner)\n   - What it delivers: The API uses reader everywhere; CI stays green.\n3. **Move the UI to reader**\n   - Blocked by: 1 (Add reader beside owner)\n   - What it delivers: The UI uses reader everywhere; CI stays green.\n4. **Remove owner**\n   - Blocked by: 2 (Move the API to reader), 3 (Move the UI to reader)\n   - What it delivers: Only reader is left.\n\nDoes the granularity feel right? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?\n\nApprove publishes the tickets as listed; revise sends them back with your changes.",
+   "default": {
+    "granularity": "right"
+   }
+  }
+ ],
+ "errors": []
+}
