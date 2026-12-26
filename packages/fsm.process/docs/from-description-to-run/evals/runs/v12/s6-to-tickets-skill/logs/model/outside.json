@@ -1,0 +1,55 @@
+{
+  "systems": [
+    {
+      "name": "tracker",
+      "from": ["I5"],
+      "actions": [
+        { "name": "read a referenced issue with its full body and comments", "writes": false, "how": "agent reads it with the command-line tool the tracker doc names, or reads the issue file when the tracker is local files; the reference is a run parameter" },
+        { "name": "write one file per ticket (local files)", "writes": true, "step": "I46", "how": "agent writes .scratch/<feature-slug>/issues/<NN>-<slug>.md in the repository named by the run parameter after the user approves the breakdown, blockers first; it derives the feature slug (short kebab-case) from the plan or spec title, or from the feature's subject; each file carries its 'Blocked by' and 'Status: ready-for-agent' lines" },
+        { "name": "create one issue per ticket (real tracker)", "writes": true, "step": "I49", "how": "agent creates the issues with the command-line tool the tracker doc names after the user approves the breakdown, blockers first, so later issues can name real identifiers" },
+        { "name": "set a ticket's native blocking relationship", "writes": true, "step": "I49", "how": "agent uses the tracker's CLI where the platform has the relationship; otherwise the blocking issues are written under 'Blocked by' in the issue body" },
+        { "name": "make a ticket a sub-issue of the source issue", "writes": true, "step": "I49", "how": "agent uses the tracker doc's sub-issue operation, only when the source was an existing issue; beyond that link the parent is neither closed nor modified" },
+        { "name": "apply the ready-for-agent label", "writes": true, "step": "I52", "how": "agent applies it with the tracker's CLI unless instructed otherwise; in local files it is the ticket's Status line" }
+      ],
+      "capabilities": [
+        "kind: local files or a real tracker (GitHub, Linear, ...)",
+        "native blocking relationship, otherwise 'Blocked by' text",
+        "sub-issue operation, as the tracker doc describes it",
+        "triage labels, named by the configured label vocabulary"
+      ],
+      "fake": "for a real tracker, a script standing in for its command-line tool that answers in that tool's format, keeps issues, comments, labels, blocking links and sub-issues in a hidden folder and logs each call, with a switch for no native blocking; for local files, a plain git repository whose .scratch folder is inspected after the run"
+    },
+    {
+      "name": "setup-matt-pocock-skills configuration",
+      "from": ["I9"],
+      "actions": [
+        { "name": "read the configured tracker, tracker doc and triage label vocabulary", "writes": false, "how": "agent reads the files the setup skill left in the repository, at a location a run parameter names; if they are missing, the run writes a message telling the user to run /setup-matt-pocock-skills, without guessing a tracker or running the skill itself" }
+      ],
+      "capabilities": [
+        "configuration present or absent",
+        "names the tracker kind and the triage labels"
+      ],
+      "fake": "a folder of configuration files in the fake repository (tracker doc and label vocabulary), left out to exercise the setup-missing end"
+    },
+    {
+      "name": "codebase",
+      "from": ["I17"],
+      "actions": [
+        { "name": "explore the code, domain glossary and ADRs", "writes": false, "how": "agent reads the repository directory named by a run parameter (the same one that receives local ticket files), unless the conversation context shows it was already explored" },
+        { "name": "read a referenced spec file", "writes": false, "how": "agent reads the spec path given as the reference argument" }
+      ],
+      "capabilities": ["may or may not have a domain glossary and ADRs"],
+      "fake": "a plain git repository, only read by these actions, with some code, a glossary, an ADR and a spec file"
+    },
+    {
+      "name": "referenced web page",
+      "from": ["I13"],
+      "actions": [
+        { "name": "fetch a referenced URL with its body and comments", "writes": false, "how": "agent fetches it with its command-line tools; a URL of a tracker issue is read through the tracker's CLI" }
+      ],
+      "capabilities": ["may have comments or none", "may be unreachable"],
+      "fake": "a folder of saved pages served to a script standing in for the fetch command, which logs each call"
+    }
+  ],
+  "questions": []
+}
