@@ -1,0 +1,133 @@
+{
+  "key": "AxisReview",
+  "description": "Review the diff along one axis, apart from the other axis.",
+  "outcome": "reviews/<axis>.md in the run's shared data holds the sub-agent's report, when the review returned one.",
+  "roles": ["standards sub-agent", "spec sub-agent"],
+  "agent": { "tier": "normal", "effort": "medium" },
+  "cells": {
+    "files": [{ "path": "report.md", "description": "The sub-agent's report." }]
+  },
+  "transitions": [
+    ["", "*", "SelectAxis"],
+    ["SelectAxis", "standards", "ReviewStandards"],
+    ["SelectAxis", "spec", "ReviewSpec"],
+    ["ReviewStandards", "standardsReported", "PublishReport"],
+    ["ReviewStandards", "failed", "EndWithoutReport"],
+    ["ReviewSpec", "specReported", "PublishReport"],
+    ["ReviewSpec", "failed", "EndWithoutReport"],
+    ["PublishReport", "published", ""],
+    ["EndWithoutReport", "notReported", ""]
+  ],
+  "states": [
+    {
+      "key": "SelectAxis",
+      "description": "Start the sub-agent of the axis asked for.",
+      "outcome": "axis is standards or spec.",
+      "inputs": {
+        "variables": [{ "name": "axis", "description": "The axis to review." }]
+      },
+      "events": [
+        {
+          "event": "standards",
+          "description": "The decision read the standards axis.",
+          "when": "params.axis == \"standards\""
+        },
+        {
+          "event": "spec",
+          "description": "The decision read the spec axis.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff against the repository's documented standards and the smell baseline.",
+      "outcome": "report.md reports, per file or hunk, each breach of a documented standard with the standard cited and each baseline smell named with its hunk quoted, hard violations told apart from judgement calls, in under 400 words; it says so when there are no findings.",
+      "roles": ["standards sub-agent"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "Absolute path of the repository." },
+          { "name": "diffCommand", "description": "The command that prints the diff." },
+          { "name": "commits", "description": "The commits under review." },
+          { "name": "standards", "description": "The files that document the standards; may be empty." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The Standards report." }],
+        "variables": [{ "name": "event", "description": "standardsReported." }]
+      },
+      "events": [
+        {
+          "event": "standardsReported",
+          "description": "The standards sub-agent returned its report.",
+          "when": "outputs.event == \"standardsReported\" && trim(files[\"report.md\"]) != \"\"",
+          "message": "report.md must hold the report."
+        }
+      ]
+    },
+    {
+      "key": "ReviewSpec",
+      "description": "Review the diff against the spec it was made for.",
+      "outcome": "report.md reports the requirements missing or partial, the behaviour not asked for and the requirements implemented wrongly, the spec line quoted for each finding, in under 400 words; it says so when there are no findings.",
+      "roles": ["spec sub-agent"],
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "Absolute path of the repository." },
+          { "name": "diffCommand", "description": "The command that prints the diff." },
+          { "name": "commits", "description": "The commits under review." },
+          { "name": "specLocation", "description": "The spec's absolute path, or the reference it was fetched from." },
+          { "name": "specText", "description": "The spec's fetched contents; empty when it is a file to read." }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The Spec report." }],
+        "variables": [{ "name": "event", "description": "specReported." }]
+      },
+      "events": [
+        {
+          "event": "specReported",
+          "description": "The spec sub-agent returned its report.",
+          "when": "outputs.event == \"specReported\" && trim(files[\"report.md\"]) != \"\"",
+          "message": "report.md must hold the report."
+        }
+      ]
+    },
+    {
+      "key": "PublishReport",
+      "description": "Hand the report back, word for word.",
+      "outcome": "reviews/<axis>.md in the run's shared data holds report.md.",
+      "inputs": {
+        "files": [{ "path": "report.md", "description": "The sub-agent's report." }],
+        "variables": [{ "name": "axis", "description": "The axis reviewed." }]
+      },
+      "write": [
+        {
+          "path": "\"reviews/\" + params.axis + \".md\"",
+          "content": "files[\"report.md\"]",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "published",
+          "description": "The handler wrote the report to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "EndWithoutReport",
+      "description": "End the failed review without a report, so that the other axis is still reported.",
+      "outcome": "The review has ended with no reviews/<axis>.md.",
+      "events": [
+        {
+          "event": "notReported",
+          "description": "The check found no report to hand back.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

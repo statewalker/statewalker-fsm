@@ -1,0 +1,19 @@
+{ "scenario": "s2-incident-runbook", "iteration": "C1",
+  "scores": { "C1": 3, "C2": 1, "C3": 3, "C4": 3, "C5": 2, "C6": 3, "C7": 3, "C8": 2 }, "total": 20, "C9": "pass",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "Alternative C's smoke generator (one path per end, shortest covering route) left the SEV1 commander route, the SEV2 postmortem route (DraftPostmortem), the rediagnose loop and its bound, and the notBack loops unrun: the final check runs only SEV3 to resolved. static.txt prints only counts ('18 covering routes', '2817 cases'), so the layers cannot be credited for these routes either. An evaluator probe (copy c) showed the library handles all of them; the work folder does not show it.",
+      "fix": "alternatives/C-roles/tools/static.mjs: generate one smoke path per covering route (or per loop edge and data-routed event such as CheckSeverity:sev1/sev2, Decide:rediagnose), not one per end; and print each covering route with its rule cases in static.txt, so the layers are evidence." },
+    { "target": "skill", "severity": "high",
+      "text": "The generated smoke-IncidentRunbook-falseAlarm path is infeasible: its route asks for Decide:noneLeft on the first visit, which needs vars.rediagnoses >= 2. Its answer (rediagnose, empty reason) takes reasonMissing instead; the run ends falseAlarm but FAILs its route check in every rerun (a and b). The route walker ignores data guards that depend on variables set by earlier visits, so '18 covering routes' includes routes no run can take.",
+      "fix": "alternatives/C-roles/tools/static.mjs (and the routes layer it calls): replay a candidate route with the rule cases while tracking the variables the 'set's write (counters such as rediagnoses), drop infeasible routes, and for falseAlarm pick PageOnCall:acknowledged -> Diagnose:diagnosed -> Decide:falseAlarm." },
+    { "target": "skill", "severity": "medium",
+      "text": "The Report stage changed the library after the review (DraftPostmortem's resolved rule), and RESULT.md says 'The Reviewer has not seen this change'. The final library is not the reviewed one. The stand-ins also pick the route by test name ('when': {'path': 'smoke-IncidentRunbook-resolved'} forces SEV3), so the default SEV1 row and the postmortem stand-in are never played in the final check.",
+      "fix": "alternatives/C-roles/processes/Roles/prompts/Report.md: forbid library edits in Report, or route any edit back through Check and Review in processes/Roles/process.fsm.json. prompts/Design.md: key stand-in rows on inputs (rediagnosisReason, attempt) rather than on the path name, so the generated paths run every agent row." },
+    { "target": "skill", "severity": "low",
+      "text": "The 15-minute expiry is never run: the escalated smoke path declines both pages. RESULT.md says only 'no run waited out a deadline'. An evaluator copy with deadline '2s' and no answers ended escalated by PageOnCall:expired -> PageBackup:expired, so the chart is right, but the session neither shortened the timer nor explained why it did not.",
+      "fix": "alternatives/C-roles/tools/static.mjs: for each 'expired' pair, generate a smoke path on a test copy with the deadline shortened (or use $NOW-relative answers) and no answer to that form." },
+    { "target": "scenario", "severity": "low",
+      "text": "C5 asks for imperative descriptions, but Decide, Mitigate and ConfirmService ('The engineer who acknowledged reads…', 'The incident commander confirms…') are third-person statements. Neither validate --strict nor the mapping lint flags this.",
+      "fix": "alternatives/C-roles/tools/check-c.sh or the skill's mapping.mjs: warn on a leaf description that starts with 'The '." }
+  ] }

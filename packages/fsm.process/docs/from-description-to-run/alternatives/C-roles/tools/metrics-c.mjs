@@ -21,6 +21,19 @@ const endLine = fs.existsSync(dl) ? fs.readFileSync(dl, "utf8").match(/ended \((
 if (endLine) end = endLine[1];
 const callsFile = path.join(W, "roles", "calls.jsonl");
 const calls = fs.existsSync(callsFile) ? fs.readFileSync(callsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+// claude -p reports total_cost_usd and modelUsage cumulative over a resumed session: a call's own cost is the
+// difference from the session's previous call (its usage tokens are the call's own already)
+const lastBySession = {};
+for (const c of calls) {
+  if (!c.sessionId) continue;
+  const prev = lastBySession[c.sessionId];
+  lastBySession[c.sessionId] = { cost: c.costUsd ?? 0, models: { ...(c.models ?? {}) } };
+  if (c.resumed && prev) {
+    c.cumulativeCostUsd = c.costUsd;
+    c.costUsd = Math.max(0, (c.costUsd ?? 0) - prev.cost);
+    c.models = Object.fromEntries(Object.entries(c.models ?? {}).map(([m, v]) => [m, Math.max(0, v - (prev.models[m] ?? 0))]));
+  }
+}
 const perStage = {}; const models = {}; let cost = 0; const tokens = { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 };
 const perRole = {};
 for (const c of calls) {
