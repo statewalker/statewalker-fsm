@@ -1,0 +1,63 @@
+process ReportSection
+cell             scope                   readers                      writers
+file section.md  ReportSection           Draft,Publish,Review,Revise  Draft,Revise
+var audience     ReportSection (import)  Draft,Review,Revise          -
+var comment      ReportSection (import)  Draft,Review,Revise          -
+var fixes        ReportSection           Review                       Draft,Review
+var heading      ReportSection (import)  Draft,Review,Revise          -
+var notes        ReportSection           Revise                       Review
+var points       ReportSection (import)  Draft,Review,Revise          -
+var previous     local Draft (import)    Draft                        -
+var question     local Draft (import)    Draft                        -
+var remaining    ReportSection           Publish                      Review
+var subject      local Draft (import)    Draft                        -
+var title        local Draft (import)    Draft                        -
+var verdict      local Review            -                            Review
+imports: parameters id, title, subject, audience, question, heading, points, previous, comment
+exports: shared notes/*.md (by id), sections/*.md (by id); ends checkFailed, published
+ReportSection: shares section.md, audience, comment, fixes, heading, notes, points, remaining; reads from outside -; writes up -
+flow Draft -> Publish: file section.md
+flow Draft -> Review: file section.md
+flow Draft -> Revise: file section.md
+flow Revise -> Draft: file section.md
+flow Revise -> Publish: file section.md
+flow Revise -> Review: file section.md
+flow Draft -> Review: variable fixes
+flow Review -> Revise: variable notes
+flow Review -> Publish: variable remaining
+
+process TechnicalReport
+cell              scope                            readers                                                writers
+file report.md    TechnicalReport › ProduceReport  Approve,Assemble                                       Assemble
+file sections.md  TechnicalReport › ProduceReport  Assemble,Frame,Gather                                  Gather
+var brief         TechnicalReport                  Frame,Propose,Sections                                 Brief
+var comment       TechnicalReport                  Propose,Sections                                       Approve,Brief,Review
+var conclusion    TechnicalReport › ProduceReport  Assemble                                               Frame
+var introduction  TechnicalReport › ProduceReport  Assemble                                               Frame
+var outline       TechnicalReport                  Approve,Assemble,Frame,Gather,Propose,Review,Sections  Propose
+var redo          TechnicalReport › ProduceReport  Sections                                               Approve
+imports: shared notes/*.md, sections/*.md
+exports: ends abandoned, approved, checkFailed, failed
+TechnicalReport: shares brief, comment, outline; reads from outside -; writes up -
+TechnicalReport › ProduceReport: shares report.md, sections.md, conclusion, introduction, redo; reads from outside brief, comment, outline; writes up comment
+flow Assemble -> Approve: file report.md
+flow Gather -> Assemble: file sections.md
+flow Gather -> Frame: file sections.md
+flow Brief -> Frame: variable brief
+flow Brief -> Propose: variable brief
+flow Brief -> Sections: variable brief
+flow Approve -> Propose: variable comment
+flow Approve -> Sections: variable comment
+flow Brief -> Propose: variable comment
+flow Brief -> Sections: variable comment
+flow Review -> Propose: variable comment
+flow Review -> Sections: variable comment
+flow Frame -> Assemble: variable conclusion
+flow Frame -> Assemble: variable introduction
+flow Propose -> Approve: variable outline
+flow Propose -> Assemble: variable outline
+flow Propose -> Frame: variable outline
+flow Propose -> Gather: variable outline
+flow Propose -> Review: variable outline
+flow Propose -> Sections: variable outline
+flow Approve -> Sections: variable redo

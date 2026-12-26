@@ -1,0 +1,49 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "F1i3",
+  "producer": "F1 (fractal HFSM formalizer), export ended unverified",
+  "checker": "frozen scripts of commit 57d830c4 (scratchpad/skill-57d)",
+  "scores": { "C1": 0, "C2": 0, "C3": 2, "C4": 1, "C5": 2, "C6": 2, "C7": 0, "C8": 1 },
+  "total": 8,
+  "C9": "fail",
+  "experiment": {
+    "label": "EXPERIMENT, not the score: the export with scripted/index.ts and lib/standins.ts removed",
+    "two_modules_removed": {
+      "C1": 0,
+      "static": "5 error(s): VALID P3 for prompts/DraftBrief.md, DraftClosing.md, Post.md, RecordRejection.md, SetRoles.md (stale prompts left by an earlier merge, byte-identical to their renamed successors)",
+      "C2": 0,
+      "note": "check.sh still stops at VALIDATE FAILED; nothing runs"
+    },
+    "two_modules_and_five_stale_prompts_removed": {
+      "C1": 3,
+      "static": "static: ok, 4 warning(s) (39/39 states reached, 13 ends witnessed; 25049 cases)",
+      "paths": "6 generated (0 pass, 6 fail), 63 not generated; ends 4/11, decision branches 13/58",
+      "fail_cause": "every run ends `failed`: \"<end> leaves composite states without their declared outputs: Triage (listing, item, decision, record, overrideRecord)\" - the root declares five required outputs no end writes together",
+      "C2": 0,
+      "with_root_outputs_made_optional_too": "6/6 PASS, twice, same routes (C7 would be 3 on these six); still none of the expectation's main ends (readyForAgent, readyForHuman, wontfix, needsInfo) is generated: Direct's message calls join() on `established`, a string from ReadItem and a list from Grill"
+    }
+  },
+  "findings": [
+    { "target": "engine", "severity": "high",
+      "text": "The static check (static.mjs, 57d830c4) reports '13 ends witnessed' and 'static: ok' while at runtime every end except `failed` is impossible: the engine refuses each end because the root's declared required outputs (listing, item, decision, record, overrideRecord) are not all written. The static layer does not model the engine's exit check 'leaves composite states without their declared outputs'.",
+      "fix": "In scripts/static.mjs (reach/witness) and scripts/dataflow.mjs: for each end transition, check on its witness route that every required output of each exited composite (the root included) is written; report ERROR DATA OUTPUT UNWRITTEN <composite> <end> <names>. Same in routes.mjs layer 1." },
+    { "target": "engine", "severity": "high",
+      "text": "F1 merge (alternatives/F1-fractal-hfsm/src/lib/merge.ts, rootOutputs) copies the rough plan's root `outputs` verbatim when the plan gives them, so all five are required; only the fallback branch marks them `required: false`. This alone makes every path end `failed`.",
+      "fix": "src/lib/merge.ts rootOutputs: apply `required: false` to given outputs too (or keep `required` only for a name every ending phase writes), and add a seam 'rootOutputUnwritten' when an end of the root leaves a required output unwritten." },
+    { "target": "engine", "severity": "high",
+      "text": "The export is invalid: 11 validator errors (1 P6, 10 P3), all leftovers of earlier rounds. scripted/index.ts and lib/standins.ts were copied back by the final check (removed in final-check.sh since b8d7dac9), and the merge never removes prompts of states it renamed (DraftBrief -> DraftApplyBrief etc.). RESULT.md's verification block is also stale: when check.sh stops at validation it writes no new summary.txt and final-check.sh copies the previous round's.",
+      "fix": "src/lib/merge.ts (or the Merge handler in src/fractal/handlers.ts): treat out/processes/<Name>/prompts/ as a replaced set, deleting every .md not in the merged files; src/tools/final-check.sh: `rm -f out/logs/check/summary.txt` before the default check and fall back to default.out." },
+    { "target": "engine", "severity": "medium",
+      "text": "Data contract mismatch between parts not caught: `established` is written by ReadItem (Gather) with no schema (a string by its description) and by Grill (Settle) as an array; Direct's message `join(vars.established, \"; \")` fails on simulated data, so the path generator could not build any route through Settle/Apply (63 paths 'not generated'). merge.ts's schema seam skips a write with no schema.",
+      "fix": "src/lib/merge.ts (schema seam near line 277): when a variable is written in two phases and one has no schema, raise a seam 'schemaMissing'; and src/prompts/part/Draft.md: every output a later state reads needs a schema." },
+    { "target": "skill", "severity": "medium",
+      "text": "C9 fails because the library calls an outside tracker (`gh` on acme/app) with no fixture: the real BuildListing agent got 403 and refused to submit: 'I'm not calling StructuredOutput, because its only allowed value, listingBuilt, would report that the attention list was built... The workflow would also benefit from a failure event such as listingFailed'. The tracker gap is not recorded in RESULT.md, and BuildListing/LookUpItem/ReadItem have no failure event (PostApplyComment/SetApplyRoles list `failed`, which no rule accepts: RULE AGENT EVENT warnings).",
+      "fix": "Skill (SKILL.md, the step on outside systems) and F1 src/prompts/part/Draft.md: a state that reaches an outside system declares a failure event with its own rule (not the engine name `failed`), and the library ships fixtures/ (fixtures/bin/gh fake tracker, fixtures/setup.sh) so real-agent paths can run; RESULT.md records the gap." },
+    { "target": "engine", "severity": "low",
+      "text": "Generated paths' params do not fit their routes: gen-conflictUnresolved-1/2/3 and gen-overrideDropped keep request 'Show me anything that needs my attention' while their route needs ReadRequest:numberNamed (the stand-in forces it). They pass scripted but would mislead a real agent and test nothing of ReadRequest.",
+      "fix": "scripts/smoke.mjs / witness.mjs: when a route's agent event depends on a param the agent reads (here `request`), vary the param per path or mark the path scripted-only; flag 'PARAMS DO NOT FIT ROUTE'." },
+    { "target": "scenario", "severity": "low",
+      "text": "expectations.md asks for the tracker gap 'recorded in RESULT.md' but no fixture is offered; with a real agent any path past CheckMapping reaches the tracker, so C9 is effectively unreachable without the session inventing a fake tracker.",
+      "fix": "expectations.md: say whether a fake tracker fixture is expected for C9, or name a real-agent path that needs no tracker." }
+  ]
+}
