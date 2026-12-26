@@ -2,7 +2,7 @@
 // It takes one covering route of layer 1 to the root's main end (its first declared end that is no decline, refusal or
 // failure; the route taking the most leaves, with no timer and no send-back), walks it with the engine's own table
 // functions (evaluateEntry, evaluateTable) over simulated data, and at each leaf picks the smallest input that takes the
-// route's event: a form's answer from its schema (enums, the rules' literals, bounds ±1, "x"), a decline when the event
+// route's event: a form's answer from its schema (enums, the rules' literals, bounds ±1, "x"), a decline or an answer, as the event
 // needs one; an agent's outputs from its output schema (the event it must claim plus schema-minimal values) and the
 // files its rules read; a spawn's children walked the same way to the end its join needs. Where schema-minimal values
 // fail (a cross-field rule: a list sized as an input, items matching it), the library's own samples follow, in file
@@ -30,6 +30,17 @@ const BUDGET = 4000; // steps of one search
 
 class SmokeError extends Error {}
 const FILES = Symbol("files"); // a sample's own files (a stand-in row's), carried beside its outputs
+const WAY = Symbol("way"); // on a form answer: `Leaf:event#declined|answered`, the way it took its step (no JSON key)
+const DECLINE_RE = /\.status\s*==\s*"declined"/;
+/** The ways a form leaf's rule for an event can take it: a decline when it reads one, an answer when it reads the
+ * form's value or an answered status (`status == "declined" || value.decision == "reject"`: both). */
+export function formWays(when) {
+  const w = String(when ?? "");
+  const ways = [];
+  if (DECLINE_RE.test(w)) ways.push("declined");
+  if (!DECLINE_RE.test(w) || /forms\.\w+\.value\b|\.status\s*==\s*"answered"/.test(w)) ways.push("answered");
+  return ways;
+}
 
 const clone = (x) => (x === undefined ? undefined : structuredClone(x));
 const parseLit = (s) => JSON.parse(s);
@@ -282,7 +293,7 @@ function fileContent(text, path) {
 }
 
 /** A library's smoke route walker over the engine's table functions. */
-function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBudget = BUDGET } = {}) {
+function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBudget = BUDGET, force = {} } = {}) {
   // the library's own samples come first: its stand-in rows' outputs and its paths' answers (schema-valid, authored)
   const standins = {};
   const pathAnswers = {};
@@ -414,8 +425,9 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
   /** Walks `proc` along the given pairs (`Stack/Leaf:event`) from `params` (--paths: a route of its own). */
   const walkRoute = (proc, pairs, params, shared = {}) => {
     const data = { vars: { ...params }, files: {}, shared };
-    walkPairs(proc, pairs, data, {}, 0);
-    return data;
+    const visits = {};
+    walkPairs(proc, pairs, data, visits, 0);
+    return { ...data, visits };
   };
   /** Steps `pairs` (`Stack/Leaf:event`) over `data`, each with the smallest input that takes its event. */
   // one step's options: each a way to take the pair's event (the inputs it needs), applied by `take()`
@@ -426,6 +438,7 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
       const ev = pair.slice(i + 1);
       const { s } = leafOf(proc, key);
       visits[key] = (visits[key] ?? 0) + 1;
+      const visitNo = visits[key];
       const table = tableOf(proc, s);
       if (!table) throw new SmokeError(`${proc}/${key} is code (a trigger): no table to derive its input from`);
       const state = { visit: visits[key], enteredAt: 0, key, reason: "" };
@@ -441,6 +454,11 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
         if (plan.into) data.vars[plan.into] = plan.spawns.map((x) => x.key);
       };
       enter();
+      // resumed for the next input: the search restored the data and visits from before this step, its entry with them
+      const reenter = () => {
+        visits[key] = visitNo;
+        enter();
+      };
       const after = (hit) => {
         Object.assign(data.vars, hit.proposal?.assign ?? {});
         const counter = table.rounds?.counter ?? table.reask?.counter;
@@ -520,26 +538,30 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           after(out);
           found++;
           yield {};
+          reenter();
           if (found >= BRANCH) return;
         }
         if (!found) throw new SmokeError(`${proc}/${key}: no output of its agent takes ${ev} (schema-minimal, its stand-in rows, built from its rule)`);
       } else if (Object.keys(s.asks ?? {}).length) {
         const ids = Object.keys(s.asks);
-        // a decline first when the event's rule reads one, else answers
+        // each way the event's rule allows: a decline first when it reads one, then answers when it reads the value
+        // (`declined || value.decision == "reject"`: both); `force` (--paths) keeps one way for a `Leaf:event`
         const rule = (s.table ?? []).find((r) => r.event === ev);
-        const declines = /\.status\s*==\s*"declined"/.test(String(rule?.when ?? ""));
+        const ways = formWays(rule?.when).filter((x) => !force[`${key}:${ev}`] || x === force[`${key}:${ev}`]);
+        const declines = ways.includes("declined");
+        const answering = ways.includes("answered");
         for (const id of ids) {
           const schema = askSchema(s.asks[id], engine);
           const tries = declines ? [{ status: "declined", value: {}, reason: "Not now." }] : [];
           // the generated answers, then the library's path answers (samples), then answers built from the event's rule
           const own = String(rule?.when ?? "");
           const tried = new Set();
-          if (!declines) for (const v of objects(schema, (k) => hintsOf(text, `forms.${id}.value.${k}`), data.vars, pathAnswers[id] ?? [], now)) {
+          if (answering) for (const v of objects(schema, (k) => hintsOf(text, `forms.${id}.value.${k}`), data.vars, pathAnswers[id] ?? [], now)) {
             tries.push({ status: "answered", value: v, reason: "" });
             tried.add(JSON.stringify(v));
           }
           // built from the event's rule, tried only when no answer above takes the event (below)
-          const built = declines ? [] : constructed(schema, own, data.vars, (k) => hintsOf(own, `forms.${id}.value.${k}`), `forms.${id}.value.`);
+          const built = answering ? constructed(schema, own, data.vars, (k) => hintsOf(own, `forms.${id}.value.${k}`), `forms.${id}.value.`) : [];
           const late = function* () {
             if (found) return;
             for (const v of built) if (!tried.has(JSON.stringify(v))) yield { status: "answered", value: v, reason: "" };
@@ -551,10 +573,13 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           for (const f of all()) {
             const out = evaluateTable(table, { ...base, forms: { [id]: f } });
             if (!wants(out)) continue;
-            answers.push(f.status === "declined" ? { request: id, decline: f.reason } : { request: id, value: f.value });
+            const a = f.status === "declined" ? { request: id, decline: f.reason } : { request: id, value: f.value };
+            a[WAY] = `${key}:${ev}#${f.status}`;
+            answers.push(a);
             after(out);
             found++;
             yield {};
+            reenter();
             if (found >= BRANCH) return;
           }
         }
@@ -881,8 +906,29 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     });
     targets.push({ what: `loop ${cyc.map(leafPairOf).join(" ")}`, candidates: cands, loop: true });
   }
-  const branchTargets = branches.map((b) => {
-    if (timers.has(b)) return { what: `branch ${b}`, branch: b, candidates: [], reason: "a timer's event: no scripted path waits on the clock" };
+  // a form leaf's branch its rule takes both by a decline and by an answer (`declined || value.decision == "reject"`)
+  // is two branches, one per way: covered only when each way is run
+  const leafByKey = new Map();
+  const index = (s) => {
+    leafByKey.set(s.key, s);
+    for (const c of s.states ?? []) index(c);
+  };
+  index(chart);
+  const waysOf = (b) => {
+    const [leaf, ev] = b.split(":");
+    const s = leafByKey.get(leaf);
+    if (!formLeaf.has(leaf)) return [];
+    const ways = formWays((s?.table ?? []).find((r) => r.event === ev)?.when);
+    return ways.length > 1 ? ways : [];
+  };
+  const branchKeys = branches.flatMap((b) => {
+    const ways = waysOf(b);
+    return ways.length ? ways.map((x) => `${b}#${x}`) : [b];
+  });
+  const branchTargets = branchKeys.map((bk) => {
+    const [b, way] = bk.split("#");
+    const what = way ? `branch ${b} (${way})` : `branch ${b}`;
+    if (timers.has(b)) return { what, branch: bk, candidates: [], reason: "a timer's event: no scripted path waits on the clock" };
     const cands = [];
     for (const [k, es] of g.edges)
       for (const e of es) {
@@ -895,7 +941,7 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       }
     // the layer-1 routes taking it too (shortest prefix and suffix), timers and engine failures left out
     for (const r of routes.processes[root]?.routes ?? []) if (!/^failure/.test(r.kind) && r.route.some((p) => leafPairOf(p) === b) && !r.route.some((p) => timers.has(leafPairOf(p)))) cands.push(r.route);
-    return { what: `branch ${b}`, branch: b, candidates: cands };
+    return { what, branch: bk, candidates: cands, ...(way ? { force: { [b]: way } } : {}) };
   });
   // solve each target: its candidates in order, the first that walks; a branch an earlier path took needs none
   const made = []; // { target, route, end, answers, rows }
@@ -933,7 +979,7 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     let n = 0;
     while (queue.length && n < 24) {
       const c = queue.shift();
-      const sig = c.join(" ");
+      const sig = `${c.join(" ")}${t.force ? ` ${JSON.stringify(t.force)}` : ""}`; // a forced way is a route of its own
       if (tried.has(sig)) continue;
       tried.add(sig);
       n++;
@@ -941,10 +987,11 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       let wk;
       let params;
       let failed;
+      let walked;
       for (const v of probe.paramVariants(root, given)) {
-        wk = Walker(loaded, engine, routes, work, { now: FIXED_NOW, budget: PATH_BUDGET });
+        wk = Walker(loaded, engine, routes, work, { now: FIXED_NOW, budget: PATH_BUDGET, force: t.force ?? {} });
         try {
-          wk.walkRoute(root, c, v, {});
+          walked = wk.walkRoute(root, c, v, {});
           params = wk.paramsGiven(root, v, given);
           break;
         } catch (e) {
@@ -955,12 +1002,12 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       }
       if (!params) {
         reason ??= failed;
-        queue.unshift(...withSelfLoops(c, failed).filter((x) => !tried.has(x.join(" "))));
+        queue.unshift(...withSelfLoops(c, failed).filter((x) => !tried.has(`${x.join(" ")}${t.force ? ` ${JSON.stringify(t.force)}` : ""}`)));
         continue;
       }
       seen.add(sig);
       const lastEdge = edgesOf(c)?.at(-1);
-      return { route: c, end: lastEdge?.to.startsWith("END:") ? lastEdge.to.slice(4) : undefined, answers: wk.answers, rows: wk.rows, params };
+      return { route: c, end: lastEdge?.to.startsWith("END:") ? lastEdge.to.slice(4) : undefined, answers: wk.answers, rows: wk.rows, params, visits: walked.visits, vars: walked.vars };
     }
     return { reason: reason ?? "no candidate route solved" };
   };
@@ -969,14 +1016,15 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     const r = solve(t);
     if (r.dup) continue;
     if (r.reason) {
-      notMade.push({ what: t.what, reason: r.reason });
+      notMade.push({ what: t.what, reason: r.reason, ...(t.branch ? { branch: t.branch } : {}) });
       continue;
     }
-    for (const p of r.route) covered.add(leafPairOf(p));
-    made.push({ what: t.what, ...r });
+    const covers = [...new Set([...r.route.map(leafPairOf), ...r.answers.map((a) => a[WAY]).filter(Boolean)])];
+    for (const k of covers) covered.add(k);
+    made.push({ what: t.what, ...r, covers });
   }
   // a branch a later path took after it failed alone is covered after all
-  const left = notMade.filter((n) => !(n.what.startsWith("branch ") && covered.has(n.what.slice(7))));
+  const left = notMade.filter((n) => !(n.branch && covered.has(n.branch)));
   // names: gen-<end> when one path ends there, else gen-<end>-<n> in generation order
   const byEnd = {};
   for (const m of made) (byEnd[m.end] ??= []).push(m);
@@ -984,8 +1032,34 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   const pdir = join(work, "paths");
   mkdirSync(pdir, { recursive: true });
   for (const f of readdirSync(pdir)) if (f.startsWith(GEN) && f.endsWith(".json")) rmSync(join(pdir, f));
+  // what pins a generated path to its own route (a route alone matches in order with other steps allowed between, so
+  // a hand path's longer run of the same end passed it: AMBIGUOUS): the visits its walk made, and at the end the
+  // variables the route's decisions read (the `vars.…` accessors of its leaves' rules), as the walk left them
+  const readsOf = (route) => {
+    const out = new Set();
+    for (const leaf of new Set(route.map((p) => leafPairOf(p).split(":")[0])))
+      for (const r of leafByKey.get(leaf)?.table ?? [])
+        for (const m of String(r.when ?? "").matchAll(/\bvars((?:\.[A-Za-z_$][\w$]*)+)(\s*\()?/g)) {
+          const parts = m[1].slice(1).split(".");
+          if (m[2]) parts.pop(); // a method call (`vars.x.contains(`): the receiver
+          if (parts.length) out.add(parts.join("."));
+        }
+    return [...out].sort();
+  };
+  const endVars = (route, vars) => {
+    const out = {};
+    for (const name of readsOf(route)) {
+      const v = name.split(".").reduce((o, k) => (o != null && typeof o === "object" ? o[k] : undefined), vars);
+      if (v !== undefined) out[name] = clone(v);
+    }
+    // a name read whole and by its fields too (`vars.request`, `vars.request.amount`): the whole value says both
+    for (const n of Object.keys(out)) if (Object.keys(out).some((o) => n.startsWith(`${o}.`))) delete out[n];
+    return out;
+  };
   for (const m of made) {
-    m.file = { process: root, expect: m.end, ...(Object.keys(m.params).length ? { params: m.params } : {}), route: m.route.map(leafPairOf), answers: m.answers };
+    const visits = Object.fromEntries(Object.entries(m.visits ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    const vars = endVars(m.route, m.vars ?? {});
+    m.file = { process: root, expect: m.end, ...(Object.keys(m.params).length ? { params: m.params } : {}), route: m.route.map(leafPairOf), visits, ...(Object.keys(vars).length ? { vars } : {}), answers: m.answers };
     writeFileSync(join(pdir, `${m.name}.json`), `${JSON.stringify(m.file, null, 1)}\n`);
   }
   // stand-in rows: per process and state, each distinct row once, gated to the generated paths that play it
@@ -1021,7 +1095,7 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     writeFileSync(f, `${JSON.stringify(out, null, 1)}\n`);
     standinFiles.push(f);
   }
-  const result = { root, ends, branches, made, notMade: left, standinFiles };
+  const result = { root, ends, branches: branchKeys, covered: [...covered], made, notMade: left, standinFiles };
   if (!run || !made.length) return result;
   // the run: a copy of the work folder whose agent states all play scripted/standins.json, the generated paths only
   const copy = join(work, ".home", "_paths");
