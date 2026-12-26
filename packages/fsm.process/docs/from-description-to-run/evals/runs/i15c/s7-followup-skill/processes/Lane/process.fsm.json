@@ -1,0 +1,870 @@
+{
+  "key": "Lane",
+  "roles": [
+    "lane",
+    "reviewer",
+    "coordinator"
+  ],
+  "description": "Work one repository's issues strictly in sequence through the gate, then release the repository.",
+  "outcome": "shared lanes/<repo>-r<round>.json records every issue of the lane merged and closed with its record, the release published and confirmed with npm view or waiting on human with the exact steps, and the issues filed; or a pull request left open with Waiting on human on its issue, the lane blocked with the remaining issues listed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Pick"
+    ],
+    [
+      "Pick",
+      "next",
+      "Fix"
+    ],
+    [
+      "Pick",
+      "done",
+      "VersionPr"
+    ],
+    [
+      "Fix",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "Fix",
+      "failed",
+      ""
+    ],
+    [
+      "Fix",
+      "timedOut",
+      ""
+    ],
+    [
+      "VersionPr",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "VersionPr",
+      "failed",
+      ""
+    ],
+    [
+      "VersionPr",
+      "timedOut",
+      ""
+    ],
+    [
+      "Gate",
+      "approved",
+      "Route"
+    ],
+    [
+      "Gate",
+      "human",
+      "Apply"
+    ],
+    [
+      "Gate",
+      "failed",
+      ""
+    ],
+    [
+      "Gate",
+      "timedOut",
+      ""
+    ],
+    [
+      "Route",
+      "issue",
+      "Apply"
+    ],
+    [
+      "Route",
+      "release",
+      "Publish"
+    ],
+    [
+      "Route",
+      "releaseFix",
+      "ReleaseFix"
+    ],
+    [
+      "ReleaseFix",
+      "fixed",
+      "Publish"
+    ],
+    [
+      "ReleaseFix",
+      "failed",
+      ""
+    ],
+    [
+      "ReleaseFix",
+      "timedOut",
+      ""
+    ],
+    [
+      "Apply",
+      "merged",
+      "Pick"
+    ],
+    [
+      "Apply",
+      "held",
+      "Report"
+    ],
+    [
+      "Apply",
+      "failed",
+      ""
+    ],
+    [
+      "Apply",
+      "timedOut",
+      ""
+    ],
+    [
+      "Publish",
+      "published",
+      "Report"
+    ],
+    [
+      "Publish",
+      "failed",
+      ""
+    ],
+    [
+      "Publish",
+      "timedOut",
+      ""
+    ],
+    [
+      "Report",
+      "finished",
+      ""
+    ],
+    [
+      "Report",
+      "blocked",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Pick",
+      "description": "Pick the lane's next issue in order, or go on to the release when none is left.",
+      "outcome": "current is the issue at position in issues, kind issue; or position is past the last issue, kind release.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues"
+          },
+          {
+            "name": "position",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "next": "The list read an issue at position.",
+        "done": "The list read no issue at position."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "current",
+            "required": false
+          },
+          {
+            "name": "kind",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Fix",
+      "roles": [
+        "lane"
+      ],
+      "description": "Claim the current issue, restart the session branch from origin/main when the previous pull request merged, write the failing test first, fix it, open the pull request and wait for CI on its head to go green.",
+      "outcome": "handback names the repository, the pull request, its 40-character head SHA, the issue, claimed true and ci green; filed lists the issues filed along the way (out-of-scope problems, CI flakes).",
+      "timeout": "30m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "origin"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "current"
+          },
+          {
+            "name": "docsDir"
+          },
+          {
+            "name": "deferredBugs",
+            "required": false
+          },
+          {
+            "name": "rows",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "handedBack": "The lane's handback passed the check with CI green.",
+        "failed": "The check found the handback wrong after the pull request was opened."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "handback",
+            "description": "{ repo, pr, headSha, issue, claimed, ci }"
+          },
+          {
+            "name": "filed",
+            "required": false,
+            "description": "[ref] of issues filed along the way."
+          }
+        ]
+      }
+    },
+    {
+      "key": "VersionPr",
+      "roles": [
+        "lane"
+      ],
+      "description": "Hand back the repository's version pull request (\"version packages\") once CI on its head is green.",
+      "outcome": "handback names the repository, the version pull request, its 40-character head SHA, issue empty, title version packages and ci green.",
+      "timeout": "30m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "origin"
+          },
+          {
+            "name": "release"
+          },
+          {
+            "name": "docsDir"
+          },
+          {
+            "name": "rows",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "handedBack": "The lane's version pull request passed the check with CI green.",
+        "failed": "The check found the version pull request's handback wrong."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "handback",
+            "description": "{ repo, pr, headSha, issue: \"\", title, ci }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gate",
+      "roles": [
+        "reviewer",
+        "coordinator",
+        "lane"
+      ],
+      "description": "Run the merge gate on the handed-back pull request: a fresh review, the coordinator's judgment, and re-verification after a critical fix, at most three passes.",
+      "outcome": "verdict decides merge, with each finding's judged severity and reason and, per fix, its record row and gate line; or the decision is Waiting on human, a critical finding still open after three passes or the coordinator's own call.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Review"
+        ],
+        [
+          "Review",
+          "reviewed",
+          "Judge"
+        ],
+        [
+          "Review",
+          "failed",
+          ""
+        ],
+        [
+          "Review",
+          "timedOut",
+          ""
+        ],
+        [
+          "Judge",
+          "judged",
+          "Verdict"
+        ],
+        [
+          "Judge",
+          "rejudge",
+          "Judge"
+        ],
+        [
+          "Judge",
+          "failed",
+          ""
+        ],
+        [
+          "Judge",
+          "timedOut",
+          ""
+        ],
+        [
+          "Verdict",
+          "approved",
+          ""
+        ],
+        [
+          "Verdict",
+          "human",
+          ""
+        ],
+        [
+          "Verdict",
+          "reverify",
+          "Refix"
+        ],
+        [
+          "Verdict",
+          "reproduce",
+          "Review"
+        ],
+        [
+          "Refix",
+          "handedBack",
+          "Review"
+        ],
+        [
+          "Refix",
+          "failed",
+          ""
+        ],
+        [
+          "Refix",
+          "timedOut",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Review",
+          "roles": [
+            "reviewer"
+          ],
+          "description": "Review the pull request as a fresh reviewer and try to break it on the risk it carries; on a re-verification, review only the fix diff since the last reviewed commit, with the earlier verdict attached.",
+          "outcome": "findings lists every finding with id, title, rubric class (a to e), proposed severity (low, medium, high, critical), grantsAuthority and failsOpen; reviewedSha is the head the review read; testEvidence says whether the fix's tests go through the production path (production) or call the code directly (direct).",
+          "timeout": "30m",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "handback"
+              },
+              {
+                "name": "kind"
+              },
+              {
+                "name": "origin"
+              },
+              {
+                "name": "docsDir"
+              },
+              {
+                "name": "current",
+                "required": false
+              },
+              {
+                "name": "verdict",
+                "required": false
+              },
+              {
+                "name": "lastReviewed",
+                "required": false
+              },
+              {
+                "name": "passes",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "reviewed": "The reviewer's findings passed the check.",
+            "failed": "The check found the reviewer's findings unusable."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "findings",
+                "description": "[{ id, title, class, severity, grantsAuthority, failsOpen }]"
+              },
+              {
+                "name": "reviewedSha",
+                "description": "The 40-character head SHA reviewed."
+              },
+              {
+                "name": "testEvidence",
+                "description": "production or direct."
+              }
+            ]
+          }
+        },
+        {
+          "key": "Judge",
+          "roles": [
+            "coordinator"
+          ],
+          "description": "Judge every finding by the rubric and decide: merge after the fixes, re-verify after a critical fix, ask the reviewer to reproduce through the shipped dependencies, or Waiting on human.",
+          "outcome": "verdict holds decision (merge, reverify, reproduce or waitingOnHuman), every finding with its judged class, severity and reason (a newly granted authority is class d; a fail-open finding at least high), and per finding to fix its record row and its <!-- gate: ... --> line; merge only with no critical finding, reproduce when the tests call the code directly.",
+          "timeout": "20m",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "findings"
+              },
+              {
+                "name": "testEvidence"
+              },
+              {
+                "name": "handback"
+              },
+              {
+                "name": "kind"
+              },
+              {
+                "name": "docsDir"
+              },
+              {
+                "name": "current",
+                "required": false
+              },
+              {
+                "name": "passes",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "judged": "The coordinator's verdict passed the check.",
+            "rejudge": "The check found the verdict breaking the rubric and sent it back.",
+            "failed": "The check found the verdict breaking the rubric a third time."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "verdict",
+                "description": "{ decision, findings: [{ id, class, severity, reason, fix?, recordRow?, gateLine? }], steps? }"
+              }
+            ]
+          }
+        },
+        {
+          "key": "Verdict",
+          "description": "Route by the verdict's decision and the number of passes: re-verify or reproduce while fewer than three passes ran.",
+          "outcome": "The decision is known to be merge, Waiting on human (or a re-verification asked at three passes), re-verify or reproduce below three passes.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "gateVerdict"
+              },
+              {
+                "name": "passes",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "approved": "The verdict read merge.",
+            "human": "The verdict read Waiting on human, or a further pass at three passes.",
+            "reverify": "The verdict read re-verify below three passes.",
+            "reproduce": "The verdict read reproduce below three passes."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "gateEnd",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "Refix",
+          "roles": [
+            "lane"
+          ],
+          "description": "Fix the critical findings of the verdict on the pull request's branch, push, and wait for CI on the new head to go green.",
+          "outcome": "handback names the same pull request with a new 40-character head SHA and ci green; filed lists issues filed along the way.",
+          "timeout": "30m",
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ]
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "verdict"
+              },
+              {
+                "name": "handback"
+              },
+              {
+                "name": "repo"
+              },
+              {
+                "name": "origin"
+              },
+              {
+                "name": "branch"
+              },
+              {
+                "name": "docsDir"
+              },
+              {
+                "name": "current",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "handedBack": "The lane's fix passed the check with a new head and CI green.",
+            "failed": "The check found the fix's handback wrong after pushing."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "handback"
+              },
+              {
+                "name": "filed",
+                "required": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "Route",
+      "description": "Route the approved pull request by its kind and the verdict: an issue's to the lane's merge, the version pull request to the release, through the lane's fixes first when the verdict lists any.",
+      "outcome": "kind is known to be issue, or release with or without fixes listed in the verdict.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind"
+          },
+          {
+            "name": "gateVerdict"
+          }
+        ]
+      },
+      "events": {
+        "issue": "The kind read issue.",
+        "release": "The kind read release and the verdict lists no fix.",
+        "releaseFix": "The kind read release and the verdict lists fixes."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "routed",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Apply",
+      "roles": [
+        "lane"
+      ],
+      "description": "Apply the verdict: for merge, make the listed fixes, post the record, merge with the expected head SHA and close the issue; for Waiting on human, comment Waiting on human with the exact steps on the issue and leave the pull request open.",
+      "outcome": "landed names the issue, the pull request, the merge SHA, the head merged, the findings fixed, recordPosted and closed true; or waiting names the issue (or the version pull request), the open pull request and the exact steps the human must take; filed lists issues filed along the way.",
+      "timeout": "30m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict"
+          },
+          {
+            "name": "handback"
+          },
+          {
+            "name": "gateEnd"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "origin"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "docsDir"
+          },
+          {
+            "name": "kind"
+          },
+          {
+            "name": "current",
+            "required": false
+          },
+          {
+            "name": "gateVerdict"
+          }
+        ]
+      },
+      "events": {
+        "merged": "The lane's merge passed the check: merged, record posted, issue closed.",
+        "held": "The lane's Waiting on human comment passed the check.",
+        "failed": "The check found the merge or hold wrong after acting."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "landed",
+            "required": false,
+            "description": "{ issue, pr, mergeSha, headSha, fixedFindings: [id], recordPosted, closed }"
+          },
+          {
+            "name": "waiting",
+            "required": false,
+            "description": "{ ref, pr, steps }"
+          },
+          {
+            "name": "filed",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "ReleaseFix",
+      "roles": [
+        "lane"
+      ],
+      "description": "Make the fixes the verdict lists on the version pull request's branch, post the record on it, and wait for CI on the new head to go green.",
+      "outcome": "handback names the version pull request with its new 40-character head SHA and ci green; releaseFixed names the findings fixed and recordPosted true; filed lists issues filed along the way.",
+      "timeout": "30m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "verdict"
+          },
+          {
+            "name": "handback"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "origin"
+          },
+          {
+            "name": "docsDir"
+          },
+          {
+            "name": "lastReviewed",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "fixed": "The lane's fixes on the version pull request passed the check.",
+        "failed": "The check found the fixes' handback wrong after pushing."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "handback"
+          },
+          {
+            "name": "releaseFixed",
+            "description": "{ pr, fixedFindings: [id], recordPosted }"
+          },
+          {
+            "name": "filed",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "roles": [
+        "coordinator"
+      ],
+      "description": "Release the repository: leave the version pull request open for a brand-new package with a Waiting on human comment; else merge it at its head (after the lane's fixes when the verdict listed any), wait for the publish job on the merge commit, confirm every version with npm view, and on a 404 for an existing package comment the npm trust commands.",
+      "outcome": "releaseResult.status is released with every package's version confirmed by npm view (npmView equal to versions), or waitingOnHuman with each package's reason (firstPublish: the version pull request left open; noTrustedPublisher: the npm trust github commands and re-run the failed publish job) and steps; merged says whether the version pull request merged.",
+      "timeout": "30m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "handback"
+          },
+          {
+            "name": "verdict"
+          },
+          {
+            "name": "repo"
+          },
+          {
+            "name": "origin"
+          },
+          {
+            "name": "release"
+          },
+          {
+            "name": "docsDir"
+          },
+          {
+            "name": "releaseFixed",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "published": "The coordinator's release passed the check.",
+        "failed": "The check found the release wrong after acting."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "releaseResult",
+            "description": "{ status, merged, mergeSha?, versions: {pkg: v}, npmView: {pkg: v|404}, waiting: [{ package, reason, steps }] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Report",
+      "description": "Write the lane's result to the shared data for the coordinator.",
+      "outcome": "shared lanes/<repo>-r<round>.json holds the lane's status (finished or blocked), its merged rows, its Waiting on human entries, its release, its remaining issues and its filed issues.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "issues"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "kind"
+          },
+          {
+            "name": "position",
+            "required": false
+          },
+          {
+            "name": "rows",
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "required": false
+          },
+          {
+            "name": "releaseResult",
+            "required": false
+          },
+          {
+            "name": "filedAll",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "finished": "The handler wrote a finished lane's result.",
+        "blocked": "The handler wrote a blocked lane's result."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneStatus"
+          }
+        ]
+      }
+    }
+  ]
+}
