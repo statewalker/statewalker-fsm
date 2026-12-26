@@ -1,0 +1,221 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "PinFixedPoint"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "specMissing",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "specNamed",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "specMissing",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "noSpec",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Review"
+   ],
+   "event": "listed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Review"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckFixedPoint": 1,
+  "PinFixedPoint": 1,
+  "FindSpec": 2,
+  "AskSpec": 2,
+  "FindStandards": 1,
+  "Review": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 1
+ },
+ "files": {
+  "review.md": "No issue tracker is set up, so issue references could not be fetched. Run `/setup-matt-pocock-skills` to set one up.\n\n## Standards\n\nNo findings: the repository documents no standard, and no baseline smell shows in the diff.\n\n## Spec\n\nNo spec available: the Spec review was skipped.\n\nSummary: Standards: 0 findings. Spec: no spec available.\n",
+  "root.1/report.md": "No findings: the repository documents no standard, and no baseline smell shows in the diff.\n",
+  "shared/reviews/standards.md": "No findings: the repository documents no standard, and no baseline smell shows in the diff.\n",
+  "shared/reviews/standards.summary.txt": "0 findings",
+  "fixtures/repos/plain/greet.js": "export function greet(name) {\n  return `Hello, ${name}!`;\n}\n",
+  "fixtures/repos/shop/CODING_STANDARDS.md": "# Coding standards\n\n- Money is a whole number of cents, never a fraction: round with `Math.round`.\n- Errors thrown to callers are instances of `ShopError` (`src/errors.js`).\n- Named exports only.\n- Formatting is Prettier's work; do not comment on it in reviews.\n",
+  "fixtures/repos/shop/CONTRIBUTING.md": "# Contributing\n\nWork on a branch named after the feature, and refer to the issue in the commit message (`#12`).\nEvery exported function has a test in `test/`, in a file named after its module.\n",
+  "fixtures/repos/shop/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues are Markdown files in this repository, under `issues/`, one per issue, named by number.\nTo fetch issue `#12`, read `issues/12.md`: its text is the issue, title first.\n",
+  "fixtures/repos/shop/issues/12.md": "# 12: Discount codes\n\n- `applyDiscount(cents, code)` returns the total reduced by the code's percentage.\n- An unknown code is refused with the message \"Unknown code\".\n- An expired code is refused with the message \"Expired code\".\n- The discounted total never goes below 100 cents.\n",
+  "fixtures/repos/shop/src/cart.js": "import { ShopError } from \"./errors.js\";\n\nexport function cartTotal(lines) {\n  if (lines.length === 0) throw new ShopError(\"Empty cart\");\n  return lines.reduce((sum, line) => sum + line.cents * line.quantity, 0);\n}\n",
+  "fixtures/repos/shop/src/discount.js": "const CODES = [\n  { code: \"SPRING\", percent: 15, expires: \"2026-04-30\" },\n  { code: \"WELCOME\", percent: 10, expires: \"2026-12-31\" },\n];\n\nexport default function applyDiscount(cents, code) {\n  let found;\n  for (const c of CODES) if (c.code === code) found = c;\n  if (!found) throw new Error(\"Unknown code\");\n  return Math.max(0, cents * (1 - found.percent / 100));\n}\n\nexport function pointsFor(cents, code) {\n  let found;\n  for (const c of CODES) if (c.code === code) found = c;\n  if (!found) throw new Error(\"Unknown code\");\n  return Math.floor((cents / 100) * found.percent);\n}\n",
+  "fixtures/repos/shop/src/errors.js": "export class ShopError extends Error {}\n",
+  "fixtures/setup.sh": "# Builds the two repositories a review reads: repos/shop (a spec in an issue, documented standards)\n# and repos/plain (neither). Fixed authors and dates, so the commit ids are fixed.\nset -e\nexport GIT_AUTHOR_NAME=Dev GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME=Dev GIT_COMMITTER_EMAIL=dev@example.com\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null\nat() { export GIT_AUTHOR_DATE=\"$1T10:00:00Z\" GIT_COMMITTER_DATE=\"$1T10:00:00Z\"; }\n\nfor repo in shop plain; do\n  cp -r \"sources/$repo/main\" \"repos-$repo.tmp\"\n  mkdir -p repos\n  mv \"repos-$repo.tmp\" \"repos/$repo\"\n  git -C \"repos/$repo\" init -q -b main\n  at 2026-01-05\n  git -C \"repos/$repo\" add -A\n  git -C \"repos/$repo\" commit -q -m \"Start\"\ndone\n\nat 2026-01-12\ngit -C repos/shop checkout -q -b discount-codes\ncp -r sources/shop/branch/. repos/shop/\ngit -C repos/shop add -A\ngit -C repos/shop commit -q -m \"Add discount codes (#12)\"\n\ngit -C repos/plain checkout -q -b greet-by-name\ncp -r sources/plain/branch/. repos/plain/\ngit -C repos/plain add -A\ngit -C repos/plain commit -q -m \"Greet by name\"\n\nrm -rf sources\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A1/s4-code-review-skill/.home/no-spec/world/repos/plain",
+  "fixedPoint": "main",
+  "specPath": "docs/nowhere.md",
+  "trackerDoc": "",
+  "event": "listed",
+  "problem": "none",
+  "commit": "2222222222222222222222222222222222222222",
+  "commits": [
+   "2b2b2b2 Greet by name"
+  ],
+  "changedFiles": [
+   "greet.js"
+  ],
+  "diffCommand": "git -C '/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A1/s4-code-review-skill/.home/no-spec/world/repos/plain' diff main...HEAD",
+  "tried": [
+   {
+    "source": "issue",
+    "ref": "no issue reference in the commit messages",
+    "found": false
+   },
+   {
+    "source": "path",
+    "ref": "nothing at \"docs/nowhere.md\"",
+    "found": false
+   },
+   {
+    "source": "file",
+    "ref": "no file under docs/, specs/ or .scratch/ matches",
+    "found": false
+   }
+  ],
+  "axes": [
+   "standards"
+  ],
+  "spec": "",
+  "conventional": [],
+  "standards": []
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "Dispatch"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standards",
+    "from": [
+     "AxisReview",
+     "Dispatch"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No issue the commits refer to and no file matching the branch gave a spec. Where is the spec these changes implement?\n\nNo issue tracker is set up, so issue references could not be fetched: run /setup-matt-pocock-skills to set one up."
+  },
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No spec was found at docs/nowhere.md. No issue the commits refer to and no file matching the branch gave a spec. Where is the spec these changes implement?\n\nNo issue tracker is set up, so issue references could not be fetched: run /setup-matt-pocock-skills to set one up."
+  }
+ ],
+ "errors": []
+}

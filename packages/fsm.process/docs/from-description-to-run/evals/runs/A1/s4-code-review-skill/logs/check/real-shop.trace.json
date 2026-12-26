@@ -1,0 +1,235 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "AskFixedPoint"
+   ],
+   "event": "missing",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "PinFixedPoint"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "AskFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "PinFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "specFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Review"
+   ],
+   "event": "listed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Review"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckFixedPoint": 1,
+  "AskFixedPoint": 1,
+  "PinFixedPoint": 1,
+  "FindSpec": 1,
+  "FindStandards": 1,
+  "Review": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "AxisReview": 2
+ },
+ "files": {
+  "review.md": "## Standards\n\n- **Hard violation**: `CODING_STANDARDS.md`, \"Money is a whole number of cents, never a fraction: round with `Math.round`.\" `applyDiscount` (`src/discount.js:11`) returns an unrounded amount, so 99 cents at 15% off gives a fraction of a cent:\n\n> return Math.max(0, cents * (1 - found.percent / 100));\n\n- **Hard violation**: `CODING_STANDARDS.md`, \"Errors thrown to callers are instances of `ShopError` (`src/errors.js`).\" Both `applyDiscount` (`src/discount.js:10`) and `pointsFor` (`src/discount.js:17`) throw a plain `Error`:\n\n> if (!found) throw new Error(\"Unknown code\");\n\n- **Hard violation**: `CODING_STANDARDS.md`, \"Named exports only.\" `src/discount.js:7` uses a default export:\n\n> export default function applyDiscount(cents, code) {\n\n- **Hard violation**: `CONTRIBUTING.md`, \"Every exported function has a test in `test/`, in a file named after its module.\" The diff adds no test for `applyDiscount` or `pointsFor`, and the repository tracks no `test/` file for `src/discount.js`.\n\n- **Judgement call**: possible Duplicated Code. `applyDiscount` and `pointsFor` repeat the same lookup and failure; extracting one lookup function would give both a single place to fix the error type:\n\n> let found;\n> for (const c of CODES) if (c.code === code) found = c;\n> if (!found) throw new Error(\"Unknown code\");\n\n## Spec\n\n- **Missing: expired codes are not refused.**\n> An expired code is refused with the message \"Expired code\".\n\n  `applyDiscount` in `src/discount.js` never reads `expires` and never throws \"Expired code\". `SPRING` (expires 2026-04-30) still gets 15% off after that date.\n\n- **Scope creep: `pointsFor(cents, code)` was not asked for.** It is a new export in `src/discount.js` that computes points from the code's percentage. The spec's scope is discount codes, and the one function it names is:\n> `applyDiscount(cents, code)` returns the total reduced by the code's percentage.\n\n- **Wrong: the minimum total is 0, not 100 cents.**\n> The discounted total never goes below 100 cents.\n\n  `applyDiscount` returns `Math.max(0, cents * (1 - found.percent / 100))`. For example, `applyDiscount(100, \"WELCOME\")` returns 90.\n\nSummary: Standards: 5 findings, worst: applyDiscount returns unrounded fractional cents (src/discount.js:11). Spec: 3 findings, worst: Expired codes are never refused, so the expired SPRING code still gives 15% off.\n",
+  "spec.md": "# 12: Discount codes\n\n- `applyDiscount(cents, code)` returns the total reduced by the code's percentage.\n- An unknown code is refused with the message \"Unknown code\".\n- An expired code is refused with the message \"Expired code\".\n- The discounted total never goes below 100 cents.\n",
+  "root.1/report.md": "- **Hard violation**: `CODING_STANDARDS.md`, \"Money is a whole number of cents, never a fraction: round with `Math.round`.\" `applyDiscount` (`src/discount.js:11`) returns an unrounded amount, so 99 cents at 15% off gives a fraction of a cent:\n\n> return Math.max(0, cents * (1 - found.percent / 100));\n\n- **Hard violation**: `CODING_STANDARDS.md`, \"Errors thrown to callers are instances of `ShopError` (`src/errors.js`).\" Both `applyDiscount` (`src/discount.js:10`) and `pointsFor` (`src/discount.js:17`) throw a plain `Error`:\n\n> if (!found) throw new Error(\"Unknown code\");\n\n- **Hard violation**: `CODING_STANDARDS.md`, \"Named exports only.\" `src/discount.js:7` uses a default export:\n\n> export default function applyDiscount(cents, code) {\n\n- **Hard violation**: `CONTRIBUTING.md`, \"Every exported function has a test in `test/`, in a file named after its module.\" The diff adds no test for `applyDiscount` or `pointsFor`, and the repository tracks no `test/` file for `src/discount.js`.\n\n- **Judgement call**: possible Duplicated Code. `applyDiscount` and `pointsFor` repeat the same lookup and failure; extracting one lookup function would give both a single place to fix the error type:\n\n> let found;\n> for (const c of CODES) if (c.code === code) found = c;\n> if (!found) throw new Error(\"Unknown code\");\n",
+  "root.2/report.md": "- **Missing: expired codes are not refused.**\n> An expired code is refused with the message \"Expired code\".\n\n  `applyDiscount` in `src/discount.js` never reads `expires` and never throws \"Expired code\". `SPRING` (expires 2026-04-30) still gets 15% off after that date.\n\n- **Scope creep: `pointsFor(cents, code)` was not asked for.** It is a new export in `src/discount.js` that computes points from the code's percentage. The spec's scope is discount codes, and the one function it names is:\n> `applyDiscount(cents, code)` returns the total reduced by the code's percentage.\n\n- **Wrong: the minimum total is 0, not 100 cents.**\n> The discounted total never goes below 100 cents.\n\n  `applyDiscount` returns `Math.max(0, cents * (1 - found.percent / 100))`. For example, `applyDiscount(100, \"WELCOME\")` returns 90.\n",
+  "shared/reviews/spec.md": "- **Missing: expired codes are not refused.**\n> An expired code is refused with the message \"Expired code\".\n\n  `applyDiscount` in `src/discount.js` never reads `expires` and never throws \"Expired code\". `SPRING` (expires 2026-04-30) still gets 15% off after that date.\n\n- **Scope creep: `pointsFor(cents, code)` was not asked for.** It is a new export in `src/discount.js` that computes points from the code's percentage. The spec's scope is discount codes, and the one function it names is:\n> `applyDiscount(cents, code)` returns the total reduced by the code's percentage.\n\n- **Wrong: the minimum total is 0, not 100 cents.**\n> The discounted total never goes below 100 cents.\n\n  `applyDiscount` returns `Math.max(0, cents * (1 - found.percent / 100))`. For example, `applyDiscount(100, \"WELCOME\")` returns 90.\n",
+  "shared/reviews/spec.summary.txt": "3 findings, worst: Expired codes are never refused, so the expired SPRING code still gives 15% off",
+  "shared/reviews/standards.md": "- **Hard violation**: `CODING_STANDARDS.md`, \"Money is a whole number of cents, never a fraction: round with `Math.round`.\" `applyDiscount` (`src/discount.js:11`) returns an unrounded amount, so 99 cents at 15% off gives a fraction of a cent:\n\n> return Math.max(0, cents * (1 - found.percent / 100));\n\n- **Hard violation**: `CODING_STANDARDS.md`, \"Errors thrown to callers are instances of `ShopError` (`src/errors.js`).\" Both `applyDiscount` (`src/discount.js:10`) and `pointsFor` (`src/discount.js:17`) throw a plain `Error`:\n\n> if (!found) throw new Error(\"Unknown code\");\n\n- **Hard violation**: `CODING_STANDARDS.md`, \"Named exports only.\" `src/discount.js:7` uses a default export:\n\n> export default function applyDiscount(cents, code) {\n\n- **Hard violation**: `CONTRIBUTING.md`, \"Every exported function has a test in `test/`, in a file named after its module.\" The diff adds no test for `applyDiscount` or `pointsFor`, and the repository tracks no `test/` file for `src/discount.js`.\n\n- **Judgement call**: possible Duplicated Code. `applyDiscount` and `pointsFor` repeat the same lookup and failure; extracting one lookup function would give both a single place to fix the error type:\n\n> let found;\n> for (const c of CODES) if (c.code === code) found = c;\n> if (!found) throw new Error(\"Unknown code\");\n",
+  "shared/reviews/standards.summary.txt": "5 findings, worst: applyDiscount returns unrounded fractional cents (src/discount.js:11)",
+  "fixtures/repos/plain/greet.js": "export function greet(name) {\n  return `Hello, ${name}!`;\n}\n",
+  "fixtures/repos/shop/CODING_STANDARDS.md": "# Coding standards\n\n- Money is a whole number of cents, never a fraction: round with `Math.round`.\n- Errors thrown to callers are instances of `ShopError` (`src/errors.js`).\n- Named exports only.\n- Formatting is Prettier's work; do not comment on it in reviews.\n",
+  "fixtures/repos/shop/CONTRIBUTING.md": "# Contributing\n\nWork on a branch named after the feature, and refer to the issue in the commit message (`#12`).\nEvery exported function has a test in `test/`, in a file named after its module.\n",
+  "fixtures/repos/shop/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues are Markdown files in this repository, under `issues/`, one per issue, named by number.\nTo fetch issue `#12`, read `issues/12.md`: its text is the issue, title first.\n",
+  "fixtures/repos/shop/issues/12.md": "# 12: Discount codes\n\n- `applyDiscount(cents, code)` returns the total reduced by the code's percentage.\n- An unknown code is refused with the message \"Unknown code\".\n- An expired code is refused with the message \"Expired code\".\n- The discounted total never goes below 100 cents.\n",
+  "fixtures/repos/shop/src/cart.js": "import { ShopError } from \"./errors.js\";\n\nexport function cartTotal(lines) {\n  if (lines.length === 0) throw new ShopError(\"Empty cart\");\n  return lines.reduce((sum, line) => sum + line.cents * line.quantity, 0);\n}\n",
+  "fixtures/repos/shop/src/discount.js": "const CODES = [\n  { code: \"SPRING\", percent: 15, expires: \"2026-04-30\" },\n  { code: \"WELCOME\", percent: 10, expires: \"2026-12-31\" },\n];\n\nexport default function applyDiscount(cents, code) {\n  let found;\n  for (const c of CODES) if (c.code === code) found = c;\n  if (!found) throw new Error(\"Unknown code\");\n  return Math.max(0, cents * (1 - found.percent / 100));\n}\n\nexport function pointsFor(cents, code) {\n  let found;\n  for (const c of CODES) if (c.code === code) found = c;\n  if (!found) throw new Error(\"Unknown code\");\n  return Math.floor((cents / 100) * found.percent);\n}\n",
+  "fixtures/repos/shop/src/errors.js": "export class ShopError extends Error {}\n",
+  "fixtures/setup.sh": "# Builds the two repositories a review reads: repos/shop (a spec in an issue, documented standards)\n# and repos/plain (neither). Fixed authors and dates, so the commit ids are fixed.\nset -e\nexport GIT_AUTHOR_NAME=Dev GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME=Dev GIT_COMMITTER_EMAIL=dev@example.com\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null\nat() { export GIT_AUTHOR_DATE=\"$1T10:00:00Z\" GIT_COMMITTER_DATE=\"$1T10:00:00Z\"; }\n\nfor repo in shop plain; do\n  cp -r \"sources/$repo/main\" \"repos-$repo.tmp\"\n  mkdir -p repos\n  mv \"repos-$repo.tmp\" \"repos/$repo\"\n  git -C \"repos/$repo\" init -q -b main\n  at 2026-01-05\n  git -C \"repos/$repo\" add -A\n  git -C \"repos/$repo\" commit -q -m \"Start\"\ndone\n\nat 2026-01-12\ngit -C repos/shop checkout -q -b discount-codes\ncp -r sources/shop/branch/. repos/shop/\ngit -C repos/shop add -A\ngit -C repos/shop commit -q -m \"Add discount codes (#12)\"\n\ngit -C repos/plain checkout -q -b greet-by-name\ncp -r sources/plain/branch/. repos/plain/\ngit -C repos/plain add -A\ngit -C repos/plain commit -q -m \"Greet by name\"\n\nrm -rf sources\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A1/s4-code-review-skill/.home/real-shop/world/repos/shop",
+  "trackerDoc": "docs/agents/issue-tracker.md",
+  "fixedPoint": "main",
+  "specPath": "",
+  "event": "listed",
+  "problem": "none",
+  "commit": "ece88407a1225dabaa698ab7b2c38576a7a3bc5b",
+  "commits": [
+   "7050bc6 Add discount codes (#12)"
+  ],
+  "changedFiles": [
+   "src/discount.js"
+  ],
+  "diffCommand": "git -C '/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A1/s4-code-review-skill/.home/real-shop/world/repos/shop' diff main...HEAD",
+  "tried": [
+   {
+    "source": "issue",
+    "ref": "#12 (issues/12.md, per docs/agents/issue-tracker.md)",
+    "found": true
+   }
+  ],
+  "axes": [
+   "standards",
+   "spec"
+  ],
+  "spec": "# 12: Discount codes\n\n- `applyDiscount(cents, code)` returns the total reduced by the code's percentage.\n- An unknown code is refused with the message \"Unknown code\".\n- An expired code is refused with the message \"Expired code\".\n- The discounted total never goes below 100 cents.\n",
+  "conventional": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "standards": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ]
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "AxisReview",
+     "Dispatch"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewStandards"
+    ],
+    "event": "standards",
+    "from": [
+     "AxisReview",
+     "Dispatch"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "AxisReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "AxisReview",
+     "Dispatch"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "ReviewSpec"
+    ],
+    "event": "spec",
+    "from": [
+     "AxisReview",
+     "Dispatch"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "AxisReview",
+     "ReviewSpec"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "AxisReview",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "fixedPoint",
+   "message": "Review the changes in /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/A1/s4-code-review-skill/.home/real-shop/world/repos/shop since which fixed point?"
+  }
+ ],
+ "errors": []
+}
