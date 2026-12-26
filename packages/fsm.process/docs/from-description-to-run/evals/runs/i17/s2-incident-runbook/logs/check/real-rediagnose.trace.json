@@ -1,0 +1,174 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmBy"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate"
+   ]
+  },
+  {
+   "entered": [
+    "EngineerConfirm"
+   ],
+   "event": "other",
+   "from": [
+    "Incident",
+    "ConfirmBy"
+   ]
+  },
+  {
+   "entered": [
+    "PostmortemNeeded"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Incident",
+    "EngineerConfirm"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "needed",
+   "from": [
+    "Incident",
+    "PostmortemNeeded"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "PageOnCall": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "ConfirmBy": 1,
+  "EngineerConfirm": 1,
+  "PostmortemNeeded": 1,
+  "Postmortem": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "# Diagnosis\n\n## Probable cause\n\nPer the on-call engineer, the archive bucket started refusing writes, so WAL files that cannot be archived are piling up on db-1; the data volume itself is fine. The alert shows disk usage at 92% and growing about 1% per hour, so the disk would be full in about 8 hours at that rate; why the bucket refuses writes is not known yet.\n\n## Affected services\n\n- Orders database (db-1): at risk if the WAL backlog fills the disk, no user-facing errors yet\n- WAL archiving for db-1 (archive bucket): failing, writes refused; assumed: point-in-time recovery is not covered for changes since the refusals began\n- assumed: services that write to the orders database would fail if the disk fills\n\nSeverity: SEV2\n",
+  "postmortem.md": "# Postmortem (SEV2)\n\n## Alert\n\nDisk usage at 92% on db-1 (orders database), growing about 1% per hour; no user-facing errors at the time of the alert.\n\n## Diagnosis\n\n**Probable cause:** per the on-call engineer, the archive bucket started refusing writes, so WAL files that could not be archived piled up on db-1. The data volume itself was fine. At about 1% per hour, the disk would have been full in about 8 hours. The diagnosis did not establish why the bucket refused writes; assumed, from the mitigation: its credentials were no longer valid.\n\n**Affected services:**\n\n- Orders database (db-1): at risk if the WAL backlog filled the disk; no user-facing errors at the time of the diagnosis\n- WAL archiving for db-1 (archive bucket): failing, writes refused; assumed: point-in-time recovery was not covered for changes made since the refusals began\n- Assumed: services that write to the orders database would have failed if the disk had filled\n\n## Mitigation\n\nThe engineer fixed the archive bucket credentials and archived the WAL backlog. Disk usage is back to 61%.\n"
+ },
+ "vars": {
+  "alert": "Disk usage at 92% on db-1 (orders database), growing about 1% per hour; no user-facing errors yet.",
+  "ackWindowMs": 900000,
+  "engineer": "onCall",
+  "acknowledgedBy": "user",
+  "severity": "SEV2",
+  "sev": "SEV2",
+  "tries": 0,
+  "decision": "mitigate",
+  "rediagnoseReason": "The data volume is fine; the growth is the WAL archive backlog on db-1 since the archive bucket started refusing writes.",
+  "rediagnoses": 1,
+  "note": "",
+  "rejectedDiagnosis": "# Diagnosis\n\n## Probable cause\n\nDisk usage on db-1 is at 92% and growing about 1% per hour, so the disk would be full in about 8 hours at that rate. The alert does not say what is growing; assumed: accumulating database files such as transaction logs, or unusual growth of table data.\n\n## Affected services\n\n- Orders database (db-1): at risk, no user-facing errors yet\n- assumed: services that write to the orders database, such as order processing, would fail if the disk fills\n\nSeverity: SEV2\n",
+  "mitigation": "Fixed the archive bucket credentials, archived the WAL backlog, disk back to 61%.",
+  "route": "postmortem",
+  "confirmedBy": "onCall",
+  "pmTries": 0
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "pageOnCall",
+   "message": "Alert: Disk usage at 92% on db-1 (orders database), growing about 1% per hour; no user-facing errors yet. Acknowledge within 15 minutes?"
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer (severity SEV2): mitigate, falseAlarm, or rediagnose with why."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer (severity SEV2): mitigate, falseAlarm, or rediagnose with why."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "For the on-call engineer: record what you did to mitigate."
+  },
+  {
+   "instance": "root",
+   "id": "engineerConfirm",
+   "message": "For the on-call engineer: confirm the service is back. Mitigation: Fixed the archive bucket credentials, archived the WAL backlog, disk back to 61%."
+  }
+ ],
+ "errors": []
+}
