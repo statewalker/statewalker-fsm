@@ -60,9 +60,15 @@ The best per scenario over the three iterations: s1 23, s2 23, s3 23, s4 22, s5 
 | C6, C7 | 0 | 3 | 0 | A2 s5: a join that cancels siblings on the first failure (the rule came from v21's `children.md`); A2 s8: answers to parallel forms race. |
 | C8 effort | 1 | 1 | 4 | A3: dead ends caused by `check.sh` rewriting or deleting paths the session took over (s4, s6, s7, s8). |
 
-## Variance (s1, s3, s5 run again)
+## Variance (s1, s3, s5 run again with v22, tag A3b)
 
-Pending.
+| scenario | A3 | A3b | A3 time / cost | A3b time / cost |
+| --- | --- | --- | --- | --- |
+| s1 purchase request | 23 | 23 | 4.5 min / $1.57 | 3.2 min / $1.20 |
+| s3 triage skill | 22 (C9 pass) | 21 (C9 pass) | 18.4 min / $7.42 | 21.9 min / $7.45 |
+| s5 report generation | 24 (C9 pass) | 23 (C9 pass) | 9.7 min / $3.62 | 11.0 min / $4.17 |
+
+Across all runs of a scenario (A1–A3b) scores spread by up to 3 points (s3: 20–23, s5: 21–24), times by up to 1.5× and costs by up to 1.4× (s3 $5.46–$7.45). A difference under 3 points per scenario, or under about 6 points in a total of 192, is noise.
 
 ## Size
 
@@ -85,9 +91,13 @@ Pending.
 6. **Measure from the stream, carefully.** `claude -p` emits one result per turn (a background task's wake-up starts another) with a running `total_cost_usd`: summing them overstated cost by up to 4×. A leftover `tail -f` kept one session open 5 min after its answer.
 7. **Owner questions are rare.** Sessions asked at most once (0–4 questions), mostly about ends the source leaves open; every other choice was an assumption recorded in RESULT.md.
 
+8. **The generators now cost more effort than they save on hard sources.** In A3 the shared generator deleted or rewrote paths the sessions took over (s3b: 10 hand paths deleted; s4, s6, s8: dead ends), wrote path-keyed placeholder rows into `standins.json` (up to 1,454 lines), and walked stand-in rows without the variables earlier steps set, so "every end proved" was unreachable on s3 (5–6 of 12). C8 lost 4 points to it. The next version should only ever touch files marked `"generated": true`, keep generated rows apart, walk with the route's variables, and accept a passing path as proof of an end.
+9. **What the scores do not reach.** Hierarchy (C4) is the steadiest loss: roots stay flat because the validator's D5 refuses most phase groupings, and the skill gives no worked example of one that passes. Timers are never run: their windows are literals and the generator makes no path through one. Both need a tool change, not more prose.
+
 ## Failures and their causes
 
 - **Real-agent runs killed while working** (A1 s3, s5, s6, s7): `trace.mjs` did not count a `started` job as live. Fixed in v21 (and in the shared skill by the parent).
+- **Generated paths that destroy the session's own** (A3 s3b, s4, s6, s8): `scripts/shared/smoke.mjs` deletes every `paths/gen-*.json`, `static.mjs` rewrites every `walk-*.json`, both ignoring a take-over. Not fixed (found after A3 started).
 - **The smoke path did not reproduce** (A2 s4): a run of named paths regenerated it, with a parameter pointing into another path's run home. Fixed in v22.
 - **Generated paths failing in the session's own folder** (A2 s2, s4, s8): the walk guessed an agent's value its stand-in decides from inputs; v21 told sessions to take such paths over or delete them.
 - **Contamination** (A1 s1): a grep over `docs/` returned lines of earlier runs' evaluations. The session prompt now restricts searches (from A1 s2 on).
