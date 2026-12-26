@@ -30,6 +30,7 @@ import { ParametersError, startParameters } from "./parameters.ts";
 import { isPathPattern, matchesPathPattern, pathPatternProblem } from "./path-patterns.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { revisitedStates } from "./revisits.ts";
+import { analyzeLibrary, exportDeclarationIssues, interfaceIssues, scopeIssues } from "./scopes.ts";
 import {
   folderOf,
   isDefinitionFile,
@@ -961,6 +962,15 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     state.set(name, "done");
   };
   for (const name of [...edges.keys()].sort()) if (!state.has(name)) visit(name, [name]);
+
+  // D1-D5, X1-X3: data scopes and process interfaces (definitions/scopes.ts).
+  const scopes = analyzeLibrary(processes);
+  for (const [name, s] of scopes) {
+    issues.push(...scopeIssues(s));
+    const parsed = processes.get(name);
+    if (parsed) issues.push(...exportDeclarationIssues(parsed, s));
+  }
+  issues.push(...interfaceIssues(scopes));
 
   return {
     valid: !issues.some((i) => i.severity === "error"),

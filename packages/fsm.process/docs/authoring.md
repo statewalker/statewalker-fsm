@@ -307,9 +307,17 @@ the state's own.
   written by an earlier visit of one of its leaves. Exits that no leaf proposes (a timer, a
   failure, a cancel, a debugger's move) are not checked.
 
-Variables stay instance-wide: a leaf still reads and writes every variable of its instance. The
-declarations are what the prompts, the checks and readers see, so declare at each level what
-that level needs and produces.
+**Group by shared cells.** Group states in a composite when they share data: a variable or file
+that two states use (a **cell**) is declared at their nearest common ancestor, in its `cells`
+(or its `inputs`/`outputs`), and a cell one state uses stays local to it. Each state says what
+it reads (`inputs`) and writes (`outputs`; `creates: true` for the one state that first produces
+a cell); tables, triggers and handlers add what they read and write. A process declares what it
+imports (parameters, `imports` in `process.json`) and exports (`exports`: the shared paths it
+writes). The build checks the scopes (D1–D5) and the interfaces between processes (X1–X3), and
+`fsm-process scopes` and `fsm-process sequence` print the cells and a sequence diagram:
+[Data scopes](data-scopes.md). At run time variables are still instance-wide: a leaf can read
+and write every variable of its instance; the declarations are what the prompts, the checks and
+readers see.
 
 **Example.** The Newsletter (`examples/processes/Newsletter`) spawns one NewsSection child per
 section from its `Sections` state. Were `Write` of NewsSection an agent state, its prompt would

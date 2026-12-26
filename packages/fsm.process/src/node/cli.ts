@@ -19,8 +19,13 @@ import {
 } from "../core/index.ts";
 import type { RunControlState } from "../debug/index.ts";
 import {
+  analyzeLibrary,
   type BuildIssue,
   buildLibrary,
+  cellLabel,
+  cellTable,
+  dataFlows,
+  sequenceDiagram,
   type TierModels,
   validateLibrary,
 } from "../definitions/index.ts";
@@ -62,6 +67,12 @@ export const USAGE = `usage: fsm-process <command> [options]
 commands:
   validate [library] [--strict]       check a process library (default: ./processes); it fails
                                       on errors, and with --strict on warnings too
+  scopes [library] [--process <p>] [--flows]
+                                      print each process's cells (cell, scope, readers,
+                                      writers), its imports and exports, and its composites'
+                                      contracts; with --flows, its data-flow edges too
+  sequence [library] [--process <p>]  print a Mermaid sequence diagram of a process (default:
+                                      each process no other spawns) and the processes it spawns
   build [library]                     validate, build and publish its bundles into the home
   start <process> [--run <id>] [--param k=v]… [--params <json>]
                                       start a published process (by name or hash); it advances
@@ -117,6 +128,8 @@ const options = {
   answers: { type: "string" },
   forms: { type: "boolean" },
   strict: { type: "boolean" },
+  process: { type: "string" },
+  flows: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -252,6 +265,9 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     switch (command) {
       case "validate":
         return await validate(libraryDir(args[0] ?? values.library), io, values.strict ?? false);
+      case "scopes":
+      case "sequence":
+        return await scopesCommand(command, libraryDir(args[0] ?? values.library), values, io);
       case "build": {
         const host = await newHost();
         try {
@@ -338,6 +354,43 @@ async function validate(dir: string, io: CliIo, strict: boolean): Promise<number
     .filter((p) => /^[^/]+\/process\.json$/.test(p))
     .map((p) => p.split("/")[0]);
   io.stdout(`valid: ${names.join(", ")}\n`);
+  return 0;
+}
+
+/** `scopes` and `sequence`: the data-scope analysis of a library (docs/data-scopes.md). */
+async function scopesCommand(
+  command: "scopes" | "sequence",
+  dir: string,
+  values: { process?: string; flows?: boolean },
+  io: CliIo,
+): Promise<number> {
+  const result = validateLibrary(await readLibrary(dir));
+  const all = analyzeLibrary(result.processes);
+  if (values.process !== undefined && !all.has(values.process)) {
+    io.stderr(`no process "${values.process}" in ${dir}\n`);
+    return 1;
+  }
+  const spawned = new Set([...result.processes.values()].flatMap((p) => p.spawns));
+  const names = values.process
+    ? [values.process]
+    : [...all.keys()].sort().filter((n) => command === "scopes" || !spawned.has(n));
+  const out: string[] = [];
+  for (const name of names) {
+    const scopes = all.get(name);
+    if (!scopes) continue;
+    if (command === "sequence") {
+      const charts = new Map([...result.processes].map(([n, p]) => [n, p.chart]));
+      out.push(`%% ${name}\n${sequenceDiagram(all, charts, name)}`);
+      continue;
+    }
+    let text = cellTable(scopes);
+    if (values.flows) {
+      for (const f of dataFlows(scopes))
+        text += `flow ${f.from} -> ${f.to}: ${cellLabel(f.cell)}\n`;
+    }
+    out.push(text);
+  }
+  io.stdout(out.join("\n"));
   return 0;
 }
 

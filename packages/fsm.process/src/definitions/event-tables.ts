@@ -705,6 +705,18 @@ export function collectReads(node: ASTNode, reads: ExpressionReads): void {
 }
 
 /**
+ * The syntax tree of a CEL expression in a table's language (its functions known), unchecked;
+ * undefined when it does not parse. What reads what (definitions/scopes.ts) walks it.
+ */
+export function parseExpression(source: string): ASTNode | undefined {
+  try {
+    return baseEnvironment().parse(source).ast;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Whether `node` reads a shared file by a computed path: `shared[<not a literal>]`, or
  * `<not a literal> in shared`. A literal path (`shared["a.md"]`, `"a.md" in shared`) is not.
  */

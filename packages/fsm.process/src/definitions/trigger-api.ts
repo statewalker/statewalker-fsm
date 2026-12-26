@@ -163,8 +163,7 @@ export function snapshotPlan(watch: readonly DataKey[]): {
       // `file:/*` and `shared:/*` list the root: its folder is `file:/`, not `file:`.
       const folder = w.slice(0, -2);
       folders.push(folder.endsWith(":") ? `${folder}/` : folder);
-    }
-    else keys.push(w);
+    } else keys.push(w);
   }
   return { keys, folders, kinds };
 }

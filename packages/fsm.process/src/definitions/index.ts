@@ -177,6 +177,22 @@ export {
 } from "./requests.ts";
 export { type BuildRuleId, buildRules } from "./rules.ts";
 export { checkSchema } from "./schema.ts";
+export {
+  analyzeLibrary,
+  analyzeProcess,
+  type Cell,
+  type CellId,
+  type CompositeContract,
+  cellLabel,
+  cellTable,
+  type DataFlow,
+  dataFlows,
+  type ProcessInterface,
+  type ProcessScopes,
+  type SharedWrite,
+  type StateAccess,
+  sequenceDiagram,
+} from "./scopes.ts";
 export { agentTimeoutMs, isVariablePath, parseDuration } from "./timers.ts";
 export {
   type Emit,

@@ -10,6 +10,8 @@ const MANIFEST_FIELDS = new Set([
   "version",
   "description",
   "parameters",
+  "imports",
+  "exports",
   "bundleFormat",
   "limits",
   "childIdWidth",
@@ -46,6 +48,9 @@ export function manifestProblems(value: unknown, folder: string): string[] {
       problems.push('parameters must be a JSON Schema of type "object"');
     }
   }
+  for (const side of ["imports", "exports"] as const) {
+    if (m[side] !== undefined) problems.push(...interfaceProblems(side, m[side]));
+  }
   if (m.bundleFormat !== undefined && !KNOWN_BUNDLE_FORMATS.includes(m.bundleFormat as number)) {
     problems.push(`unknown bundle format ${JSON.stringify(m.bundleFormat)}`);
   }
@@ -62,6 +67,48 @@ export function manifestProblems(value: unknown, folder: string): string[] {
   }
   if (m.childIdWidth !== undefined && !isChildIdWidth(m.childIdWidth)) {
     problems.push(`childIdWidth must be an integer from 1 to ${MAX_CHILD_ID_WIDTH}`);
+  }
+  return problems;
+}
+
+const INTERFACE_KINDS = { imports: ["files", "shared"], exports: ["shared"] } as const;
+const PATH_FIELDS: Record<string, string[]> = {
+  files: ["path", "description", "required"],
+  shared: ["path", "description", "merge"],
+};
+
+/** The problems of a manifest's `imports` or `exports` (docs/data-scopes.md). */
+function interfaceProblems(side: "imports" | "exports", value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return [`${side} must be an object`];
+  }
+  const kinds: readonly string[] = INTERFACE_KINDS[side];
+  const problems: string[] = [];
+  for (const [kind, list] of Object.entries(value as Record<string, unknown>)) {
+    if (!kinds.includes(kind)) {
+      problems.push(`unknown field "${side}.${kind}" (${kinds.join(", ")})`);
+      continue;
+    }
+    if (!Array.isArray(list)) {
+      problems.push(`${side}.${kind} must be an array`);
+      continue;
+    }
+    const fields = PATH_FIELDS[kind] ?? [];
+    list.forEach((entry, i) => {
+      const e = entry as Record<string, unknown>;
+      if (typeof e !== "object" || e === null || Array.isArray(e) || typeof e.path !== "string") {
+        problems.push(`${side}.${kind}[${i}] must be an object with a string path`);
+        return;
+      }
+      for (const key of Object.keys(e)) {
+        if (!fields.includes(key)) {
+          problems.push(`${side}.${kind}[${i}] has an unknown field "${key}"`);
+        }
+      }
+      if (e.merge !== undefined && (side !== "exports" || typeof e.merge !== "boolean")) {
+        problems.push(`${side}.${kind}[${i}].merge must be a boolean, on an export`);
+      }
+    });
   }
   return problems;
 }
