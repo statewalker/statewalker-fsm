@@ -1,0 +1,204 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Acknowledged"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "Acknowledged"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmBy"
+   ],
+   "event": "mitigated",
+   "from": [
+    "Incident",
+    "Mitigate"
+   ]
+  },
+  {
+   "entered": [
+    "Commander"
+   ],
+   "event": "commanderNeeded",
+   "from": [
+    "Incident",
+    "ConfirmBy"
+   ]
+  },
+  {
+   "entered": [
+    "NeedPostmortem"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Incident",
+    "Commander"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "postmortemNeeded",
+   "from": [
+    "Incident",
+    "NeedPostmortem"
+   ]
+  },
+  {
+   "entered": [
+    "Resolved"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Resolved"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Page": 1,
+  "PageOnCall": 1,
+  "Acknowledged": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "ConfirmBy": 1,
+  "Commander": 1,
+  "NeedPostmortem": 1,
+  "Postmortem": 1,
+  "Resolved": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "## Probable cause\n\nThe CDN edge (cdn-edge) in front of checkout-api is dropping requests, so every request to checkout-api has failed with HTTP 503 for 5 minutes and customers cannot pay. The alert states only the 503s and their impact; the edge fault, and that the checkout-api pods are healthy, come from the responding engineer's feedback. Why the edge drops requests is not known. Assumption: a recent edge configuration change or a fault at the CDN provider, to be confirmed with the edge logs and change history.\n\n## Affected services\n\n- cdn-edge (drops requests bound for checkout-api, per the engineer)\n- checkout-api (pods healthy per the engineer, but 100% of requests fail; customer payments are blocked)\n\nSeverity: SEV1\n",
+  "postmortem.md": "# Postmortem: checkout-api unavailable behind cdn-edge (SEV1)\n\n## Alert\n\nMonitoring raised: \"checkout-api: every request fails with HTTP 503 (100% error rate) for 5 minutes; customers cannot pay\".\n\n## Diagnosis\n\nProbable cause: the CDN edge (cdn-edge) in front of checkout-api was dropping requests, so every request to checkout-api failed with HTTP 503. The edge fault, and that the checkout-api pods were healthy, come from the responding engineer's feedback, not from the alert.\n\nWhy the edge dropped requests is not known. Assumption: a recent edge configuration change or a fault at the CDN provider, to be confirmed with the edge logs and change history.\n\nAffected services:\n\n- cdn-edge: dropped requests bound for checkout-api, per the engineer\n- checkout-api: pods healthy per the engineer, but 100% of requests failed and customer payments were blocked\n\n## Mitigation\n\nThe engineer failed checkout traffic over from cdn-edge to the backup CDN. The service is back.\n\nThe notes do not say that cdn-edge itself was repaired. Assumption: checkout traffic still runs through the backup CDN.\n"
+ },
+ "vars": {
+  "alert": "checkout-api: every request fails with HTTP 503 (100% error rate) for 5 minutes; customers cannot pay",
+  "ackWindowMs": 900000,
+  "responder": "onCall",
+  "answeredBy": {
+   "kind": "person",
+   "id": "user"
+  },
+  "severity": "SEV1",
+  "tries": 0,
+  "decision": "mitigate",
+  "feedback": "checkout-api pods are healthy; the CDN edge in front of it is dropping requests. List cdn-edge as an affected service.",
+  "rediagnoses": 1,
+  "note": "",
+  "mitigation": {
+   "actions": "Failed checkout traffic over from cdn-edge to the backup CDN",
+   "serviceBack": true
+  },
+  "route": "postmortem",
+  "commanderDecision": "approve",
+  "pmTries": 0
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ackOnCall",
+   "message": "Incident page: acknowledge within 15 minutes. Alert: checkout-api: every request fails with HTTP 503 (100% error rate) for 5 minutes; customers cannot pay"
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer who acknowledged: read the diagnosis and choose mitigate, false alarm, or rediagnose (say why; 2 left)."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "For the on-call engineer who acknowledged: read the diagnosis and choose mitigate, false alarm, or rediagnose (say why; 1 left)."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "Record what you did, and confirm the service is back. (for the on-call engineer who acknowledged, SEV1)"
+  },
+  {
+   "instance": "root",
+   "id": "restored",
+   "message": "SEV1: confirm the service is back? The on-call engineer recorded: Failed checkout traffic over from cdn-edge to the backup CDN"
+  }
+ ],
+ "errors": []
+}
