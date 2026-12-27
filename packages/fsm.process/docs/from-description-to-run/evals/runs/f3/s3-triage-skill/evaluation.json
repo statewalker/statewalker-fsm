@@ -1,0 +1,84 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "f3",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 21,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "The labels read back are never compared with the settled ones, so a run that applies the wrong role ends `applied`. 9 of the 25 generated `applied` paths pin such a wrong result, e.g. paths/draft-human-brief-human-brief-drafted.json: state `ready-for-human` (line 54), rolesNow `bug, ready-for-agent` (lines 56-59). The model declares this as a departure (model.json:2946). It is forced by the compiler: on a scratch copy, adding `vars.state in outputs.rolesNow && vars.category in outputs.rolesNow` to ApplyRoles (and the category to CloseItem) makes check-model.sh report 4 findings: no generated path for DraftHumanBrief, DraftNotes, DraftProgress, DraftRejection ('ApplyRoles sends revise, not applied').",
+      "fix": "formalize3/compiler/artifacts.ts (stand-in rows) with compiler/simulate.ts: when an outcome's check compares an output with a cell the route has fixed, derive the row's output from that cell. Rows are already keyed by path. Or let an outcome's `example` hold CEL (`\"rolesNow\": \"[vars.category, vars.state]\"`) in model.schema.json. Then drop the departure."
+    },
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "Renaming an event corrupts the prompt when a variable has the same name. CloseItem's event `itemClosed` is sent as `applied`; the model's brief says 'whether it is closed in itemClosed' (model.json:2685), the compiled prompts/CloseItem.md says 'whether it is closed in applied'. The variable list below still names itemClosed, so an agent can recover, but the instructions contradict each other. No real agent ran CloseItem.",
+      "fix": "formalize3/compiler/model.ts:800-804 (normalizeEvents): do not replace a word that is also a cell the step reads or writes; or refuse in the semantic checks an outcome event named like a cell. Add a test."
+    },
+    {
+      "target": "compiler",
+      "severity": "medium",
+      "text": "The pull-request branch and the reporter-reply branch are hardly tested. No path has itemKind `pr`. reporterReplied is true in one path only (resolve-conflict-conflict-resolved), where the maintainer resolved a conflict; needs-info with a reply is not a case in cases.json either. Nothing reports the gap.",
+      "fix": "formalize3/compiler/routes.ts: also cover each value of an enum or boolean cell that an agent returns and a rule or brief distinguishes. Report the uncovered values as notes (compiler/completeness.ts)."
+    },
+    {
+      "target": "compiler",
+      "severity": "medium",
+      "text": "The gh fake cannot close an issue: `gh issue close 42 --repo acme/shop` prints 'unknown command' and exits 1. It has no pull request, and only the labels needs-triage and ready-for-agent change what is read back. A real agent can therefore not finish the wontfix, needs-info, ready-for-human or PR routes.",
+      "fix": "formalize3/compiler/completeness.ts: list the effects the briefs ask of a system (close, each label, comment) and require a fake response for each plus a changed read-back; formalize3/writer/GUIDE.md, 'Outside systems': say so."
+    },
+    {
+      "target": "model",
+      "severity": "medium",
+      "text": "One end `applied` stands for ready-for-agent, ready-for-human, needs-info, needs-triage and wontfix, and its only output is record.md. A caller must parse prose to know which. expectations.md asks for these as ends, and the guide's own rule (writer/GUIDE.md:13) says results with different follow-ups are distinct ends.",
+      "fix": "formalize3/compiler/completeness.ts: a FIX or ASK when an end is reached after a decision on an enum cell and neither the ends nor the end's `outputs` carry that cell. At the least add `state` and `category` to the outputs of `applied`."
+    },
+    {
+      "target": "model",
+      "severity": "low",
+      "text": "The apply stage is flat: the root has 26 children, among them ChooseOutcome, seven drafts, ApplyRoles and CloseItem, though 'Apply the outcome' is one numbered step of the source.",
+      "fix": "formalize3/writer/GUIDE.md (phases): the drafts of one numbered stage that write the same cell (comment.md) form a phase; compiler/chart.ts must keep it."
+    },
+    {
+      "target": "model",
+      "severity": "low",
+      "text": "Shape's outcome says 'on a verified claim' (model.json:2426), but it also settles after notConfirmed and insufficientDetail.",
+      "fix": "Say 'with the claim checked'. compiler/completeness.ts could compare a phase's outcome with the events leading out of it."
+    },
+    {
+      "target": "model",
+      "severity": "low",
+      "text": "DraftProgress writes a public comment from up to four files at small/low, while the other drafts are normal/medium.",
+      "fix": "normal/medium."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "confirm-transition-cancelled and -2 have the same checks (reject against decline). check.sh prints no AMBIGUOUS line, because it skips pairs whose traces look the same.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/trace.mjs:333: print such pairs as a note; or record in the trace whether a form was answered or declined, so a path can pin it."
+    },
+    {
+      "target": "model",
+      "severity": "low",
+      "text": "The Grill step calls two outside skills, 'grilling' and 'domain-modeling'. RESULT.md does not say they must be installed or what happens without them.",
+      "fix": "Name them as an assumption or a system role; formalize3/writer/GUIDE.md, 'Agent skills as sources'."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md allows the roles as 'the ends or the decisions', then asks for them as ends 'at least'.",
+      "fix": "Say which one is required."
+    }
+  ]
+}
