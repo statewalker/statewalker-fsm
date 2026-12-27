@@ -15,6 +15,7 @@ import {
   eventStream,
 } from "../../agents/index.ts";
 import type { AgentUsage, TierModels } from "../../core/index.ts";
+import { checkSchema } from "../../definitions/index.ts";
 import {
   AGENT_ENV,
   encodeMcpConfig,
@@ -168,14 +169,24 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
     emit: (event: AgentEvent) => void,
     signal: AbortSignal,
   ): Promise<AgentResult> {
+    // The latest submission that matches the outputs' schema, else the last one (whose problems
+    // the state then reports): an invalid submission never replaces a valid one.
     let submitted: Record<string, unknown> | undefined;
+    let submittedValid = false;
     const submit: AgentTool = {
       name: SUBMIT_TOOL,
       description:
         "Gives the step's outputs, an object of the declared schema. Call it once, at the end.",
       inputSchema: call.outputs,
       async run(input) {
-        submitted = structuredClone(input);
+        const problems = checkSchema(call.outputs, input);
+        if (!problems.length || !submittedValid) submitted = structuredClone(input);
+        if (problems.length) {
+          throw new Error(
+            `the outputs do not match the schema (${problems.join("; ")})${submittedValid ? "; the earlier valid outputs are kept" : ""}`,
+          );
+        }
+        submittedValid = true;
         return "ok";
       },
     };
@@ -260,7 +271,11 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
         );
       }
       await dir.syncBack();
-      const outputs = submitted ?? final.outputs ?? {};
+      // A valid `submit_outputs` call, else the CLI's own output when valid, else what there is.
+      const finalValid =
+        final.outputs !== undefined && !checkSchema(call.outputs, final.outputs).length;
+      const outputs =
+        (submittedValid || !finalValid ? submitted : undefined) ?? final.outputs ?? {};
       return {
         outputs: isObject(outputs) ? outputs : {},
         ...(final.summary ? { summary: final.summary } : {}),

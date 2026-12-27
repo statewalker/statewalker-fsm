@@ -1,0 +1,15 @@
+{ "scenario": "s1-purchase-request", "iteration": 13,
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 3, "C5": 3, "C6": 3, "C7": 3, "C8": 3 }, "total": 23, "C9": "n/a",
+  "solvedCopyOpened": false,
+  "expertAnswersHonoured": { "cast:who-orders": true, "states:decline-after:Order": true, "states:condition:AnswerQuestion": true },
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "The generated paths take each loop once, so the expectations' robustness path (send back twice with the same question, the second resubmission unchanged) is missing; no hand path was written because WriteCases only runs for NO CASE rules or unproved ends. The expert's answer states:condition:AnswerQuestion (unchanged resubmissions go back to the manager) is therefore only exercised once (gen-ordered-2), never on a second lap.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/smoke.mjs generatePaths: for every loop through a person's ask, also emit gen-<end>-loop2 taking the loop twice with the second answer equal to the first (form defaults kept). In Formalize, make each answered states:condition:* question a path requirement handed to the Paths stage (formalize/processes/Paths/prompts/WriteCases.md: add a '## Answers to prove' section)." },
+    { "target": "skill", "severity": "medium",
+      "text": "Generated paths' vars pin only the decision input (amountEur); none checks what an end must leave (orderNumber on ordered paths, its absence on rejected ones) or that the edit form shows the manager's question (the loop's distinguishing fact). Routes keep the paths distinct, but outputs are unchecked. All small paths use the boundary 1000 and dummy 'x' values.",
+      "fix": "smoke.mjs generatePaths: add the root's declared outputs written on the route to `vars` (orderNumber: \"x\"), and for a state whose ask message interpolates a variable set earlier on the route, a `forms` check on that text; vary a within-threshold amount off the boundary (e.g. 999 and 1000) for one path each." },
+    { "target": "engine", "severity": "low",
+      "text": "paths-needed.mjs counts a decision branch as taken only from the path file's declared `route` (line 80), though its comment (line 79) says route and trace: an evaluator path without `route` that takes both CheckAmount branches reported 'branches: 2 decision branches, 0 taken by a path' with two BRANCH lines. Also FinanceReview:reask, impossible by the form's schema, surfaces as 'unproved' and as a 'Contested check' left to the owner in RESULT.md.",
+      "fix": "scripts/paths-needed.mjs: add the pairs of the path's last trace (logs/check/<name>.trace.json) to `taken`; static.mjs/routes.mjs: drop a reask pair the generator proves unreachable by schema from 'unproved' and from Formalize's contested checks (formalize/processes/Formalize/prompts/Report.md)." }
+  ] }

@@ -10,7 +10,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentCall, AgentEvent, AgentTool } from "../../../src/agents/index.ts";
 import { agentAdapterSuite } from "../../../src/conformance/index.ts";
-import type { RunFiles } from "../../../src/core/index.ts";
+import type { JsonSchema, RunFiles } from "../../../src/core/index.ts";
 import { cliAdapter, expandTemplate } from "../../../src/node/cli-agent/adapter.ts";
 
 const FAKE = fileURLToPath(new URL("../../../scripts/fake-agent.mjs", import.meta.url));
@@ -278,6 +278,55 @@ describe("cliAdapter", () => {
       call([{ submit: { answer: "first" } }, { submit: { answer: "ok" } }]),
     );
     expect(events.at(-1)).toEqual({ type: "result", outputs: { answer: "ok" } });
+  });
+
+  it("keeps a valid submission over a later empty or invalid one", async () => {
+    const outputs: JsonSchema = {
+      type: "object",
+      properties: { answer: { type: "string" } },
+      required: ["answer"],
+      additionalProperties: false,
+    };
+    for (const later of [{}, { answer: 42 }, { answer: "x", extra: 1 }]) {
+      const events = await run(
+        byStdin(),
+        call([{ submit: { answer: "first" } }, { submit: later }], { outputs }),
+      );
+      expect(events.at(-1)).toEqual({ type: "result", outputs: { answer: "first" } });
+      // The agent is told why the later one was not taken.
+      const refused = events.find(
+        (e) => e.type === "tool" && e.name === "submit_outputs" && "error" in e,
+      );
+      expect(refused).toMatchObject({ error: expect.stringMatching(/\$\.answer|\$\.extra/) });
+    }
+  });
+
+  it("keeps the latest of several valid submissions", async () => {
+    const outputs: JsonSchema = {
+      type: "object",
+      properties: { answer: { type: "string" } },
+      required: ["answer"],
+    };
+    const events = await run(
+      byStdin(),
+      call([{ submit: { answer: "first" } }, { submit: {} }, { submit: { answer: "fixed" } }], {
+        outputs,
+      }),
+    );
+    expect(events.at(-1)).toEqual({ type: "result", outputs: { answer: "fixed" } });
+  });
+
+  it("keeps the last submission when none is valid, for the state to report", async () => {
+    const outputs: JsonSchema = {
+      type: "object",
+      properties: { answer: { type: "string" } },
+      required: ["answer"],
+    };
+    const events = await run(
+      byStdin(),
+      call([{ submit: { answer: 1 } }, { submit: { other: "x" } }], { outputs }),
+    );
+    expect(events.at(-1)).toEqual({ type: "result", outputs: { other: "x" } });
   });
 
   it("fails the call when the agent exits with an error, with its stderr", async () => {

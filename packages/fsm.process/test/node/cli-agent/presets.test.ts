@@ -388,6 +388,17 @@ describe("the presets end to end, with a fake CLI printing their lines", () => {
     });
   });
 
+  it("claude: a valid structured output wins over an invalid submit_outputs call", async () => {
+    const adapter = cliAdapter({ preset: "claude", cmd: [process.execPath, FAKE] });
+    const c = call([]);
+    c.prompt = `FAKE ${JSON.stringify([
+      { submit: { answer: 7 } },
+      { json: { type: "result", subtype: "success", structured_output: { answer: "42" } } },
+    ])}`;
+    const events = await drain(adapter.run(c, { signal }));
+    expect(events.at(-1)).toMatchObject({ type: "result", outputs: { answer: "42" } });
+  });
+
   it("claude: an error result fails the call", async () => {
     const adapter = cliAdapter({ preset: "claude", cmd: [process.execPath, FAKE] });
     await expect(

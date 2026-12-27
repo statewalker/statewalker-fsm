@@ -1,0 +1,26 @@
+{
+  "scenario": "s4-code-review-skill",
+  "iteration": "v13",
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 20,
+  "C9": "pass",
+  "C9_note": "pass only with an evaluator-built fixture repository; the export ships no fixtures/ and no real-* path, and its own reported path run with claude ends setupNeeded (repository /repo does not exist)",
+  "expert_answers_honoured": "6 of 6",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "No path takes the bad-ref end. CheckDiff folds 'bad ref' and 'empty diff' into one rule (event notReviewed, when: true, failureReason from a ternary in set), so the path generator sees one branch and both generated notReviewed paths are empty-diff ones (vars {diffEmpty:true, refResolves:true}). An expected end of the scenario ('failed early on a bad fixed point') is unproved; the evaluator's added path badref passes, so the chart is right and only coverage is missing.",
+      "fix": "scripts/smoke.mjs (--paths generator) and paths-needed.mjs: treat each arm of a conditional in a rule's `set` (and each disjunct of an event's `when`) as a branch to cover, or have SKILL.md / the Detail step require one rule per fact (badRef and emptyDiff as two rules of the same event, each with its own `set`)." },
+    { "target": "skill", "severity": "high",
+      "text": "No fake of the outside resources was built, though MAPPING.md promises them ('outside: git repository | fake: a plain git repository … variants with no diff …'; 'outside: issue tracker | fake: a tracker doc naming a stand-in script …'). There is no fixtures/ folder and no paths/real-*.json; the scripted paths pass the literal '/repo'. Running the session's reported path with --agent claude ends setupNeeded after 7 s (CheckTracker finds no /repo/docs/agents/issue-tracker.md). C9 needed an evaluator-written fixtures/setup.sh.",
+      "fix": "Formalize: processes/Paths/prompts/WriteCases.md (or a Build stage) writes fixtures/setup.sh from MAPPING.md's 'outside: … fake' rows and one paths/real-<end>.json whose repository param is \"$FIXTURES/repo\"; Formalize/lib/checks.ts refuses an export whose MAPPING.md names a fake that fixtures/ does not hold." },
+    { "target": "engine", "severity": "medium",
+      "text": "The delivered folder fails the default check.sh: with the frozen scripts, layer 1 prints 7 'ROUTE MODEL' lines and 'LAYERS FAILED' (e.g. 'CodeReview/ReviewAxes: the model moves to StandardsReview (started: the Standards axis, always), the chart never does'). The model's parallel state with in-process branches (StandardsReview, CheckSpec, SpecReview) is realized as a spawned child process AxisReview with skipIf, which the expectations require; routes.mjs does not map a model branch onto a spawned child's states. The session's own check never ran this comparison because Formalize keeps the model in model/ and only the export moves it to logs/model/, so RESULT.md says 'routes: ok'.",
+      "fix": "scripts/routes.mjs (model conformance): a model edge from a parallel state to X is met when the chart's state spawns a process containing X (and a model decision folded into a skipIf counts as met); Formalize/handlers/main/formalize.ts: run the routes layer with the model at logs/model/ (or point routes.mjs at model/) before exporting." },
+    { "target": "skill", "severity": "medium",
+      "text": "Path checks are weak where paths differ by data: only paths/reported.json checks files; the no-spec paths (gen-reported-2/3/4) do not pin children {AxisReview:1} nor 'no spec available' in review.md, and their generated Aggregate stand-in still returns 'Spec: 1 finding, worst a missing export' while the StandardsReview stand-in writes '# Draft\\n\\nText.' (a heading the prompt forbids). These paths would pass if skipIf were removed. paths-needed reports 9 crossings unchecked (specStatus, spec, standardsFiles, axis …).",
+      "fix": "scripts/smoke.mjs (--paths): give each generated path the `children` counts its trace shows, and a `files` check for every file a code write composes from a branch variable (ReviewCollect's 'no spec available'); generate stand-in outputs consistent with the path's branch." },
+    { "target": "skill", "severity": "low",
+      "text": "Texts: CheckTracker's outcome is a tautology ('A file exists at trackerDoc, or it does not.', process.fsm.json:239); CheckDiff's notReviewed event names two facts under one wording (':751 The decision read the fixed point as giving nothing to review.'); static keeps 2 'DATA READ BEFORE WRITE' warnings on commits (written only on a resolving ref, read unguarded). FindSpec (searches commits, fetches issues through the tracker workflow, matches spec files to the feature) is small/low where normal/medium fits.",
+      "fix": "Formalize/processes/Detail/prompts/WritePhase.md: an outcome must be falsifiable (no 'X or not X'); commits marked required on CaptureDiff's resolving branch; tier rule: search plus judgement is normal/medium." }
+  ]
+}
