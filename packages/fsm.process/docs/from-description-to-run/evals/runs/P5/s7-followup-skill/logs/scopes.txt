@@ -1,0 +1,536 @@
+process Followup
+cell                 scope                   readers                                                                                 writers
+file lane-brief.md   Followup                RunLanes,WriteLaneBrief                                                                 WriteLaneBrief
+file note.md         Followup › HandOff      CommitNote,DraftNote                                                                    DraftNote
+file progress.md     Followup › HandOff      DraftCheckpoint,DraftNote,PostCheckpoint,ReportResolved,ReportWaiting                   DraftCheckpoint
+file report.md       Followup › HandOff      -                                                                                       ReportResolved,ReportWaiting
+file results.md      Followup › HandOff      DraftCheckpoint,DraftNote,ReportResolved,ReportWaiting                                  Gather
+file waiting.md      Followup › HandOff      DraftCheckpoint,DraftNote,FlagTicket,Gather,ReportWaiting                               Gather
+var asideLines       local Collect           -                                                                                       Collect
+var branch           Followup (import)       CommitNote,ReleaseRepository,RunLanes,WriteLaneBrief                                    -
+var checkpointUrl    local PostCheckpoint    -                                                                                       PostCheckpoint
+var held             Followup                Gather,ReleaseRepository                                                                ReleaseRepository,RunLanes
+var lanes            Followup                Gather,Prepare,RunLanes,WriteLaneBrief                                                  Collect
+var namedTicket      local Collect           -                                                                                       Collect
+var noteCommentUrl   local LinkNote          -                                                                                       LinkNote
+var noteUrl          Followup › HandOff      LinkNote                                                                                CommitNote
+var prepared         Followup                ReleaseRepository,RunLanes                                                              Prepare
+var processRepo      Followup (import)       Collect,CommitNote,DraftCheckpoint,DraftNote,ReleaseRepository,RunLanes,WriteLaneBrief  -
+var request          local Collect (import)  Collect                                                                                 -
+var rootTicket       Followup                AnythingWaiting,CheckpointPlace,FlagTicket,LinkNote,NoteLinkPlace,PostCheckpoint        Collect
+var setAside         Followup                Gather                                                                                  Collect
+var skillDir         Followup (import)       ReleaseRepository,RunLanes,WriteLaneBrief                                               -
+var ticketFlag       local FlagTicket        -                                                                                       FlagTicket
+var toRelease        Followup                NextRelease,ReleaseRepository                                                           ReleaseRepository,RunLanes
+var waitingReleases  Followup                Gather,ReleaseRepository                                                                ReleaseRepository,RunLanes
+var waitingText      Followup › HandOff      AnythingWaiting                                                                         Gather
+var workspace        Followup (import)       Prepare,ReleaseRepository,RunLanes                                                      -
+imports: parameters request, branch, workspace, processRepo, skillDir; shared lanes/*-waiting.md, lanes/*.md, releases/*-waiting.md, releases/*.md
+exports: ends nothingToResolve, checkFailed, failed, childFailed, waitingOnHuman, resolved
+Followup: shares lane-brief.md, branch, held, lanes, prepared, processRepo, rootTicket, setAside, skillDir, toRelease, waitingReleases, workspace; reads from outside -; writes up -
+Followup › HandOff: shares note.md, progress.md, report.md, results.md, waiting.md, noteUrl, waitingText; reads from outside branch, held, lanes, processRepo, rootTicket, setAside, waitingReleases; writes up -
+flow WriteLaneBrief -> RunLanes: file lane-brief.md
+flow DraftNote -> CommitNote: file note.md
+flow DraftCheckpoint -> DraftNote: file progress.md
+flow DraftCheckpoint -> PostCheckpoint: file progress.md
+flow DraftCheckpoint -> ReportResolved: file progress.md
+flow DraftCheckpoint -> ReportWaiting: file progress.md
+flow Gather -> DraftCheckpoint: file results.md
+flow Gather -> DraftNote: file results.md
+flow Gather -> ReportResolved: file results.md
+flow Gather -> ReportWaiting: file results.md
+flow Gather -> DraftCheckpoint: file waiting.md
+flow Gather -> DraftNote: file waiting.md
+flow Gather -> FlagTicket: file waiting.md
+flow Gather -> ReportWaiting: file waiting.md
+flow ReleaseRepository -> Gather: variable held
+flow RunLanes -> Gather: variable held
+flow RunLanes -> ReleaseRepository: variable held
+flow Collect -> Gather: variable lanes
+flow Collect -> Prepare: variable lanes
+flow Collect -> RunLanes: variable lanes
+flow Collect -> WriteLaneBrief: variable lanes
+flow CommitNote -> LinkNote: variable noteUrl
+flow Prepare -> ReleaseRepository: variable prepared
+flow Prepare -> RunLanes: variable prepared
+flow Collect -> AnythingWaiting: variable rootTicket
+flow Collect -> CheckpointPlace: variable rootTicket
+flow Collect -> FlagTicket: variable rootTicket
+flow Collect -> LinkNote: variable rootTicket
+flow Collect -> NoteLinkPlace: variable rootTicket
+flow Collect -> PostCheckpoint: variable rootTicket
+flow Collect -> Gather: variable setAside
+flow ReleaseRepository -> NextRelease: variable toRelease
+flow RunLanes -> NextRelease: variable toRelease
+flow RunLanes -> ReleaseRepository: variable toRelease
+flow ReleaseRepository -> Gather: variable waitingReleases
+flow RunLanes -> Gather: variable waitingReleases
+flow RunLanes -> ReleaseRepository: variable waitingReleases
+flow Gather -> AnythingWaiting: variable waitingText
+
+process Gate
+cell                 scope                    readers                                                                  writers
+file record.md       Gate                     DraftWaiting,Fix,HandBack,Judge,Reverify                                 DraftWaiting,Fix,Judge
+file verdict.md      Gate                     Fix,Judge                                                                Judge
+var checkout         local Fix (import)       Fix                                                                      -
+var ci               local Fix                -                                                                        Fix
+var commentUrl       local PostWaiting        -                                                                        PostWaiting
+var decision         Gate                     AfterFix                                                                 Judge
+var evidenceAsked    Gate                     DraftWaiting,Reproduce                                                   Judge
+var evidenceRounds   local Judge              Judge                                                                    Judge
+var findings         Gate                     DraftWaiting,Judge,Reproduce                                             Reproduce,Reverify,Review
+var fixed            local Fix                -                                                                        Fix
+var fixedFindings    Gate                     Fix,HandBack                                                             Fix,Review
+var head             Gate                     DraftWaiting,HandBack,Judge,Reproduce,Reverify                           Fix,Review
+var headBranch       local Fix (import)       Fix                                                                      -
+var headSha          local Review (import)    Review                                                                   -
+var issuesFiled      Gate                     HandBack                                                                 FileIssues,Review
+var key              local HandBack (import)  HandBack                                                                 -
+var problems         Gate                     -                                                                        Fix,Judge
+var processRepo      Gate (import)            DraftWaiting,Fix,Judge,Reverify,Review                                   -
+var pullRequest      Gate (import)            DraftWaiting,FileIssues,Fix,Judge,PostWaiting,Reproduce,Reverify,Review  -
+var repository       Gate (import)            DraftWaiting,FileIssues,Fix,Judge,PostWaiting,Reproduce,Reverify,Review  -
+var reverifications  local Judge              Judge                                                                    Judge
+var reviewedHead     Gate                     Reverify                                                                 Reverify,Review
+var risk             Gate (import)            Judge,Reverify,Review                                                    -
+var skillDir         Gate (import)            Reverify,Review                                                          -
+var stuckReason      Gate                     DraftWaiting                                                             Fix
+var ticket           Gate (import)            DraftWaiting,Judge,PostWaiting,Review                                    -
+var toFile           Gate                     FileIssues,Fix,Judge,ProblemsLeft                                        Fix,Judge,Review
+var waitingSteps     Gate                     HandBack,PostWaiting,Settle                                              DraftWaiting,Review
+imports: parameters key, repository, checkout, pullRequest, headSha, headBranch, ticket, risk, skillDir, processRepo
+exports: shared gates/*/head.txt (by key), gates/*/record.md (by key), gates/*/notes.md (by key), gates/*/waiting.md (by key); ends checkFailed, failed, waitingOnHuman, cleared
+Gate: shares record.md, verdict.md, decision, evidenceAsked, findings, fixedFindings, head, issuesFiled, problems, processRepo, pullRequest, repository, reviewedHead, risk, skillDir, stuckReason, ticket, toFile, waitingSteps; reads from outside -; writes up -
+flow DraftWaiting -> Fix: file record.md
+flow DraftWaiting -> HandBack: file record.md
+flow DraftWaiting -> Judge: file record.md
+flow DraftWaiting -> Reverify: file record.md
+flow Fix -> DraftWaiting: file record.md
+flow Fix -> HandBack: file record.md
+flow Fix -> Judge: file record.md
+flow Fix -> Reverify: file record.md
+flow Judge -> DraftWaiting: file record.md
+flow Judge -> Fix: file record.md
+flow Judge -> HandBack: file record.md
+flow Judge -> Reverify: file record.md
+flow Judge -> Fix: file verdict.md
+flow Judge -> AfterFix: variable decision
+flow Judge -> DraftWaiting: variable evidenceAsked
+flow Judge -> Reproduce: variable evidenceAsked
+flow Reproduce -> DraftWaiting: variable findings
+flow Reproduce -> Judge: variable findings
+flow Reverify -> DraftWaiting: variable findings
+flow Reverify -> Judge: variable findings
+flow Reverify -> Reproduce: variable findings
+flow Review -> DraftWaiting: variable findings
+flow Review -> Judge: variable findings
+flow Review -> Reproduce: variable findings
+flow Fix -> HandBack: variable fixedFindings
+flow Review -> Fix: variable fixedFindings
+flow Review -> HandBack: variable fixedFindings
+flow Fix -> DraftWaiting: variable head
+flow Fix -> HandBack: variable head
+flow Fix -> Judge: variable head
+flow Fix -> Reproduce: variable head
+flow Fix -> Reverify: variable head
+flow Review -> DraftWaiting: variable head
+flow Review -> HandBack: variable head
+flow Review -> Judge: variable head
+flow Review -> Reproduce: variable head
+flow Review -> Reverify: variable head
+flow FileIssues -> HandBack: variable issuesFiled
+flow Review -> HandBack: variable issuesFiled
+flow Review -> Reverify: variable reviewedHead
+flow Fix -> DraftWaiting: variable stuckReason
+flow Fix -> FileIssues: variable toFile
+flow Fix -> Judge: variable toFile
+flow Fix -> ProblemsLeft: variable toFile
+flow Judge -> FileIssues: variable toFile
+flow Judge -> Fix: variable toFile
+flow Judge -> ProblemsLeft: variable toFile
+flow Review -> FileIssues: variable toFile
+flow Review -> Fix: variable toFile
+flow Review -> Judge: variable toFile
+flow Review -> ProblemsLeft: variable toFile
+flow DraftWaiting -> HandBack: variable waitingSteps
+flow DraftWaiting -> PostWaiting: variable waitingSteps
+flow DraftWaiting -> Settle: variable waitingSteps
+flow Review -> HandBack: variable waitingSteps
+flow Review -> PostWaiting: variable waitingSteps
+flow Review -> Settle: variable waitingSteps
+
+process Lane
+cell                  scope                    readers                                                                                                                              writers
+file gate-head.txt    local TakeClearance      TakeClearance                                                                                                                        TakeClearance
+file gate-notes.md    Lane                     TakeClearance,TakeGateWait                                                                                                           TakeClearance,TakeGateWait
+file gate-waiting.md  local TakeGateWait       TakeGateWait                                                                                                                         TakeGateWait
+file lane-brief.md    Lane                     Claim,Fix,StartBranch,WriteTest                                                                                                      Begin
+file pr.md            Lane › Resolve           Fix,OpenPullRequest                                                                                                                  Fix
+file record.md        Lane                     PostRecord                                                                                                                           TakeClearance
+file stuck.md         local NoteStuck          -                                                                                                                                    NoteStuck
+file unassessed.md    local NoteUnassessed     -                                                                                                                                    NoteUnassessed
+file unclosed.md      local NoteUnclosed       -                                                                                                                                    NoteUnclosed
+file waiting-step.md  local RecordWaiting      -                                                                                                                                    RecordWaiting
+var baseSha           local StartBranch        -                                                                                                                                    StartBranch
+var blocker           Lane                     Publish                                                                                                                              Begin,BranchFree,StartBranch
+var branch            Lane (import)            Fix,Gate,NoteStuck,OpenPullRequest,Publish,StartBranch,WriteTest                                                                     -
+var checkout          Lane (import)            AssessHold,Fix,Gate,OpenPullRequest,StartBranch,WatchCi,WriteTest                                                                    -
+var ciFailure         Lane › Resolve           Fix                                                                                                                                  WatchCi,WriteTest
+var ciRounds          Lane › Resolve           WatchCi                                                                                                                              WatchCi,WriteTest
+var claimUrl          local Claim              -                                                                                                                                    Claim
+var clearedHead       Lane                     Merge                                                                                                                                TakeClearance
+var closedUrl         local CloseIssue         -                                                                                                                                    CloseIssue
+var deferredBugs      Lane › Resolve (import)  Fix,WriteTest                                                                                                                        -
+var filed             Lane                     Fix,Publish,TakeClearance,TakeGateWait,WatchCi                                                                                       Begin,Fix,TakeClearance,TakeGateWait,WatchCi
+var filedNow          Lane › Resolve           -                                                                                                                                    Fix,WatchCi
+var gateFixes         Lane                     Publish,TakeClearance,TakeGateWait                                                                                                   Begin,TakeClearance,TakeGateWait
+var headSha           Lane                     Gate                                                                                                                                 WatchCi
+var holdReason        Lane                     Publish                                                                                                                              AssessHold,Begin,NoteUnassessed
+var issue             Lane                     Fix,Gate,WriteTest                                                                                                                   NextIssue
+var issueNumber       Lane                     CloseIssue,Fix,NoteUnclosed,RecordWaiting,TakeGateWait                                                                               NextIssue
+var issueTitle        Lane                     CloseIssue,NoteUnclosed,RecordWaiting,TakeGateWait                                                                                   NextIssue
+var issues            local Begin (import)     Begin                                                                                                                                -
+var key               Lane (import)            Gate,Publish,TakeClearance,TakeGateWait                                                                                              -
+var laneBrief         local Begin (import)     Begin                                                                                                                                -
+var lastMerge         Lane                     CloseIssue,HoldPlace,StartBranch                                                                                                     Begin,Merge
+var processRepo       Lane (import)            Claim,Gate,WriteTest                                                                                                                 -
+var pullRequest       Lane                     BranchFree,CloseIssue,Gate,Merge,NoteStuck,NoteUnclosed,OpenPullRequest,PostRecord,RecordWaiting,TakeClearance,TakeGateWait,WatchCi  NextIssue,OpenPullRequest
+var recordUrl         local PostRecord         -                                                                                                                                    PostRecord
+var remaining         Lane                     AssessHold,BranchFree,CloseIssue,HoldPlace,HowEnded,NextIssue,NoteUnclosed,Publish,RecordWaiting,TakeGateWait                        Begin,CloseIssue,NoteUnclosed,RecordWaiting,TakeGateWait
+var repository        Lane (import)            AssessHold,Gate,Merge,NextIssue,OpenPullRequest,PostRecord,Publish,StartBranch,WatchCi                                               -
+var rows              Lane                     AssessHold,CloseIssue,NoteUnclosed,Publish,RecordWaiting,TakeGateWait                                                                Begin,CloseIssue,NoteUnclosed,RecordWaiting,TakeGateWait
+var skillDir          local Gate (import)      Gate                                                                                                                                 -
+var testEvidence      Lane › Resolve           Fix                                                                                                                                  WriteTest
+var ticket            Lane                     Claim,CloseIssue,CommentWaiting,Fix,Gate,NoteStuck,NoteUnclosed,RecordWaiting,TakeClearance,TakeGateWait,WriteTest                   NextIssue
+var waitingLines      Lane                     AssessHold,HoldPlace,NoteUnassessed,NoteUnclosed,Publish,RecordWaiting,TakeGateWait                                                  Begin,NoteUnclosed,RecordWaiting,TakeGateWait
+var waitingStep       Lane                     CommentWaiting,RecordWaiting                                                                                                         Claim,Fix,Merge,NoteStuck,WatchCi,WriteTest
+var waitingUrl        local CommentWaiting     -                                                                                                                                    CommentWaiting
+imports: parameters key, repository, checkout, issues, deferredBugs, branch, laneBrief, skillDir, processRepo; shared gates/*-*/head.txt, gates/*-*/notes.md, gates/*-*/record.md, gates/*-*/waiting.md
+exports: shared lanes/*.md (by key), lanes/*-waiting.md (by key), lanes/*-hold.md (by key); ends failed, childFailed, stopped, finished
+Lane: shares gate-notes.md, lane-brief.md, record.md, blocker, branch, checkout, clearedHead, filed, gateFixes, headSha, holdReason, issue, issueNumber, issueTitle, key, lastMerge, processRepo, pullRequest, remaining, repository, rows, ticket, waitingLines, waitingStep; reads from outside -; writes up -
+Lane › Resolve: shares pr.md, ciFailure, ciRounds, deferredBugs, filedNow, testEvidence; reads from outside lane-brief.md, branch, checkout, filed, issue, issueNumber, processRepo, pullRequest, repository, ticket; writes up filed, headSha, pullRequest, waitingStep (its outputs filed, headSha, pullRequest, waitingStep)
+flow TakeClearance -> TakeGateWait: file gate-notes.md
+flow TakeGateWait -> TakeClearance: file gate-notes.md
+flow Begin -> Claim: file lane-brief.md
+flow Begin -> Fix: file lane-brief.md
+flow Begin -> StartBranch: file lane-brief.md
+flow Begin -> WriteTest: file lane-brief.md
+flow Fix -> OpenPullRequest: file pr.md
+flow TakeClearance -> PostRecord: file record.md
+flow Begin -> Publish: variable blocker
+flow BranchFree -> Publish: variable blocker
+flow StartBranch -> Publish: variable blocker
+flow WatchCi -> Fix: variable ciFailure
+flow WriteTest -> Fix: variable ciFailure
+flow WriteTest -> WatchCi: variable ciRounds
+flow TakeClearance -> Merge: variable clearedHead
+flow Begin -> Fix: variable filed
+flow Begin -> Publish: variable filed
+flow Begin -> TakeClearance: variable filed
+flow Begin -> TakeGateWait: variable filed
+flow Begin -> WatchCi: variable filed
+flow Fix -> Publish: variable filed
+flow Fix -> TakeClearance: variable filed
+flow Fix -> TakeGateWait: variable filed
+flow Fix -> WatchCi: variable filed
+flow TakeClearance -> Fix: variable filed
+flow TakeClearance -> Publish: variable filed
+flow TakeClearance -> TakeGateWait: variable filed
+flow TakeClearance -> WatchCi: variable filed
+flow TakeGateWait -> Fix: variable filed
+flow TakeGateWait -> Publish: variable filed
+flow TakeGateWait -> TakeClearance: variable filed
+flow TakeGateWait -> WatchCi: variable filed
+flow WatchCi -> Fix: variable filed
+flow WatchCi -> Publish: variable filed
+flow WatchCi -> TakeClearance: variable filed
+flow WatchCi -> TakeGateWait: variable filed
+flow Begin -> Publish: variable gateFixes
+flow Begin -> TakeClearance: variable gateFixes
+flow Begin -> TakeGateWait: variable gateFixes
+flow TakeClearance -> Publish: variable gateFixes
+flow TakeClearance -> TakeGateWait: variable gateFixes
+flow TakeGateWait -> Publish: variable gateFixes
+flow TakeGateWait -> TakeClearance: variable gateFixes
+flow WatchCi -> Gate: variable headSha
+flow AssessHold -> Publish: variable holdReason
+flow Begin -> Publish: variable holdReason
+flow NoteUnassessed -> Publish: variable holdReason
+flow NextIssue -> Fix: variable issue
+flow NextIssue -> Gate: variable issue
+flow NextIssue -> WriteTest: variable issue
+flow NextIssue -> CloseIssue: variable issueNumber
+flow NextIssue -> Fix: variable issueNumber
+flow NextIssue -> NoteUnclosed: variable issueNumber
+flow NextIssue -> RecordWaiting: variable issueNumber
+flow NextIssue -> TakeGateWait: variable issueNumber
+flow NextIssue -> CloseIssue: variable issueTitle
+flow NextIssue -> NoteUnclosed: variable issueTitle
+flow NextIssue -> RecordWaiting: variable issueTitle
+flow NextIssue -> TakeGateWait: variable issueTitle
+flow Begin -> CloseIssue: variable lastMerge
+flow Begin -> HoldPlace: variable lastMerge
+flow Begin -> StartBranch: variable lastMerge
+flow Merge -> CloseIssue: variable lastMerge
+flow Merge -> HoldPlace: variable lastMerge
+flow Merge -> StartBranch: variable lastMerge
+flow NextIssue -> BranchFree: variable pullRequest
+flow NextIssue -> CloseIssue: variable pullRequest
+flow NextIssue -> Gate: variable pullRequest
+flow NextIssue -> Merge: variable pullRequest
+flow NextIssue -> NoteStuck: variable pullRequest
+flow NextIssue -> NoteUnclosed: variable pullRequest
+flow NextIssue -> OpenPullRequest: variable pullRequest
+flow NextIssue -> PostRecord: variable pullRequest
+flow NextIssue -> RecordWaiting: variable pullRequest
+flow NextIssue -> TakeClearance: variable pullRequest
+flow NextIssue -> TakeGateWait: variable pullRequest
+flow NextIssue -> WatchCi: variable pullRequest
+flow OpenPullRequest -> BranchFree: variable pullRequest
+flow OpenPullRequest -> CloseIssue: variable pullRequest
+flow OpenPullRequest -> Gate: variable pullRequest
+flow OpenPullRequest -> Merge: variable pullRequest
+flow OpenPullRequest -> NoteStuck: variable pullRequest
+flow OpenPullRequest -> NoteUnclosed: variable pullRequest
+flow OpenPullRequest -> PostRecord: variable pullRequest
+flow OpenPullRequest -> RecordWaiting: variable pullRequest
+flow OpenPullRequest -> TakeClearance: variable pullRequest
+flow OpenPullRequest -> TakeGateWait: variable pullRequest
+flow OpenPullRequest -> WatchCi: variable pullRequest
+flow Begin -> AssessHold: variable remaining
+flow Begin -> BranchFree: variable remaining
+flow Begin -> CloseIssue: variable remaining
+flow Begin -> HoldPlace: variable remaining
+flow Begin -> HowEnded: variable remaining
+flow Begin -> NextIssue: variable remaining
+flow Begin -> NoteUnclosed: variable remaining
+flow Begin -> Publish: variable remaining
+flow Begin -> RecordWaiting: variable remaining
+flow Begin -> TakeGateWait: variable remaining
+flow CloseIssue -> AssessHold: variable remaining
+flow CloseIssue -> BranchFree: variable remaining
+flow CloseIssue -> HoldPlace: variable remaining
+flow CloseIssue -> HowEnded: variable remaining
+flow CloseIssue -> NextIssue: variable remaining
+flow CloseIssue -> NoteUnclosed: variable remaining
+flow CloseIssue -> Publish: variable remaining
+flow CloseIssue -> RecordWaiting: variable remaining
+flow CloseIssue -> TakeGateWait: variable remaining
+flow NoteUnclosed -> AssessHold: variable remaining
+flow NoteUnclosed -> BranchFree: variable remaining
+flow NoteUnclosed -> CloseIssue: variable remaining
+flow NoteUnclosed -> HoldPlace: variable remaining
+flow NoteUnclosed -> HowEnded: variable remaining
+flow NoteUnclosed -> NextIssue: variable remaining
+flow NoteUnclosed -> Publish: variable remaining
+flow NoteUnclosed -> RecordWaiting: variable remaining
+flow NoteUnclosed -> TakeGateWait: variable remaining
+flow RecordWaiting -> AssessHold: variable remaining
+flow RecordWaiting -> BranchFree: variable remaining
+flow RecordWaiting -> CloseIssue: variable remaining
+flow RecordWaiting -> HoldPlace: variable remaining
+flow RecordWaiting -> HowEnded: variable remaining
+flow RecordWaiting -> NextIssue: variable remaining
+flow RecordWaiting -> NoteUnclosed: variable remaining
+flow RecordWaiting -> Publish: variable remaining
+flow RecordWaiting -> TakeGateWait: variable remaining
+flow TakeGateWait -> AssessHold: variable remaining
+flow TakeGateWait -> BranchFree: variable remaining
+flow TakeGateWait -> CloseIssue: variable remaining
+flow TakeGateWait -> HoldPlace: variable remaining
+flow TakeGateWait -> HowEnded: variable remaining
+flow TakeGateWait -> NextIssue: variable remaining
+flow TakeGateWait -> NoteUnclosed: variable remaining
+flow TakeGateWait -> Publish: variable remaining
+flow TakeGateWait -> RecordWaiting: variable remaining
+flow Begin -> AssessHold: variable rows
+flow Begin -> CloseIssue: variable rows
+flow Begin -> NoteUnclosed: variable rows
+flow Begin -> Publish: variable rows
+flow Begin -> RecordWaiting: variable rows
+flow Begin -> TakeGateWait: variable rows
+flow CloseIssue -> AssessHold: variable rows
+flow CloseIssue -> NoteUnclosed: variable rows
+flow CloseIssue -> Publish: variable rows
+flow CloseIssue -> RecordWaiting: variable rows
+flow CloseIssue -> TakeGateWait: variable rows
+flow NoteUnclosed -> AssessHold: variable rows
+flow NoteUnclosed -> CloseIssue: variable rows
+flow NoteUnclosed -> Publish: variable rows
+flow NoteUnclosed -> RecordWaiting: variable rows
+flow NoteUnclosed -> TakeGateWait: variable rows
+flow RecordWaiting -> AssessHold: variable rows
+flow RecordWaiting -> CloseIssue: variable rows
+flow RecordWaiting -> NoteUnclosed: variable rows
+flow RecordWaiting -> Publish: variable rows
+flow RecordWaiting -> TakeGateWait: variable rows
+flow TakeGateWait -> AssessHold: variable rows
+flow TakeGateWait -> CloseIssue: variable rows
+flow TakeGateWait -> NoteUnclosed: variable rows
+flow TakeGateWait -> Publish: variable rows
+flow TakeGateWait -> RecordWaiting: variable rows
+flow WriteTest -> Fix: variable testEvidence
+flow NextIssue -> Claim: variable ticket
+flow NextIssue -> CloseIssue: variable ticket
+flow NextIssue -> CommentWaiting: variable ticket
+flow NextIssue -> Fix: variable ticket
+flow NextIssue -> Gate: variable ticket
+flow NextIssue -> NoteStuck: variable ticket
+flow NextIssue -> NoteUnclosed: variable ticket
+flow NextIssue -> RecordWaiting: variable ticket
+flow NextIssue -> TakeClearance: variable ticket
+flow NextIssue -> TakeGateWait: variable ticket
+flow NextIssue -> WriteTest: variable ticket
+flow Begin -> AssessHold: variable waitingLines
+flow Begin -> HoldPlace: variable waitingLines
+flow Begin -> NoteUnassessed: variable waitingLines
+flow Begin -> NoteUnclosed: variable waitingLines
+flow Begin -> Publish: variable waitingLines
+flow Begin -> RecordWaiting: variable waitingLines
+flow Begin -> TakeGateWait: variable waitingLines
+flow NoteUnclosed -> AssessHold: variable waitingLines
+flow NoteUnclosed -> HoldPlace: variable waitingLines
+flow NoteUnclosed -> NoteUnassessed: variable waitingLines
+flow NoteUnclosed -> Publish: variable waitingLines
+flow NoteUnclosed -> RecordWaiting: variable waitingLines
+flow NoteUnclosed -> TakeGateWait: variable waitingLines
+flow RecordWaiting -> AssessHold: variable waitingLines
+flow RecordWaiting -> HoldPlace: variable waitingLines
+flow RecordWaiting -> NoteUnassessed: variable waitingLines
+flow RecordWaiting -> NoteUnclosed: variable waitingLines
+flow RecordWaiting -> Publish: variable waitingLines
+flow RecordWaiting -> TakeGateWait: variable waitingLines
+flow TakeGateWait -> AssessHold: variable waitingLines
+flow TakeGateWait -> HoldPlace: variable waitingLines
+flow TakeGateWait -> NoteUnassessed: variable waitingLines
+flow TakeGateWait -> NoteUnclosed: variable waitingLines
+flow TakeGateWait -> Publish: variable waitingLines
+flow TakeGateWait -> RecordWaiting: variable waitingLines
+flow Claim -> CommentWaiting: variable waitingStep
+flow Claim -> RecordWaiting: variable waitingStep
+flow Fix -> CommentWaiting: variable waitingStep
+flow Fix -> RecordWaiting: variable waitingStep
+flow Merge -> CommentWaiting: variable waitingStep
+flow Merge -> RecordWaiting: variable waitingStep
+flow NoteStuck -> CommentWaiting: variable waitingStep
+flow NoteStuck -> RecordWaiting: variable waitingStep
+flow WatchCi -> CommentWaiting: variable waitingStep
+flow WatchCi -> RecordWaiting: variable waitingStep
+flow WriteTest -> CommentWaiting: variable waitingStep
+flow WriteTest -> RecordWaiting: variable waitingStep
+
+process Release
+cell                  scope                   readers                                                                                                                                                                                                      writers
+file comment.md       Release                 DraftFailure,DraftFirstPublish,DraftTrust,PostComment                                                                                                                                                        DraftFailure,DraftFirstPublish,DraftTrust
+file gate-head.txt    local TakeGate          TakeGate                                                                                                                                                                                                     TakeGate
+file gate-notes.md    Release                 ReportReleased,ReportWaiting                                                                                                                                                                                 TakeGate
+file gate-record.md   Release                 MergeVersion                                                                                                                                                                                                 TakeGate
+file hold.md          Release                 ReportHeld,TakeHold                                                                                                                                                                                          TakeHold
+var checkout          Release (import)        DraftFirstPublish,DraftTrust,FileDefect,FindVersionPullRequest,RunGate                                                                                                                                       -
+var commentUrl        Release                 ReportWaiting                                                                                                                                                                                                PostComment
+var filedIssues       Release                 AwaitChecks,AwaitPublish,DraftFailure,FileDefect,ReportGateWaits,ReportReleased,ReportWaiting                                                                                                                AwaitChecks,AwaitPublish,FileDefect,TakeHold
+var filedNow          Release                 -                                                                                                                                                                                                            AwaitChecks,AwaitPublish,FileDefect
+var headBranch        Release                 RunGate                                                                                                                                                                                                      FindVersionPullRequest
+var headSha           Release                 RunGate                                                                                                                                                                                                      AwaitChecks
+var hold              Release                 CheckHold                                                                                                                                                                                                    TakeHold
+var key               Release (import)        ReportGateWaits,ReportHeld,ReportNothing,ReportReleased,ReportWaiting,RunGate,TakeGate,TakeHold                                                                                                              -
+var mergeHead         Release                 MergeVersion                                                                                                                                                                                                 TakeGate
+var mergeSha          Release                 AwaitPublish,DraftFailure,ReportReleased,ReportWaiting                                                                                                                                                       MergeVersion,TakeHold
+var packages          Release                 AwaitPublish,CheckFirstPublish,ConfirmVersions,DraftFirstPublish,DraftTrust,ReportGateWaits,ReportWaiting                                                                                                    FindVersionPullRequest
+var problem           Release                 DraftFailure,DraftTrust,FileDefect                                                                                                                                                                           AwaitChecks,AwaitPublish,ConfirmVersions,MergeVersion
+var processRepo       local RunGate (import)  RunGate                                                                                                                                                                                                      -
+var pullRequest       Release                 AwaitChecks,DraftFailure,DraftFirstPublish,DraftTrust,MergeVersion,PostComment,ReportGateWaits,ReportReleased,ReportWaiting,RunGate,TakeGate                                                                 FindVersionPullRequest
+var recordUrl         local MergeVersion      -                                                                                                                                                                                                            MergeVersion
+var releaseMechanics  Release (import)        AwaitPublish,DraftFirstPublish,FindVersionPullRequest                                                                                                                                                        -
+var repository        Release (import)        AwaitChecks,AwaitPublish,DraftFailure,DraftFirstPublish,DraftTrust,FileDefect,FindVersionPullRequest,MergeVersion,PostComment,ReportGateWaits,ReportHeld,ReportNothing,ReportReleased,ReportWaiting,RunGate  -
+var served            Release                 ReportReleased                                                                                                                                                                                               ConfirmVersions
+var skillDir          local RunGate (import)  RunGate                                                                                                                                                                                                      -
+var waitingSteps      Release                 ReportWaiting                                                                                                                                                                                                DraftFailure,DraftFirstPublish,DraftTrust
+imports: parameters key, repository, checkout, releaseMechanics, branch, skillDir, processRepo; shared gates/*-*/head.txt, gates/*-*/notes.md, gates/*-*/record.md, gates/*-*/waiting.md, lanes/*-hold.md
+exports: shared releases/*.md (by key), releases/*-waiting.md (by key); ends checkFailed, failed, childFailed, released, nothingToRelease, waitingOnHuman
+Release: shares comment.md, gate-notes.md, gate-record.md, hold.md, checkout, commentUrl, filedIssues, filedNow, headBranch, headSha, hold, key, mergeHead, mergeSha, packages, problem, pullRequest, releaseMechanics, repository, served, waitingSteps; reads from outside -; writes up -
+flow DraftFailure -> DraftFirstPublish: file comment.md
+flow DraftFailure -> DraftTrust: file comment.md
+flow DraftFailure -> PostComment: file comment.md
+flow DraftFirstPublish -> DraftFailure: file comment.md
+flow DraftFirstPublish -> DraftTrust: file comment.md
+flow DraftFirstPublish -> PostComment: file comment.md
+flow DraftTrust -> DraftFailure: file comment.md
+flow DraftTrust -> DraftFirstPublish: file comment.md
+flow DraftTrust -> PostComment: file comment.md
+flow TakeGate -> ReportReleased: file gate-notes.md
+flow TakeGate -> ReportWaiting: file gate-notes.md
+flow TakeGate -> MergeVersion: file gate-record.md
+flow TakeHold -> ReportHeld: file hold.md
+flow PostComment -> ReportWaiting: variable commentUrl
+flow AwaitChecks -> AwaitPublish: variable filedIssues
+flow AwaitChecks -> DraftFailure: variable filedIssues
+flow AwaitChecks -> FileDefect: variable filedIssues
+flow AwaitChecks -> ReportGateWaits: variable filedIssues
+flow AwaitChecks -> ReportReleased: variable filedIssues
+flow AwaitChecks -> ReportWaiting: variable filedIssues
+flow AwaitPublish -> AwaitChecks: variable filedIssues
+flow AwaitPublish -> DraftFailure: variable filedIssues
+flow AwaitPublish -> FileDefect: variable filedIssues
+flow AwaitPublish -> ReportGateWaits: variable filedIssues
+flow AwaitPublish -> ReportReleased: variable filedIssues
+flow AwaitPublish -> ReportWaiting: variable filedIssues
+flow FileDefect -> AwaitChecks: variable filedIssues
+flow FileDefect -> AwaitPublish: variable filedIssues
+flow FileDefect -> DraftFailure: variable filedIssues
+flow FileDefect -> ReportGateWaits: variable filedIssues
+flow FileDefect -> ReportReleased: variable filedIssues
+flow FileDefect -> ReportWaiting: variable filedIssues
+flow TakeHold -> AwaitChecks: variable filedIssues
+flow TakeHold -> AwaitPublish: variable filedIssues
+flow TakeHold -> DraftFailure: variable filedIssues
+flow TakeHold -> FileDefect: variable filedIssues
+flow TakeHold -> ReportGateWaits: variable filedIssues
+flow TakeHold -> ReportReleased: variable filedIssues
+flow TakeHold -> ReportWaiting: variable filedIssues
+flow FindVersionPullRequest -> RunGate: variable headBranch
+flow AwaitChecks -> RunGate: variable headSha
+flow TakeHold -> CheckHold: variable hold
+flow TakeGate -> MergeVersion: variable mergeHead
+flow MergeVersion -> AwaitPublish: variable mergeSha
+flow MergeVersion -> DraftFailure: variable mergeSha
+flow MergeVersion -> ReportReleased: variable mergeSha
+flow MergeVersion -> ReportWaiting: variable mergeSha
+flow TakeHold -> AwaitPublish: variable mergeSha
+flow TakeHold -> DraftFailure: variable mergeSha
+flow TakeHold -> ReportReleased: variable mergeSha
+flow TakeHold -> ReportWaiting: variable mergeSha
+flow FindVersionPullRequest -> AwaitPublish: variable packages
+flow FindVersionPullRequest -> CheckFirstPublish: variable packages
+flow FindVersionPullRequest -> ConfirmVersions: variable packages
+flow FindVersionPullRequest -> DraftFirstPublish: variable packages
+flow FindVersionPullRequest -> DraftTrust: variable packages
+flow FindVersionPullRequest -> ReportGateWaits: variable packages
+flow FindVersionPullRequest -> ReportWaiting: variable packages
+flow AwaitChecks -> DraftFailure: variable problem
+flow AwaitChecks -> DraftTrust: variable problem
+flow AwaitChecks -> FileDefect: variable problem
+flow AwaitPublish -> DraftFailure: variable problem
+flow AwaitPublish -> DraftTrust: variable problem
+flow AwaitPublish -> FileDefect: variable problem
+flow ConfirmVersions -> DraftFailure: variable problem
+flow ConfirmVersions -> DraftTrust: variable problem
+flow ConfirmVersions -> FileDefect: variable problem
+flow MergeVersion -> DraftFailure: variable problem
+flow MergeVersion -> DraftTrust: variable problem
+flow MergeVersion -> FileDefect: variable problem
+flow FindVersionPullRequest -> AwaitChecks: variable pullRequest
+flow FindVersionPullRequest -> DraftFailure: variable pullRequest
+flow FindVersionPullRequest -> DraftFirstPublish: variable pullRequest
+flow FindVersionPullRequest -> DraftTrust: variable pullRequest
+flow FindVersionPullRequest -> MergeVersion: variable pullRequest
+flow FindVersionPullRequest -> PostComment: variable pullRequest
+flow FindVersionPullRequest -> ReportGateWaits: variable pullRequest
+flow FindVersionPullRequest -> ReportReleased: variable pullRequest
+flow FindVersionPullRequest -> ReportWaiting: variable pullRequest
+flow FindVersionPullRequest -> RunGate: variable pullRequest
+flow FindVersionPullRequest -> TakeGate: variable pullRequest
+flow ConfirmVersions -> ReportReleased: variable served
+flow DraftFailure -> ReportWaiting: variable waitingSteps
+flow DraftFirstPublish -> ReportWaiting: variable waitingSteps
+flow DraftTrust -> ReportWaiting: variable waitingSteps

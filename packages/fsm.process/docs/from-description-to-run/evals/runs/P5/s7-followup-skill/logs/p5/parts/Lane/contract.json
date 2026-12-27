@@ -1,0 +1,157 @@
+{
+ "process": "Lane",
+ "description": "Work one repository's issues strictly in sequence, each through a gated pull request.",
+ "outcome": "Every issue of the lane is merged and closed or waiting on human, and the shared lanes/ files say which.",
+ "src": "A **lane** is one subagent working one repository's issues strictly in sequence.",
+ "covers": "\"the session claims each issue\"; step 2 from \"Lanes get one branch name per repository\" to its end; the work of one lane in steps 3 and 4: claim the issue, failing test first, fix, pull request, green CI, handback; spawn Gate on it; when cleared, post the record, merge with expectedHeadSha at the head the gate exported, close the issue, take the next. \"CI flakes\", \"Problems outside an issue's scope\", \"Shared container\" and \"Waiting\" as they concern the lane. An issue that cannot be brought to green CI waits on human with the exact steps commented on it, and the lane goes on; so does an issue that needs a lower layer's unreleased change, waiting for that release. When a pull request stays open and issues are left, the lane ends stopped without asking or waiting: each issue left is listed as waiting for another branch name. No form. Must not model: the review, judging and fixes after the handback (Gate), the version pull request (Release), the root ticket (root).",
+ "parameters": [
+  {
+   "name": "key",
+   "schema": {
+    "type": "string"
+   },
+   "example": "acme-mini-store",
+   "description": "The repository's key, used in the export paths."
+  },
+  {
+   "name": "repository",
+   "schema": {
+    "type": "string"
+   },
+   "example": "acme/mini-store",
+   "description": "The repository, owner/repo."
+  },
+  {
+   "name": "checkout",
+   "schema": {
+    "type": "string"
+   },
+   "example": "/work/workspace/mini-store",
+   "description": "The path of the repository's checkout."
+  },
+  {
+   "name": "issues",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "number": {
+       "type": "integer"
+      },
+      "title": {
+       "type": "string"
+      },
+      "note": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "number",
+      "title",
+      "note"
+     ]
+    }
+   },
+   "example": [
+    {
+     "number": 12,
+     "title": "Token check accepts an expired token",
+     "note": "risk: identity and credentials"
+    },
+    {
+     "number": 15,
+     "title": "Add a revoke command",
+     "note": "builds on #12"
+    }
+   ],
+   "description": "The issues in the order to work them; note is the risk to watch, \"first publish needed\", or empty."
+  },
+  {
+   "name": "deferredBugs",
+   "schema": {
+    "type": "string"
+   },
+   "example": "none",
+   "description": "The repository's deferred bugs."
+  },
+  {
+   "name": "branch",
+   "schema": {
+    "type": "string"
+   },
+   "example": "claude/followup-40",
+   "description": "The session branch: the one branch name every lane uses in its repository."
+  },
+  {
+   "name": "laneBrief",
+   "schema": {
+    "type": "string"
+   },
+   "example": "Work the issues in order. Claim each, write the failing test, fix it, open a pull request, wait for green CI, hand back.",
+   "description": "The text of the lane brief."
+  },
+  {
+   "name": "skillDir",
+   "schema": {
+    "type": "string"
+   },
+   "example": "/work/followup",
+   "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+  },
+  {
+   "name": "processRepo",
+   "schema": {
+    "type": "string"
+   },
+   "example": "/work/root",
+   "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+  }
+ ],
+ "ends": [
+  {
+   "event": "finished",
+   "description": "Every issue of the lane was worked: merged and closed, or waiting on human.",
+   "success": true,
+   "src": "Each one ends **merged and closed**, or **waiting on human**"
+  },
+  {
+   "event": "stopped",
+   "description": "The lane stopped on an open pull request with issues left and no other branch name.",
+   "success": false,
+   "src": "The lane then stops for that repository and hands back."
+  }
+ ],
+ "exports": [
+  {
+   "path": "lanes/${params.key}.md",
+   "headings": [
+    "Issues",
+    "Gate findings fixed",
+    "Issues filed"
+   ],
+   "description": "Written on both ends. Issues: a table row per issue: issue, pull request, merged or waiting or not started. The other two gather the notes.md of its gates and what the lane filed."
+  },
+  {
+   "path": "lanes/${params.key}-waiting.md",
+   "headings": [],
+   "description": "Written on both ends: one line per step the human must take, naming the issue; blank when none. The root routes on it being blank."
+  },
+  {
+   "path": "lanes/${params.key}-hold.md",
+   "headings": [],
+   "description": "Written on both ends: why the merged work is unsafe or broken to release without an unmerged issue; blank when it can be released. Release reads it."
+  }
+ ],
+ "imports": [
+  "its parameters",
+  "from each Gate it spawns, with K the key it gave: gates/K/head.txt, gates/K/record.md, gates/K/notes.md, gates/K/waiting.md"
+ ],
+ "roles": [
+  "session",
+  "lane",
+  "github",
+  "repositories",
+  "process docs"
+ ]
+}

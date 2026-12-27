@@ -1,0 +1,1174 @@
+{
+ "process": {
+  "name": "Release",
+  "description": "Release one repository through its version pull request.",
+  "outcome": "npm serves the repository's new versions, or nothing was to release, or the release waits on human with its exact steps.",
+  "src": "### 5. Release each repository",
+  "parameters": [
+   {
+    "name": "key",
+    "schema": {
+     "type": "string"
+    },
+    "example": "acme-mini-store",
+    "description": "The repository's key, used in the export paths."
+   },
+   {
+    "name": "repository",
+    "schema": {
+     "type": "string"
+    },
+    "example": "acme/mini-store",
+    "description": "The repository, owner/repo."
+   },
+   {
+    "name": "checkout",
+    "schema": {
+     "type": "string"
+    },
+    "example": "/work/workspace/mini-store",
+    "description": "The path of the repository's checkout."
+   },
+   {
+    "name": "releaseMechanics",
+    "schema": {
+     "type": "string"
+    },
+    "example": "Changesets opens the pull request \"version packages\"; merging it runs the publish job in ci.yml. A first publish is done by a human with npm publish, who then adds the trusted publisher.",
+    "description": "How the repository releases: the version pull request, the publish job, a first publish."
+   },
+   {
+    "name": "branch",
+    "schema": {
+     "type": "string"
+    },
+    "example": "claude/followup-40",
+    "description": "The session branch: the one branch name every lane uses in its repository."
+   },
+   {
+    "name": "skillDir",
+    "schema": {
+     "type": "string"
+    },
+    "example": "/work/followup",
+    "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+   },
+   {
+    "name": "processRepo",
+    "schema": {
+     "type": "string"
+    },
+    "example": "/work/root",
+    "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+   }
+  ],
+  "cells": [
+   {
+    "name": "hold.md",
+    "kind": "file",
+    "description": "The lane's reason to hold the release; blank when it can be released.",
+    "src": "(assumed) merged work may be unsafe to release",
+    "example": ""
+   },
+   {
+    "name": "pullRequest",
+    "kind": "var",
+    "schema": {
+     "type": "integer"
+    },
+    "description": "The version pull request's number.",
+    "src": "version pull request",
+    "example": 25
+   },
+   {
+    "name": "headBranch",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The version pull request's branch.",
+    "src": "version pull request",
+    "example": "changeset-release/main"
+   },
+   {
+    "name": "headSha",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The head of the version pull request whose CI is green.",
+    "src": "a head SHA",
+    "example": "b7c1d2e"
+   },
+   {
+    "name": "packages",
+    "kind": "var",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "version": {
+        "type": "string"
+       },
+       "firstPublish": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "name",
+       "version",
+       "firstPublish"
+      ]
+     }
+    },
+    "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+    "src": "A brand-new package",
+    "example": [
+     {
+      "name": "@acme/mini-store",
+      "version": "1.1.0",
+      "firstPublish": false
+     }
+    ]
+   },
+   {
+    "name": "mergeHead",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The head the gate cleared: the only one to merge at.",
+    "src": "merges with `expectedHeadSha`",
+    "example": "b7c1d2e"
+   },
+   {
+    "name": "gate-record.md",
+    "kind": "file",
+    "description": "The gate record to post on the version pull request.",
+    "src": "the lane posts the record"
+   },
+   {
+    "name": "gate-notes.md",
+    "kind": "file",
+    "description": "The gate findings fixed and the issues the gate filed.",
+    "src": "the gate findings that were fixed before merging"
+   },
+   {
+    "name": "recordUrl",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The address of the posted gate record.",
+    "src": "posts the record"
+   },
+   {
+    "name": "mergeSha",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The merge commit; blank while the pull request is not merged.",
+    "src": "the merge commit"
+   },
+   {
+    "name": "problem",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "What stopped the release: the failed job or refused merge, and its error.",
+    "src": "wait for the `publish` job"
+   },
+   {
+    "name": "served",
+    "kind": "var",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "version": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "version"
+      ]
+     }
+    },
+    "description": "Each package with the version npm view printed.",
+    "src": "Confirm the new versions with `npm view`."
+   },
+   {
+    "name": "filedIssues",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The issues filed during the release, one per line; blank when none.",
+    "src": "every issue filed along the way"
+   },
+   {
+    "name": "comment.md",
+    "kind": "file",
+    "description": "The Waiting on human comment for the version pull request.",
+    "src": "Comment `Waiting on human: first publish of <package>`"
+   },
+   {
+    "name": "waitingSteps",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The steps the human must take, one line each: - <owner/repo#n>: <step>.",
+    "src": "the exact steps the human must take"
+   },
+   {
+    "name": "commentUrl",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The address of the posted comment.",
+    "src": "Comment `Waiting on human: first publish of <package>`"
+   }
+  ],
+  "steps": [
+   {
+    "id": "TakeHold",
+    "kind": "write",
+    "src": "(engine) the lane hands its hold over through the shared data",
+    "description": "Take over the lane's reason to hold the release.",
+    "outcome": "hold.md holds why the merged work is unsafe to release, blank when it can be released.",
+    "writes": [
+     "hold.md",
+     "filedIssues",
+     "mergeSha"
+    ],
+    "files": [
+     {
+      "path": "hold.md",
+      "content": "${(\"lanes/\" + params.key + \"-hold.md\") in shared ? shared[\"lanes/\" + params.key + \"-hold.md\"] : \"\"}"
+     }
+    ],
+    "set": {
+     "filedIssues": "\"\"",
+     "mergeSha": "\"\""
+    },
+    "event": "holdTaken",
+    "eventDescription": "The handler wrote hold.md.",
+    "next": {
+     "holdTaken": "CheckHold"
+    }
+   },
+   {
+    "id": "CheckHold",
+    "kind": "decision",
+    "src": "(assumed) merged work that is unsafe without an unmerged issue is not released",
+    "description": "Route on whether the lane holds the release back.",
+    "outcome": "A hold.md that is not blank stops the release before anything is merged.",
+    "reads": [
+     "hold.md"
+    ],
+    "branches": [
+     {
+      "event": "free",
+      "description": "The decision read no hold.",
+      "when": "trim(files[\"hold.md\"]) == \"\"",
+      "example": {
+       "hold.md": ""
+      }
+     },
+     {
+      "event": "held",
+      "description": "The decision read a reason to hold the release.",
+      "when": "true",
+      "example": {
+       "hold.md": "#12 is merged but unsafe without #15, which is still open.\n"
+      }
+     }
+    ],
+    "next": {
+     "free": "FindVersionPullRequest",
+     "held": "ReportHeld"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "FindVersionPullRequest",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "its repository's version pull request (\"version packages\")",
+    "description": "Find the repository's open version pull request and the packages it releases.",
+    "outcome": "pullRequest, headBranch and packages hold the open version pull request, its branch and each package with its new version and whether npm has never served it; or none is open.",
+    "writes": [
+     "pullRequest",
+     "headBranch",
+     "packages"
+    ],
+    "uses": [
+     "github",
+     "npm",
+     "repositories"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "releaseMechanics says how the repository makes its version pull request (\"version packages\"). Let any workflow run on main that opens or updates it end first, then look for it among the open pull requests. Read in it each package it releases and the version. For each package ask npm view whether the registry knows it: set firstPublish to true for a brand-new package, one npm has never served. A network error is not an answer: ask again. Merge nothing.",
+    "outcomes": [
+     {
+      "event": "found",
+      "description": "The session's version pull request passed the check.",
+      "requires": [
+       "pullRequest",
+       "headBranch",
+       "packages"
+      ],
+      "check": "outputs.pullRequest > 0 && size(outputs.packages) > 0 && outputs.packages.all(p, trim(p.name) != \"\" && trim(p.version) != \"\")",
+      "message": "Return the number of the pull request and every package it releases, each with its version.",
+      "example": {
+       "pullRequest": 25,
+       "headBranch": "changeset-release/main",
+       "packages": [
+        {
+         "name": "@acme/mini-store",
+         "version": "1.1.0",
+         "firstPublish": false
+        }
+       ]
+      }
+     },
+     {
+      "event": "noneOpen",
+      "description": "The session found no version pull request open."
+     }
+    ],
+    "reads": [
+     "repository",
+     "checkout",
+     "releaseMechanics"
+    ],
+    "next": {
+     "found": "AwaitChecks",
+     "noneOpen": "ReportNothing"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "AwaitChecks",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "once CI on that head is green",
+    "description": "Wait for CI on the head of the version pull request.",
+    "outcome": "headSha holds the head whose CI is green, or problem says which job stays red and its error.",
+    "reads": [
+     "repository",
+     "pullRequest",
+     "filedIssues"
+    ],
+    "writes": [
+     "headSha",
+     "problem",
+     "filedIssues"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Wait with a background bash until-loop with a long timeout, never in the foreground. A CI flake: re-run only the failed jobs, and file the flake in the repository's tracker after a duplicate check; never push an empty commit. When the head moves while you wait, wait for the checks of the new head. When a job stays red for another reason, or the same flake fails again after its re-run, return in problem the job, its error and the address of its run. Return in filedIssues one line per issue you filed in this step, \"- <owner/repo#n>: <title>\", or an empty text.",
+    "outcomes": [
+     {
+      "event": "checksGreen",
+      "description": "The session saw CI green on the head.",
+      "requires": [
+       "headSha"
+      ],
+      "set": {
+       "filedIssues": "vars.filedIssues + (has(outputs.filedIssues) && trim(outputs.filedIssues) != \"\" ? trim(outputs.filedIssues) + \"\\n\" : \"\")"
+      },
+      "example": {
+       "headSha": "b7c1d2e",
+       "filedIssues": ""
+      }
+     },
+     {
+      "event": "checksRed",
+      "description": "The session saw a job stay red.",
+      "requires": [
+       "problem"
+      ],
+      "set": {
+       "filedIssues": "vars.filedIssues + (has(outputs.filedIssues) && trim(outputs.filedIssues) != \"\" ? trim(outputs.filedIssues) + \"\\n\" : \"\")"
+      },
+      "example": {
+       "problem": "Job test fails on the version pull request: \"expected 1.1.0\" (run 501).",
+       "filedIssues": ""
+      }
+     }
+    ],
+    "next": {
+     "checksGreen": "RunGate",
+     "checksRed": "FileDefect"
+    }
+   },
+   {
+    "id": "RunGate",
+    "kind": "spawn",
+    "src": "Run the gate on it like any other pull request.",
+    "description": "Run the merge gate on the version pull request.",
+    "outcome": "The gate cleared the pull request or left it waiting on human; its results are in the shared gates/ files.",
+    "reads": [
+     "pullRequest",
+     "headSha",
+     "headBranch",
+     "key",
+     "repository",
+     "checkout",
+     "skillDir",
+     "processRepo"
+    ],
+    "spawn": {
+     "process": "Gate",
+     "forEach": "[vars.pullRequest]",
+     "itemKey": "params.key + \"-\" + string(item)",
+     "parameters": {
+      "key": "params.key + \"-\" + string(item)",
+      "repository": "params.repository",
+      "checkout": "params.checkout",
+      "pullRequest": "item",
+      "headSha": "vars.headSha",
+      "headBranch": "vars.headBranch",
+      "ticket": "\"\"",
+      "risk": "\"the release path (class e)\"",
+      "skillDir": "params.skillDir",
+      "processRepo": "params.processRepo"
+     },
+     "join": {
+      "event": "gateCleared",
+      "description": "The gate cleared the version pull request.",
+      "ends": [
+       "cleared"
+      ]
+     },
+     "missing": {
+      "event": "gateWaits",
+      "description": "The gate left the version pull request waiting on human."
+     }
+    },
+    "next": {
+     "gateCleared": "TakeGate",
+     "gateWaits": "ReportGateWaits"
+    }
+   },
+   {
+    "id": "TakeGate",
+    "kind": "write",
+    "src": "(engine) the gate hands its results over through the shared data",
+    "description": "Take over the cleared gate's head, record and notes.",
+    "outcome": "mergeHead holds the head to merge at, gate-record.md the record to post and gate-notes.md the findings fixed and issues filed.",
+    "reads": [
+     "pullRequest",
+     "key"
+    ],
+    "writes": [
+     "mergeHead",
+     "gate-record.md",
+     "gate-notes.md"
+    ],
+    "files": [
+     {
+      "path": "gate-record.md",
+      "content": "${(\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/record.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/record.md\"] : \"\"}"
+     },
+     {
+      "path": "gate-notes.md",
+      "content": "${(\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\"}"
+     }
+    ],
+    "set": {
+     "mergeHead": "(\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/head.txt\") in shared ? trim(shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/head.txt\"]) : \"\""
+    },
+    "event": "gateTaken",
+    "eventDescription": "The handler wrote the gate's record and notes.",
+    "next": {
+     "gateTaken": "CheckFirstPublish"
+    }
+   },
+   {
+    "id": "CheckFirstPublish",
+    "kind": "decision",
+    "src": "Leave the version pull request that would release it open, because its publish would 404.",
+    "description": "Route on whether the version pull request would release a brand-new package.",
+    "outcome": "A brand-new package in packages leaves the pull request open; otherwise it is merged.",
+    "reads": [
+     "packages"
+    ],
+    "branches": [
+     {
+      "event": "allKnown",
+      "description": "The decision read only packages npm already serves.",
+      "when": "!vars.packages.exists(p, p.firstPublish)",
+      "example": {
+       "packages": [
+        {
+         "name": "@acme/mini-store",
+         "version": "1.1.0",
+         "firstPublish": false
+        }
+       ]
+      }
+     },
+     {
+      "event": "brandNew",
+      "description": "The decision read a brand-new package.",
+      "when": "true",
+      "example": {
+       "packages": [
+        {
+         "name": "@acme/mini-store-cli",
+         "version": "0.1.0",
+         "firstPublish": true
+        }
+       ]
+      }
+     }
+    ],
+    "next": {
+     "allKnown": "MergeVersion",
+     "brandNew": "DraftFirstPublish"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "MergeVersion",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "**You** merge it",
+    "description": "Post the gate record on the version pull request and merge it at the gated head.",
+    "outcome": "recordUrl holds the address of the posted record and mergeSha the merge commit, or problem says why GitHub refused the merge.",
+    "reads": [
+     "repository",
+     "pullRequest",
+     "mergeHead",
+     "gate-record.md"
+    ],
+    "writes": [
+     "recordUrl",
+     "mergeSha",
+     "problem"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Comment the text of gate-record.md, unchanged, on the pull request, unless it is there already. Then merge the pull request with mergeHead as the expected head SHA (expectedHeadSha), and read the merge commit. When the head has moved or GitHub refuses the merge, do not force it: return in problem what GitHub answered and the head it has now.",
+    "outcomes": [
+     {
+      "event": "merged",
+      "description": "The session merged the version pull request at the gated head.",
+      "requires": [
+       "recordUrl",
+       "mergeSha"
+      ],
+      "example": {
+       "recordUrl": "https://github.com/acme/mini-store/pull/25#issuecomment-9003",
+       "mergeSha": "d4e5f6a"
+      }
+     },
+     {
+      "event": "mergeRefused",
+      "description": "The session saw the merge refused.",
+      "requires": [
+       "problem"
+      ],
+      "example": {
+       "problem": "GitHub refused the merge: the head moved from b7c1d2e to c8d2e3f."
+      }
+     }
+    ],
+    "next": {
+     "merged": "AwaitPublish",
+     "mergeRefused": "DraftFailure"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "AwaitPublish",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "wait for the `publish` job on the merge commit, using a background until-loop",
+    "description": "Wait for the publish job on the merge commit.",
+    "outcome": "The publish job is green, or problem holds the failed job, its error and the packages it names.",
+    "reads": [
+     "repository",
+     "releaseMechanics",
+     "mergeSha",
+     "packages",
+     "filedIssues"
+    ],
+    "writes": [
+     "problem",
+     "filedIssues"
+    ],
+    "uses": [
+     "github",
+     "npm"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Wait with a background bash until-loop with a long timeout, never in the foreground. When the job fails, read its log. A CI flake: re-run only the failed jobs, and file the flake in the repository's tracker after a duplicate check; never push an empty commit. When that flake is already filed, raise this failure on its issue. Then wait for the re-run. Any other failure, or the same flake failing again after its re-run, goes in problem: the job, its error, the address of its run, the packages it could not publish and the dependents it held back. A 404 for a package npm view knows is a missing trusted publisher. Return in filedIssues one line per issue you filed in this step, \"- <owner/repo#n>: <title>\", or an empty text.",
+    "outcomes": [
+     {
+      "event": "published",
+      "description": "The session saw the publish job green.",
+      "set": {
+       "filedIssues": "vars.filedIssues + (has(outputs.filedIssues) && trim(outputs.filedIssues) != \"\" ? trim(outputs.filedIssues) + \"\\n\" : \"\")"
+      },
+      "example": {
+       "filedIssues": ""
+      }
+     },
+     {
+      "event": "untrusted",
+      "description": "The session saw a 404 for a package that already exists.",
+      "requires": [
+       "problem"
+      ],
+      "check": "outputs.problem.contains(\"404\")",
+      "message": "This outcome is for a 404: give in problem the error of the log and the packages it names.",
+      "set": {
+       "filedIssues": "vars.filedIssues + (has(outputs.filedIssues) && trim(outputs.filedIssues) != \"\" ? trim(outputs.filedIssues) + \"\\n\" : \"\")"
+      },
+      "example": {
+       "problem": "Job publish, run 601: 404 Not Found - PUT @acme/mini-store. No dependents held back.",
+       "filedIssues": ""
+      }
+     },
+     {
+      "event": "publishFailed",
+      "description": "The session saw the publish job fail for another reason.",
+      "requires": [
+       "problem"
+      ],
+      "set": {
+       "filedIssues": "vars.filedIssues + (has(outputs.filedIssues) && trim(outputs.filedIssues) != \"\" ? trim(outputs.filedIssues) + \"\\n\" : \"\")"
+      },
+      "example": {
+       "problem": "Job publish, run 601: the build script exits 1, \"dist is missing\". @acme/mini-store is not published.",
+       "filedIssues": ""
+      }
+     }
+    ],
+    "next": {
+     "published": "ConfirmVersions",
+     "untrusted": "DraftTrust",
+     "publishFailed": "FileDefect"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "ConfirmVersions",
+    "tier": "small",
+    "effort": "low",
+    "src": "Confirm the new versions with `npm view`.",
+    "description": "Confirm with npm view that npm serves every new version.",
+    "outcome": "served holds each package of packages with the version npm serves, or problem names those npm does not serve.",
+    "reads": [
+     "packages"
+    ],
+    "writes": [
+     "served",
+     "problem"
+    ],
+    "uses": [
+     "npm"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "A green job is not proof that npm serves the versions. Run npm view <package>@<version> version for each package and return in served what npm printed. The registry can lag behind the job: ask again for some minutes before you conclude that a version is missing. Return in problem each package and version npm does not serve, and what npm printed.",
+    "outcomes": [
+     {
+      "event": "confirmed",
+      "description": "The versions npm serves passed the check.",
+      "requires": [
+       "served"
+      ],
+      "check": "vars.packages.all(p, outputs.served.exists(s, s.name == p.name && s.version == p.version))",
+      "message": "served must hold every package of packages at its new version, as npm view printed it.",
+      "example": {
+       "served": [
+        {
+         "name": "@acme/mini-store",
+         "version": "1.1.0"
+        }
+       ]
+      }
+     },
+     {
+      "event": "notServed",
+      "description": "The session saw npm not serve a new version.",
+      "requires": [
+       "problem"
+      ],
+      "example": {
+       "problem": "The publish job is green but npm view does not serve @acme/mini-store 1.1.0."
+      }
+     }
+    ],
+    "next": {
+     "confirmed": "ReportReleased",
+     "notServed": "FileDefect"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "FileDefect",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "become new issues in the project's own tracker, after a duplicate check",
+    "description": "File the failure as an issue when a defect of the repository causes it.",
+    "outcome": "filedIssues names the issue that holds the defect, or the cause is no defect of the repository.",
+    "reads": [
+     "repository",
+     "checkout",
+     "problem",
+     "filedIssues"
+    ],
+    "writes": [
+     "filedIssues"
+    ],
+    "uses": [
+     "github",
+     "repositories"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Find the cause of the failure problem describes. When it is a defect in the repository (its code, build or workflow), look for an open issue about it in the repository's tracker and file a new one only when there is none. Do not fix it. Return in filedIssues one line, \"- <owner/repo#n>: <title>\", with \"(already open)\" after it when you filed none.",
+    "outcomes": [
+     {
+      "event": "defectFiled",
+      "description": "The session's issue for the defect passed the check.",
+      "requires": [
+       "filedIssues"
+      ],
+      "check": "outputs.filedIssues.contains(\"#\")",
+      "message": "Name the issue as owner/repo#n in filedIssues.",
+      "set": {
+       "filedIssues": "vars.filedIssues + (has(outputs.filedIssues) && trim(outputs.filedIssues) != \"\" ? trim(outputs.filedIssues) + \"\\n\" : \"\")"
+      },
+      "example": {
+       "filedIssues": "- acme/mini-store#31: The build script leaves dist empty"
+      }
+     },
+     {
+      "event": "noDefect",
+      "description": "The session found no defect of the repository behind the failure."
+     }
+    ],
+    "next": {
+     "defectFiled": "DraftFailure",
+     "noDefect": "DraftFailure"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "DraftFirstPublish",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "Comment `Waiting on human: first publish of <package>` with the repository's own steps.",
+    "description": "Draft the first-publish comment with the repository's own steps.",
+    "outcome": "comment.md holds a Waiting on human: first publish of <package> line per brand-new package and the steps; waitingSteps holds one line per step.",
+    "reads": [
+     "repository",
+     "checkout",
+     "releaseMechanics",
+     "packages",
+     "pullRequest"
+    ],
+    "writes": [
+     "comment.md",
+     "waitingSteps"
+    ],
+    "uses": [
+     "repositories"
+    ],
+    "brief": "The version pull request stays open: its publish would 404. For each package of packages with firstPublish true, write in comment.md the line \"Waiting on human: first publish of <package>\", then the repository's own steps from releaseMechanics and its PUBLISHING.md: a human publishes the first version and adds the npm trusted publisher. End with the step that follows them: run this release again. Return the same steps in waitingSteps, one line each: \"- <owner/repo>#<pull request>: <the exact step>\".",
+    "outcomes": [
+     {
+      "event": "firstPublishDrafted",
+      "description": "The session's first-publish comment passed the check.",
+      "requires": [
+       "comment.md",
+       "waitingSteps"
+      ],
+      "check": "vars.packages.filter(p, p.firstPublish).all(p, files[\"comment.md\"].contains(\"Waiting on human: first publish of \" + p.name)) && outputs.waitingSteps.startsWith(\"- \") && lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \"))",
+      "message": "comment.md needs the line \"Waiting on human: first publish of <package>\" for each brand-new package; each line of waitingSteps starts with \"- \".",
+      "example": {
+       "comment.md": "Waiting on human: first publish of @acme/mini-store-cli\n\n1. Run `npm publish --access public` in the package.\n2. Add the npm trusted publisher for acme/mini-store.\n3. Run this release again.\n",
+       "waitingSteps": "- acme/mini-store#25: publish @acme/mini-store-cli for the first time with npm publish --access public\n- acme/mini-store#25: add its npm trusted publisher, then run this release again"
+      }
+     }
+    ],
+    "next": {
+     "firstPublishDrafted": "PostComment"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "DraftTrust",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "Comment the `npm trust github …` commands and \"re-run the failed publish job\".",
+    "description": "Draft the comment with the npm trust commands.",
+    "outcome": "comment.md holds an npm trust github command per package refused and \"re-run the failed publish job\"; waitingSteps holds one line per step.",
+    "reads": [
+     "repository",
+     "checkout",
+     "packages",
+     "pullRequest",
+     "problem"
+    ],
+    "writes": [
+     "comment.md",
+     "waitingSteps"
+    ],
+    "uses": [
+     "npm",
+     "repositories"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "npm has no trusted publisher for this repository, and no code change is needed. Write comment.md: it starts with \"Waiting on human:\", then gives the complete npm trust github command for each package problem names (npm trust github --help shows its options; the workflow file is the one in the checkout that holds the publish job), the dependents held back, and \"re-run the failed publish job\". Only draft: do not run npm trust. Return the same steps in waitingSteps, one line each: \"- <owner/repo>#<pull request>: <the exact step>\".",
+    "outcomes": [
+     {
+      "event": "trustDrafted",
+      "description": "The session's npm trust comment passed the check.",
+      "requires": [
+       "comment.md",
+       "waitingSteps"
+      ],
+      "check": "files[\"comment.md\"].contains(\"Waiting on human:\") && files[\"comment.md\"].contains(\"npm trust github\") && files[\"comment.md\"].contains(\"re-run the failed publish job\") && outputs.waitingSteps.startsWith(\"- \") && lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \"))",
+      "message": "comment.md needs \"Waiting on human:\", the npm trust github commands and \"re-run the failed publish job\"; each line of waitingSteps starts with \"- \".",
+      "example": {
+       "comment.md": "Waiting on human: npm has no trusted publisher for this repository.\n\n1. `npm trust github @acme/mini-store --repo acme/mini-store --file ci.yml`\n2. re-run the failed publish job\n",
+       "waitingSteps": "- acme/mini-store#25: run npm trust github @acme/mini-store --repo acme/mini-store --file ci.yml\n- acme/mini-store#25: re-run the failed publish job"
+      }
+     }
+    ],
+    "next": {
+     "trustDrafted": "PostComment"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "DraftFailure",
+    "tier": "normal",
+    "effort": "medium",
+    "src": "**waiting on human** with the exact steps the human must take",
+    "description": "Draft the comment on what stopped the release.",
+    "outcome": "comment.md starts with Waiting on human: and holds what failed, its error and the exact next steps; waitingSteps holds one line per step.",
+    "reads": [
+     "repository",
+     "pullRequest",
+     "problem",
+     "filedIssues",
+     "mergeSha"
+    ],
+    "writes": [
+     "comment.md",
+     "waitingSteps"
+    ],
+    "brief": "Write comment.md: it starts with \"Waiting on human:\", then gives the failed job or refused merge and its error from problem, the issue in filedIssues that holds the defect if there is one, and the exact next steps for the human up to the release. A blank mergeSha means the pull request is not merged. Return the same steps in waitingSteps, one line each: \"- <owner/repo>#<pull request>: <the exact step>\".",
+    "outcomes": [
+     {
+      "event": "failureDrafted",
+      "description": "The session's comment on the failure passed the check.",
+      "requires": [
+       "comment.md",
+       "waitingSteps"
+      ],
+      "check": "files[\"comment.md\"].startsWith(\"Waiting on human:\") && outputs.waitingSteps.startsWith(\"- \") && lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \"))",
+      "message": "comment.md must start with \"Waiting on human:\"; each line of waitingSteps starts with \"- \".",
+      "example": {
+       "comment.md": "Waiting on human: the release stopped.\n\nThe failed job and its error are above.\n\n1. Fix the cause.\n2. Run this release again.\n",
+       "waitingSteps": "- acme/mini-store#25: fix the cause of the failed job, then run this release again"
+      }
+     }
+    ],
+    "next": {
+     "failureDrafted": "PostComment"
+    }
+   },
+   {
+    "kind": "agent",
+    "role": "session",
+    "id": "PostComment",
+    "tier": "small",
+    "effort": "low",
+    "src": "Comment `Waiting on human: first publish of <package>`",
+    "description": "Post the drafted comment on the version pull request.",
+    "outcome": "commentUrl holds the address of the posted comment.",
+    "reads": [
+     "repository",
+     "pullRequest",
+     "comment.md"
+    ],
+    "writes": [
+     "commentUrl"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Comment the text of comment.md, unchanged, on the pull request and return the address of the comment.",
+    "outcomes": [
+     {
+      "event": "commented",
+      "description": "The session posted the comment.",
+      "requires": [
+       "commentUrl"
+      ],
+      "example": {
+       "commentUrl": "https://github.com/acme/mini-store/pull/25#issuecomment-9003"
+      }
+     }
+    ],
+    "next": {
+     "commented": "ReportWaiting"
+    }
+   },
+   {
+    "id": "ReportReleased",
+    "kind": "write",
+    "src": "(engine) a child hands its result back through the shared data",
+    "description": "Hand the release results to the parent: every version npm serves.",
+    "outcome": "releases/<key>.md holds the version pull request and each package with its version; the waiting file is blank.",
+    "reads": [
+     "key",
+     "repository",
+     "pullRequest",
+     "served",
+     "mergeSha",
+     "gate-notes.md",
+     "filedIssues"
+    ],
+    "files": [
+     {
+      "path": "releases/${params.key}.md",
+      "content": "## Release\n\nVersion pull request ${params.repository}#${string(vars.pullRequest)}, merged as ${vars.mergeSha}. npm serves:\n\n${join(vars.served.map(p, \"- \" + p.name + \" \" + p.version), \"\\n\")}\n\n${trim(files[\"gate-notes.md\"]) == \"\" ? \"## Gate findings fixed\\n\\nnone\\n\\n## Issues filed\" : trim(files[\"gate-notes.md\"])}\n\n${vars.filedIssues}",
+      "shared": true
+     },
+     {
+      "path": "releases/${params.key}-waiting.md",
+      "content": "",
+      "shared": true
+     }
+    ],
+    "event": "releaseReported",
+    "eventDescription": "The handler wrote the released versions to the shared data.",
+    "next": {
+     "releaseReported": "released"
+    }
+   },
+   {
+    "id": "ReportNothing",
+    "kind": "write",
+    "src": "(assumed) a repository may have nothing to release",
+    "description": "Hand the release results to the parent: nothing was to release.",
+    "outcome": "releases/<key>.md says no version pull request is open; the waiting file is blank.",
+    "reads": [
+     "key",
+     "repository"
+    ],
+    "files": [
+     {
+      "path": "releases/${params.key}.md",
+      "content": "## Release\n\n${params.repository} has no version pull request open: nothing to release.\n\n## Gate findings fixed\n\nnone\n\n## Issues filed\n\nnone\n",
+      "shared": true
+     },
+     {
+      "path": "releases/${params.key}-waiting.md",
+      "content": "",
+      "shared": true
+     }
+    ],
+    "event": "nothingReported",
+    "eventDescription": "The handler wrote to the shared data that nothing was to release.",
+    "next": {
+     "nothingReported": "nothingToRelease"
+    }
+   },
+   {
+    "id": "ReportHeld",
+    "kind": "write",
+    "src": "**waiting on human** with the exact steps the human must take",
+    "description": "Hand the release results to the parent: held back for the lane's reason.",
+    "outcome": "releases/<key>.md and the waiting file hold the reason of hold.md; nothing was merged.",
+    "reads": [
+     "key",
+     "repository",
+     "hold.md"
+    ],
+    "files": [
+     {
+      "path": "releases/${params.key}.md",
+      "content": "## Release\n\nNot released, no version pull request merged: ${trim(files[\"hold.md\"])}\n\n## Gate findings fixed\n\nnone\n\n## Issues filed\n\nnone\n",
+      "shared": true
+     },
+     {
+      "path": "releases/${params.key}-waiting.md",
+      "content": "- ${params.repository}: settle this, then run its release: ${join(lines(trim(files[\"hold.md\"])).map(l, trim(l)).filter(l, l != \"\"), \"; \")}\n",
+      "shared": true
+     }
+    ],
+    "event": "holdReported",
+    "eventDescription": "The handler wrote the held release to the shared data.",
+    "next": {
+     "holdReported": "waitingOnHuman"
+    }
+   },
+   {
+    "id": "ReportGateWaits",
+    "kind": "write",
+    "src": "left open with `Waiting on human` on its issue",
+    "description": "Hand the release results to the parent: the version pull request the gate left open.",
+    "outcome": "releases/<key>.md holds the open version pull request and the gate's notes; the waiting file holds the gate's steps.",
+    "reads": [
+     "key",
+     "repository",
+     "pullRequest",
+     "packages",
+     "filedIssues"
+    ],
+    "files": [
+     {
+      "path": "releases/${params.key}.md",
+      "content": "## Release\n\nVersion pull request ${params.repository}#${string(vars.pullRequest)} is left open by the gate, waiting on human. Not released:\n\n${join(vars.packages.map(p, \"- \" + p.name + \" \" + p.version), \"\\n\")}\n\n${(\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\"}\n\n${vars.filedIssues}",
+      "shared": true
+     },
+     {
+      "path": "releases/${params.key}-waiting.md",
+      "content": "${(\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\"] : \"\"}",
+      "shared": true
+     }
+    ],
+    "event": "gateWaitReported",
+    "eventDescription": "The handler wrote the gate's waiting steps to the shared data.",
+    "next": {
+     "gateWaitReported": "waitingOnHuman"
+    }
+   },
+   {
+    "id": "ReportWaiting",
+    "kind": "write",
+    "src": "**waiting on human** with the exact steps the human must take",
+    "description": "Hand the release results to the parent: what waits on human.",
+    "outcome": "releases/<key>.md holds the version pull request, its packages and why they are not all released; the waiting file holds waitingSteps.",
+    "reads": [
+     "key",
+     "repository",
+     "pullRequest",
+     "packages",
+     "mergeSha",
+     "commentUrl",
+     "waitingSteps",
+     "filedIssues",
+     "gate-notes.md?"
+    ],
+    "files": [
+     {
+      "path": "releases/${params.key}.md",
+      "content": "## Release\n\nVersion pull request ${params.repository}#${string(vars.pullRequest)}, ${vars.mergeSha == \"\" ? \"left open\" : \"merged as \" + vars.mergeSha}, waits on human (${vars.commentUrl}). Not confirmed on npm:\n\n${join(vars.packages.map(p, \"- \" + p.name + \" \" + p.version), \"\\n\")}\n\n${trim(files[\"gate-notes.md\"]) == \"\" ? \"## Gate findings fixed\\n\\nnone\\n\\n## Issues filed\" : trim(files[\"gate-notes.md\"])}\n\n${vars.filedIssues}",
+      "shared": true
+     },
+     {
+      "path": "releases/${params.key}-waiting.md",
+      "content": "${trim(vars.waitingSteps)}\n",
+      "shared": true
+     }
+    ],
+    "event": "waitReported",
+    "eventDescription": "The handler wrote the waiting steps to the shared data.",
+    "next": {
+     "waitReported": "waitingOnHuman"
+    }
+   }
+  ],
+  "ends": [
+   {
+    "event": "released",
+    "description": "npm serves the new versions.",
+    "success": true,
+    "src": "Confirm the new versions with `npm view`."
+   },
+   {
+    "event": "nothingToRelease",
+    "description": "The repository has no version pull request open.",
+    "success": true,
+    "src": "(assumed) a repository may have nothing to release"
+   },
+   {
+    "event": "waitingOnHuman",
+    "description": "The release waits on steps the human must take.",
+    "success": false,
+    "src": "Comment `Waiting on human: first publish of <package>`"
+   }
+  ]
+ },
+ "assumptions": [
+  {
+   "what": "The gate runs on a version pull request that holds a brand-new package too, before it is left open; its record is then not posted.",
+   "why": "The source runs the gate first and names the brand-new case after it, and it posts the record only on the way to a merge.",
+   "src": "Run the gate on it like any other pull request. Then:"
+  },
+  {
+   "what": "A version pull request whose CI stays red, whose merge GitHub refuses, or whose versions npm does not serve after a green job waits on human, as a failed publish does.",
+   "why": "The source gives no route; its end state for what the session cannot finish is waiting on human.",
+   "src": "A green job is not proof that npm serves the versions."
+  },
+  {
+   "what": "A flake that fails again after one re-run counts as a failure.",
+   "why": "The source gives no bound on re-runs, and a loop with no person must end.",
+   "src": "Re-run only the failed jobs"
+  },
+  {
+   "what": "The session lets the workflow runs on main end before it concludes that no version pull request is open.",
+   "why": "The last merges may still be producing it.",
+   "src": "its repository's version pull request"
+  },
+  {
+   "what": "A held release is reported in the waiting file and not commented on the version pull request.",
+   "why": "The hold is read before any version pull request is looked for, and the lane already put the reason on its issues.",
+   "src": "**waiting on human** with the exact steps the human must take"
+  }
+ ],
+ "departures": []
+}

@@ -74,7 +74,8 @@ async function agent(name, { cwd, prompt, model, session, resume, tools = "Read 
   const n = ++callN;
   const dirs = scope ?? [cwd];
   if (mode === "replay") {
-    const rec = recorded[n - 1];
+    // by the call's number, fixed before it starts (parallel calls are recorded in the order they finish)
+    const rec = recorded.find((r) => r.n === n);
     if (!rec || rec.name !== name) throw new Error(`replay: call ${n} is ${rec?.name}, the driver asks for ${name}`);
     for (const f of rec.deleted) rmSync(join(W, f), { force: true });
     for (const f of rec.changed) { mkdirSync(dirname(join(W, f)), { recursive: true }); cpSync(join(FROM, ".rec/calls", String(n), "files", f), join(W, f)); }

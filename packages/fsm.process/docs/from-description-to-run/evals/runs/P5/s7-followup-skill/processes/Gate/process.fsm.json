@@ -1,0 +1,1400 @@
+{
+  "key": "Gate",
+  "description": "Run the merge gate on one pull request: a fresh review, the judged verdict and its fixes, at most three passes.",
+  "outcome": "The pull request is cleared to merge at the exported head, or left open and waiting on human.",
+  "roles": [
+    "human",
+    "session",
+    "lane",
+    "reviewer"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "verdict.md",
+        "description": "The verdict for the lane: each finding with its judged severity and reason, each fix with its exact record row, and the decision."
+      },
+      {
+        "path": "record.md",
+        "description": "The gate record: one row per finding of every pass, and the gate line."
+      }
+    ],
+    "variables": [
+      {
+        "name": "head",
+        "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "reviewedHead",
+        "description": "The last reviewed commit.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "findings",
+        "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "evidenceAsked",
+        "description": "What the reviewer must reproduce through the shipped dependencies.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "decision",
+        "description": "The decision of the last verdict: merge (after its fixes), reverify after a critical fix, or waiting.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "reverify",
+            "waiting"
+          ]
+        }
+      },
+      {
+        "name": "problems",
+        "description": "Problems outside the pull request's scope and CI flakes met in this step, one per line; empty when none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "toFile",
+        "description": "Every out-of-scope problem and CI flake of the gate, one per line; blank when none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "fixedFindings",
+        "description": "Every finding fixed in this gate, one per line.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "stuckReason",
+        "description": "Why the lane could not bring the fixes to green CI.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "waitingSteps",
+        "description": "One line per step the human must take, \"- <issue or pull request>: <step>\"; blank when cleared.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "issuesFiled",
+        "description": "The issues filed or commented for the out-of-scope problems and flakes, one per line.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Review"
+    ],
+    [
+      "Review",
+      "reviewed",
+      "Judge"
+    ],
+    [
+      "Review",
+      "revise",
+      "Review"
+    ],
+    [
+      "Review",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Judge",
+      "mergeAsIs",
+      "ProblemsLeft"
+    ],
+    [
+      "Judge",
+      "fixesAsked",
+      "Fix"
+    ],
+    [
+      "Judge",
+      "criticalStillOpen",
+      "DraftWaiting"
+    ],
+    [
+      "Judge",
+      "criticalFound",
+      "Fix"
+    ],
+    [
+      "Judge",
+      "evidenceStillMissing",
+      "DraftWaiting"
+    ],
+    [
+      "Judge",
+      "evidenceMissing",
+      "Reproduce"
+    ],
+    [
+      "Judge",
+      "humanNeeded",
+      "DraftWaiting"
+    ],
+    [
+      "Judge",
+      "revise",
+      "Judge"
+    ],
+    [
+      "Judge",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Judge",
+      "failed",
+      ""
+    ],
+    [
+      "Reproduce",
+      "reproduced",
+      "Judge"
+    ],
+    [
+      "Reproduce",
+      "revise",
+      "Reproduce"
+    ],
+    [
+      "Reproduce",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Reproduce",
+      "failed",
+      ""
+    ],
+    [
+      "Fix",
+      "fixesGreen",
+      "AfterFix"
+    ],
+    [
+      "Fix",
+      "fixesStuck",
+      "DraftWaiting"
+    ],
+    [
+      "Fix",
+      "revise",
+      "Fix"
+    ],
+    [
+      "Fix",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Fix",
+      "failed",
+      ""
+    ],
+    [
+      "AfterFix",
+      "criticalFixed",
+      "Reverify"
+    ],
+    [
+      "AfterFix",
+      "readyToMerge",
+      "ProblemsLeft"
+    ],
+    [
+      "Reverify",
+      "reverified",
+      "Judge"
+    ],
+    [
+      "Reverify",
+      "revise",
+      "Reverify"
+    ],
+    [
+      "Reverify",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Reverify",
+      "failed",
+      ""
+    ],
+    [
+      "DraftWaiting",
+      "waitingDrafted",
+      "PostWaiting"
+    ],
+    [
+      "DraftWaiting",
+      "revise",
+      "DraftWaiting"
+    ],
+    [
+      "DraftWaiting",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftWaiting",
+      "failed",
+      ""
+    ],
+    [
+      "PostWaiting",
+      "waitingPosted",
+      "ProblemsLeft"
+    ],
+    [
+      "PostWaiting",
+      "revise",
+      "PostWaiting"
+    ],
+    [
+      "PostWaiting",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PostWaiting",
+      "failed",
+      ""
+    ],
+    [
+      "ProblemsLeft",
+      "problemsToFile",
+      "FileIssues"
+    ],
+    [
+      "ProblemsLeft",
+      "noProblems",
+      "HandBack"
+    ],
+    [
+      "FileIssues",
+      "issuesFiled",
+      "HandBack"
+    ],
+    [
+      "FileIssues",
+      "revise",
+      "FileIssues"
+    ],
+    [
+      "FileIssues",
+      "checkFailed",
+      ""
+    ],
+    [
+      "FileIssues",
+      "failed",
+      ""
+    ],
+    [
+      "HandBack",
+      "handedBack",
+      "Settle"
+    ],
+    [
+      "Settle",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "Settle",
+      "cleared",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "description": "Review the pull request at the head handed back, and try to break it on its named risk.",
+      "outcome": "findings holds every finding with its evidence, or says there is none.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          },
+          {
+            "name": "headSha",
+            "description": "The head commit handed back, its CI green."
+          },
+          {
+            "name": "ticket",
+            "description": "The issue the pull request resolves, owner/repo#n; blank for a version pull request."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries, which the reviewer tries to break."
+          },
+          {
+            "name": "skillDir",
+            "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+          },
+          {
+            "name": "processRepo",
+            "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "reviewed: The reviewer's findings passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reviewed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer's findings passed the check.",
+          "when": "outputs.event == \"reviewed\" && has(outputs.findings) && trim(outputs.findings) != \"\"",
+          "message": "Return event reviewed with findings (string).",
+          "set": {
+            "head": "(has(params.headSha) ? params.headSha : \"\")",
+            "reviewedHead": "(has(params.headSha) ? params.headSha : \"\")",
+            "toFile": "\"\"",
+            "fixedFindings": "\"\"",
+            "issuesFiled": "\"\"",
+            "waitingSteps": "\"\""
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric and write the verdict.",
+      "outcome": "decision holds merge, reverify or waiting; record.md holds a row per finding and the gate line; verdict.md holds each finding with its severity and reason, and its fixes; or evidenceAsked says what the reviewer must reproduce.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "head",
+            "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toFile",
+            "description": "Every out-of-scope problem and CI flake of the gate, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          },
+          {
+            "name": "ticket",
+            "description": "The issue the pull request resolves, owner/repo#n; blank for a version pull request."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries, which the reviewer tries to break."
+          },
+          {
+            "name": "processRepo",
+            "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict for the lane: each finding with its judged severity and reason, each fix with its exact record row, and the decision.",
+            "required": false,
+            "creates": true
+          },
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "mergeAsIs: The session's verdict asks for no fix. fixesAsked: The session's verdict asks for fixes, none of them critical. criticalFound: The session's verdict holds an open critical finding. evidenceMissing: The session found the evidence does not go through the production path. humanNeeded: The session's verdict leaves the pull request to a human.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mergeAsIs",
+                "fixesAsked",
+                "criticalFound",
+                "evidenceMissing",
+                "humanNeeded"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "evidenceAsked",
+            "description": "What the reviewer must reproduce through the shipped dependencies.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "problems",
+            "description": "Problems outside the pull request's scope and CI flakes met in this step, one per line; empty when none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "mergeAsIs",
+          "description": "The session's verdict asks for no fix.",
+          "when": "outputs.event == \"mergeAsIs\" && \"record.md\" in files && files[\"record.md\"] != \"\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && (((\"record.md\" in files) ? files[\"record.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+          "set": {
+            "decision": "\"merge\"",
+            "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+          }
+        },
+        {
+          "event": "fixesAsked",
+          "description": "The session's verdict asks for fixes, none of them critical.",
+          "when": "outputs.event == \"fixesAsked\" && \"record.md\" in files && files[\"record.md\"] != \"\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && (((\"record.md\" in files) ? files[\"record.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+          "set": {
+            "decision": "\"merge\"",
+            "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+          }
+        },
+        {
+          "event": "criticalStillOpen",
+          "description": "The check found a critical finding open after the third review.",
+          "when": "outputs.event == \"criticalFound\" && \"record.md\" in files && files[\"record.md\"] != \"\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && (((\"record.md\" in files) ? files[\"record.md\"] : \"\").contains(\"<!-- gate:\")) && (has(vars.reverifications) ? int(vars.reverifications) : 0) >= 2",
+          "set": {
+            "decision": "\"waiting\""
+          }
+        },
+        {
+          "event": "criticalFound",
+          "description": "The session's verdict holds an open critical finding.",
+          "when": "outputs.event == \"criticalFound\" && \"record.md\" in files && files[\"record.md\"] != \"\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && (((\"record.md\" in files) ? files[\"record.md\"] : \"\").contains(\"<!-- gate:\")) && (has(vars.reverifications) ? int(vars.reverifications) : 0) < 2",
+          "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+          "set": {
+            "decision": "\"reverify\"",
+            "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile",
+            "reverifications": "(has(vars.reverifications) ? int(vars.reverifications) : 0) + 1"
+          }
+        },
+        {
+          "event": "evidenceStillMissing",
+          "description": "The check found the requests for evidence spent.",
+          "when": "outputs.event == \"evidenceMissing\" && has(outputs.evidenceAsked) && trim(outputs.evidenceAsked) != \"\" && (has(vars.evidenceRounds) ? int(vars.evidenceRounds) : 0) >= 3"
+        },
+        {
+          "event": "evidenceMissing",
+          "description": "The session found the evidence does not go through the production path.",
+          "when": "outputs.event == \"evidenceMissing\" && has(outputs.evidenceAsked) && trim(outputs.evidenceAsked) != \"\" && (has(vars.evidenceRounds) ? int(vars.evidenceRounds) : 0) < 3",
+          "message": "Return event evidenceMissing with evidenceAsked (string).",
+          "reason": "outputs.evidenceAsked",
+          "set": {
+            "evidenceRounds": "(has(vars.evidenceRounds) ? int(vars.evidenceRounds) : 0) + 1"
+          }
+        },
+        {
+          "event": "humanNeeded",
+          "description": "The session's verdict leaves the pull request to a human.",
+          "when": "outputs.event == \"humanNeeded\" && \"record.md\" in files && files[\"record.md\"] != \"\" && \"verdict.md\" in files && files[\"verdict.md\"] != \"\" && (((\"record.md\" in files) ? files[\"record.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+          "set": {
+            "decision": "\"waiting\"",
+            "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Reproduce",
+      "description": "Reproduce the fix through the shipped dependencies, as the session asks.",
+      "outcome": "findings holds the findings completed with that evidence.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "evidenceAsked",
+            "description": "What the reviewer must reproduce through the shipped dependencies.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "head",
+            "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "reproduced: The reviewer's completed findings passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reproduced"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reproduced",
+          "description": "The reviewer's completed findings passed the check.",
+          "when": "outputs.event == \"reproduced\" && has(outputs.findings) && trim(outputs.findings) != \"\"",
+          "message": "Return event reproduced with findings (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Fix",
+      "description": "Apply the fixes of the verdict and bring the new head to green CI.",
+      "outcome": "head holds the pushed commit, ci its green check runs, fixed the findings fixed, and record.md their fixes; or stuckReason says why the fixes cannot reach green CI.",
+      "roles": [
+        "lane"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict for the lane: each finding with its judged severity and reason, each fix with its exact record row, and the decision."
+          },
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line."
+          }
+        ],
+        "variables": [
+          {
+            "name": "toFile",
+            "description": "Every out-of-scope problem and CI flake of the gate, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixedFindings",
+            "description": "Every finding fixed in this gate, one per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          },
+          {
+            "name": "headBranch",
+            "description": "The pull request's branch, where fixes are pushed."
+          },
+          {
+            "name": "processRepo",
+            "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "fixesGreen: The lane's fixes are pushed with green CI. fixesStuck: The lane could not bring the fixes to green CI.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fixesGreen",
+                "fixesStuck"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "head",
+            "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "ci",
+            "description": "The check runs on the new head, all green.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "fixed",
+            "description": "The findings fixed in this step, one per line starting with \"- \".",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "stuckReason",
+            "description": "Why the lane could not bring the fixes to green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "problems",
+            "description": "Problems outside the pull request's scope and CI flakes met in this step, one per line; empty when none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "fixesGreen",
+          "description": "The lane's fixes are pushed with green CI.",
+          "when": "outputs.event == \"fixesGreen\" && has(outputs.head) && trim(outputs.head) != \"\" && has(outputs.ci) && trim(outputs.ci) != \"\" && has(outputs.fixed) && trim(outputs.fixed) != \"\" && \"record.md\" in files && files[\"record.md\"] != \"\" && (((\"record.md\" in files) ? files[\"record.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+          "set": {
+            "fixedFindings": "trim(vars.fixedFindings + \"\\n\" + trim(outputs.fixed))",
+            "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+          }
+        },
+        {
+          "event": "fixesStuck",
+          "description": "The lane could not bring the fixes to green CI.",
+          "when": "outputs.event == \"fixesStuck\" && has(outputs.stuckReason) && trim(outputs.stuckReason) != \"\" && has(outputs.head) && trim(outputs.head) != \"\"",
+          "message": "Return event fixesStuck with stuckReason (string), head (string).",
+          "set": {
+            "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AfterFix",
+      "description": "Route the fixed pull request by the decision of its verdict.",
+      "outcome": "A critical fix is re-verified; any other fix clears the pull request.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision of the last verdict: merge (after its fixes), reverify after a critical fix, or waiting.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "reverify",
+                "waiting"
+              ]
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "criticalFixed",
+          "description": "The decision read a verdict asking for re-verification.",
+          "when": "vars.decision == \"reverify\""
+        },
+        {
+          "event": "readyToMerge",
+          "description": "The decision read a verdict of merge after a fix.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Reverify",
+      "description": "Re-verify only the fix diff since the last reviewed commit.",
+      "outcome": "findings holds every finding on the fix diff with its evidence, or says there is none.",
+      "roles": [
+        "reviewer"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line."
+          }
+        ],
+        "variables": [
+          {
+            "name": "reviewedHead",
+            "description": "The last reviewed commit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "head",
+            "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries, which the reviewer tries to break."
+          },
+          {
+            "name": "skillDir",
+            "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+          },
+          {
+            "name": "processRepo",
+            "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "reverified: The reviewer's findings on the fix diff passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reverified"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reverified",
+          "description": "The reviewer's findings on the fix diff passed the check.",
+          "when": "outputs.event == \"reverified\" && has(outputs.findings) && trim(outputs.findings) != \"\"",
+          "message": "Return event reverified with findings (string).",
+          "set": {
+            "reviewedHead": "vars.head"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftWaiting",
+      "description": "Write the exact steps the human must take for the pull request left open.",
+      "outcome": "waitingSteps holds one line per step, naming the ticket or the pull request; record.md holds the gate line with the waiting decision.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict for the lane: each finding with its judged severity and reason, each fix with its exact record row, and the decision.",
+            "required": false
+          },
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stuckReason",
+            "description": "Why the lane could not bring the fixes to green CI.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "evidenceAsked",
+            "description": "What the reviewer must reproduce through the shipped dependencies.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "head",
+            "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          },
+          {
+            "name": "ticket",
+            "description": "The issue the pull request resolves, owner/repo#n; blank for a version pull request."
+          },
+          {
+            "name": "processRepo",
+            "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "big",
+        "effort": "high"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "waitingDrafted: The session's waiting steps passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waitingDrafted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitingSteps",
+            "description": "One line per step the human must take, \"- <issue or pull request>: <step>\"; blank when cleared.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "waitingDrafted",
+          "description": "The session's waiting steps passed the check.",
+          "when": "outputs.event == \"waitingDrafted\" && has(outputs.waitingSteps) && trim(outputs.waitingSteps) != \"\" && \"record.md\" in files && files[\"record.md\"] != \"\" && (lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \") && l.contains(\"#\")) && ((\"record.md\" in files) ? files[\"record.md\"] : \"\").contains(\"<!-- gate:\"))",
+          "message": "Give each step its own line, \"- <owner/repo#n>: <step>\", and keep the `<!-- gate: ... -->` line in record.md."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PostWaiting",
+      "description": "Comment the waiting steps on the ticket, or on the pull request when ticket is blank.",
+      "outcome": "commentUrl holds the address of the Waiting on human comment.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "waitingSteps",
+            "description": "One line per step the human must take, \"- <issue or pull request>: <step>\"; blank when cleared.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "description": "The issue the pull request resolves, owner/repo#n; blank for a version pull request."
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "waitingPosted: The session posted the waiting steps.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waitingPosted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "commentUrl",
+            "description": "The address of the Waiting on human comment.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "waitingPosted",
+          "description": "The session posted the waiting steps.",
+          "when": "outputs.event == \"waitingPosted\" && has(outputs.commentUrl) && trim(outputs.commentUrl) != \"\"",
+          "message": "Return event waitingPosted with commentUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ProblemsLeft",
+      "description": "Route on whether the gate met out-of-scope problems or CI flakes.",
+      "outcome": "A toFile that is not blank is filed before the results are handed back.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "toFile",
+            "description": "Every out-of-scope problem and CI flake of the gate, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "problemsToFile",
+          "description": "The decision read problems to file.",
+          "when": "trim(vars.toFile) != \"\""
+        },
+        {
+          "event": "noProblems",
+          "description": "The decision read no problem to file.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "FileIssues",
+      "description": "File the out-of-scope problems and CI flakes in the project's tracker.",
+      "outcome": "issuesFiled holds one line per problem with its issue, new or already open.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "toFile",
+            "description": "Every out-of-scope problem and CI flake of the gate, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "pullRequest",
+            "description": "The pull request's number."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "issuesFiled: The session filed the problems.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "issuesFiled"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "issuesFiled",
+            "description": "The issues filed or commented for the out-of-scope problems and flakes, one per line.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "issuesFiled",
+          "description": "The session filed the problems.",
+          "when": "outputs.event == \"issuesFiled\" && has(outputs.issuesFiled) && trim(outputs.issuesFiled) != \"\" && (outputs.issuesFiled.contains(\"#\"))",
+          "message": "Name each issue as owner/repo#n."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "HandBack",
+      "description": "Hand the head, the record, the notes and the waiting steps back to the caller.",
+      "outcome": "The four shared gates/ files of this key hold the results of the gate.",
+      "inputs": {
+        "files": [
+          {
+            "path": "record.md",
+            "description": "The gate record: one row per finding of every pass, and the gate line."
+          }
+        ],
+        "variables": [
+          {
+            "name": "head",
+            "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixedFindings",
+            "description": "Every finding fixed in this gate, one per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issuesFiled",
+            "description": "The issues filed or commented for the out-of-scope problems and flakes, one per line.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waitingSteps",
+            "description": "One line per step the human must take, \"- <issue or pull request>: <step>\"; blank when cleared.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "description": "The caller's key, a dash and the pull request's number; used in the export paths."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gates/\" + string(params.key) + \"/head.txt\"",
+          "content": "string(trim(vars.head))",
+          "shared": true
+        },
+        {
+          "path": "\"gates/\" + string(params.key) + \"/record.md\"",
+          "content": "string(((\"record.md\" in files) ? files[\"record.md\"] : \"\"))",
+          "shared": true
+        },
+        {
+          "path": "\"gates/\" + string(params.key) + \"/notes.md\"",
+          "content": "\"## Gate findings fixed\\n\\n\" + string(vars.fixedFindings) + \"\\n\\n## Issues filed\\n\\n\" + string(vars.issuesFiled) + \"\\n\"",
+          "shared": true
+        },
+        {
+          "path": "\"gates/\" + string(params.key) + \"/waiting.md\"",
+          "content": "string(trim(vars.waitingSteps))",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "handedBack",
+          "description": "The handler wrote the shared gates/ files.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Settle",
+      "description": "End the gate on whether a step waits on human.",
+      "outcome": "A blank waitingSteps ends cleared; any other ends waitingOnHuman.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "waitingSteps",
+            "description": "One line per step the human must take, \"- <issue or pull request>: <step>\"; blank when cleared.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "waitingOnHuman",
+          "description": "The decision read steps waiting on human.",
+          "when": "trim(vars.waitingSteps) != \"\""
+        },
+        {
+          "event": "cleared",
+          "description": "The decision read no step waiting on human.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

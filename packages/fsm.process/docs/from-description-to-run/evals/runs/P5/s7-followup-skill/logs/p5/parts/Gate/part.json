@@ -1,0 +1,962 @@
+{
+  "process": {
+    "name": "Gate",
+    "description": "Run the merge gate on one pull request: a fresh review, the judged verdict and its fixes, at most three passes.",
+    "outcome": "The pull request is cleared to merge at the exported head, or left open and waiting on human.",
+    "src": "Run the gate on every handback",
+    "parameters": [
+      {
+        "name": "key",
+        "schema": {
+          "type": "string"
+        },
+        "example": "acme-mini-store-21",
+        "description": "The caller's key, a dash and the pull request's number; used in the export paths."
+      },
+      {
+        "name": "repository",
+        "schema": {
+          "type": "string"
+        },
+        "example": "acme/mini-store",
+        "description": "The repository, owner/repo."
+      },
+      {
+        "name": "checkout",
+        "schema": {
+          "type": "string"
+        },
+        "example": "/work/workspace/mini-store",
+        "description": "The path of the repository's checkout."
+      },
+      {
+        "name": "pullRequest",
+        "schema": {
+          "type": "integer"
+        },
+        "example": 21,
+        "description": "The pull request's number."
+      },
+      {
+        "name": "headSha",
+        "schema": {
+          "type": "string"
+        },
+        "example": "a1b2c3d",
+        "description": "The head commit handed back, its CI green."
+      },
+      {
+        "name": "headBranch",
+        "schema": {
+          "type": "string"
+        },
+        "example": "claude/followup-40",
+        "description": "The pull request's branch, where fixes are pushed."
+      },
+      {
+        "name": "ticket",
+        "schema": {
+          "type": "string"
+        },
+        "example": "acme/mini-store#12",
+        "description": "The issue the pull request resolves, owner/repo#n; blank for a version pull request."
+      },
+      {
+        "name": "risk",
+        "schema": {
+          "type": "string"
+        },
+        "example": "identity and credentials",
+        "description": "The risk the change carries, which the reviewer tries to break."
+      },
+      {
+        "name": "skillDir",
+        "schema": {
+          "type": "string"
+        },
+        "example": "/work/followup",
+        "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+      },
+      {
+        "name": "processRepo",
+        "schema": {
+          "type": "string"
+        },
+        "example": "/work/root",
+        "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+      }
+    ],
+    "cells": [
+      {
+        "name": "head",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The head commit of the pull request: the one handed back, then the one the last fixes made.",
+        "src": "a head SHA",
+        "example": "c3d4e5f"
+      },
+      {
+        "name": "reviewedHead",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The last reviewed commit.",
+        "src": "since the last reviewed commit",
+        "example": "a1b2c3d"
+      },
+      {
+        "name": "findings",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The reviewer's findings, each with where it is, how it was reproduced and the evidence; says so when there are none.",
+        "src": "return their findings as text in their final message",
+        "example": "1. A token without expiresAt is accepted (src/token.js:2). Reproduced through the shipped package: isValid({id: \"t1\"}) returns true."
+      },
+      {
+        "name": "evidenceAsked",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "What the reviewer must reproduce through the shipped dependencies.",
+        "src": "Ask the reviewer to reproduce the fix through the shipped dependencies",
+        "example": "Call isValid with an expired token through the real transport, not the handler."
+      },
+      {
+        "name": "verdict.md",
+        "kind": "file",
+        "description": "The verdict for the lane: each finding with its judged severity and reason, each fix with its exact record row, and the decision.",
+        "src": "**Send the verdict** to the lane",
+        "example": "1. A token without expiresAt is accepted. Severity: high, because it fails open. Fix: refuse a token without expiresAt, test first.\n\nDecision: fix, as the record says.\n"
+      },
+      {
+        "name": "record.md",
+        "kind": "file",
+        "description": "The gate record: one row per finding of every pass, and the gate line.",
+        "src": "the exact record row and the `<!-- gate: ... -->` line",
+        "example": "| finding | severity | reason | fix |\n|---|---|---|---|\n| none | - | the expired token is refused through the real transport | - |\n\n<!-- gate: pass=1 head=a1b2c3d decision=merge -->\n"
+      },
+      {
+        "name": "decision",
+        "kind": "var",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "reverify",
+            "waiting"
+          ]
+        },
+        "description": "The decision of the last verdict: merge (after its fixes), reverify after a critical fix, or waiting.",
+        "src": "and the decision",
+        "example": "merge"
+      },
+      {
+        "name": "problems",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Problems outside the pull request's scope and CI flakes met in this step, one per line; empty when none.",
+        "src": "**Problems outside an issue's scope**",
+        "example": ""
+      },
+      {
+        "name": "toFile",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Every out-of-scope problem and CI flake of the gate, one per line; blank when none.",
+        "src": "become new issues in the project's own tracker",
+        "example": "- the test suite leaves a socket open"
+      },
+      {
+        "name": "fixed",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The findings fixed in this step, one per line starting with \"- \".",
+        "src": "the gate findings that were fixed before merging",
+        "example": "- a token without expiresAt is refused (high)"
+      },
+      {
+        "name": "fixedFindings",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Every finding fixed in this gate, one per line.",
+        "src": "the gate findings that were fixed before merging"
+      },
+      {
+        "name": "ci",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The check runs on the new head, all green.",
+        "src": "once CI on that head is green",
+        "example": "test pass 1m2s https://github.com/acme/mini-store/actions/runs/501"
+      },
+      {
+        "name": "stuckReason",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Why the lane could not bring the fixes to green CI.",
+        "src": "**waiting on human** with the exact steps",
+        "example": "The fix needs a secret only a human can add to CI."
+      },
+      {
+        "name": "reverifications",
+        "kind": "var",
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The re-verifications sent so far.",
+        "src": "at most three passes"
+      },
+      {
+        "name": "evidenceRounds",
+        "kind": "var",
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The times the reviewer was sent back for evidence.",
+        "src": "(engine) bounds the loop"
+      },
+      {
+        "name": "waitingSteps",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "One line per step the human must take, \"- <issue or pull request>: <step>\"; blank when cleared.",
+        "src": "the exact steps the human must take",
+        "example": "- acme/mini-store#12: decide whether tokens without expiresAt may still be accepted, then ask for a new gate on pull request 21."
+      },
+      {
+        "name": "commentUrl",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The address of the Waiting on human comment.",
+        "src": "left open with `Waiting on human` on its issue",
+        "example": "https://github.com/acme/mini-store/issues/12#issuecomment-9002"
+      },
+      {
+        "name": "issuesFiled",
+        "kind": "var",
+        "schema": {
+          "type": "string"
+        },
+        "description": "The issues filed or commented for the out-of-scope problems and flakes, one per line.",
+        "src": "every issue filed along the way",
+        "example": "- acme/mini-store#31: the test suite leaves a socket open"
+      }
+    ],
+    "phases": [
+      {
+        "id": "Passes",
+        "description": "Review the pull request, judge the findings and have the fixes applied, pass by pass.",
+        "outcome": "record.md holds the judged findings of every pass and the last decision; head holds the last reviewed or fixed commit.",
+        "src": "### 4. Run the gate on every handback",
+        "steps": [
+          "Review",
+          "Judge",
+          "Reproduce",
+          "Fix",
+          "AfterFix",
+          "Reverify"
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "id": "Review",
+        "kind": "agent",
+        "role": "reviewer",
+        "src": "Launch **one fresh reviewer** in the background with [REVIEWER-BRIEF.md](REVIEWER-BRIEF.md).",
+        "description": "Review the pull request at the head handed back, and try to break it on its named risk.",
+        "outcome": "findings holds every finding with its evidence, or says there is none.",
+        "reads": [
+          "repository",
+          "pullRequest",
+          "headSha",
+          "ticket",
+          "risk",
+          "skillDir",
+          "processRepo"
+        ],
+        "writes": [
+          "findings"
+        ],
+        "uses": [
+          "github",
+          "skill folder",
+          "process docs"
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "brief": "Read REVIEWER-BRIEF.md in the skillDir folder and docs/process/merging.md in the processRepo folder, then review the whole diff of the pull request at headSha. Try to break it on the named risk. Reproduce the change through the shipped dependencies and the production path: a test that calls a handler directly is not evidence. Work in your own scratch clone, never in the checkout; use port 0; stop only processes you started yourself, never by name. Return in findings, as text, each finding with its place, how you reproduced it and the evidence, and separately any problem outside the scope of the pull request; when you find nothing, say so with what you tried.",
+        "outcomes": [
+          {
+            "event": "reviewed",
+            "description": "The reviewer's findings passed the check.",
+            "requires": [
+              "findings"
+            ],
+            "set": {
+              "head": "params.headSha",
+              "reviewedHead": "params.headSha",
+              "toFile": "\"\"",
+              "fixedFindings": "\"\"",
+              "issuesFiled": "\"\"",
+              "waitingSteps": "\"\""
+            },
+            "example": {
+              "findings": "1. A token without expiresAt is accepted (src/token.js:2). Reproduced through the shipped package: isValid({id: \"t1\"}) returns true."
+            }
+          }
+        ],
+        "next": {
+          "reviewed": "Judge"
+        }
+      },
+      {
+        "id": "Judge",
+        "kind": "agent",
+        "role": "session",
+        "src": "**Judge** every finding yourself, by the rubric",
+        "description": "Judge every finding by the rubric and write the verdict.",
+        "outcome": "decision holds merge, reverify or waiting; record.md holds a row per finding and the gate line; verdict.md holds each finding with its severity and reason, and its fixes; or evidenceAsked says what the reviewer must reproduce.",
+        "reads": [
+          "findings",
+          "repository",
+          "pullRequest",
+          "ticket",
+          "risk",
+          "head",
+          "processRepo",
+          "record.md?",
+          "toFile"
+        ],
+        "writes": [
+          "verdict.md",
+          "record.md",
+          "evidenceAsked",
+          "problems"
+        ],
+        "uses": [
+          "github",
+          "process docs"
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "brief": "Read the rubric and the record form in docs/process/merging.md of the processRepo folder. Judge each finding yourself; the severity the reviewer gave does not bind you. A change that newly grants authority to requests that did not have it is class d, even when no data loss is shown: unreadable responses do not lower a newly opened hole. A note \"below the gate\" that fails open is high; cheap fail-open fixes ride along in this pull request. A test that skips the production path is not evidence for the fix: when the evidence rests on one, choose evidenceMissing and say in evidenceAsked what to reproduce through the shipped dependencies. Otherwise write record.md, keeping the rows of earlier passes, with a row per finding and the gate line for this pass and head; and verdict.md for the lane: each finding with its judged severity and reason, for each fix its exact record row and the gate line, and the decision. Choose criticalFound when a critical finding is open, fixesAsked when only lesser ones need a fix, mergeAsIs when none does, and humanNeeded when only a human can settle a finding. Return in problems what lies outside the scope of the pull request, one per line: it never rides along here.",
+        "outcomes": [
+          {
+            "event": "mergeAsIs",
+            "description": "The session's verdict asks for no fix.",
+            "requires": [
+              "record.md",
+              "verdict.md"
+            ],
+            "check": "files[\"record.md\"].contains(\"<!-- gate:\")",
+            "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+            "set": {
+              "decision": "\"merge\"",
+              "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+            },
+            "example": {
+              "record.md": "| finding | severity | reason | fix |\n|---|---|---|---|\n| none | - | the expired token is refused through the real transport | - |\n\n<!-- gate: pass=1 head=a1b2c3d decision=merge -->\n",
+              "verdict.md": "No finding needs a fix.\n\nDecision: merge.\n"
+            }
+          },
+          {
+            "event": "fixesAsked",
+            "description": "The session's verdict asks for fixes, none of them critical.",
+            "requires": [
+              "record.md",
+              "verdict.md"
+            ],
+            "check": "files[\"record.md\"].contains(\"<!-- gate:\")",
+            "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+            "set": {
+              "decision": "\"merge\"",
+              "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+            },
+            "example": {
+              "record.md": "| finding | severity | reason | fix |\n|---|---|---|---|\n| a token without expiresAt is accepted | high | it fails open | refuse it, c3d4e5f |\n\n<!-- gate: pass=1 head=c3d4e5f decision=merge -->\n",
+              "verdict.md": "1. A token without expiresAt is accepted. Severity: high, because it fails open. Fix: refuse a token without expiresAt, test first.\n\nDecision: fix, as the record says.\n"
+            }
+          },
+          {
+            "event": "criticalFound",
+            "description": "The session's verdict holds an open critical finding.",
+            "requires": [
+              "record.md",
+              "verdict.md"
+            ],
+            "check": "files[\"record.md\"].contains(\"<!-- gate:\")",
+            "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+            "set": {
+              "decision": "\"reverify\"",
+              "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+            },
+            "example": {
+              "record.md": "| finding | severity | reason | fix |\n|---|---|---|---|\n| a token without expiresAt is accepted | high | it fails open | refuse it, c3d4e5f |\n\n<!-- gate: pass=1 head=c3d4e5f decision=merge -->\n",
+              "verdict.md": "1. A token without expiresAt is accepted. Severity: high, because it fails open. Fix: refuse a token without expiresAt, test first.\n\nDecision: fix, as the record says.\n"
+            }
+          },
+          {
+            "event": "evidenceMissing",
+            "description": "The session found the evidence does not go through the production path.",
+            "requires": [
+              "evidenceAsked"
+            ],
+            "reason": "outputs.evidenceAsked"
+          },
+          {
+            "event": "humanNeeded",
+            "description": "The session's verdict leaves the pull request to a human.",
+            "requires": [
+              "record.md",
+              "verdict.md"
+            ],
+            "check": "files[\"record.md\"].contains(\"<!-- gate:\")",
+            "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+            "set": {
+              "decision": "\"waiting\"",
+              "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+            },
+            "example": {
+              "record.md": "| finding | severity | reason | fix |\n|---|---|---|---|\n| a token without expiresAt is accepted | high | it fails open | refuse it, c3d4e5f |\n\n<!-- gate: pass=1 head=c3d4e5f decision=waiting -->\n",
+              "verdict.md": "1. A token without expiresAt is accepted. Severity: high, because it fails open. Fix: refuse a token without expiresAt, test first.\n\nDecision: fix, as the record says.\n"
+            }
+          }
+        ],
+        "next": {
+          "mergeAsIs": "ProblemsLeft",
+          "fixesAsked": "Fix",
+          "criticalFound": "Fix",
+          "criticalStillOpen": "DraftWaiting",
+          "evidenceMissing": "Reproduce",
+          "evidenceStillMissing": "DraftWaiting",
+          "humanNeeded": "DraftWaiting"
+        }
+      },
+      {
+        "id": "Reproduce",
+        "kind": "agent",
+        "role": "reviewer",
+        "src": "Ask the reviewer to reproduce the fix through the shipped dependencies.",
+        "description": "Reproduce the fix through the shipped dependencies, as the session asks.",
+        "outcome": "findings holds the findings completed with that evidence.",
+        "reads": [
+          "evidenceAsked",
+          "findings",
+          "repository",
+          "pullRequest",
+          "head"
+        ],
+        "writes": [
+          "findings"
+        ],
+        "uses": [
+          "github"
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "brief": "At commit head, reproduce what evidenceAsked names through the shipped dependencies and the production path. Work in your own scratch clone, never in the checkout; use port 0; stop only processes you started yourself, never by name. Return the whole text of findings, completed or corrected with what you saw.",
+        "outcomes": [
+          {
+            "event": "reproduced",
+            "description": "The reviewer's completed findings passed the check.",
+            "requires": [
+              "findings"
+            ],
+            "example": {
+              "findings": "1. A token without expiresAt is accepted (src/token.js:2). Reproduced through the shipped package: isValid({id: \"t1\"}) returns true."
+            }
+          }
+        ],
+        "next": {
+          "reproduced": "Judge"
+        }
+      },
+      {
+        "id": "Fix",
+        "kind": "agent",
+        "role": "lane",
+        "src": "The decision is merge after a fix, re-verify after a critical fix",
+        "description": "Apply the fixes of the verdict and bring the new head to green CI.",
+        "outcome": "head holds the pushed commit, ci its green check runs, fixed the findings fixed, and record.md their fixes; or stuckReason says why the fixes cannot reach green CI.",
+        "reads": [
+          "verdict.md",
+          "record.md",
+          "repository",
+          "checkout",
+          "pullRequest",
+          "headBranch",
+          "processRepo",
+          "toFile",
+          "fixedFindings"
+        ],
+        "writes": [
+          "head",
+          "ci",
+          "fixed",
+          "record.md",
+          "stuckReason",
+          "problems"
+        ],
+        "uses": [
+          "github",
+          "repositories",
+          "process docs"
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "brief": "Read verdict.md and docs/process/prevention.md in the processRepo folder. In the checkout, on headBranch, apply each fix the verdict asks for and nothing else, its failing test first. Push, and wait for the check runs on the new head with a background until-loop and a long timeout. On a CI flake re-run only the failed jobs; never retry inside a test or push an empty commit. Use port 0; stop only processes you started yourself, never by name. Then complete record.md: the fix in each row, and the gate line as docs/process/merging.md wants it for the new head. Return the full SHA of the new head, the check runs in ci, and in fixed one line per finding fixed, starting with \"- \". Return in problems each flake met and each problem outside the scope of the pull request, one per line; do not fix them here. When the fixes cannot reach green CI, return stuckReason and in head the last commit pushed.",
+        "outcomes": [
+          {
+            "event": "fixesGreen",
+            "description": "The lane's fixes are pushed with green CI.",
+            "requires": [
+              "head",
+              "ci",
+              "fixed",
+              "record.md"
+            ],
+            "check": "files[\"record.md\"].contains(\"<!-- gate:\")",
+            "message": "record.md needs the record rows and the `<!-- gate: ... -->` line, in the form of docs/process/merging.md.",
+            "set": {
+              "head": "trim(outputs.head)",
+              "fixedFindings": "trim(vars.fixedFindings + \"\\n\" + trim(outputs.fixed))",
+              "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+            },
+            "example": {
+              "head": "c3d4e5f",
+              "ci": "test pass 1m2s https://github.com/acme/mini-store/actions/runs/501",
+              "fixed": "- a token without expiresAt is refused (high)",
+              "record.md": "| finding | severity | reason | fix |\n|---|---|---|---|\n| a token without expiresAt is accepted | high | it fails open | refuse it, c3d4e5f |\n\n<!-- gate: pass=1 head=c3d4e5f decision=merge -->\n"
+            }
+          },
+          {
+            "event": "fixesStuck",
+            "description": "The lane could not bring the fixes to green CI.",
+            "requires": [
+              "stuckReason",
+              "head"
+            ],
+            "set": {
+              "head": "trim(outputs.head)",
+              "toFile": "has(outputs.problems) && trim(outputs.problems) != \"\" ? trim(vars.toFile + \"\\n\" + trim(outputs.problems)) : vars.toFile"
+            }
+          }
+        ],
+        "next": {
+          "fixesGreen": "AfterFix",
+          "fixesStuck": "DraftWaiting"
+        }
+      },
+      {
+        "id": "AfterFix",
+        "kind": "decision",
+        "src": "re-verify after a critical fix (at most three passes)",
+        "description": "Route the fixed pull request by the decision of its verdict.",
+        "outcome": "A critical fix is re-verified; any other fix clears the pull request.",
+        "reads": [
+          "decision"
+        ],
+        "branches": [
+          {
+            "event": "criticalFixed",
+            "description": "The decision read a verdict asking for re-verification.",
+            "when": "vars.decision == \"reverify\"",
+            "example": {
+              "decision": "reverify"
+            }
+          },
+          {
+            "event": "readyToMerge",
+            "description": "The decision read a verdict of merge after a fix.",
+            "when": "true",
+            "example": {
+              "decision": "merge"
+            }
+          }
+        ],
+        "next": {
+          "criticalFixed": "Reverify",
+          "readyToMerge": "ProblemsLeft"
+        }
+      },
+      {
+        "id": "Reverify",
+        "kind": "agent",
+        "role": "reviewer",
+        "src": "A re-verification pass reviews only the fix diff since the last reviewed commit, with the earlier records attached.",
+        "description": "Re-verify only the fix diff since the last reviewed commit.",
+        "outcome": "findings holds every finding on the fix diff with its evidence, or says there is none.",
+        "reads": [
+          "reviewedHead",
+          "head",
+          "record.md",
+          "repository",
+          "pullRequest",
+          "risk",
+          "skillDir",
+          "processRepo"
+        ],
+        "writes": [
+          "findings"
+        ],
+        "uses": [
+          "github",
+          "skill folder",
+          "process docs"
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "brief": "You are a fresh reviewer. Read REVIEWER-BRIEF.md in the skillDir folder, docs/process/merging.md in the processRepo folder, and record.md with the earlier passes. Review only the diff from reviewedHead to head: does each critical fix hold, and what does it break on the named risk? Reproduce each fix through the shipped dependencies and the production path. Work in your own scratch clone, never in the checkout; use port 0; stop only processes you started yourself, never by name. Return in findings, as text, each finding with its place, how you reproduced it and the evidence, and separately any problem outside the scope of the pull request; when you find nothing, say so with what you tried.",
+        "outcomes": [
+          {
+            "event": "reverified",
+            "description": "The reviewer's findings on the fix diff passed the check.",
+            "requires": [
+              "findings"
+            ],
+            "set": {
+              "reviewedHead": "vars.head"
+            },
+            "example": {
+              "findings": "1. A token without expiresAt is accepted (src/token.js:2). Reproduced through the shipped package: isValid({id: \"t1\"}) returns true."
+            }
+          }
+        ],
+        "next": {
+          "reverified": "Judge"
+        }
+      },
+      {
+        "id": "DraftWaiting",
+        "kind": "agent",
+        "role": "session",
+        "src": "**waiting on human** with the exact steps the human must take",
+        "description": "Write the exact steps the human must take for the pull request left open.",
+        "outcome": "waitingSteps holds one line per step, naming the ticket or the pull request; record.md holds the gate line with the waiting decision.",
+        "reads": [
+          "findings",
+          "verdict.md?",
+          "record.md?",
+          "stuckReason?",
+          "evidenceAsked?",
+          "repository",
+          "pullRequest",
+          "ticket",
+          "head",
+          "processRepo"
+        ],
+        "writes": [
+          "waitingSteps",
+          "record.md"
+        ],
+        "uses": [
+          "process docs"
+        ],
+        "brief": "The pull request stays open: a critical finding is still open after the third review, only a human can settle a finding, the fixes cannot reach green CI (stuckReason), or the evidence asked for is still missing. Return in waitingSteps one line per step the human must take to unblock it, exact enough to act on, each \"- <ticket>: <step>\", with <repository>#<pullRequest> in place of a blank ticket. Write record.md, keeping its rows, with a row for each finding still open and the gate line of docs/process/merging.md for this head and the decision to wait on human.",
+        "outcomes": [
+          {
+            "event": "waitingDrafted",
+            "description": "The session's waiting steps passed the check.",
+            "requires": [
+              "waitingSteps",
+              "record.md"
+            ],
+            "check": "lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \") && l.contains(\"#\")) && files[\"record.md\"].contains(\"<!-- gate:\")",
+            "message": "Give each step its own line, \"- <owner/repo#n>: <step>\", and keep the `<!-- gate: ... -->` line in record.md.",
+            "set": {
+              "waitingSteps": "trim(outputs.waitingSteps)"
+            },
+            "example": {
+              "waitingSteps": "- acme/mini-store#12: decide whether tokens without expiresAt may still be accepted, then ask for a new gate on pull request 21.",
+              "record.md": "| finding | severity | reason | fix |\n|---|---|---|---|\n| a token without expiresAt is accepted | high | it fails open | refuse it, c3d4e5f |\n\n<!-- gate: pass=1 head=c3d4e5f decision=waiting -->\n"
+            }
+          }
+        ],
+        "next": {
+          "waitingDrafted": "PostWaiting"
+        }
+      },
+      {
+        "id": "PostWaiting",
+        "kind": "agent",
+        "role": "session",
+        "tier": "small",
+        "effort": "low",
+        "src": "left open with `Waiting on human` on its issue",
+        "description": "Comment the waiting steps on the ticket, or on the pull request when ticket is blank.",
+        "outcome": "commentUrl holds the address of the Waiting on human comment.",
+        "reads": [
+          "waitingSteps",
+          "ticket",
+          "repository",
+          "pullRequest"
+        ],
+        "writes": [
+          "commentUrl"
+        ],
+        "uses": [
+          "github"
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "brief": "Comment \"Waiting on human:\" followed by the lines of waitingSteps, unchanged, on the ticket; when ticket is blank, on the pull request. Leave the pull request open. Return the address of the comment.",
+        "outcomes": [
+          {
+            "event": "waitingPosted",
+            "description": "The session posted the waiting steps.",
+            "requires": [
+              "commentUrl"
+            ],
+            "example": {
+              "commentUrl": "https://github.com/acme/mini-store/issues/12#issuecomment-9002"
+            }
+          }
+        ],
+        "next": {
+          "waitingPosted": "ProblemsLeft"
+        }
+      },
+      {
+        "id": "ProblemsLeft",
+        "kind": "decision",
+        "src": "found by a lane or a reviewer, become new issues in the project's own tracker",
+        "description": "Route on whether the gate met out-of-scope problems or CI flakes.",
+        "outcome": "A toFile that is not blank is filed before the results are handed back.",
+        "reads": [
+          "toFile"
+        ],
+        "branches": [
+          {
+            "event": "problemsToFile",
+            "description": "The decision read problems to file.",
+            "when": "trim(vars.toFile) != \"\"",
+            "example": {
+              "toFile": "- the test suite leaves a socket open"
+            }
+          },
+          {
+            "event": "noProblems",
+            "description": "The decision read no problem to file.",
+            "when": "true",
+            "example": {
+              "toFile": ""
+            }
+          }
+        ],
+        "next": {
+          "problemsToFile": "FileIssues",
+          "noProblems": "HandBack"
+        }
+      },
+      {
+        "id": "FileIssues",
+        "kind": "agent",
+        "role": "session",
+        "tier": "normal",
+        "effort": "medium",
+        "src": "become new issues in the project's own tracker, after a duplicate check",
+        "description": "File the out-of-scope problems and CI flakes in the project's tracker.",
+        "outcome": "issuesFiled holds one line per problem with its issue, new or already open.",
+        "reads": [
+          "toFile",
+          "repository",
+          "pullRequest"
+        ],
+        "writes": [
+          "issuesFiled"
+        ],
+        "uses": [
+          "github"
+        ],
+        "tools": [
+          "Bash"
+        ],
+        "brief": "For each problem of toFile, look for a duplicate in the repository's tracker, and file a new issue when there is none. When a flake also fails on main and skips a deploy, raise that on its issue. Return in issuesFiled one line per problem, \"- <owner/repo#n>: <problem>\", saying when the issue was already open.",
+        "outcomes": [
+          {
+            "event": "issuesFiled",
+            "description": "The session filed the problems.",
+            "requires": [
+              "issuesFiled"
+            ],
+            "check": "outputs.issuesFiled.contains(\"#\")",
+            "message": "Name each issue as owner/repo#n.",
+            "example": {
+              "issuesFiled": "- acme/mini-store#31: the test suite leaves a socket open"
+            }
+          }
+        ],
+        "next": {
+          "issuesFiled": "HandBack"
+        }
+      },
+      {
+        "id": "HandBack",
+        "kind": "write",
+        "src": "(engine) a child hands its result back through the shared data",
+        "description": "Hand the head, the record, the notes and the waiting steps back to the caller.",
+        "outcome": "The four shared gates/ files of this key hold the results of the gate.",
+        "reads": [
+          "head",
+          "record.md",
+          "fixedFindings",
+          "issuesFiled",
+          "waitingSteps",
+          "key"
+        ],
+        "files": [
+          {
+            "path": "gates/${params.key}/head.txt",
+            "content": "${vars.head}",
+            "shared": true
+          },
+          {
+            "path": "gates/${params.key}/record.md",
+            "content": "${files[\"record.md\"]}",
+            "shared": true
+          },
+          {
+            "path": "gates/${params.key}/notes.md",
+            "content": "## Gate findings fixed\n\n${vars.fixedFindings}\n\n## Issues filed\n\n${vars.issuesFiled}\n",
+            "shared": true
+          },
+          {
+            "path": "gates/${params.key}/waiting.md",
+            "content": "${vars.waitingSteps}",
+            "shared": true
+          }
+        ],
+        "event": "handedBack",
+        "eventDescription": "The handler wrote the shared gates/ files.",
+        "next": {
+          "handedBack": "Settle"
+        }
+      },
+      {
+        "id": "Settle",
+        "kind": "decision",
+        "src": "Done for a pull request when it is merged with its record posted, or left open with `Waiting on human` on its issue.",
+        "description": "End the gate on whether a step waits on human.",
+        "outcome": "A blank waitingSteps ends cleared; any other ends waitingOnHuman.",
+        "reads": [
+          "waitingSteps"
+        ],
+        "branches": [
+          {
+            "event": "stepsWait",
+            "description": "The decision read steps waiting on human.",
+            "when": "trim(vars.waitingSteps) != \"\"",
+            "example": {
+              "waitingSteps": "- acme/mini-store#12: decide whether tokens without expiresAt may still be accepted, then ask for a new gate on pull request 21."
+            }
+          },
+          {
+            "event": "nothingWaits",
+            "description": "The decision read no step waiting on human.",
+            "when": "true",
+            "example": {
+              "waitingSteps": ""
+            }
+          }
+        ],
+        "next": {
+          "stepsWait": "waitingOnHuman",
+          "nothingWaits": "cleared"
+        }
+      }
+    ],
+    "loops": [
+      {
+        "id": "reverifications",
+        "step": "Judge",
+        "event": "criticalFound",
+        "bound": 2,
+        "exhausted": {
+          "event": "criticalStillOpen",
+          "description": "The check found a critical finding open after the third review.",
+          "set": {
+            "decision": "\"waiting\""
+          }
+        },
+        "src": "at most three passes"
+      },
+      {
+        "id": "evidenceRounds",
+        "step": "Judge",
+        "event": "evidenceMissing",
+        "bound": 3,
+        "exhausted": {
+          "event": "evidenceStillMissing",
+          "description": "The check found the requests for evidence spent."
+        },
+        "src": "(engine) a loop with no person ends"
+      }
+    ],
+    "ends": [
+      {
+        "event": "cleared",
+        "description": "The pull request may be merged at the exported head.",
+        "success": true,
+        "src": "When the decision is merge"
+      },
+      {
+        "event": "waitingOnHuman",
+        "description": "The pull request stays open and waits on human.",
+        "success": false,
+        "src": "left open with `Waiting on human` on its issue"
+      }
+    ]
+  },
+  "assumptions": [
+    {
+      "what": "The reviewer is sent back for evidence at most three times in a gate, then the pull request waits on human; this does not count as a pass.",
+      "why": "The source gives no bound, and a loop with no person must end; three is one per review.",
+      "src": "Ask the reviewer to reproduce the fix through the shipped dependencies."
+    },
+    {
+      "what": "Fixes that cannot reach green CI leave the pull request waiting on human.",
+      "why": "The source gives no other end for a pull request that cannot be merged.",
+      "src": "left open with `Waiting on human` on its issue"
+    },
+    {
+      "what": "Out-of-scope problems and CI flakes are gathered through the passes and filed once by the session, before the results are handed back.",
+      "why": "The source does not say who files them; one step does one duplicate check for all.",
+      "src": "become new issues in the project's own tracker, after a duplicate check"
+    },
+    {
+      "what": "The lane fills the fixes into the record rows and the gate line for the new head.",
+      "why": "The verdict gives it the exact rows and line, and the head is only known after its push.",
+      "src": "the exact record row and the `<!-- gate: ... -->` line"
+    }
+  ],
+  "departures": []
+}

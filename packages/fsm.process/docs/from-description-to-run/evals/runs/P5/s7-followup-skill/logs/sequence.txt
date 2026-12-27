@@ -1,0 +1,209 @@
+%% Followup
+sequenceDiagram
+  participant Followup as Followup
+  participant Followup_agent as Followup agent
+  participant Lane as Lane
+  participant Lane_agent as Lane agent
+  participant Shared as Run's shared data
+  participant Gate as Gate
+  participant Gate_agent as Gate agent
+  participant Release as Release
+  participant Release_agent as Release agent
+  Followup->>Followup_agent: Collect (processRepo, request)
+  Followup_agent-->>Followup: Collect_rounds, asideLines, lanes, namedTicket, rootTicket, setAside
+  Followup->>Followup_agent: Prepare (lanes, workspace)
+  Followup_agent-->>Followup: Prepare_rounds, prepared
+  Followup->>Followup_agent: WriteLaneBrief (lane-brief.md, branch, lanes, processRepo, skillDir)
+  Followup_agent-->>Followup: lane-brief.md, WriteLaneBrief_rounds
+  loop each item of vars.lanes
+    Followup->>+Lane: RunLanes spawns Lane (key, repository, issues, checkout, deferredBugs, branch, laneBrief, skillDir, processRepo)
+      Lane->>Lane_agent: StartBranch (lane-brief.md, branch, checkout, lastMerge, repository)
+      Lane_agent-->>Lane: StartBranch_rounds, baseSha, blocker
+      Lane->>Lane_agent: Claim (lane-brief.md, processRepo, ticket)
+      Lane_agent-->>Lane: Claim_rounds, claimUrl, waitingStep
+      Lane->>Lane_agent: AssessHold (checkout, remaining, repository, rows, waitingLines)
+      Lane_agent-->>Lane: AssessHold_rounds, holdReason
+      Lane->>Shared: Publish writes lanes/*.md
+      Lane->>Shared: Publish writes lanes/*-waiting.md
+      Lane->>Shared: Publish writes lanes/*-hold.md
+      Note over Lane: Resolve
+      Lane->>Lane_agent: WriteTest (lane-brief.md, branch, checkout, deferredBugs, issue, processRepo, ticket)
+      Lane_agent-->>Lane: WriteTest_rounds, ciFailure, ciRounds, testEvidence, waitingStep
+      Lane->>Lane_agent: Fix (lane-brief.md, pr.md, branch, checkout, ciFailure, deferredBugs, filed, issue, issueNumber, testEvidence, ticket)
+      Lane_agent-->>Lane: pr.md, Fix_rounds, filed, filedNow, waitingStep
+      Lane->>Lane_agent: OpenPullRequest (pr.md, branch, checkout, pullRequest, repository)
+      Lane_agent-->>Lane: OpenPullRequest_rounds, pullRequest
+      Lane->>Lane_agent: WatchCi (checkout, ciRounds, filed, pullRequest, repository)
+      Lane_agent-->>Lane: WatchCi_rounds, ciFailure, ciRounds, filed, filedNow, headSha, waitingStep
+      Note over Lane: again: WatchCi —ciRed→ Fix
+      Lane->>Lane_agent: CommentWaiting (ticket, waitingStep)
+      Lane_agent-->>Lane: CommentWaiting_rounds, waitingUrl
+      loop each item of [vars.pullRequest]
+        Lane->>+Gate: Gate spawns Gate (key, repository, checkout, pullRequest, headSha, headBranch, ticket, risk, skillDir, processRepo)
+          Gate->>Gate_agent: Review (headSha, processRepo, pullRequest, repository, risk, skillDir, ticket)
+          Gate_agent-->>Gate: Review_rounds, findings, fixedFindings, head, issuesFiled, reviewedHead, toFile, waitingSteps
+          Gate->>Gate_agent: Judge (record.md, verdict.md, evidenceRounds, findings, head, processRepo, pullRequest, repository, reverifications, risk, ticket, toFile)
+          Gate_agent-->>Gate: record.md, verdict.md, Judge_rounds, decision, evidenceAsked, evidenceRounds, problems, reverifications, toFile
+          Gate->>Gate_agent: Fix (record.md, verdict.md, checkout, fixedFindings, headBranch, processRepo, pullRequest, repository, toFile)
+          Gate_agent-->>Gate: record.md, Fix_rounds, ci, fixed, fixedFindings, head, problems, stuckReason, toFile
+          Gate->>Gate_agent: DraftWaiting (record.md, evidenceAsked, findings, head, processRepo, pullRequest, repository, stuckReason, ticket)
+          Gate_agent-->>Gate: record.md, DraftWaiting_rounds, waitingSteps
+          Gate->>Gate_agent: Reproduce (evidenceAsked, findings, head, pullRequest, repository)
+          Gate_agent-->>Gate: Reproduce_rounds, findings
+          Gate->>Gate_agent: FileIssues (pullRequest, repository, toFile)
+          Gate_agent-->>Gate: FileIssues_rounds, issuesFiled
+          Gate->>Shared: HandBack writes gates/*/head.txt
+          Gate->>Shared: HandBack writes gates/*/record.md
+          Gate->>Shared: HandBack writes gates/*/notes.md
+          Gate->>Shared: HandBack writes gates/*/waiting.md
+          Gate->>Gate_agent: PostWaiting (pullRequest, repository, ticket, waitingSteps)
+          Gate_agent-->>Gate: PostWaiting_rounds, commentUrl
+          Gate->>Gate_agent: Reverify (record.md, head, processRepo, pullRequest, repository, reviewedHead, risk, skillDir)
+          Gate_agent-->>Gate: Reverify_rounds, findings, reviewedHead
+          Note over Gate: again: Judge —criticalFound→ Fix
+          Note over Gate: again: Judge —evidenceStillMissing→ DraftWaiting
+          Note over Gate: again: Judge —humanNeeded→ DraftWaiting
+          Note over Gate: again: Fix —fixesStuck→ DraftWaiting
+          Note over Gate: again: Reproduce —reproduced→ Judge
+          Note over Gate: again: FileIssues —issuesFiled→ HandBack
+          Note over Gate: again: AfterFix —readyToMerge→ ProblemsLeft
+          Note over Gate: again: PostWaiting —waitingPosted→ ProblemsLeft
+          Note over Gate: again: Reverify —reverified→ Judge
+        Gate-->>-Lane: checkFailed | failed | waitingOnHuman | cleared (Gate joins)
+      end
+      Shared-->>Lane: TakeClearance reads gates/*-*/head.txt
+      Shared-->>Lane: TakeClearance reads gates/*-*/notes.md
+      Shared-->>Lane: TakeClearance reads gates/*-*/record.md
+      Shared-->>Lane: TakeGateWait reads gates/*-*/notes.md
+      Shared-->>Lane: TakeGateWait reads gates/*-*/waiting.md
+      Lane->>Lane_agent: PostRecord (record.md, pullRequest, repository)
+      Lane_agent-->>Lane: PostRecord_rounds, recordUrl
+      Lane->>Lane_agent: Merge (clearedHead, pullRequest, repository)
+      Lane_agent-->>Lane: Merge_rounds, lastMerge, waitingStep
+      Lane->>Lane_agent: CloseIssue (issueNumber, issueTitle, lastMerge, pullRequest, remaining, rows, ticket)
+      Lane_agent-->>Lane: CloseIssue_rounds, closedUrl, remaining, rows
+      Note over Lane: again: StartBranch —branchBlocked→ HoldPlace
+      Note over Lane: again: Claim —checkFailed→ NoteStuck
+      Note over Lane: again: NoteStuck —stuckNoted→ CommentWaiting
+      Note over Lane: again: AssessHold —releasable→ Publish
+      Note over Lane: again: AssessHold —holdNeeded→ Publish
+      Note over Lane: again: Resolve —testNeedsRelease→ CommentWaiting
+      Note over Lane: again: Resolve —testStuck→ CommentWaiting
+      Note over Lane: again: Resolve —checkFailed→ NoteStuck
+      Note over Lane: again: Resolve —fixNeedsRelease→ CommentWaiting
+      Note over Lane: again: Resolve —fixStuck→ CommentWaiting
+      Note over Lane: again: Resolve —ciStuck→ CommentWaiting
+      Note over Lane: again: CommentWaiting —checkFailed→ RecordWaiting
+      Note over Lane: again: NoteUnassessed —unassessedNoted→ Publish
+      Note over Lane: again: TakeGateWait —gateWaitTaken→ BranchFree
+      Note over Lane: again: BranchFree —openPullRequestBlocks→ HoldPlace
+      Note over Lane: again: BranchFree —laneGoesOn→ NextIssue
+      Note over Lane: again: PostRecord —checkFailed→ NoteStuck
+      Note over Lane: again: Merge —mergeRefused→ CommentWaiting
+      Note over Lane: again: Merge —checkFailed→ NoteStuck
+      Note over Lane: again: CloseIssue —closed→ NextIssue
+      Note over Lane: again: NoteUnclosed —unclosedNoted→ NextIssue
+    Lane-->>-Followup: failed | childFailed | stopped | finished (RunLanes joins)
+  end
+  loop each item of [vars.toRelease[0]]
+    Followup->>+Release: ReleaseRepository spawns Release (key, repository, checkout, releaseMechanics, branch, skillDir, processRepo)
+      Shared-->>Release: TakeHold reads lanes/*-hold.md
+      Release->>Shared: ReportHeld writes releases/*.md
+      Release->>Shared: ReportHeld writes releases/*-waiting.md
+      Release->>Release_agent: FindVersionPullRequest (checkout, releaseMechanics, repository)
+      Release_agent-->>Release: FindVersionPullRequest_rounds, headBranch, packages, pullRequest
+      Release->>Release_agent: AwaitChecks (filedIssues, pullRequest, repository)
+      Release_agent-->>Release: AwaitChecks_rounds, filedIssues, filedNow, headSha, problem
+      Release->>Shared: ReportNothing writes releases/*.md
+      Release->>Shared: ReportNothing writes releases/*-waiting.md
+      loop each item of [vars.pullRequest]
+        Release->>+Gate: RunGate spawns Gate (key, repository, checkout, pullRequest, headSha, headBranch, ticket, risk, skillDir, processRepo)
+          Gate->>Gate_agent: Review (headSha, processRepo, pullRequest, repository, risk, skillDir, ticket)
+          Gate_agent-->>Gate: Review_rounds, findings, fixedFindings, head, issuesFiled, reviewedHead, toFile, waitingSteps
+          Gate->>Gate_agent: Judge (record.md, verdict.md, evidenceRounds, findings, head, processRepo, pullRequest, repository, reverifications, risk, ticket, toFile)
+          Gate_agent-->>Gate: record.md, verdict.md, Judge_rounds, decision, evidenceAsked, evidenceRounds, problems, reverifications, toFile
+          Gate->>Gate_agent: Fix (record.md, verdict.md, checkout, fixedFindings, headBranch, processRepo, pullRequest, repository, toFile)
+          Gate_agent-->>Gate: record.md, Fix_rounds, ci, fixed, fixedFindings, head, problems, stuckReason, toFile
+          Gate->>Gate_agent: DraftWaiting (record.md, evidenceAsked, findings, head, processRepo, pullRequest, repository, stuckReason, ticket)
+          Gate_agent-->>Gate: record.md, DraftWaiting_rounds, waitingSteps
+          Gate->>Gate_agent: Reproduce (evidenceAsked, findings, head, pullRequest, repository)
+          Gate_agent-->>Gate: Reproduce_rounds, findings
+          Gate->>Gate_agent: FileIssues (pullRequest, repository, toFile)
+          Gate_agent-->>Gate: FileIssues_rounds, issuesFiled
+          Gate->>Shared: HandBack writes gates/*/head.txt
+          Gate->>Shared: HandBack writes gates/*/record.md
+          Gate->>Shared: HandBack writes gates/*/notes.md
+          Gate->>Shared: HandBack writes gates/*/waiting.md
+          Gate->>Gate_agent: PostWaiting (pullRequest, repository, ticket, waitingSteps)
+          Gate_agent-->>Gate: PostWaiting_rounds, commentUrl
+          Gate->>Gate_agent: Reverify (record.md, head, processRepo, pullRequest, repository, reviewedHead, risk, skillDir)
+          Gate_agent-->>Gate: Reverify_rounds, findings, reviewedHead
+          Note over Gate: again: Judge —criticalFound→ Fix
+          Note over Gate: again: Judge —evidenceStillMissing→ DraftWaiting
+          Note over Gate: again: Judge —humanNeeded→ DraftWaiting
+          Note over Gate: again: Fix —fixesStuck→ DraftWaiting
+          Note over Gate: again: Reproduce —reproduced→ Judge
+          Note over Gate: again: FileIssues —issuesFiled→ HandBack
+          Note over Gate: again: AfterFix —readyToMerge→ ProblemsLeft
+          Note over Gate: again: PostWaiting —waitingPosted→ ProblemsLeft
+          Note over Gate: again: Reverify —reverified→ Judge
+        Gate-->>-Release: checkFailed | failed | waitingOnHuman | cleared (RunGate joins)
+      end
+      Release->>Release_agent: FileDefect (checkout, filedIssues, problem, repository)
+      Release_agent-->>Release: FileDefect_rounds, filedIssues, filedNow
+      Shared-->>Release: TakeGate reads gates/*-*/head.txt
+      Shared-->>Release: TakeGate reads gates/*-*/notes.md
+      Shared-->>Release: TakeGate reads gates/*-*/record.md
+      Shared-->>Release: ReportGateWaits reads gates/*-*/notes.md
+      Shared-->>Release: ReportGateWaits reads gates/*-*/waiting.md
+      Release->>Shared: ReportGateWaits writes releases/*.md
+      Release->>Shared: ReportGateWaits writes releases/*-waiting.md
+      Release->>Release_agent: DraftFailure (comment.md, filedIssues, mergeSha, problem, pullRequest, repository)
+      Release_agent-->>Release: comment.md, DraftFailure_rounds, waitingSteps
+      Release->>Release_agent: PostComment (comment.md, pullRequest, repository)
+      Release_agent-->>Release: PostComment_rounds, commentUrl
+      Release->>Release_agent: DraftFirstPublish (comment.md, checkout, packages, pullRequest, releaseMechanics, repository)
+      Release_agent-->>Release: comment.md, DraftFirstPublish_rounds, waitingSteps
+      Release->>Release_agent: MergeVersion (gate-record.md, mergeHead, pullRequest, repository)
+      Release_agent-->>Release: MergeVersion_rounds, mergeSha, problem, recordUrl
+      Release->>Shared: ReportWaiting writes releases/*.md
+      Release->>Shared: ReportWaiting writes releases/*-waiting.md
+      Release->>Release_agent: AwaitPublish (filedIssues, mergeSha, packages, releaseMechanics, repository)
+      Release_agent-->>Release: AwaitPublish_rounds, filedIssues, filedNow, problem
+      Release->>Release_agent: ConfirmVersions (packages)
+      Release_agent-->>Release: ConfirmVersions_rounds, problem, served
+      Release->>Release_agent: DraftTrust (comment.md, checkout, packages, problem, pullRequest, repository)
+      Release_agent-->>Release: comment.md, DraftTrust_rounds, waitingSteps
+      Release->>Shared: ReportReleased writes releases/*.md
+      Release->>Shared: ReportReleased writes releases/*-waiting.md
+      Note over Release: again: FileDefect —noDefect→ DraftFailure
+      Note over Release: again: DraftFirstPublish —firstPublishDrafted→ PostComment
+      Note over Release: again: MergeVersion —mergeRefused→ DraftFailure
+      Note over Release: again: AwaitPublish —publishFailed→ FileDefect
+      Note over Release: again: ConfirmVersions —notServed→ FileDefect
+      Note over Release: again: DraftTrust —trustDrafted→ PostComment
+    Release-->>-Followup: checkFailed | failed | childFailed | released | nothingToRelease | waitingOnHuman (ReleaseRepository joins)
+  end
+  Note over Followup: HandOff
+  Shared-->>Followup: Gather reads lanes/*-waiting.md
+  Shared-->>Followup: Gather reads lanes/*.md
+  Shared-->>Followup: Gather reads releases/*-waiting.md
+  Shared-->>Followup: Gather reads releases/*.md
+  Followup->>Followup_agent: DraftCheckpoint (progress.md, results.md, waiting.md, processRepo)
+  Followup_agent-->>Followup: progress.md, DraftCheckpoint_rounds
+  Followup->>Followup_agent: PostCheckpoint (progress.md, rootTicket)
+  Followup_agent-->>Followup: PostCheckpoint_rounds, checkpointUrl
+  Followup->>Followup_agent: DraftNote (note.md, progress.md, results.md, waiting.md, processRepo)
+  Followup_agent-->>Followup: note.md, DraftNote_rounds
+  Followup->>Followup_agent: CommitNote (note.md, branch, processRepo)
+  Followup_agent-->>Followup: CommitNote_rounds, noteUrl
+  Followup->>Followup_agent: FlagTicket (waiting.md, rootTicket)
+  Followup_agent-->>Followup: FlagTicket_rounds, ticketFlag
+  Followup->>Followup_agent: LinkNote (noteUrl, rootTicket)
+  Followup_agent-->>Followup: LinkNote_rounds, noteCommentUrl
+  Note over Followup: again: PostCheckpoint —checkpointed→ DraftNote
+  Note over Followup: again: FlagTicket —flagged→ ReportWaiting
+  Note over Followup: again: NoteLinkPlace —noTicketToLink→ AnythingWaiting
+  Note over Followup: again: LinkNote —noteLinked→ AnythingWaiting
+  Note over Followup: again: ReleaseRepository —releaseWaits→ NextRelease
+  Note over Followup: again: NextRelease —repositoryLeft→ ReleaseRepository

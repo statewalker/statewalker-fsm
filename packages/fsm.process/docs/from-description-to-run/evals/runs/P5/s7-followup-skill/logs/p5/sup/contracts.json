@@ -1,0 +1,415 @@
+{
+  "contracts": [
+    {
+      "process": "Lane",
+      "description": "Work one repository's issues strictly in sequence, each through a gated pull request.",
+      "outcome": "Every issue of the lane is merged and closed or waiting on human, and the shared lanes/ files say which.",
+      "src": "A **lane** is one subagent working one repository's issues strictly in sequence.",
+      "covers": "\"the session claims each issue\"; step 2 from \"Lanes get one branch name per repository\" to its end; the work of one lane in steps 3 and 4: claim the issue, failing test first, fix, pull request, green CI, handback; spawn Gate on it; when cleared, post the record, merge with expectedHeadSha at the head the gate exported, close the issue, take the next. \"CI flakes\", \"Problems outside an issue's scope\", \"Shared container\" and \"Waiting\" as they concern the lane. An issue that cannot be brought to green CI waits on human with the exact steps commented on it, and the lane goes on; so does an issue that needs a lower layer's unreleased change, waiting for that release. When a pull request stays open and issues are left, the lane ends stopped without asking or waiting: each issue left is listed as waiting for another branch name. No form. Must not model: the review, judging and fixes after the handback (Gate), the version pull request (Release), the root ticket (root).",
+      "parameters": [
+        {
+          "name": "key",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme-mini-store",
+          "description": "The repository's key, used in the export paths."
+        },
+        {
+          "name": "repository",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme/mini-store",
+          "description": "The repository, owner/repo."
+        },
+        {
+          "name": "checkout",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/workspace/mini-store",
+          "description": "The path of the repository's checkout."
+        },
+        {
+          "name": "issues",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "number",
+                "title",
+                "note"
+              ]
+            }
+          },
+          "example": [
+            {
+              "number": 12,
+              "title": "Token check accepts an expired token",
+              "note": "risk: identity and credentials"
+            },
+            {
+              "number": 15,
+              "title": "Add a revoke command",
+              "note": "builds on #12"
+            }
+          ],
+          "description": "The issues in the order to work them; note is the risk to watch, \"first publish needed\", or empty."
+        },
+        {
+          "name": "deferredBugs",
+          "schema": {
+            "type": "string"
+          },
+          "example": "none",
+          "description": "The repository's deferred bugs."
+        },
+        {
+          "name": "branch",
+          "schema": {
+            "type": "string"
+          },
+          "example": "claude/followup-40",
+          "description": "The session branch: the one branch name every lane uses in its repository."
+        },
+        {
+          "name": "laneBrief",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Work the issues in order. Claim each, write the failing test, fix it, open a pull request, wait for green CI, hand back.",
+          "description": "The text of the lane brief."
+        },
+        {
+          "name": "skillDir",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/followup",
+          "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+        },
+        {
+          "name": "processRepo",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/root",
+          "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+        }
+      ],
+      "ends": [
+        {
+          "event": "finished",
+          "description": "Every issue of the lane was worked: merged and closed, or waiting on human.",
+          "success": true,
+          "src": "Each one ends **merged and closed**, or **waiting on human**"
+        },
+        {
+          "event": "stopped",
+          "description": "The lane stopped on an open pull request with issues left and no other branch name.",
+          "success": false,
+          "src": "The lane then stops for that repository and hands back."
+        }
+      ],
+      "exports": [
+        {
+          "path": "lanes/${params.key}.md",
+          "headings": [
+            "Issues",
+            "Gate findings fixed",
+            "Issues filed"
+          ],
+          "description": "Written on both ends. Issues: a table row per issue: issue, pull request, merged or waiting or not started. The other two gather the notes.md of its gates and what the lane filed."
+        },
+        {
+          "path": "lanes/${params.key}-waiting.md",
+          "headings": [],
+          "description": "Written on both ends: one line per step the human must take, naming the issue; blank when none. The root routes on it being blank."
+        },
+        {
+          "path": "lanes/${params.key}-hold.md",
+          "headings": [],
+          "description": "Written on both ends: why the merged work is unsafe or broken to release without an unmerged issue; blank when it can be released. Release reads it."
+        }
+      ],
+      "imports": [
+        "its parameters",
+        "from each Gate it spawns, with K the key it gave: gates/K/head.txt, gates/K/record.md, gates/K/notes.md, gates/K/waiting.md"
+      ],
+      "roles": [
+        "session",
+        "lane",
+        "github",
+        "repositories",
+        "process docs"
+      ]
+    },
+    {
+      "process": "Gate",
+      "description": "Run the merge gate on one pull request: a fresh review, the judged verdict and its fixes, at most three passes.",
+      "outcome": "The pull request is cleared to merge at the exported head, or left open and waiting on human.",
+      "src": "Run the gate on every handback",
+      "covers": "Step 4, points 1 to 3: the fresh reviewer from REVIEWER-BRIEF.md with the named risk, the session judging every finding by the rubric, the verdict (record rows, the gate line, the decision), the lane applying fixes and waiting for green CI on the new head, the re-verification of only the fix diff with the earlier records. Three reviews in all: two re-verifications at most, then waiting on human when a critical finding is still open. On waiting it comments Waiting on human with the exact steps on the ticket, or on the pull request when ticket is blank. \"CI flakes\", \"Problems outside an issue's scope\", \"Shared container\" as they concern reviewer and fixes. Must not model: posting the record, merging, closing the issue (the caller does).",
+      "parameters": [
+        {
+          "name": "key",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme-mini-store-21",
+          "description": "The caller's key, a dash and the pull request's number; used in the export paths."
+        },
+        {
+          "name": "repository",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme/mini-store",
+          "description": "The repository, owner/repo."
+        },
+        {
+          "name": "checkout",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/workspace/mini-store",
+          "description": "The path of the repository's checkout."
+        },
+        {
+          "name": "pullRequest",
+          "schema": {
+            "type": "integer"
+          },
+          "example": 21,
+          "description": "The pull request's number."
+        },
+        {
+          "name": "headSha",
+          "schema": {
+            "type": "string"
+          },
+          "example": "a1b2c3d",
+          "description": "The head commit handed back, its CI green."
+        },
+        {
+          "name": "headBranch",
+          "schema": {
+            "type": "string"
+          },
+          "example": "claude/followup-40",
+          "description": "The pull request's branch, where fixes are pushed."
+        },
+        {
+          "name": "ticket",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme/mini-store#12",
+          "description": "The issue the pull request resolves, owner/repo#n; blank for a version pull request."
+        },
+        {
+          "name": "risk",
+          "schema": {
+            "type": "string"
+          },
+          "example": "identity and credentials",
+          "description": "The risk the change carries, which the reviewer tries to break."
+        },
+        {
+          "name": "skillDir",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/followup",
+          "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+        },
+        {
+          "name": "processRepo",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/root",
+          "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+        }
+      ],
+      "ends": [
+        {
+          "event": "cleared",
+          "description": "The pull request may be merged at the exported head.",
+          "success": true,
+          "src": "When the decision is merge"
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The pull request stays open and waits on human.",
+          "success": false,
+          "src": "left open with `Waiting on human` on its issue"
+        }
+      ],
+      "exports": [
+        {
+          "path": "gates/${params.key}/head.txt",
+          "headings": [],
+          "description": "Written on both ends: only the SHA of the last reviewed or fixed head; the caller merges with it as expectedHeadSha."
+        },
+        {
+          "path": "gates/${params.key}/record.md",
+          "headings": [],
+          "description": "Written on both ends: the gate record to post, its rows and the <!-- gate: ... --> line."
+        },
+        {
+          "path": "gates/${params.key}/notes.md",
+          "headings": [
+            "Gate findings fixed",
+            "Issues filed"
+          ],
+          "description": "Written on both ends: what was fixed before merging and the issues filed; the caller copies it into its results."
+        },
+        {
+          "path": "gates/${params.key}/waiting.md",
+          "headings": [],
+          "description": "Written on both ends: one line per step the human must take; blank when cleared."
+        }
+      ],
+      "imports": [
+        "its parameters"
+      ],
+      "roles": [
+        "session",
+        "lane",
+        "reviewer",
+        "github",
+        "repositories",
+        "process docs",
+        "skill folder"
+      ]
+    },
+    {
+      "process": "Release",
+      "description": "Release one repository through its version pull request.",
+      "outcome": "npm serves the repository's new versions, or nothing was to release, or the release waits on human with its exact steps.",
+      "src": "### 5. Release each repository",
+      "covers": "Step 5 whole: a lanes/${params.key}-hold.md that is not blank ends waitingOnHuman with its reason, merging nothing; find the open version pull request (\"version packages\") and wait for its green CI; none open ends nothingToRelease; spawn Gate on it with a blank ticket and risk \"the release path (class e)\"; a brand-new package leaves it open with the first-publish comment; otherwise the session posts the record and merges it at the head the gate exported, waits for the publish job, confirms with npm view; a 404 for an existing package gets the npm trust comment; another failure waits on human with the failed job, its error and the exact next steps, and a defect of the repository is filed as a new issue in its tracker after a duplicate check. A lane that stopped is released all the same. Comments go on the version pull request. \"CI flakes\" for the publish job. Must not model: the gate itself (Gate), the issues (Lane), the root ticket's checkpoint and label (root).",
+      "parameters": [
+        {
+          "name": "key",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme-mini-store",
+          "description": "The repository's key, used in the export paths."
+        },
+        {
+          "name": "repository",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme/mini-store",
+          "description": "The repository, owner/repo."
+        },
+        {
+          "name": "checkout",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/workspace/mini-store",
+          "description": "The path of the repository's checkout."
+        },
+        {
+          "name": "releaseMechanics",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Changesets opens the pull request \"version packages\"; merging it runs the publish job in ci.yml. A first publish is done by a human with npm publish, who then adds the trusted publisher.",
+          "description": "How the repository releases: the version pull request, the publish job, a first publish."
+        },
+        {
+          "name": "branch",
+          "schema": {
+            "type": "string"
+          },
+          "example": "claude/followup-40",
+          "description": "The session branch: the one branch name every lane uses in its repository."
+        },
+        {
+          "name": "skillDir",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/followup",
+          "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+        },
+        {
+          "name": "processRepo",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/root",
+          "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+        }
+      ],
+      "ends": [
+        {
+          "event": "released",
+          "description": "npm serves the new versions.",
+          "success": true,
+          "src": "Confirm the new versions with `npm view`."
+        },
+        {
+          "event": "nothingToRelease",
+          "description": "The repository has no version pull request open.",
+          "success": true,
+          "src": "(assumed) a repository may have nothing to release"
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "The release waits on steps the human must take.",
+          "success": false,
+          "src": "Comment `Waiting on human: first publish of <package>`"
+        }
+      ],
+      "exports": [
+        {
+          "path": "releases/${params.key}.md",
+          "headings": [
+            "Release",
+            "Gate findings fixed",
+            "Issues filed"
+          ],
+          "description": "Written on every end. Release: the version pull request and each package with its version, or why there is none."
+        },
+        {
+          "path": "releases/${params.key}-waiting.md",
+          "headings": [],
+          "description": "Written on every end: one line per step the human must take; blank when none. The root routes on it being blank."
+        }
+      ],
+      "imports": [
+        "its parameters",
+        "from the Gate it spawns, with K the key it gave: gates/K/head.txt, gates/K/record.md, gates/K/notes.md, gates/K/waiting.md",
+        "the shared file lanes/${params.key}-hold.md, written by its Lane"
+      ],
+      "roles": [
+        "session",
+        "lane",
+        "github",
+        "npm",
+        "repositories",
+        "process docs"
+      ]
+    }
+  ]
+}

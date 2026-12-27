@@ -42,7 +42,8 @@ function conform(c, p) {
   for (const f of shared) if (!(c.exports ?? []).some((e) => e.path === f)) faults.push(`${at}: writes ${f} to the shared data, which the contract does not export`);
   const roles = new Set((top.roles ?? []).map((r) => r.id));
   for (const s of p.steps ?? []) if (s.role && !roles.has(s.role)) faults.push(`${at}: step ${s.id} uses role ${s.role}, which the supervisor did not declare`);
-  for (const s of p.steps ?? []) if (s.kind === "spawn") faults.push(`${at}: step ${s.id} spawns ${s.spawn?.process}: a part may not add a process`);
+  // a part may spawn a process that has its own contract (s7: Lane and Release spawn Gate), never one of its own
+  for (const s of p.steps ?? []) if (s.kind === "spawn" && !contracts.some((x) => x.process === s.spawn?.process)) faults.push(`${at}: step ${s.id} spawns ${s.spawn?.process}, which has no contract: a part may not add a process`);
 }
 const model = structuredClone(top);
 model.processes = [...model.processes.filter((p) => !contracts.some((c) => c.process === p.name))];

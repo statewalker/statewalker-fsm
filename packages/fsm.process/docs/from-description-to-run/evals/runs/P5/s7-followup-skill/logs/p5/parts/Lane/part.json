@@ -1,0 +1,1689 @@
+{
+ "process": {
+  "name": "Lane",
+  "description": "Work one repository's issues strictly in sequence, each through a gated pull request.",
+  "outcome": "Every issue of the lane is merged and closed or waiting on human, and the shared lanes/ files say which.",
+  "src": "A **lane** is one subagent working one repository's issues strictly in sequence.",
+  "parameters": [
+   {
+    "name": "key",
+    "schema": {
+     "type": "string"
+    },
+    "example": "acme-mini-store",
+    "description": "The repository's key, used in the export paths."
+   },
+   {
+    "name": "repository",
+    "schema": {
+     "type": "string"
+    },
+    "example": "acme/mini-store",
+    "description": "The repository, owner/repo."
+   },
+   {
+    "name": "checkout",
+    "schema": {
+     "type": "string"
+    },
+    "example": "/work/workspace/mini-store",
+    "description": "The path of the repository's checkout."
+   },
+   {
+    "name": "issues",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "number": {
+        "type": "integer"
+       },
+       "title": {
+        "type": "string"
+       },
+       "note": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "number",
+       "title",
+       "note"
+      ]
+     }
+    },
+    "example": [
+     {
+      "number": 12,
+      "title": "Token check accepts an expired token",
+      "note": "risk: identity and credentials"
+     },
+     {
+      "number": 15,
+      "title": "Add a revoke command",
+      "note": "builds on #12"
+     }
+    ],
+    "description": "The issues in the order to work them; note is the risk to watch, \"first publish needed\", or empty."
+   },
+   {
+    "name": "deferredBugs",
+    "schema": {
+     "type": "string"
+    },
+    "example": "none",
+    "description": "The repository's deferred bugs."
+   },
+   {
+    "name": "branch",
+    "schema": {
+     "type": "string"
+    },
+    "example": "claude/followup-40",
+    "description": "The session branch: the one branch name every lane uses in its repository."
+   },
+   {
+    "name": "laneBrief",
+    "schema": {
+     "type": "string"
+    },
+    "example": "Work the issues in order. Claim each, write the failing test, fix it, open a pull request, wait for green CI, hand back.",
+    "description": "The text of the lane brief."
+   },
+   {
+    "name": "skillDir",
+    "schema": {
+     "type": "string"
+    },
+    "example": "/work/followup",
+    "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+   },
+   {
+    "name": "processRepo",
+    "schema": {
+     "type": "string"
+    },
+    "example": "/work/root",
+    "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+   }
+  ],
+  "cells": [
+   {
+    "name": "lane-brief.md",
+    "kind": "file",
+    "description": "The brief the lane works from.",
+    "src": "Write the lane brief"
+   },
+   {
+    "name": "remaining",
+    "kind": "var",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "number": {
+        "type": "integer"
+       },
+       "title": {
+        "type": "string"
+       },
+       "note": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "number",
+       "title",
+       "note"
+      ]
+     }
+    },
+    "description": "The issues still to work, in order.",
+    "src": "its ordered issues",
+    "example": [
+     {
+      "number": 12,
+      "title": "Token check accepts an expired token",
+      "note": "risk: identity and credentials"
+     },
+     {
+      "number": 15,
+      "title": "Add a revoke command",
+      "note": "builds on #12"
+     }
+    ]
+   },
+   {
+    "name": "issue",
+    "kind": "var",
+    "schema": {
+     "type": "object",
+     "properties": {
+      "number": {
+       "type": "integer"
+      },
+      "title": {
+       "type": "string"
+      },
+      "note": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "number",
+      "title",
+      "note"
+     ]
+    },
+    "description": "The issue being worked.",
+    "src": "starts its next issue",
+    "example": {
+     "number": 12,
+     "title": "Token check accepts an expired token",
+     "note": "risk: identity and credentials"
+    }
+   },
+   {
+    "name": "ticket",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The issue being worked, owner/repo#n.",
+    "src": "a ticket",
+    "example": "acme/mini-store#12"
+   },
+   {
+    "name": "rows",
+    "kind": "var",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "description": "One table row per worked issue: issue, pull request, merged or waiting.",
+    "src": "Each one ends **merged and closed**, or **waiting on human**",
+    "example": []
+   },
+   {
+    "name": "waitingLines",
+    "kind": "var",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "description": "The steps the human must take, each a line naming its issue.",
+    "src": "the exact steps the human must take",
+    "example": []
+   },
+   {
+    "name": "gateFixes",
+    "kind": "var",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "description": "The gate findings fixed before merging, per issue.",
+    "src": "the gate findings that were fixed before merging",
+    "example": []
+   },
+   {
+    "name": "filed",
+    "kind": "var",
+    "schema": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "description": "The issues filed along the way.",
+    "src": "every issue filed along the way",
+    "example": []
+   },
+   {
+    "name": "filedNow",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The issues the step filed, one per line; empty when none.",
+    "src": "become new issues in the project's own tracker"
+   },
+   {
+    "name": "holdReason",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "Why the merged work must not be released; blank when it can be.",
+    "src": "(assumed) merged work may be unsafe to release without an unmerged issue"
+   },
+   {
+    "name": "blocker",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The open pull request (#n) that blocks the branch; blank when none.",
+    "src": "A pull request left open blocks the branch.",
+    "example": "#21"
+   },
+   {
+    "name": "lastMerge",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The merge commit of the lane's last merged pull request; blank before the first.",
+    "src": "after its previous pull request has **merged**",
+    "example": "d4e5f6a"
+   },
+   {
+    "name": "baseSha",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The commit of origin/main the branch starts from.",
+    "src": "restarts that branch from `origin/main`",
+    "example": "c0ffee1"
+   },
+   {
+    "name": "claimUrl",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The address of the claim.",
+    "src": "the session claims each issue"
+   },
+   {
+    "name": "waitingStep",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "What the human must do for the issue, one step per line.",
+    "src": "the exact steps the human must take"
+   },
+   {
+    "name": "testEvidence",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The failing test: its name, commit and failure output.",
+    "src": "requires tests first"
+   },
+   {
+    "name": "pr.md",
+    "kind": "file",
+    "description": "The pull request's title line and text.",
+    "src": "a pull request"
+   },
+   {
+    "name": "pullRequest",
+    "kind": "var",
+    "schema": {
+     "type": "integer"
+    },
+    "description": "The number of the issue's pull request; 0 before it is opened.",
+    "src": "a pull request",
+    "example": 21
+   },
+   {
+    "name": "ciFailure",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The failed job and its error; blank before CI failed.",
+    "src": "once CI on that head is green"
+   },
+   {
+    "name": "ciRounds",
+    "kind": "var",
+    "schema": {
+     "type": "integer"
+    },
+    "description": "The repairs after a red CI so far.",
+    "src": "(assumed) three repairs"
+   },
+   {
+    "name": "headSha",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The head whose CI is green, handed back.",
+    "src": "a head SHA",
+    "example": "a1b2c3d"
+   },
+   {
+    "name": "record.md",
+    "kind": "file",
+    "description": "The gate record to post.",
+    "src": "posts the record"
+   },
+   {
+    "name": "clearedHead",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The head the gate cleared, merged as expectedHeadSha.",
+    "src": "merges with `expectedHeadSha`",
+    "example": "a1b2c3d"
+   },
+   {
+    "name": "recordUrl",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The address of the posted record.",
+    "src": "posts the record"
+   },
+   {
+    "name": "closedUrl",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The address of the closed issue.",
+    "src": "closes the issue"
+   },
+   {
+    "name": "stuck.md",
+    "kind": "file",
+    "description": "That the lane's work failed its checks.",
+    "src": "waiting on human"
+   },
+   {
+    "name": "waiting-step.md",
+    "kind": "file",
+    "description": "The steps the issue waits on.",
+    "src": "the exact steps the human must take"
+   },
+   {
+    "name": "unclosed.md",
+    "kind": "file",
+    "description": "The merged issue left to close.",
+    "src": "closes the issue"
+   },
+   {
+    "name": "unassessed.md",
+    "kind": "file",
+    "description": "That the release was not assessed.",
+    "src": "(assumed) merged work may be unsafe to release"
+   },
+   {
+    "name": "gate-waiting.md",
+    "kind": "file",
+    "description": "The steps the gate waits on.",
+    "src": "`Waiting on human` on its issue"
+   },
+   {
+    "name": "waitingUrl",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The address of the waiting comment.",
+    "src": "`Waiting on human` on its issue"
+   }
+  ],
+  "phases": [
+   {
+    "id": "Resolve",
+    "description": "Resolve the issue in a pull request: failing test first, then the fix, until CI is green.",
+    "outcome": "The issue's pull request is open with CI green on headSha, or waitingStep says what the human must do.",
+    "src": "once CI on that head is green",
+    "steps": [
+     "WriteTest",
+     "Fix",
+     "OpenPullRequest",
+     "WatchCi"
+    ]
+   },
+   {
+    "id": "Land",
+    "description": "Land the pull request the gate cleared.",
+    "outcome": "The pull request is merged with its record posted and the issue closed, or waitingStep says why the merge was refused.",
+    "src": "the lane posts the record, merges with `expectedHeadSha`, closes the issue",
+    "steps": [
+     "TakeClearance",
+     "PostRecord",
+     "Merge",
+     "CloseIssue",
+     "NoteUnclosed"
+    ]
+   }
+  ],
+  "start": "Begin",
+  "steps": [
+   {
+    "id": "Begin",
+    "kind": "write",
+    "src": "Each lane's prompt names its repository, its checkout, its ordered issues and any per-issue notes",
+    "description": "Set out the lane's brief and its issues to work.",
+    "outcome": "lane-brief.md holds the brief and remaining every issue, in order.",
+    "reads": [
+     "laneBrief",
+     "issues"
+    ],
+    "writes": [
+     "lane-brief.md",
+     "remaining",
+     "rows",
+     "waitingLines",
+     "gateFixes",
+     "filed",
+     "holdReason",
+     "blocker",
+     "lastMerge"
+    ],
+    "files": [
+     {
+      "path": "lane-brief.md",
+      "content": "${params.laneBrief}"
+     }
+    ],
+    "set": {
+     "remaining": "params.issues",
+     "rows": "[]",
+     "waitingLines": "[]",
+     "gateFixes": "[]",
+     "filed": "[]",
+     "holdReason": "\"\"",
+     "blocker": "\"\"",
+     "lastMerge": "\"\""
+    },
+    "event": "begun",
+    "eventDescription": "The handler wrote lane-brief.md.",
+    "next": {
+     "begun": "NextIssue"
+    }
+   },
+   {
+    "id": "NextIssue",
+    "kind": "decision",
+    "src": "one repository's issues strictly in sequence",
+    "description": "Take the lane's next issue, in order.",
+    "outcome": "issue and ticket hold the first issue of remaining, until remaining is empty.",
+    "reads": [
+     "remaining",
+     "repository"
+    ],
+    "writes": [
+     "issue",
+     "ticket",
+     "pullRequest"
+    ],
+    "branches": [
+     {
+      "event": "issueLeft",
+      "description": "The decision read an issue left to work.",
+      "when": "size(vars.remaining) > 0",
+      "example": {
+       "remaining": [
+        {
+         "number": 12,
+         "title": "Token check accepts an expired token",
+         "note": "risk: identity and credentials"
+        },
+        {
+         "number": 15,
+         "title": "Add a revoke command",
+         "note": "builds on #12"
+        }
+       ]
+      },
+      "set": {
+       "issue": "vars.remaining[0]",
+       "ticket": "params.repository + \"#\" + string(vars.remaining[0].number)",
+       "pullRequest": "0"
+      }
+     },
+     {
+      "event": "noIssueLeft",
+      "description": "The decision read no issue left to work.",
+      "when": "true",
+      "example": {
+       "remaining": []
+      }
+     }
+    ],
+    "next": {
+     "issueLeft": "StartBranch",
+     "noIssueLeft": "HoldPlace"
+    }
+   },
+   {
+    "id": "StartBranch",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "A lane restarts that branch from `origin/main` only after its previous pull request has **merged**.",
+    "description": "Start the session branch afresh for the issue.",
+    "outcome": "baseSha holds the commit of origin/main the branch starts from, or blocker names the open pull request that blocks it.",
+    "reads": [
+     "checkout",
+     "repository",
+     "branch",
+     "lastMerge",
+     "lane-brief.md"
+    ],
+    "writes": [
+     "baseSha",
+     "blocker"
+    ],
+    "uses": [
+     "github",
+     "repositories"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Check with gh that no pull request of the session branch is open in the repository: when one is, leave the branch as it is and return its number (#n) in blocker. Otherwise fetch in the checkout, restart the branch from origin/main and push it with --force-with-lease. Where that push is refused, merge the previous pull request's squashed head (lastMerge) into the branch instead, which adds nothing to the next diff. Return in baseSha the commit of origin/main.",
+    "outcomes": [
+     {
+      "event": "branchReady",
+      "description": "The lane's fresh branch passed the check.",
+      "requires": [
+       "baseSha"
+      ],
+      "check": "size(trim(outputs.baseSha)) >= 7",
+      "message": "Return the commit SHA of origin/main in baseSha.",
+      "example": {
+       "baseSha": "c0ffee1"
+      }
+     },
+     {
+      "event": "branchBlocked",
+      "description": "The lane found a pull request open on the branch.",
+      "requires": [
+       "blocker"
+      ],
+      "example": {
+       "blocker": "#19"
+      }
+     }
+    ],
+    "next": {
+     "branchReady": "Claim",
+     "branchBlocked": "HoldPlace",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "Claim",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "the session claims each issue",
+    "description": "Claim the issue.",
+    "outcome": "claimUrl holds the address of the claim, or waitingStep says who holds the issue.",
+    "reads": [
+     "ticket",
+     "processRepo",
+     "lane-brief.md"
+    ],
+    "writes": [
+     "claimUrl",
+     "waitingStep"
+    ],
+    "uses": [
+     "github",
+     "process docs"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Read \"Claims\" in docs/agents/issue-tracker.md of the processRepo folder. Look at the issue and claim it in that form; return the address of the claim. When someone else holds a live claim on it, do not claim it: return in waitingStep, on one line, what the human must settle and with whom.",
+    "outcomes": [
+     {
+      "event": "claimed",
+      "description": "The lane claimed the issue.",
+      "requires": [
+       "claimUrl"
+      ],
+      "example": {
+       "claimUrl": "https://github.com/acme/mini-store/issues/12#issuecomment-9002"
+      }
+     },
+     {
+      "event": "claimHeld",
+      "description": "The lane found a live claim of someone else.",
+      "requires": [
+       "waitingStep"
+      ],
+      "example": {
+       "waitingStep": "Agree with the holder of the live claim who works this issue, then run it again."
+      }
+     }
+    ],
+    "next": {
+     "claimed": "Resolve",
+     "claimHeld": "CommentWaiting",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "WriteTest",
+    "kind": "agent",
+    "role": "lane",
+    "src": "`docs/process/prevention.md` requires tests first",
+    "description": "Write the failing test for the issue first.",
+    "outcome": "testEvidence holds the test's name, its commit and the output of its failure; or waitingStep holds what the human must do.",
+    "reads": [
+     "issue",
+     "ticket",
+     "checkout",
+     "branch",
+     "deferredBugs",
+     "processRepo",
+     "lane-brief.md"
+    ],
+    "writes": [
+     "testEvidence",
+     "waitingStep"
+    ],
+    "uses": [
+     "github",
+     "repositories",
+     "process docs"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Grep"
+    ],
+    "brief": "Read docs/process/prevention.md in the processRepo folder and the issue with its comments, and mind the issue's note and the deferred bugs. On the session branch in the checkout, write the test that shows the issue, through the production path and not by calling a handler directly. Run it, see it fail for the issue's reason, and commit it. Use port 0 and stop only processes you started, never by name. When the issue needs a change of a lower layer that is not released yet, or cannot be worked, return in waitingStep the exact steps the human must take, one per line.",
+    "outcomes": [
+     {
+      "event": "testFails",
+      "description": "The lane's test fails for the issue's reason.",
+      "requires": [
+       "testEvidence"
+      ],
+      "set": {
+       "ciFailure": "\"\"",
+       "ciRounds": "0"
+      },
+      "example": {
+       "testEvidence": "c1d2e3f test/token.test.js 'an expired token is refused': expected false, got true"
+      }
+     },
+     {
+      "event": "testNeedsRelease",
+      "description": "The lane found that the issue needs a lower layer's unreleased change.",
+      "requires": [
+       "waitingStep"
+      ],
+      "example": {
+       "waitingStep": "Release the lower layer's change, then run this issue again."
+      }
+     },
+     {
+      "event": "testStuck",
+      "description": "The lane could not write a failing test for the issue.",
+      "requires": [
+       "waitingStep"
+      ],
+      "example": {
+       "waitingStep": "Say on the issue how to reproduce it, then run it again."
+      }
+     }
+    ],
+    "next": {
+     "testFails": "Fix",
+     "testNeedsRelease": "CommentWaiting",
+     "testStuck": "CommentWaiting",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "Fix",
+    "kind": "agent",
+    "role": "lane",
+    "src": "claim, fix, gate, merge",
+    "description": "Fix the issue, or repair what CI found.",
+    "outcome": "The fix is committed with every test passing, and pr.md holds the pull request's text; or waitingStep holds what the human must do.",
+    "reads": [
+     "issue",
+     "ticket",
+     "checkout",
+     "branch",
+     "testEvidence",
+     "ciFailure",
+     "pr.md?",
+     "deferredBugs",
+     "lane-brief.md"
+    ],
+    "writes": [
+     "pr.md",
+     "waitingStep",
+     "filedNow"
+    ],
+    "uses": [
+     "github",
+     "repositories"
+    ],
+    "tools": [
+     "Bash",
+     "Edit",
+     "Grep"
+    ],
+    "brief": "On the session branch in the checkout, make the failing test pass with the smallest change that resolves the issue. When ciFailure is not empty, repair what it names. Run the repository's tests and commit. Write pr.md: a title line, then what changed, the test that failed before, and the issue it resolves. A problem outside the issue's scope never rides along: after a duplicate check, file it as a new issue in this repository's tracker and return each filed issue in filedNow, one per line. Use port 0 and stop only processes you started, never by name. When the issue needs a change of a lower layer that is not released yet, or cannot be fixed, return in waitingStep the exact steps the human must take, one per line.",
+    "outcomes": [
+     {
+      "event": "fixed",
+      "description": "The lane's fix and pull request text passed the check.",
+      "requires": [
+       "pr.md"
+      ],
+      "check": "files[\"pr.md\"].contains(\"#\" + string(vars.issue.number))",
+      "message": "pr.md must name the issue it resolves (#number).",
+      "set": {
+       "filed": "vars.filed + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? [trim(outputs.filedNow)] : [])"
+      },
+      "example": {
+       "pr.md": "Fix acme/mini-store#12\n\nResolves #12, or builds on it for #15. The test failed before the change and passes now.\n"
+      }
+     },
+     {
+      "event": "fixNeedsRelease",
+      "description": "The lane found that the fix needs a lower layer's unreleased change.",
+      "requires": [
+       "waitingStep"
+      ],
+      "set": {
+       "filed": "vars.filed + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? [trim(outputs.filedNow)] : [])"
+      },
+      "example": {
+       "waitingStep": "Release the lower layer's change, then run this issue again."
+      }
+     },
+     {
+      "event": "fixStuck",
+      "description": "The lane could not fix the issue.",
+      "requires": [
+       "waitingStep"
+      ],
+      "set": {
+       "filed": "vars.filed + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? [trim(outputs.filedNow)] : [])"
+      },
+      "example": {
+       "waitingStep": "Decide on the issue which behaviour is wanted, then run it again."
+      }
+     }
+    ],
+    "next": {
+     "fixed": "OpenPullRequest",
+     "fixNeedsRelease": "CommentWaiting",
+     "fixStuck": "CommentWaiting",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "OpenPullRequest",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "A lane hands back with a repository, a pull request, a head SHA and a ticket",
+    "description": "Push the fix and have its pull request open.",
+    "outcome": "pullRequest holds the number of the issue's open pull request.",
+    "reads": [
+     "pr.md",
+     "checkout",
+     "repository",
+     "branch",
+     "pullRequest"
+    ],
+    "writes": [
+     "pullRequest"
+    ],
+    "uses": [
+     "github",
+     "repositories"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Push the session branch. When pullRequest is 0, open a pull request against main with the title and text of pr.md; otherwise the push updates that pull request: open no other. Return its number.",
+    "outcomes": [
+     {
+      "event": "opened",
+      "description": "The lane's pull request is open.",
+      "requires": [
+       "pullRequest"
+      ],
+      "check": "outputs.pullRequest > 0 && (vars.pullRequest == 0 || outputs.pullRequest == vars.pullRequest)",
+      "message": "Return the number of the issue's one pull request.",
+      "example": {
+       "pullRequest": 21
+      }
+     }
+    ],
+    "next": {
+     "opened": "WatchCi",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "WatchCi",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "once CI on that head is green",
+    "description": "Wait for CI on the pull request's head.",
+    "outcome": "headSha holds the head whose CI is green, or ciFailure what the change broke.",
+    "reads": [
+     "pullRequest",
+     "repository",
+     "checkout"
+    ],
+    "writes": [
+     "headSha",
+     "ciFailure",
+     "filedNow"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Wait for the check runs on the pull request's head with a background until-loop and a long timeout. For a flake, re-run only the failed jobs and file the flake in this repository's tracker after a duplicate check; never retry inside a test or push an empty commit. If the same flake fails on main and skips a deploy, raise it on its issue. Return each filed issue in filedNow, one per line. When CI is green, return the head SHA; when the change itself fails, return in ciFailure the failed job and its error.",
+    "outcomes": [
+     {
+      "event": "ciGreen",
+      "description": "The lane saw CI green on the head.",
+      "requires": [
+       "headSha"
+      ],
+      "check": "size(trim(outputs.headSha)) >= 7",
+      "message": "Return the SHA of the head whose CI is green.",
+      "set": {
+       "filed": "vars.filed + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? [trim(outputs.filedNow)] : [])"
+      },
+      "example": {
+       "headSha": "a1b2c3d"
+      }
+     },
+     {
+      "event": "ciRed",
+      "description": "The lane saw CI fail on the change.",
+      "requires": [
+       "ciFailure"
+      ],
+      "reason": "outputs.ciFailure",
+      "set": {
+       "filed": "vars.filed + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? [trim(outputs.filedNow)] : [])"
+      },
+      "example": {
+       "ciFailure": "job test: 'an expired token is refused' fails on Node 20"
+      }
+     }
+    ],
+    "next": {
+     "ciGreen": "Gate",
+     "ciRed": "Fix",
+     "ciStuck": "CommentWaiting",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "Gate",
+    "kind": "spawn",
+    "src": "which **you** run for every pull request",
+    "description": "Run the merge gate on the pull request handed back.",
+    "outcome": "The gate cleared the pull request or left it waiting on human; its files are in the shared gates/ folder.",
+    "reads": [
+     "pullRequest",
+     "headSha",
+     "ticket",
+     "issue",
+     "key",
+     "repository",
+     "checkout",
+     "branch",
+     "skillDir",
+     "processRepo"
+    ],
+    "spawn": {
+     "process": "Gate",
+     "forEach": "[vars.pullRequest]",
+     "itemKey": "params.key + \"-\" + string(item)",
+     "parameters": {
+      "key": "params.key + \"-\" + string(item)",
+      "repository": "params.repository",
+      "checkout": "params.checkout",
+      "pullRequest": "item",
+      "headSha": "trim(vars.headSha)",
+      "headBranch": "params.branch",
+      "ticket": "vars.ticket",
+      "risk": "trim(vars.issue.note) != \"\" ? vars.issue.note : vars.issue.title",
+      "skillDir": "params.skillDir",
+      "processRepo": "params.processRepo"
+     },
+     "join": {
+      "event": "cleared",
+      "description": "The gate cleared the pull request.",
+      "ends": [
+       "cleared"
+      ]
+     },
+     "missing": {
+      "event": "gateWaits",
+      "description": "The gate left the pull request waiting on human."
+     }
+    },
+    "next": {
+     "cleared": "TakeClearance",
+     "gateWaits": "TakeGateWait"
+    }
+   },
+   {
+    "id": "TakeClearance",
+    "kind": "write",
+    "src": "When the decision is merge",
+    "description": "Take the gate's record, cleared head and notes.",
+    "outcome": "record.md holds the record to post, clearedHead the head to merge, gateFixes and filed the gate's notes.",
+    "reads": [
+     "pullRequest",
+     "ticket",
+     "key",
+     "gateFixes",
+     "filed"
+    ],
+    "writes": [
+     "record.md",
+     "clearedHead",
+     "gateFixes",
+     "filed"
+    ],
+    "files": [
+     {
+      "path": "record.md",
+      "content": "${(\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/record.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/record.md\"] : \"\")}"
+     }
+    ],
+    "set": {
+     "clearedHead": "trim((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/head.txt\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/head.txt\"] : \"\"))",
+     "gateFixes": "vars.gateFixes + [(size((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")[0].split(\"## Gate findings fixed\")) > 1 ? trim((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")[0].split(\"## Gate findings fixed\")[1]) : \"\")].filter(t, t != \"\").map(t, vars.ticket + \":\\n\" + t)",
+     "filed": "vars.filed + [(size((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")) > 1 ? trim((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")[1]) : \"\")].filter(t, t != \"\")"
+    },
+    "event": "clearanceTaken",
+    "eventDescription": "The handler wrote record.md.",
+    "next": {
+     "clearanceTaken": "PostRecord"
+    }
+   },
+   {
+    "id": "PostRecord",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "the lane posts the record",
+    "description": "Post the gate's record on the pull request.",
+    "outcome": "recordUrl holds the address of the posted record.",
+    "reads": [
+     "record.md",
+     "pullRequest",
+     "repository"
+    ],
+    "writes": [
+     "recordUrl"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Comment the text of record.md, unchanged, on the pull request and return the address of the comment.",
+    "outcomes": [
+     {
+      "event": "recordPosted",
+      "description": "The lane posted the record.",
+      "requires": [
+       "recordUrl"
+      ],
+      "example": {
+       "recordUrl": "https://github.com/acme/mini-store/pull/21#issuecomment-9003"
+      }
+     }
+    ],
+    "next": {
+     "recordPosted": "Merge",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "Merge",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "merges with `expectedHeadSha`",
+    "description": "Merge the pull request at the head the gate cleared.",
+    "outcome": "lastMerge holds the merge commit, or waitingStep why the merge was refused and what the human must do.",
+    "reads": [
+     "clearedHead",
+     "pullRequest",
+     "repository"
+    ],
+    "writes": [
+     "lastMerge",
+     "waitingStep"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Squash-merge the pull request with clearedHead as the expected head SHA, never at another head. Return the merge commit. When GitHub refuses the merge, leave the pull request open and return in waitingStep the exact steps the human must take, one per line, with the reason of the refusal.",
+    "outcomes": [
+     {
+      "event": "merged",
+      "description": "The lane merged the pull request.",
+      "requires": [
+       "lastMerge"
+      ],
+      "check": "size(trim(outputs.lastMerge)) >= 7",
+      "message": "Return the SHA of the merge commit in lastMerge.",
+      "example": {
+       "lastMerge": "d4e5f6a"
+      }
+     },
+     {
+      "event": "mergeRefused",
+      "description": "The lane's merge was refused.",
+      "requires": [
+       "waitingStep"
+      ],
+      "example": {
+       "waitingStep": "Merge the pull request once its head matches the gate record: GitHub refused it because the head moved."
+      }
+     }
+    ],
+    "next": {
+     "merged": "CloseIssue",
+     "mergeRefused": "CommentWaiting",
+     "checkFailed": "NoteStuck"
+    }
+   },
+   {
+    "id": "CloseIssue",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "closes the issue and starts its next issue",
+    "description": "Close the merged issue.",
+    "outcome": "closedUrl holds the address of the closed issue; its row says merged and it is taken off remaining.",
+    "reads": [
+     "ticket",
+     "issue",
+     "pullRequest",
+     "lastMerge",
+     "rows",
+     "remaining"
+    ],
+    "writes": [
+     "closedUrl",
+     "rows",
+     "remaining"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Close the issue, naming the pull request that resolved it, unless the merge closed it already. Return its address.",
+    "outcomes": [
+     {
+      "event": "closed",
+      "description": "The lane closed the issue.",
+      "requires": [
+       "closedUrl"
+      ],
+      "set": {
+       "rows": "vars.rows + [\"| \" + vars.ticket + \" \" + vars.issue.title + \" | \" + \"#\" + string(vars.pullRequest) + \" | merged |\"]",
+       "remaining": "vars.remaining.filter(i, i.number != vars.issue.number)"
+      },
+      "example": {
+       "closedUrl": "https://github.com/acme/mini-store/issues/12"
+      }
+     }
+    ],
+    "next": {
+     "closed": "NextIssue",
+     "checkFailed": "NoteUnclosed"
+    }
+   },
+   {
+    "id": "TakeGateWait",
+    "kind": "write",
+    "src": "left open with `Waiting on human` on its issue",
+    "description": "Take the steps and notes of the gate that waits on human.",
+    "outcome": "waitingLines holds the gate's steps, the issue's row says waiting, and it is taken off remaining.",
+    "reads": [
+     "pullRequest",
+     "ticket",
+     "issue",
+     "key",
+     "rows",
+     "remaining",
+     "waitingLines",
+     "gateFixes",
+     "filed"
+    ],
+    "writes": [
+     "gate-waiting.md",
+     "rows",
+     "remaining",
+     "waitingLines",
+     "gateFixes",
+     "filed"
+    ],
+    "files": [
+     {
+      "path": "gate-waiting.md",
+      "content": "${(\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\"] : \"\")}"
+     }
+    ],
+    "set": {
+     "waitingLines": "vars.waitingLines + [trim((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\"] : \"\"))]",
+     "rows": "vars.rows + [\"| \" + vars.ticket + \" \" + vars.issue.title + \" | \" + (vars.pullRequest > 0 ? \"#\" + string(vars.pullRequest) : \"none\") + \" | waiting |\"]",
+     "remaining": "vars.remaining.filter(i, i.number != vars.issue.number)",
+     "gateFixes": "vars.gateFixes + [(size((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")[0].split(\"## Gate findings fixed\")) > 1 ? trim((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")[0].split(\"## Gate findings fixed\")[1]) : \"\")].filter(t, t != \"\").map(t, vars.ticket + \":\\n\" + t)",
+     "filed": "vars.filed + [(size((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")) > 1 ? trim((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\" in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\").split(\"## Issues filed\")[1]) : \"\")].filter(t, t != \"\")"
+    },
+    "event": "gateWaitTaken",
+    "eventDescription": "The handler wrote gate-waiting.md.",
+    "next": {
+     "gateWaitTaken": "BranchFree"
+    }
+   },
+   {
+    "id": "CommentWaiting",
+    "kind": "agent",
+    "role": "lane",
+    "tier": "small",
+    "effort": "low",
+    "src": "**waiting on human** with the exact steps the human must take",
+    "description": "Comment on the issue what it waits on.",
+    "outcome": "waitingUrl holds the address of the comment with the steps.",
+    "reads": [
+     "waitingStep",
+     "ticket"
+    ],
+    "writes": [
+     "waitingUrl"
+    ],
+    "uses": [
+     "github"
+    ],
+    "tools": [
+     "Bash"
+    ],
+    "brief": "Comment on the issue one line \"Waiting on human: <step>\" per step of waitingStep, unchanged. Return the address of the comment.",
+    "outcomes": [
+     {
+      "event": "waitCommented",
+      "description": "The lane commented the waiting steps on the issue.",
+      "requires": [
+       "waitingUrl"
+      ],
+      "example": {
+       "waitingUrl": "https://github.com/acme/mini-store/issues/12#issuecomment-9002"
+      }
+     }
+    ],
+    "next": {
+     "waitCommented": "RecordWaiting",
+     "checkFailed": "RecordWaiting"
+    }
+   },
+   {
+    "id": "BranchFree",
+    "kind": "decision",
+    "src": "A pull request left open blocks the branch.",
+    "description": "Route on whether the waiting issue left a pull request open.",
+    "outcome": "An open pull request with issues left stops the lane and is named in blocker; otherwise the lane goes on.",
+    "reads": [
+     "pullRequest",
+     "remaining"
+    ],
+    "writes": [
+     "blocker"
+    ],
+    "branches": [
+     {
+      "event": "openPullRequestBlocks",
+      "description": "The decision read an open pull request and issues left.",
+      "when": "vars.pullRequest > 0 && size(vars.remaining) > 0",
+      "set": {
+       "blocker": "\"#\" + string(vars.pullRequest)"
+      },
+      "example": {
+       "pullRequest": 21,
+       "remaining": [
+        {
+         "number": 15,
+         "title": "Add a revoke command",
+         "note": "builds on #12"
+        }
+       ]
+      }
+     },
+     {
+      "event": "laneGoesOn",
+      "description": "The decision read no issue held up by an open pull request.",
+      "when": "true",
+      "example": {
+       "pullRequest": 0,
+       "remaining": [
+        {
+         "number": 15,
+         "title": "Add a revoke command",
+         "note": "builds on #12"
+        }
+       ]
+      }
+     }
+    ],
+    "next": {
+     "openPullRequestBlocks": "HoldPlace",
+     "laneGoesOn": "NextIssue"
+    }
+   },
+   {
+    "id": "HoldPlace",
+    "kind": "decision",
+    "src": "(assumed) merged work may be unsafe to release without an unmerged issue",
+    "description": "Route on whether merged work stands beside unmerged issues.",
+    "outcome": "Merged work beside an unmerged issue is assessed for release; otherwise nothing holds it.",
+    "reads": [
+     "lastMerge",
+     "waitingLines",
+     "remaining"
+    ],
+    "branches": [
+     {
+      "event": "partlyMerged",
+      "description": "The decision read merged work and unmerged issues.",
+      "when": "vars.lastMerge != \"\" && size(vars.waitingLines) + size(vars.remaining) > 0",
+      "example": {
+       "lastMerge": "d4e5f6a",
+       "waitingLines": [
+        "- acme/mini-store#15: Decide on the issue which behaviour is wanted, then run it again."
+       ],
+       "remaining": []
+      }
+     },
+     {
+      "event": "nothingToHold",
+      "description": "The decision read no merged work beside an unmerged issue.",
+      "when": "true",
+      "example": {
+       "lastMerge": "d4e5f6a",
+       "waitingLines": [],
+       "remaining": []
+      }
+     }
+    ],
+    "next": {
+     "partlyMerged": "AssessHold",
+     "nothingToHold": "Publish"
+    }
+   },
+   {
+    "id": "AssessHold",
+    "kind": "agent",
+    "role": "lane",
+    "src": "(assumed) merged work may be unsafe to release without an unmerged issue",
+    "description": "Assess whether the merged work can be released without the unmerged issues.",
+    "outcome": "holdReason says why the merged work is unsafe or broken to release without an unmerged issue, or stays blank.",
+    "reads": [
+     "rows",
+     "remaining",
+     "waitingLines",
+     "repository",
+     "checkout"
+    ],
+    "writes": [
+     "holdReason"
+    ],
+    "uses": [
+     "github",
+     "repositories"
+    ],
+    "tools": [
+     "Bash",
+     "Grep"
+    ],
+    "brief": "From rows, remaining and waitingLines, look at what was merged and at each unmerged issue. Decide whether origin/main is unsafe or broken to release without one of them. When it is, return in holdReason which issue and why. An issue that is merely unfinished is no reason.",
+    "outcomes": [
+     {
+      "event": "releasable",
+      "description": "The lane found the merged work releasable."
+     },
+     {
+      "event": "holdNeeded",
+      "description": "The lane found the merged work unsafe to release.",
+      "requires": [
+       "holdReason"
+      ],
+      "example": {
+       "holdReason": "acme/mini-store#15 is unmerged: the merged change refuses tokens that only its revoke command can renew."
+      }
+     }
+    ],
+    "next": {
+     "releasable": "Publish",
+     "holdNeeded": "Publish",
+     "checkFailed": "NoteUnassessed"
+    }
+   },
+   {
+    "id": "Publish",
+    "kind": "write",
+    "src": "The lane then stops for that repository and hands back.",
+    "description": "Hand back the lane's results.",
+    "outcome": "The shared lanes/ files hold every issue's state, what waits on human and why a release is held.",
+    "reads": [
+     "rows",
+     "remaining",
+     "waitingLines",
+     "gateFixes",
+     "filed",
+     "holdReason",
+     "blocker",
+     "key",
+     "repository",
+     "branch"
+    ],
+    "files": [
+     {
+      "path": "lanes/${params.key}.md",
+      "shared": true,
+      "content": "## Issues\n\n| Issue | Pull request | State |\n|---|---|---|\n${join(vars.rows + vars.remaining.map(i, \"| \" + params.repository + \"#\" + string(i.number) + \" \" + i.title + \" | none | not started |\"), \"\\n\")}\n\n## Gate findings fixed\n\n${size(vars.gateFixes) > 0 ? join(vars.gateFixes, \"\\n\") : \"None.\"}\n\n## Issues filed\n\n${size(vars.filed) > 0 ? join(vars.filed, \"\\n\") : \"None.\"}\n"
+     },
+     {
+      "path": "lanes/${params.key}-waiting.md",
+      "shared": true,
+      "content": "${join(vars.waitingLines + vars.remaining.map(i, \"- \" + params.repository + \"#\" + string(i.number) + \": give another branch name for this repository and run the issue again; pull request \" + vars.blocker + \" is open on \" + params.branch), \"\\n\")}"
+     },
+     {
+      "path": "lanes/${params.key}-hold.md",
+      "shared": true,
+      "content": "${vars.holdReason}"
+     }
+    ],
+    "event": "handedBack",
+    "eventDescription": "The handler wrote the shared lanes/ files.",
+    "next": {
+     "handedBack": "HowEnded"
+    }
+   },
+   {
+    "id": "HowEnded",
+    "kind": "decision",
+    "src": "The lane then stops for that repository and hands back.",
+    "description": "End the lane by whether issues are left.",
+    "outcome": "A lane with issues left ends stopped; any other ends finished.",
+    "reads": [
+     "remaining"
+    ],
+    "branches": [
+     {
+      "event": "issuesNotStarted",
+      "description": "The decision read issues left behind an open pull request.",
+      "when": "size(vars.remaining) > 0",
+      "example": {
+       "remaining": [
+        {
+         "number": 15,
+         "title": "Add a revoke command",
+         "note": "builds on #12"
+        }
+       ]
+      }
+     },
+     {
+      "event": "allWorked",
+      "description": "The decision read every issue worked.",
+      "when": "true",
+      "example": {
+       "remaining": []
+      }
+     }
+    ],
+    "next": {
+     "issuesNotStarted": "stopped",
+     "allWorked": "finished"
+    }
+   },
+   {
+    "id": "NoteStuck",
+    "kind": "write",
+    "src": "**waiting on human** with the exact steps the human must take",
+    "description": "Note that the lane's own work on the issue failed its checks.",
+    "outcome": "waitingStep tells the human to look at the issue's branch and pull request.",
+    "reads": [
+     "ticket",
+     "pullRequest",
+     "branch"
+    ],
+    "writes": [
+     "stuck.md",
+     "waitingStep"
+    ],
+    "files": [
+     {
+      "path": "stuck.md",
+      "content": "The lane's work on ${vars.ticket} did not pass its checks.\n"
+     }
+    ],
+    "set": {
+     "waitingStep": "\"Look at branch \" + params.branch + (vars.pullRequest > 0 ? \" and pull request #\" + string(vars.pullRequest) : \"\") + \": the lane could not finish its work there; finish it or run the issue again.\""
+    },
+    "event": "stuckNoted",
+    "eventDescription": "The handler wrote stuck.md.",
+    "next": {
+     "stuckNoted": "CommentWaiting"
+    }
+   },
+   {
+    "id": "RecordWaiting",
+    "kind": "write",
+    "src": "**waiting on human** with the exact steps the human must take",
+    "description": "Record the issue as waiting on human.",
+    "outcome": "waitingLines holds its steps, its row says waiting, and it is taken off remaining.",
+    "reads": [
+     "waitingStep",
+     "ticket",
+     "issue",
+     "pullRequest",
+     "rows",
+     "remaining",
+     "waitingLines"
+    ],
+    "writes": [
+     "waiting-step.md",
+     "waitingLines",
+     "rows",
+     "remaining"
+    ],
+    "files": [
+     {
+      "path": "waiting-step.md",
+      "content": "${vars.waitingStep}"
+     }
+    ],
+    "set": {
+     "waitingLines": "vars.waitingLines + vars.waitingStep.split(\"\\n\").filter(l, trim(l) != \"\").map(l, \"- \" + vars.ticket + \": \" + trim(l))",
+     "rows": "vars.rows + [\"| \" + vars.ticket + \" \" + vars.issue.title + \" | \" + (vars.pullRequest > 0 ? \"#\" + string(vars.pullRequest) : \"none\") + \" | waiting |\"]",
+     "remaining": "vars.remaining.filter(i, i.number != vars.issue.number)"
+    },
+    "event": "waitingRecorded",
+    "eventDescription": "The handler wrote waiting-step.md.",
+    "next": {
+     "waitingRecorded": "BranchFree"
+    }
+   },
+   {
+    "id": "NoteUnclosed",
+    "kind": "write",
+    "src": "**waiting on human** with the exact steps the human must take",
+    "description": "Record the merged issue the lane could not close.",
+    "outcome": "The issue's row says merged, waitingLines asks the human to close it, and it is taken off remaining.",
+    "reads": [
+     "ticket",
+     "issue",
+     "pullRequest",
+     "rows",
+     "remaining",
+     "waitingLines"
+    ],
+    "writes": [
+     "unclosed.md",
+     "rows",
+     "remaining",
+     "waitingLines"
+    ],
+    "files": [
+     {
+      "path": "unclosed.md",
+      "content": "${vars.ticket} is merged and may still be open.\n"
+     }
+    ],
+    "set": {
+     "rows": "vars.rows + [\"| \" + vars.ticket + \" \" + vars.issue.title + \" | \" + \"#\" + string(vars.pullRequest) + \" | merged |\"]",
+     "remaining": "vars.remaining.filter(i, i.number != vars.issue.number)",
+     "waitingLines": "vars.waitingLines + [\"- \" + vars.ticket + \": close the issue; pull request #\" + string(vars.pullRequest) + \" is merged\"]"
+    },
+    "event": "unclosedNoted",
+    "eventDescription": "The handler wrote unclosed.md.",
+    "next": {
+     "unclosedNoted": "NextIssue"
+    }
+   },
+   {
+    "id": "NoteUnassessed",
+    "kind": "write",
+    "src": "(assumed) merged work may be unsafe to release without an unmerged issue",
+    "description": "Hold the release when it could not be assessed.",
+    "outcome": "holdReason says that the merged work was not assessed.",
+    "reads": [
+     "waitingLines"
+    ],
+    "writes": [
+     "unassessed.md",
+     "holdReason"
+    ],
+    "files": [
+     {
+      "path": "unassessed.md",
+      "content": "The merged work was not assessed for release.\n"
+     }
+    ],
+    "set": {
+     "holdReason": "\"The lane could not assess whether the merged work is safe to release without its unmerged issues.\""
+    },
+    "event": "unassessedNoted",
+    "eventDescription": "The handler wrote unassessed.md.",
+    "next": {
+     "unassessedNoted": "Publish"
+    }
+   }
+  ],
+  "loops": [
+   {
+    "id": "ciRounds",
+    "step": "WatchCi",
+    "event": "ciRed",
+    "bound": 3,
+    "exhausted": {
+     "event": "ciStuck",
+     "description": "The check found the repairs of a red CI spent.",
+     "set": {
+      "filed": "vars.filed + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? [trim(outputs.filedNow)] : [])",
+      "waitingStep": "\"Get CI green on pull request #\" + string(vars.pullRequest) + \", then have it reviewed and merged; it still fails after the lane's repairs: \" + join(outputs.ciFailure.split(\"\\n\"), \" \")"
+     }
+    },
+    "src": "(assumed) three repairs of a red CI"
+   }
+  ],
+  "ends": [
+   {
+    "event": "finished",
+    "description": "Every issue of the lane was worked: merged and closed, or waiting on human.",
+    "success": true,
+    "src": "Each one ends **merged and closed**, or **waiting on human**"
+   },
+   {
+    "event": "stopped",
+    "description": "The lane stopped on an open pull request with issues left and no other branch name.",
+    "success": false,
+    "src": "The lane then stops for that repository and hands back."
+   }
+  ]
+ },
+ "assumptions": [
+  {
+   "what": "A red CI is repaired at most three times; then the issue waits on human.",
+   "why": "The source gives no bound, and a loop with no person must end.",
+   "src": "once CI on that head is green"
+  },
+  {
+   "what": "A pull request whose CI stays red, or whose merge is refused, is left open, so the lane stops when issues are left. An issue stuck before its pull request lets the lane go on.",
+   "why": "The source never closes an unmerged pull request, and an open one blocks the branch.",
+   "src": "A pull request left open blocks the branch."
+  },
+  {
+   "what": "An issue found under someone else's live claim is not taken: it waits on human.",
+   "why": "The claim was checked when the issues were collected, and may have come since.",
+   "src": "it has no live claim"
+  },
+  {
+   "what": "A pull request already open on the session branch before the lane's next issue stops the lane.",
+   "why": "The branch is never restarted over an open pull request.",
+   "src": "never restart the branch over an open pull request"
+  },
+  {
+   "what": "The risk named to the gate is the issue's note, or its title when the note is empty.",
+   "why": "The gate needs a risk for every pull request.",
+   "src": "Name the risk the change carries"
+  },
+  {
+   "what": "An agent whose answer keeps failing its check leaves the issue waiting on human; a hold that cannot be assessed holds the release.",
+   "why": "The root waits only for finished and stopped, and unassessed merged work may be unsafe.",
+   "src": "**waiting on human**"
+  },
+  {
+   "what": "The lane assesses whether merged work can be released only when an issue is left unmerged.",
+   "why": "The hold concerns merged work that needs an unmerged issue.",
+   "src": "(assumed) the hold export"
+  }
+ ],
+ "departures": []
+}

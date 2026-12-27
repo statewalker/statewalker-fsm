@@ -1,0 +1,2197 @@
+{
+  "key": "Release",
+  "description": "Release one repository through its version pull request.",
+  "outcome": "npm serves the repository's new versions, or nothing was to release, or the release waits on human with its exact steps.",
+  "roles": [
+    "human",
+    "session"
+  ],
+  "cells": {
+    "files": [
+      {
+        "path": "hold.md",
+        "description": "The lane's reason to hold the release; blank when it can be released."
+      },
+      {
+        "path": "gate-record.md",
+        "description": "The gate record to post on the version pull request."
+      },
+      {
+        "path": "gate-notes.md",
+        "description": "The gate findings fixed and the issues the gate filed."
+      },
+      {
+        "path": "comment.md",
+        "description": "The Waiting on human comment for the version pull request."
+      }
+    ],
+    "variables": [
+      {
+        "name": "pullRequest",
+        "description": "The version pull request's number.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "headBranch",
+        "description": "The version pull request's branch.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "headSha",
+        "description": "The head of the version pull request whose CI is green.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "packages",
+        "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "firstPublish": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "firstPublish"
+            ]
+          }
+        }
+      },
+      {
+        "name": "mergeHead",
+        "description": "The head the gate cleared: the only one to merge at.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "mergeSha",
+        "description": "The merge commit; blank while the pull request is not merged.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "problem",
+        "description": "What stopped the release: the failed job or refused merge, and its error.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "served",
+        "description": "Each package with the version npm view printed.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ]
+          }
+        }
+      },
+      {
+        "name": "filedIssues",
+        "description": "The issues filed during the release, one per line; blank when none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "filedNow",
+        "description": "The issues this step filed, one per line; an empty text when none.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "waitingSteps",
+        "description": "The steps the human must take, one line each: - <owner/repo#n>: <step>.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "commentUrl",
+        "description": "The address of the posted comment.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "hold",
+        "description": "The text of hold.md; blank when the merged work can be released.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "TakeHold"
+    ],
+    [
+      "TakeHold",
+      "holdTaken",
+      "CheckHold"
+    ],
+    [
+      "CheckHold",
+      "held",
+      "ReportHeld"
+    ],
+    [
+      "CheckHold",
+      "free",
+      "FindVersionPullRequest"
+    ],
+    [
+      "FindVersionPullRequest",
+      "found",
+      "AwaitChecks"
+    ],
+    [
+      "FindVersionPullRequest",
+      "noneOpen",
+      "ReportNothing"
+    ],
+    [
+      "FindVersionPullRequest",
+      "revise",
+      "FindVersionPullRequest"
+    ],
+    [
+      "FindVersionPullRequest",
+      "checkFailed",
+      ""
+    ],
+    [
+      "FindVersionPullRequest",
+      "failed",
+      ""
+    ],
+    [
+      "AwaitChecks",
+      "checksGreen",
+      "RunGate"
+    ],
+    [
+      "AwaitChecks",
+      "checksRed",
+      "FileDefect"
+    ],
+    [
+      "AwaitChecks",
+      "revise",
+      "AwaitChecks"
+    ],
+    [
+      "AwaitChecks",
+      "checkFailed",
+      ""
+    ],
+    [
+      "AwaitChecks",
+      "failed",
+      ""
+    ],
+    [
+      "RunGate",
+      "gateCleared",
+      "TakeGate"
+    ],
+    [
+      "RunGate",
+      "gateWaits",
+      "ReportGateWaits"
+    ],
+    [
+      "RunGate",
+      "childFailed",
+      ""
+    ],
+    [
+      "TakeGate",
+      "gateTaken",
+      "CheckFirstPublish"
+    ],
+    [
+      "CheckFirstPublish",
+      "brandNew",
+      "DraftFirstPublish"
+    ],
+    [
+      "CheckFirstPublish",
+      "allKnown",
+      "MergeVersion"
+    ],
+    [
+      "MergeVersion",
+      "merged",
+      "AwaitPublish"
+    ],
+    [
+      "MergeVersion",
+      "mergeRefused",
+      "DraftFailure"
+    ],
+    [
+      "MergeVersion",
+      "revise",
+      "MergeVersion"
+    ],
+    [
+      "MergeVersion",
+      "checkFailed",
+      ""
+    ],
+    [
+      "MergeVersion",
+      "failed",
+      ""
+    ],
+    [
+      "AwaitPublish",
+      "published",
+      "ConfirmVersions"
+    ],
+    [
+      "AwaitPublish",
+      "untrusted",
+      "DraftTrust"
+    ],
+    [
+      "AwaitPublish",
+      "publishFailed",
+      "FileDefect"
+    ],
+    [
+      "AwaitPublish",
+      "revise",
+      "AwaitPublish"
+    ],
+    [
+      "AwaitPublish",
+      "checkFailed",
+      ""
+    ],
+    [
+      "AwaitPublish",
+      "failed",
+      ""
+    ],
+    [
+      "ConfirmVersions",
+      "confirmed",
+      "ReportReleased"
+    ],
+    [
+      "ConfirmVersions",
+      "notServed",
+      "FileDefect"
+    ],
+    [
+      "ConfirmVersions",
+      "revise",
+      "ConfirmVersions"
+    ],
+    [
+      "ConfirmVersions",
+      "checkFailed",
+      ""
+    ],
+    [
+      "ConfirmVersions",
+      "failed",
+      ""
+    ],
+    [
+      "FileDefect",
+      "defectFiled",
+      "DraftFailure"
+    ],
+    [
+      "FileDefect",
+      "noDefect",
+      "DraftFailure"
+    ],
+    [
+      "FileDefect",
+      "revise",
+      "FileDefect"
+    ],
+    [
+      "FileDefect",
+      "checkFailed",
+      ""
+    ],
+    [
+      "FileDefect",
+      "failed",
+      ""
+    ],
+    [
+      "DraftFirstPublish",
+      "firstPublishDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftFirstPublish",
+      "revise",
+      "DraftFirstPublish"
+    ],
+    [
+      "DraftFirstPublish",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftFirstPublish",
+      "failed",
+      ""
+    ],
+    [
+      "DraftTrust",
+      "trustDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftTrust",
+      "revise",
+      "DraftTrust"
+    ],
+    [
+      "DraftTrust",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftTrust",
+      "failed",
+      ""
+    ],
+    [
+      "DraftFailure",
+      "failureDrafted",
+      "PostComment"
+    ],
+    [
+      "DraftFailure",
+      "revise",
+      "DraftFailure"
+    ],
+    [
+      "DraftFailure",
+      "checkFailed",
+      ""
+    ],
+    [
+      "DraftFailure",
+      "failed",
+      ""
+    ],
+    [
+      "PostComment",
+      "commented",
+      "ReportWaiting"
+    ],
+    [
+      "PostComment",
+      "revise",
+      "PostComment"
+    ],
+    [
+      "PostComment",
+      "checkFailed",
+      ""
+    ],
+    [
+      "PostComment",
+      "failed",
+      ""
+    ],
+    [
+      "ReportReleased",
+      "released",
+      ""
+    ],
+    [
+      "ReportNothing",
+      "nothingToRelease",
+      ""
+    ],
+    [
+      "ReportHeld",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "ReportGateWaits",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "ReportWaiting",
+      "waitingOnHuman",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "TakeHold",
+      "description": "Take over the lane's reason to hold the release.",
+      "outcome": "hold.md holds why the merged work is unsafe to release, blank when it can be released.",
+      "inputs": {
+        "files": [
+          {
+            "path": "hold.md",
+            "description": "The lane's reason to hold the release; blank when it can be released.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "hold.md",
+            "description": "The lane's reason to hold the release; blank when it can be released.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit; blank while the pull request is not merged.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "hold",
+            "description": "The text of hold.md; blank when the merged work can be released.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"hold.md\"",
+          "content": "string((\"lanes/\" + params.key + \"-hold.md\") in shared ? shared[\"lanes/\" + params.key + \"-hold.md\"] : \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "holdTaken",
+          "description": "The handler wrote hold.md.",
+          "when": "true",
+          "set": {
+            "filedIssues": "\"\"",
+            "mergeSha": "\"\"",
+            "hold": "trim(((\"hold.md\" in files) ? files[\"hold.md\"] : \"\"))"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CheckHold",
+      "description": "Route on whether the lane holds the release back.",
+      "outcome": "A hold that is not blank stops the release before anything is merged.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "hold",
+            "description": "The text of hold.md; blank when the merged work can be released.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "held",
+          "description": "The decision read a reason to hold the release.",
+          "when": "has(vars.hold) && vars.hold != \"\""
+        },
+        {
+          "event": "free",
+          "description": "The decision read no hold.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "FindVersionPullRequest",
+      "description": "Find the repository's open version pull request and the packages it releases.",
+      "outcome": "pullRequest, headBranch and packages hold the open version pull request, its branch and each package with its new version and whether npm has never served it; or none is open.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout."
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "How the repository releases: the version pull request, the publish job, a first publish."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "found: The session's version pull request passed the check. noneOpen: The session found no version pull request open.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "found",
+                "noneOpen"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "headBranch",
+            "description": "The version pull request's branch.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "found",
+          "description": "The session's version pull request passed the check.",
+          "when": "outputs.event == \"found\" && has(outputs.pullRequest) && has(outputs.headBranch) && trim(outputs.headBranch) != \"\" && has(outputs.packages) && size(outputs.packages) > 0 && (outputs.pullRequest > 0 && size(outputs.packages) > 0 && outputs.packages.all(p, trim(p.name) != \"\" && trim(p.version) != \"\"))",
+          "message": "Return the number of the pull request and every package it releases, each with its version."
+        },
+        {
+          "event": "noneOpen",
+          "description": "The session found no version pull request open.",
+          "when": "outputs.event == \"noneOpen\"",
+          "message": "Return event noneOpen."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AwaitChecks",
+      "description": "Wait for CI on the head of the version pull request.",
+      "outcome": "headSha holds the head whose CI is green, or problem says which job stays red and its error.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "checksGreen: The session saw CI green on the head. checksRed: The session saw a job stay red.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "checksGreen",
+                "checksRed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "The head of the version pull request whose CI is green.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "problem",
+            "description": "What stopped the release: the failed job or refused merge, and its error.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "filedNow",
+            "description": "The issues this step filed, one per line; an empty text when none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "checksGreen",
+          "description": "The session saw CI green on the head.",
+          "when": "outputs.event == \"checksGreen\" && has(outputs.headSha) && trim(outputs.headSha) != \"\"",
+          "message": "Return event checksGreen with headSha (string).",
+          "set": {
+            "filedIssues": "vars.filedIssues + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? trim(outputs.filedNow) + \"\\n\" : \"\")"
+          }
+        },
+        {
+          "event": "checksRed",
+          "description": "The session saw a job stay red.",
+          "when": "outputs.event == \"checksRed\" && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "Return event checksRed with problem (string).",
+          "set": {
+            "filedIssues": "vars.filedIssues + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? trim(outputs.filedNow) + \"\\n\" : \"\")"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "RunGate",
+      "description": "Run the merge gate on the version pull request.",
+      "outcome": "The gate cleared the pull request or left it waiting on human; its results are in the shared gates/ files.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "headSha",
+            "description": "The head of the version pull request whose CI is green.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "headBranch",
+            "description": "The version pull request's branch.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout."
+          },
+          {
+            "name": "skillDir",
+            "description": "The folder of this skill, holding LANE-BRIEF.md and REVIEWER-BRIEF.md."
+          },
+          {
+            "name": "processRepo",
+            "description": "The checkout of the root project, holding docs/projects.md, docs/process/ and docs/agents/."
+          }
+        ]
+      },
+      "spawns": [
+        "Gate"
+      ],
+      "spawn": {
+        "forEach": "[vars.pullRequest]",
+        "key": "\"gate-\" + string(params.key + \"-\" + string(item)) + \"-v\" + string(state.visit)",
+        "process": "Gate",
+        "parameters": {
+          "key": "params.key + \"-\" + string(item)",
+          "repository": "params.repository",
+          "checkout": "params.checkout",
+          "pullRequest": "item",
+          "headSha": "vars.headSha",
+          "headBranch": "vars.headBranch",
+          "ticket": "\"\"",
+          "risk": "\"the release path (class e)\"",
+          "skillDir": "params.skillDir",
+          "processRepo": "params.processRepo"
+        }
+      },
+      "events": [
+        {
+          "event": "gateCleared",
+          "description": "The gate cleared the version pull request.",
+          "when": "children.all(c, c.status == \"done\" && c.end in [\"cleared\"])"
+        },
+        {
+          "event": "gateWaits",
+          "description": "The gate left the version pull request waiting on human.",
+          "when": "children.all(c, c.status == \"done\") && children.exists(c, !(c.end in [\"cleared\"]))"
+        }
+      ]
+    },
+    {
+      "key": "TakeGate",
+      "description": "Take over the cleared gate's head, record and notes.",
+      "outcome": "mergeHead holds the head to merge at, gate-record.md the record to post and gate-notes.md the findings fixed and issues filed.",
+      "inputs": {
+        "files": [
+          {
+            "path": "gate-head.txt",
+            "description": "The head the gate cleared, as the gate handed it back.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "gate-record.md",
+            "description": "The gate record to post on the version pull request.",
+            "required": false,
+            "creates": true
+          },
+          {
+            "path": "gate-notes.md",
+            "description": "The gate findings fixed and the issues the gate filed.",
+            "required": false,
+            "creates": true
+          },
+          {
+            "path": "gate-head.txt",
+            "description": "The head the gate cleared, as the gate handed it back.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "mergeHead",
+            "description": "The head the gate cleared: the only one to merge at.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"gate-record.md\"",
+          "content": "string((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/record.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/record.md\"] : \"\")"
+        },
+        {
+          "path": "\"gate-notes.md\"",
+          "content": "string((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\")"
+        },
+        {
+          "path": "\"gate-head.txt\"",
+          "content": "string((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/head.txt\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/head.txt\"] : \"\")"
+        }
+      ],
+      "events": [
+        {
+          "event": "gateTaken",
+          "description": "The handler wrote the gate's record, notes and head.",
+          "when": "true",
+          "set": {
+            "mergeHead": "trim(((\"gate-head.txt\" in files) ? files[\"gate-head.txt\"] : \"\"))"
+          }
+        }
+      ]
+    },
+    {
+      "key": "CheckFirstPublish",
+      "description": "Route on whether the version pull request would release a brand-new package.",
+      "outcome": "A brand-new package in packages leaves the pull request open; otherwise it is merged.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "brandNew",
+          "description": "The decision read a brand-new package.",
+          "when": "has(vars.packages) && vars.packages.exists(p, p.firstPublish)"
+        },
+        {
+          "event": "allKnown",
+          "description": "The decision read only packages npm already serves.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "MergeVersion",
+      "description": "Post the gate record on the version pull request and merge it at the gated head.",
+      "outcome": "recordUrl holds the address of the posted record and mergeSha the merge commit, or problem says why GitHub refused the merge.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "gate-record.md",
+            "description": "The gate record to post on the version pull request."
+          }
+        ],
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "mergeHead",
+            "description": "The head the gate cleared: the only one to merge at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "merged: The session merged the version pull request at the gated head. mergeRefused: The session saw the merge refused.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "mergeRefused"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "recordUrl",
+            "description": "The address of the posted gate record.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit; blank while the pull request is not merged.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "problem",
+            "description": "What stopped the release: the failed job or refused merge, and its error.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "merged",
+          "description": "The session merged the version pull request at the gated head.",
+          "when": "outputs.event == \"merged\" && has(outputs.recordUrl) && trim(outputs.recordUrl) != \"\" && has(outputs.mergeSha) && trim(outputs.mergeSha) != \"\"",
+          "message": "Return event merged with recordUrl (string), mergeSha (string)."
+        },
+        {
+          "event": "mergeRefused",
+          "description": "The session saw the merge refused.",
+          "when": "outputs.event == \"mergeRefused\" && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "Return event mergeRefused with problem (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "AwaitPublish",
+      "description": "Wait for the publish job on the merge commit.",
+      "outcome": "The publish job is green, or problem holds the failed job, its error and the packages it names.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "mergeSha",
+            "description": "The merge commit; blank while the pull request is not merged.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "How the repository releases: the version pull request, the publish job, a first publish."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "published: The session saw the publish job green. untrusted: The session saw a 404 for a package that already exists. publishFailed: The session saw the publish job fail for another reason.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published",
+                "untrusted",
+                "publishFailed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "problem",
+            "description": "What stopped the release: the failed job or refused merge, and its error.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "filedNow",
+            "description": "The issues this step filed, one per line; an empty text when none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "published",
+          "description": "The session saw the publish job green.",
+          "when": "outputs.event == \"published\"",
+          "message": "Return event published.",
+          "set": {
+            "filedIssues": "vars.filedIssues + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? trim(outputs.filedNow) + \"\\n\" : \"\")"
+          }
+        },
+        {
+          "event": "untrusted",
+          "description": "The session saw a 404 for a package that already exists.",
+          "when": "outputs.event == \"untrusted\" && has(outputs.problem) && trim(outputs.problem) != \"\" && (outputs.problem.contains(\"404\"))",
+          "message": "This outcome is for a 404: give in problem the error of the log and the packages it names.",
+          "set": {
+            "filedIssues": "vars.filedIssues + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? trim(outputs.filedNow) + \"\\n\" : \"\")"
+          }
+        },
+        {
+          "event": "publishFailed",
+          "description": "The session saw the publish job fail for another reason.",
+          "when": "outputs.event == \"publishFailed\" && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "Return event publishFailed with problem (string).",
+          "set": {
+            "filedIssues": "vars.filedIssues + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? trim(outputs.filedNow) + \"\\n\" : \"\")"
+          }
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ConfirmVersions",
+      "description": "Confirm with npm view that npm serves every new version.",
+      "outcome": "served holds each package of packages with the version npm serves, or problem names those npm does not serve.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "confirmed: The versions npm serves passed the check. notServed: The session saw npm not serve a new version.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "confirmed",
+                "notServed"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "served",
+            "description": "Each package with the version npm view printed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ]
+              }
+            },
+            "required": false,
+            "creates": true
+          },
+          {
+            "name": "problem",
+            "description": "What stopped the release: the failed job or refused merge, and its error.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The versions npm serves passed the check.",
+          "when": "outputs.event == \"confirmed\" && has(outputs.served) && size(outputs.served) > 0 && (vars.packages.all(p, outputs.served.exists(s, s.name == p.name && s.version == p.version)))",
+          "message": "served must hold every package of packages at its new version, as npm view printed it."
+        },
+        {
+          "event": "notServed",
+          "description": "The session saw npm not serve a new version.",
+          "when": "outputs.event == \"notServed\" && has(outputs.problem) && trim(outputs.problem) != \"\"",
+          "message": "Return event notServed with problem (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "FileDefect",
+      "description": "File the failure as an issue when a defect of the repository causes it.",
+      "outcome": "filedIssues names the issue that holds the defect, or the cause is no defect of the repository.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "problem",
+            "description": "What stopped the release: the failed job or refused merge, and its error.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "defectFiled: The session's issue for the defect passed the check. noDefect: The session found no defect of the repository behind the failure.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "defectFiled",
+                "noDefect"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "filedNow",
+            "description": "The issues this step filed, one per line; an empty text when none.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "defectFiled",
+          "description": "The session's issue for the defect passed the check.",
+          "when": "outputs.event == \"defectFiled\" && has(outputs.filedNow) && trim(outputs.filedNow) != \"\" && (outputs.filedNow.contains(\"#\"))",
+          "message": "Name the issue as owner/repo#n in filedNow.",
+          "set": {
+            "filedIssues": "vars.filedIssues + (has(outputs.filedNow) && trim(outputs.filedNow) != \"\" ? trim(outputs.filedNow) + \"\\n\" : \"\")"
+          }
+        },
+        {
+          "event": "noDefect",
+          "description": "The session found no defect of the repository behind the failure.",
+          "when": "outputs.event == \"noDefect\"",
+          "message": "Return event noDefect."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftFirstPublish",
+      "description": "Draft the first-publish comment with the repository's own steps.",
+      "outcome": "comment.md holds a Waiting on human: first publish of <package> line per brand-new package and the steps; waitingSteps holds one line per step.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The Waiting on human comment for the version pull request.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout."
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "How the repository releases: the version pull request, the publish job, a first publish."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The Waiting on human comment for the version pull request.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "firstPublishDrafted: The session's first-publish comment passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "firstPublishDrafted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitingSteps",
+            "description": "The steps the human must take, one line each: - <owner/repo#n>: <step>.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "firstPublishDrafted",
+          "description": "The session's first-publish comment passed the check.",
+          "when": "outputs.event == \"firstPublishDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && has(outputs.waitingSteps) && trim(outputs.waitingSteps) != \"\" && (vars.packages.filter(p, p.firstPublish).all(p, ((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").contains(\"Waiting on human: first publish of \" + p.name)) && outputs.waitingSteps.startsWith(\"- \") && lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \")))",
+          "message": "comment.md needs the line \"Waiting on human: first publish of <package>\" for each brand-new package; each line of waitingSteps starts with \"- \"."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftTrust",
+      "description": "Draft the comment with the npm trust commands.",
+      "outcome": "comment.md holds an npm trust github command per package refused and \"re-run the failed publish job\"; waitingSteps holds one line per step.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The Waiting on human comment for the version pull request.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            }
+          },
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "problem",
+            "description": "What stopped the release: the failed job or refused merge, and its error.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          },
+          {
+            "name": "checkout",
+            "description": "The path of the repository's checkout."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The Waiting on human comment for the version pull request.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "trustDrafted: The session's npm trust comment passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "trustDrafted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitingSteps",
+            "description": "The steps the human must take, one line each: - <owner/repo#n>: <step>.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "trustDrafted",
+          "description": "The session's npm trust comment passed the check.",
+          "when": "outputs.event == \"trustDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && has(outputs.waitingSteps) && trim(outputs.waitingSteps) != \"\" && (((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").contains(\"Waiting on human:\") && ((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").contains(\"npm trust github\") && ((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").contains(\"re-run the failed publish job\") && outputs.waitingSteps.startsWith(\"- \") && lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \")))",
+          "message": "comment.md needs \"Waiting on human:\", the npm trust github commands and \"re-run the failed publish job\"; each line of waitingSteps starts with \"- \"."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "DraftFailure",
+      "description": "Draft the comment on what stopped the release.",
+      "outcome": "comment.md starts with Waiting on human: and holds what failed, its error and the exact next steps; waitingSteps holds one line per step.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The Waiting on human comment for the version pull request.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "problem",
+            "description": "What stopped the release: the failed job or refused merge, and its error.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit; blank while the pull request is not merged.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "tier": "normal",
+        "effort": "medium"
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The Waiting on human comment for the version pull request.",
+            "required": false,
+            "creates": true
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "failureDrafted: The session's comment on the failure passed the check.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "failureDrafted"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "waitingSteps",
+            "description": "The steps the human must take, one line each: - <owner/repo#n>: <step>.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "failureDrafted",
+          "description": "The session's comment on the failure passed the check.",
+          "when": "outputs.event == \"failureDrafted\" && \"comment.md\" in files && files[\"comment.md\"] != \"\" && has(outputs.waitingSteps) && trim(outputs.waitingSteps) != \"\" && (((\"comment.md\" in files) ? files[\"comment.md\"] : \"\").startsWith(\"Waiting on human:\") && outputs.waitingSteps.startsWith(\"- \") && lines(trim(outputs.waitingSteps)).all(l, l.startsWith(\"- \")))",
+          "message": "comment.md must start with \"Waiting on human:\"; each line of waitingSteps starts with \"- \"."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "PostComment",
+      "description": "Post the drafted comment on the version pull request.",
+      "outcome": "commentUrl holds the address of the posted comment.",
+      "roles": [
+        "session"
+      ],
+      "inputs": {
+        "files": [
+          {
+            "path": "comment.md",
+            "description": "The Waiting on human comment for the version pull request."
+          }
+        ],
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "tier": "small",
+        "effort": "low"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "commented: The session posted the comment.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "commented"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "commentUrl",
+            "description": "The address of the posted comment.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "creates": true
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "commented",
+          "description": "The session posted the comment.",
+          "when": "outputs.event == \"commented\" && has(outputs.commentUrl) && trim(outputs.commentUrl) != \"\"",
+          "message": "Return event commented with commentUrl (string)."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "ReportReleased",
+      "description": "Hand the release results to the parent: every version npm serves.",
+      "outcome": "releases/<key>.md holds the version pull request and each package with its version; the waiting file is blank.",
+      "inputs": {
+        "files": [
+          {
+            "path": "gate-notes.md",
+            "description": "The gate findings fixed and the issues the gate filed."
+          }
+        ],
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "served",
+            "description": "Each package with the version npm view printed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ]
+              }
+            }
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit; blank while the pull request is not merged.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + string(params.key) + \".md\"",
+          "content": "\"## Release\\n\\nVersion pull request \" + string(params.repository) + \"#\" + string(string(vars.pullRequest)) + \", merged as \" + string(vars.mergeSha) + \". npm serves:\\n\\n\" + string(join(vars.served.map(p, \"- \" + p.name + \" \" + p.version), \"\\n\")) + \"\\n\\n\" + string(trim(((\"gate-notes.md\" in files) ? files[\"gate-notes.md\"] : \"\")) == \"\" ? \"## Gate findings fixed\\n\\nnone\\n\\n## Issues filed\" : trim(((\"gate-notes.md\" in files) ? files[\"gate-notes.md\"] : \"\"))) + \"\\n\\n\" + string(vars.filedIssues)",
+          "shared": true
+        },
+        {
+          "path": "\"releases/\" + string(params.key) + \"-waiting.md\"",
+          "content": "\"\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "released",
+          "description": "The handler wrote the released versions to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReportNothing",
+      "description": "Hand the release results to the parent: nothing was to release.",
+      "outcome": "releases/<key>.md says no version pull request is open; the waiting file is blank.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + string(params.key) + \".md\"",
+          "content": "\"## Release\\n\\n\" + string(params.repository) + \" has no version pull request open: nothing to release.\\n\\n## Gate findings fixed\\n\\nnone\\n\\n## Issues filed\\n\\nnone\\n\"",
+          "shared": true
+        },
+        {
+          "path": "\"releases/\" + string(params.key) + \"-waiting.md\"",
+          "content": "\"\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "nothingToRelease",
+          "description": "The handler wrote to the shared data that nothing was to release.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReportHeld",
+      "description": "Hand the release results to the parent: held back for the lane's reason.",
+      "outcome": "releases/<key>.md and the waiting file hold the reason of hold.md; nothing was merged.",
+      "inputs": {
+        "files": [
+          {
+            "path": "hold.md",
+            "description": "The lane's reason to hold the release; blank when it can be released."
+          }
+        ],
+        "variables": [
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + string(params.key) + \".md\"",
+          "content": "\"## Release\\n\\nNot released, no version pull request merged: \" + string(trim(((\"hold.md\" in files) ? files[\"hold.md\"] : \"\"))) + \"\\n\\n## Gate findings fixed\\n\\nnone\\n\\n## Issues filed\\n\\nnone\\n\"",
+          "shared": true
+        },
+        {
+          "path": "\"releases/\" + string(params.key) + \"-waiting.md\"",
+          "content": "\"- \" + string(params.repository) + \": settle this, then run its release: \" + string(join(lines(trim(((\"hold.md\" in files) ? files[\"hold.md\"] : \"\"))).map(l, trim(l)).filter(l, l != \"\"), \"; \")) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "waitingOnHuman",
+          "description": "The handler wrote the held release to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReportGateWaits",
+      "description": "Hand the release results to the parent: the version pull request the gate left open.",
+      "outcome": "releases/<key>.md holds the open version pull request and the gate's notes; the waiting file holds the gate's steps.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + string(params.key) + \".md\"",
+          "content": "\"## Release\\n\\nVersion pull request \" + string(params.repository) + \"#\" + string(string(vars.pullRequest)) + \" is left open by the gate, waiting on human. Not released:\\n\\n\" + string(join(vars.packages.map(p, \"- \" + p.name + \" \" + p.version), \"\\n\")) + \"\\n\\n\" + string((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/notes.md\"] : \"\") + \"\\n\\n\" + string(vars.filedIssues)",
+          "shared": true
+        },
+        {
+          "path": "\"releases/\" + string(params.key) + \"-waiting.md\"",
+          "content": "string((\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\") in shared ? shared[\"gates/\" + params.key + \"-\" + string(vars.pullRequest) + \"/waiting.md\"] : \"\")",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "waitingOnHuman",
+          "description": "The handler wrote the gate's waiting steps to the shared data.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "ReportWaiting",
+      "description": "Hand the release results to the parent: what waits on human.",
+      "outcome": "releases/<key>.md holds the version pull request, its packages and why they are not all released; the waiting file holds waitingSteps.",
+      "inputs": {
+        "files": [
+          {
+            "path": "gate-notes.md",
+            "description": "The gate findings fixed and the issues the gate filed.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "pullRequest",
+            "description": "The version pull request's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "packages",
+            "description": "Each package the version pull request releases, its new version, and whether it is brand-new to npm.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "firstPublish": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "firstPublish"
+                ]
+              }
+            }
+          },
+          {
+            "name": "mergeSha",
+            "description": "The merge commit; blank while the pull request is not merged.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentUrl",
+            "description": "The address of the posted comment.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waitingSteps",
+            "description": "The steps the human must take, one line each: - <owner/repo#n>: <step>.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filedIssues",
+            "description": "The issues filed during the release, one per line; blank when none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "description": "The repository's key, used in the export paths."
+          },
+          {
+            "name": "repository",
+            "description": "The repository, owner/repo."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"releases/\" + string(params.key) + \".md\"",
+          "content": "\"## Release\\n\\nVersion pull request \" + string(params.repository) + \"#\" + string(string(vars.pullRequest)) + \", \" + string(vars.mergeSha == \"\" ? \"left open\" : \"merged as \" + vars.mergeSha) + \", waits on human (\" + string(vars.commentUrl) + \"). Not confirmed on npm:\\n\\n\" + string(join(vars.packages.map(p, \"- \" + p.name + \" \" + p.version), \"\\n\")) + \"\\n\\n\" + string(trim(((\"gate-notes.md\" in files) ? files[\"gate-notes.md\"] : \"\")) == \"\" ? \"## Gate findings fixed\\n\\nnone\\n\\n## Issues filed\" : trim(((\"gate-notes.md\" in files) ? files[\"gate-notes.md\"] : \"\"))) + \"\\n\\n\" + string(vars.filedIssues)",
+          "shared": true
+        },
+        {
+          "path": "\"releases/\" + string(params.key) + \"-waiting.md\"",
+          "content": "string(trim(vars.waitingSteps)) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "waitingOnHuman",
+          "description": "The handler wrote the waiting steps to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}
