@@ -1,4 +1,4 @@
-# Formalizer v3: one modelling session, a compiler, code checks (draft)
+# Formalizer v3: one modelling session, a compiler, code checks
 
 The redesign that [ANALYSIS.md](ANALYSIS.md) leads to. It keeps what measured best in each alternative:
 
@@ -7,8 +7,9 @@ The redesign that [ANALYSIS.md](ANALYSIS.md) leads to. It keeps what measured be
 - **from B:** the outer HFSM and the trial;
 - **from C:** resuming one session.
 
-It drops Formalize v1's analysis stages (cast, states, code, plan, detail, paths). This is a draft for review, not a
-decision. [PROTOTYPES.md](PROTOTYPES.md) tests its hypotheses cheaply before the full version is built.
+It drops Formalize v1's analysis stages (cast, states, code, plan, detail, paths). The human accepted the
+principle and the targets below on 2026-12-27
+([statewalker-root#1105](https://github.com/statewalker/statewalker-root/issues/1105)). [PROTOTYPES.md](PROTOTYPES.md) tests its hypotheses cheaply before the full version is built.
 
 ## The principle
 
@@ -94,7 +95,7 @@ All are code, run in `Check`, and each names the field it belongs to:
 
 Findings go back to `Fix` short and precise, one line each: what, where (the model field), and why. The validator's
 long messages are cut to that
-([statewalker-root#527](https://github.com/statewalker/statewalker-root/issues/527)).
+([statewalker-fsm#527](https://github.com/statewalker/statewalker-fsm/issues/527)).
 
 ## Models and effort
 
@@ -111,10 +112,10 @@ There is no small model in a judging step: code replaces every mechanical step i
 
 Measured on the same eight scenarios, fresh evaluators, with every run isolated outside the checkout:
 
-- **Score:** at least 175 of 192, with reruns within 1 point per scenario.
+- **Score:** at least 175 of 192, as the mean of two full runs, with reruns within 2 points per scenario.
 - **Cost:** at most $12 for all eight (D4's corrected cost: its recorded $18 counted resumed calls' cumulative
-  totals).
-- **Time:** at most 45 minutes of machine time for all eight.
+  totals). The real-agent trial's cost is not in it: it is reported separately.
+- **Time:** at most 45 minutes of machine time for all eight, also without the trial.
 - **Calls:** at most five LLM calls a run on s1–s6.
 
 ## Work, in order

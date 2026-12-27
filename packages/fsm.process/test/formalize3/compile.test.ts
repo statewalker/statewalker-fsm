@@ -1,0 +1,45 @@
+// The Formalize3 compiler (docs/from-description-to-run/formalize3): a model in, a library the
+// engine accepts out. The seams are the compiler's own: loadModel, compile, completeness.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { modelProblems } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import { type Compiled, compiled, dropCache, talkModel } from "./helpers.ts";
+
+afterAll(dropCache);
+
+describe("the talk example", () => {
+  let talk: Compiled;
+  beforeAll(async () => {
+    talk = await compiled(talkModel());
+  });
+
+  it("compiles to a library the engine validates with no issue", () => {
+    expect(talk.problems).toEqual([]);
+    expect(talk.validation.issues).toEqual([]);
+  });
+
+  it("generates a path to each end of the root process", () => {
+    const ends = new Set(Object.values(talk.paths).map((p) => p.expect));
+    expect([...ends].sort()).toEqual([
+      "checkFailed",
+      "declined",
+      "failed",
+      "scheduled",
+      "withdrawn",
+    ]);
+  });
+
+  it("gives the same bytes for the same model", async () => {
+    const again = await compiled(talkModel());
+    expect(again.files).toEqual(talk.files);
+  });
+});
+
+describe("a model that names what does not exist", () => {
+  it("is refused with the field at fault", () => {
+    const model = talkModel();
+    for (const s of model.processes[0].steps) if (s.id === "Edit") s.next.edited = "Nowhere";
+    expect(modelProblems(model)).toContain(
+      "Talk/Edit: next edited → Nowhere: no step, phase or end of Talk",
+    );
+  });
+});

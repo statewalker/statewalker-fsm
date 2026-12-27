@@ -135,4 +135,4 @@ gaps.
 - **Messages to spawned sessions can arrive hours late.** C and D ran on older shared scripts for that reason.
   Give a session everything it needs at start, pinned to a commit.
 - **The validator's output is part of the context cost.** Its volume should be cut to what an agent needs to fix the
-  chart ([statewalker-root#527](https://github.com/statewalker/statewalker-root/issues/527)).
+  chart ([statewalker-fsm#527](https://github.com/statewalker/statewalker-fsm/issues/527)).

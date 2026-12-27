@@ -1,0 +1,553 @@
+#!/usr/bin/env node
+// The Formalize3 compiler: one intermediate model (model.json, model.schema.json) → a process library.
+//   node compile.ts <model.json> <work>            check the model, then write <work>/processes, paths, fixtures,
+//                                                  MAPPING.md and logs/compile.json (the same model: the same bytes)
+//   node compile.ts --check <model.json>           only the model's problems (schema, semantics), one per line
+//   node compile.ts --report <model.json> <work>   RESULT.md from the model and <work>/logs (after check.sh ran)
+// Exit 1 on a model problem: nothing is written then.
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { answerValue, defaultRows, fixtures, generatePaths, promptOf } from "./artifacts.ts";
+import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.ts";
+import { mappingMd } from "./docs.ts";
+import { cellOf, type Json, listAt, type Model, modelProblems, normalizeEvents } from "./model.ts";
+import { durationMs, mustWritten, setChildCanFail, setSoftPins } from "./routes.ts";
+import { validateSchema } from "./schema-check.ts";
+import { decider, loadEngine, simulate } from "./simulate.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const SKILL_SCRIPTS =
+  process.env.F3_SKILL_SCRIPTS ??
+  join(here, "../../../../../../.claude/skills/fsm-process-from-description/scripts");
+const json = (x: Json) => `${JSON.stringify(x, null, 2)}\n`;
+let simFindings: string[] = [];
+
+export function loadModel(file: string): { model?: Model; problems: string[] } {
+  let model: Model;
+  try {
+    model = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    return { problems: [`model.json does not parse: ${(e as Error).message}`] };
+  }
+  const schema = JSON.parse(readFileSync(join(here, "../model.schema.json"), "utf8"));
+  const sp = validateSchema(schema, model);
+  if (sp.length) return { model, problems: sp.map((x) => `schema: ${x}`) };
+  return { model, problems: modelProblems(model) };
+}
+
+/** Advisory findings: a read not written on every route into its reader, a phase whose steps share no cell. */
+function dataFindings(m: Model): string[] {
+  const out: string[] = [];
+  for (const p of m.processes) {
+    const must = mustWritten(p);
+    const params = new Set((p.parameters ?? []).map((x) => x.name));
+    for (const s of p.steps)
+      for (const r of allReads(p, s)) {
+        if (r.optional || params.has(r.name) || !cellOf(p, r.name)) continue;
+        if (!must.get(s.id)?.has(r.name))
+          out.push(
+            `DATA    ${p.name}/${s.id}: reads ${r.name}, which some route into it has not written (write it earlier, or mark the read optional: "${r.name}?")`,
+          );
+      }
+    const t = treeOf(p);
+    for (const ph of p.phases ?? []) {
+      const leaves = p.steps.filter((s) => {
+        for (let c = t.containerOf.get(s.id); c; c = t.containerOf.get(c))
+          if (c === ph.id) return true;
+        return false;
+      });
+      const used = (s: (typeof leaves)[0]) =>
+        new Set([...allReads(p, s).map((x) => x.name), ...(s.writes ?? [])]);
+      const shared = (p.cells ?? []).filter(
+        (c) => leaves.filter((s) => used(s).has(c.name)).length >= 2,
+      );
+      if (!shared.length)
+        out.push(
+          `PHASE   ${p.name}/${ph.id}: its steps share no cell: drop the phase (a group shares data, not a topic)`,
+        );
+    }
+  }
+  return out;
+}
+
+function writeTree(root: string, files: Record<string, string>) {
+  for (const [rel, text] of Object.entries(files)) {
+    const f = join(root, rel);
+    mkdirSync(dirname(f), { recursive: true });
+    writeFileSync(f, text);
+  }
+}
+
+export async function compile(
+  m0: Model,
+  work: string,
+  source: string,
+): Promise<{ files: Record<string, string>; problems: string[]; notes: string[] }> {
+  const problems: string[] = [];
+  const pruned: string[] = [];
+  const m: Model = {
+    ...m0,
+    processes: m0.processes.map((p) => {
+      const n = normalizeEvents(p);
+      const r = prunePhases(n.p);
+      pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
+      return r.p;
+    }),
+  };
+  const files: Record<string, string> = {};
+  const player = readFileSync(join(SKILL_SCRIPTS, "standins.ts"), "utf8");
+  const root = m.processes[0];
+  const raw: Record<string, { chart: Json; manifest: Json }> = {};
+  for (const p of m.processes) {
+    const { manifest, chart } = compileProcess(m, p, problems);
+    raw[p.name] = { chart, manifest };
+    files[`processes/${p.name}/process.json`] = json(manifest);
+    files[`processes/${p.name}/process.fsm.json`] = json(chart);
+  }
+  if (problems.length) return { files, problems, notes: [] };
+  // the generated paths, each replayed through the engine's tables: only realizable ones are kept
+  const engine = await loadEngine(SKILL_SCRIPTS, join(work, ".home/_cli"));
+  // routes searched twice (a last branch pinning its example, then not), every realizable one kept once
+  const decide = decider(engine, raw);
+  setChildCanFail((s) => {
+    const c = m.processes.find((x) => x.name === s.spawn?.process);
+    return !!c?.steps.some((x) => x.kind === "agent");
+  });
+  setSoftPins(false);
+  const strict = generatePaths(m, root, decide);
+  setSoftPins(true);
+  const soft = generatePaths(m, root, decide);
+  setSoftPins(false);
+  const seen = new Set(strict.paths.map((g) => JSON.stringify([g.json.route, g.json.answers])));
+  const names = new Set(strict.paths.map((g) => g.name));
+  const extra = soft.paths
+    .filter((g) => !seen.has(JSON.stringify([g.json.route, g.json.answers])))
+    .map((g) => {
+      let n = g.name;
+      for (let i = 2; names.has(n); i++) n = `${g.name}-${i}`;
+      names.add(n);
+      const rows = JSON.parse(
+        JSON.stringify(g.rows)
+          .split(`{"path":${JSON.stringify(g.name)}}`)
+          .join(`{"path":${JSON.stringify(n)}}`),
+      );
+      return { ...g, name: n, rows };
+    });
+  const proposed = {
+    paths: [...strict.paths, ...extra],
+    routes: [...strict.routes],
+    notes: [...strict.notes],
+  };
+  const sim = simulate(engine, m, raw, proposed.paths);
+  const gen = { ...proposed, paths: sim.kept, notes: [...proposed.notes, ...sim.notes] };
+  simFindings = sim.findings;
+  // every end of the root has a kept path, or the model is told which ends its examples leave unreached
+  for (const e of root.ends)
+    if (!gen.paths.some((g) => g.json.expect === e.event))
+      simFindings.push(
+        `COVER   ${root.name}: the end ${e.event} has no generated path the replay realizes (see logs/compile.json notes: give the decisions and outcomes on its route examples that agree, or order outcomes so the first leads there)`,
+      );
+  for (const p of m.processes) {
+    const agents = p.steps.filter((s) => s.kind === "agent");
+    if (agents.length) {
+      const rows: Json = {};
+      const defaults = defaultRows(p);
+      for (const s of agents) {
+        rows[s.id] = [];
+        for (const g of gen.paths) for (const r of g.rows[p.name]?.[s.id] ?? []) rows[s.id].push(r);
+        rows[s.id].push(...defaults[s.id]);
+        files[`processes/${p.name}/prompts/${s.id}.md`] = promptOf(m, p, s);
+      }
+      files[`processes/${p.name}/scripted/standins.json`] = json(rows);
+      // the skill's player also reads the rows its own path generator writes (none here: the compiler's rows are above)
+      files[`processes/${p.name}/scripted/standins.gen.json`] = "{}\n";
+      files[`processes/${p.name}/scripted/index.ts`] =
+        `// The agent states' stand-ins: lib/standins.ts plays scripted/standins.json. Generated by the Formalize3 compiler.\nimport { play } from "../lib/standins.ts";\n${agents.map((s) => `export const ${s.id} = play(${JSON.stringify(s.id)});`).join("\n")}\n`;
+      files[`processes/${p.name}/lib/standins.ts`] = player;
+    }
+  }
+  for (const g of gen.paths) files[`paths/${g.name}.json`] = json(g.json);
+  // a real-agent path (check.sh <work> claude real-…): the first success route, its answers, only its end checked
+  const hasAgents = m.processes.some((p) => p.steps.some((s) => s.kind === "agent"));
+  // the route a real agent takes from the example parameters: every agent hop its first outcome (the guide asks the
+  // writer to put first the outcome those parameters lead to), else the first success route
+  const success = gen.paths.filter((g) =>
+    root.ends.some((e) => e.event === g.json.expect && e.success !== false),
+  );
+  const firstOutcomes = (g: (typeof success)[0]) =>
+    g.plan.every((ps) => {
+      const st = root.steps.find((x) => x.id === ps.step);
+      return st?.kind !== "agent" || ps.event === st.outcomes?.[0]?.event;
+    });
+  const baseParams = (g: (typeof success)[0]) =>
+    (root.parameters ?? []).every(
+      (prm) =>
+        prm.example === undefined ||
+        JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example),
+    );
+  const happy =
+    success.find((g) => firstOutcomes(g) && baseParams(g)) ??
+    success.find(firstOutcomes) ??
+    success.find(baseParams) ??
+    success[0];
+  if (hasAgents && happy) {
+    // and an answer for every other form it may open, should the real agent go another way
+    const answers = [...happy.json.answers];
+    for (const st of root.steps)
+      if (st.kind === "form" && !answers.some((a: Json) => a.request === askIdOf(st))) {
+        const a = (st.answers ?? []).find((x) => !x.declined);
+        const value = a ? answerValue(st, a.event, 1) : undefined;
+        if (value) answers.push({ request: askIdOf(st), value });
+      }
+    files[`paths/real-${happy.name}.json`] = json({
+      process: happy.json.process,
+      expect: happy.json.expect,
+      ...(happy.json.params ? { params: happy.json.params } : {}),
+      answers,
+    });
+  }
+  // the rules layer's hand cases: each decision branch's example, which must give that branch
+  const cases: Json = {};
+  for (const p of m.processes)
+    for (const s of p.steps)
+      for (const b of s.branches ?? []) {
+        // a parameter is a variable of the run too: a case's vars set it
+        const vars = Object.fromEntries(
+          Object.entries(b.example ?? {}).filter(
+            ([k]) => cellOf(p, k) || (p.parameters ?? []).some((x) => x.name === k),
+          ),
+        );
+        if (
+          !Object.keys(vars).length ||
+          Object.keys(vars).length < Object.keys(b.example ?? {}).length
+        )
+          continue;
+        listAt<Json>(cases, `${p.name}/${s.id}`).push({
+          name: `the model's example of ${b.event}`,
+          vars,
+          expect: b.event,
+        });
+      }
+  // and each form answer the generated paths give, with a bounded loop's count below and at its bound
+  for (const p of m.processes)
+    for (const s of p.steps)
+      if (s.kind === "form") {
+        const seen = new Set<string>();
+        for (const a of s.answers ?? []) {
+          if (
+            a.declined ||
+            seen.has(a.event) ||
+            (typeof a.when === "string" && /\bvars\.|\bparams\.|\bfiles\[/.test(a.when))
+          )
+            continue;
+          seen.add(a.event);
+          const value = answerValue(s, a.event, 1);
+          const form = { [askIdOf(s)]: { status: "answered", value } };
+          const loop = (p.loops ?? []).find((l) => l.step === s.id && l.event === a.event);
+          listAt<Json>(cases, `${p.name}/${s.id}`).push({
+            name: `the generated answer for ${a.event}`,
+            forms: form,
+            expect: a.event,
+          });
+          if (loop)
+            cases[`${p.name}/${s.id}`].push({
+              name: `the generated answer for ${a.event} at the bound of ${loop.id}`,
+              forms: form,
+              vars: { [loop.id]: loop.bound },
+              expect: loop.exhausted.event,
+            });
+        }
+      }
+  // and each agent outcome a kept path plays: its stand-in row as a case (outputs are read from the variables)
+  for (const g of gen.paths)
+    for (const ps of g.plan) {
+      const st = root.steps.find((x) => x.id === ps.step);
+      if (st?.kind !== "agent" || ps.how !== "outcome" || !ps.simVars) continue;
+      const list = listAt<Json>(cases, `${root.name}/${st.id}`);
+      if (list.some((c: Json) => c.expect === ps.event)) continue;
+      const vars = Object.fromEntries(
+        Object.entries(ps.simVars).filter(
+          ([k]) => !(root.parameters ?? []).some((x) => x.name === k),
+        ),
+      );
+      list.push({
+        name: `the generated stand-in for ${ps.event}, as the replayed path ${g.name} gives it`,
+        vars,
+        ...(Object.keys(ps.simFiles ?? {}).length ? { files: ps.simFiles } : {}),
+        visit: ps.visit,
+        expect: ps.event,
+      });
+    }
+  if (Object.keys(cases).length) files["processes/cases.json"] = json(cases);
+  for (const [rel, text] of Object.entries(fixtures(m))) files[`fixtures/${rel}`] = text;
+  files["MAPPING.md"] = mappingMd(m, gen.paths, source);
+  files["model.json"] = json(m0);
+  const notes = [...gen.notes];
+  for (const p of m.processes)
+    for (const s of p.steps) {
+      const ms = s.deadline?.after ? durationMs(s.deadline.after) : undefined;
+      if (ms !== undefined && ms > 5000)
+        notes.push(
+          `${p.name}/${s.id}: its deadline (${s.deadline!.after}, then ${s.deadline!.event}) is proved by the routes layer only: no generated path waits that long`,
+        );
+    }
+  const stats = {
+    modelLines: json(m).split("\n").length - 1,
+    modelWords: JSON.stringify(m).split(/\s+/).length,
+    processes: m.processes.length,
+    states: m.processes.reduce((n, p) => n + p.steps.length + (p.phases ?? []).length + 1, 0),
+    leaves: m.processes.reduce((n, p) => n + p.steps.length, 0),
+    agentStates: m.processes.reduce(
+      (n, p) => n + p.steps.filter((s) => s.kind === "agent").length,
+      0,
+    ),
+    paths: gen.paths.length,
+    generatedFiles: Object.keys(files).length + 1,
+    generatedLines: Object.values(files).reduce((n, t) => n + t.split("\n").length - 1, 0),
+  };
+  files["logs/compile.json"] = json({
+    stats,
+    problems,
+    notes,
+    data: [...pruned, ...simFindings, ...dataFindings(m)],
+    routes: gen.paths.map((g) => ({
+      name: g.name,
+      why: g.why,
+      end: g.json.expect,
+      hops: g.json.route,
+      ...(g.speculative ? { speculative: true } : {}),
+    })),
+    speculative: gen.paths.filter((g) => g.speculative).map((g) => g.name),
+  });
+  return { files, problems, notes };
+}
+
+function clean(work: string) {
+  for (const d of ["processes", "paths", "fixtures"])
+    rmSync(join(work, d), { recursive: true, force: true });
+  for (const f of ["MAPPING.md", "RESULT.md"]) rmSync(join(work, f), { force: true });
+}
+
+function report(m: Model, work: string) {
+  const read = (f: string) =>
+    existsSync(join(work, f)) ? readFileSync(join(work, f), "utf8") : "";
+  const c = JSON.parse(read("logs/compile.json") || "{}");
+  const L: string[] = [];
+  const summary = read("logs/check/summary.txt").trim();
+  const strict = read("logs/validate-strict.txt").trim();
+  const fails = summary
+    .split("\n")
+    .filter((l) =>
+      /^(FAIL|NOT ENDED|REFUSED|AMBIGUOUS|LAYERS FAILED|VALIDATE FAILED|BUILD FAILED|ROUTE|RULE)/.test(
+        l,
+      ),
+    );
+  const passes = summary.split("\n").filter((l) => /^PASS/.test(l)).length;
+  const verified =
+    !!summary && !fails.length && /^valid:/m.test(strict) && !/^(error|warning)/m.test(strict);
+  L.push("# RESULT", "");
+  L.push(
+    `${verified ? "Verified" : "**Unverified**"}: ${m.processes.length} process(es) compiled by the Formalize3 compiler from \`model.json\` (${c.stats?.modelLines ?? "?"} lines) into ${c.stats?.generatedFiles ?? "?"} files (${c.stats?.generatedLines ?? "?"} lines). ${passes} generated path(s) pass${fails.length ? `; ${fails.length} finding(s) below` : ""}. The library is never edited by hand: every file but RESULT.md is the compiler's output for this model.`,
+    "",
+  );
+  L.push(
+    "## Checks",
+    "",
+    "`cli validate --strict processes` (`logs/validate-strict.txt`):",
+    "",
+    "```",
+    strict || "(not run)",
+    "```",
+    "",
+  );
+  L.push(
+    "`check.sh` (the skill's checker: validate, build, layer 1 routes, layer 2 rules, then the generated paths; `logs/check/summary.txt`):",
+    "",
+    "```",
+    summary || "(not run)",
+    "```",
+    "",
+  );
+  const data = [read("logs/data.txt").trim(), read("logs/phases.txt").trim()]
+    .filter(Boolean)
+    .join("\n");
+  L.push(
+    "The data check (`logs/data.txt`: each cell read written on every route into its reader, each phase sharing a cell; computed on the model's graph by the compiler):",
+    "",
+    "```",
+    data || "ok",
+    "```",
+    "",
+  );
+  L.push(
+    "## Generated paths",
+    "",
+    "No path is written by an agent: the compiler takes one covering route per end, per loop bound and per loop through a person, answers its forms from the form schemas, and plays its agent states with stand-in rows keyed by the path (`when: { path }`, `attempt`), the outputs sampled from the output schemas and the decisions' examples. They run in one `check.sh` run with the stand-ins (the smoke run).",
+    "",
+    "| path | end | covers |",
+    "| --- | --- | --- |",
+  );
+  const droppedNames = new Set(
+    read("logs/speculative.txt")
+      .split("\n")
+      .map((l) => l.split(" ")[0])
+      .filter(Boolean),
+  );
+  for (const r of c.routes ?? [])
+    if (!droppedNames.has(r.name))
+      L.push(`| \`${r.name}\` | \`${r.end}\` | ${r.why}${r.speculative ? " (speculative)" : ""} |`);
+  const spec = read("logs/speculative.txt").trim();
+  if (spec)
+    L.push(
+      "",
+      "Speculative paths dropped after the run (a child's own route, a child stopping short or failing: the replay does not follow children, so such a path is kept only when it passes):",
+      "",
+      "```",
+      spec,
+      "```",
+    );
+  if ((c.notes ?? []).length) L.push("", "Notes:", ...c.notes.map((n: string) => `- ${n}`));
+  L.push("", "## Questions and answers", "");
+  if ((m.answers ?? []).length) {
+    L.push("| id | question | answer | kind | carried by |", "| --- | --- | --- | --- | --- |");
+    for (const a of m.answers ?? []) {
+      const qq = (m.questions ?? []).find((x: Json) => x.id === a.id);
+      L.push(
+        `| \`${a.id}\` | ${(a.question ?? qq?.question ?? "").replace(/\|/g, "\\|")} | ${String(a.answer).replace(/\|/g, "\\|").replace(/\n/g, " ")} | ${a.kind ?? ""} | ${(a.applied ?? "").replace(/\|/g, "\\|")} |`,
+      );
+    }
+  } else L.push("No question was asked: the source settles every route the model takes.");
+  L.push("", "## Outside systems and their fakes", "");
+  const sys = m.roles.filter((r) => r.kind === "system");
+  if (!sys.length) L.push("None: the process uses no outside system.");
+  for (const r of sys)
+    L.push(
+      `- ${r.id}: ${r.description}${r.fake?.tool ? ` Fake: \`fixtures/bin/${r.fake.tool}\` (canned answers in \`fixtures/.server/${r.fake.tool}.json\`, calls logged to \`fixtures/.server/log.jsonl\`)` : " No fake: the agents' outputs record what would be sent."}${r.fake?.param ? `; agents reach it through the start parameter \`${r.fake.param}\`` : ""}.`,
+    );
+  const notes = (title: string, xs?: Json[]) => {
+    L.push("", `## ${title}`, "");
+    if (!xs?.length) {
+      L.push("None.");
+      return;
+    }
+    for (const x of xs) L.push(`- ${x.what}: ${x.why}${x.src ? ` (source: "${x.src}")` : ""}`);
+  };
+  notes("Departures (what the model cannot express)", m.departures);
+  notes("Assumptions and ambiguities", m.assumptions);
+  notes("Out of scope", m.outOfScope);
+  L.push("", "## Agent states", "");
+  const agents = m.processes.flatMap((p) =>
+    p.steps.filter((s) => s.kind === "agent").map((s) => ({ p, s })),
+  );
+  if (!agents.length) L.push("None: no agent states (no real-agent run applies).");
+  else {
+    L.push("| state | role | tier | effort | outcomes |", "| --- | --- | --- | --- | --- |");
+    for (const { p, s } of agents) {
+      const chart = JSON.parse(read(`processes/${p.name}/process.fsm.json`) || "{}");
+      const find = (x: Json): Json =>
+        x?.key === s.id ? x : (x?.states ?? []).map(find).find(Boolean);
+      const a = find(chart)?.agent ?? {};
+      L.push(
+        `| \`${p.name}/${s.id}\` | ${s.role} | ${a.tier} | ${a.effort} | ${(s.outcomes ?? []).map((o) => `\`${o.event}\``).join(", ")} |`,
+      );
+    }
+    const real = read("logs/check/summary-claude.txt").trim();
+    L.push(
+      "",
+      real
+        ? `A real-agent run (\`logs/check/summary-claude.txt\`):\n\n\`\`\`\n${real}\n\`\`\``
+        : "No real-agent run was made by the compiler's pipeline (C9 is the evaluator's run).",
+    );
+  }
+  L.push(
+    "",
+    "## Sizes",
+    "",
+    `- model: ${c.stats?.modelLines} lines of JSON; ${c.stats?.processes} process(es), ${c.stats?.leaves} leaves (${c.stats?.agentStates} agent), ${c.stats?.states} states with composites;`,
+    `- library: ${c.stats?.generatedFiles} generated files, ${c.stats?.generatedLines} lines; ${c.stats?.paths} generated paths.`,
+  );
+  L.push(
+    "",
+    "## Sequence",
+    "",
+    "`cli sequence processes`:",
+    "",
+    "```mermaid",
+    read("logs/sequence.txt")
+      .trim()
+      .replace(/^```mermaid\n?|```$/g, "")
+      .trim(),
+    "```",
+    "",
+  );
+  writeFileSync(join(work, "RESULT.md"), `${L.join("\n")}\n`);
+}
+
+// ---------------------------------------------------------------------------------------------
+async function main() {
+  const args = process.argv.slice(2);
+  if (process.env.F3_LOG && args[0] !== "--report")
+    writeFileSync(
+      process.env.F3_LOG,
+      `${Math.round(Date.now() / 1000)} compile ${args[0] === "--check" ? "--check" : ""}\n`,
+      { flag: "a" },
+    );
+  if (args[0] === "--check") {
+    const { problems } = loadModel(args[1]);
+    for (const p of problems) console.log(p);
+    console.log(problems.length ? `model: ${problems.length} problem(s)` : "model: ok");
+    process.exit(problems.length ? 1 : 0);
+  } else if (args[0] === "--report") {
+    const { model } = loadModel(args[1]);
+    report(model!, args[2]);
+    console.log(`RESULT.md written`);
+  } else if (args.length >= 2) {
+    const [file, work] = args;
+    const { model, problems } = loadModel(file);
+    if (problems.length) {
+      for (const p of problems) console.log(p);
+      console.log(`model: ${problems.length} problem(s); nothing written`);
+      process.exit(1);
+    }
+    const source = args[2] ?? "source.md";
+    let out: Awaited<ReturnType<typeof compile>>;
+    try {
+      out = await compile(model!, work, source);
+    } catch (e) {
+      console.log(
+        `compiler error (a bug of the compiler, not of the model; work around it if you can): ${(e as Error).stack?.split("\n").slice(0, 3).join(" ")}`,
+      );
+      process.exit(1);
+    }
+    if (out.problems.length) {
+      for (const p of out.problems) console.log(p);
+      console.log(`model: ${out.problems.length} problem(s); nothing written`);
+      process.exit(1);
+    }
+    clean(work);
+    writeTree(work, out.files);
+    const c = JSON.parse(out.files["logs/compile.json"]);
+    const data = c.data.filter((d: string) => /^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE|COVER)/.test(d));
+    writeFileSync(join(work, "logs/data.txt"), data.join("\n") + (data.length ? "\n" : ""));
+    writeFileSync(
+      join(work, "logs/phases.txt"),
+      c.data
+        .filter((d: string) => !/^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE|COVER)/.test(d))
+        .join("\n") + "\n",
+    );
+    for (const d of c.data) console.log(d);
+    console.log(
+      `compiled: ${c.stats.processes} process(es), ${c.stats.leaves} leaves, ${c.stats.paths} paths, ${c.stats.generatedFiles} files (${relative(process.cwd(), work) || "."})`,
+    );
+  } else {
+    console.log(
+      "usage: compile.ts <model.json> <work> [<source name>] | --check <model.json> | --report <model.json> <work>",
+    );
+    process.exit(2);
+  }
+}
+
+// the command, when this file is the one run (a test imports the functions above)
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  await main();

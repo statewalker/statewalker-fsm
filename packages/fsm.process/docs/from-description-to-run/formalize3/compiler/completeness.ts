@@ -1,0 +1,784 @@
+// completeness.ts <model.json> [--json] [--lines]: the model's missing elements, each as a question to the owner
+// (`ask`: the source leaves a route open) or a finding for the writer (`fix`: the model says something it cannot hold).
+// Every item names the model field it concerns and the source words (`src`) it is about. Deterministic: the same
+// model gives the same list, in model order, ranked by the number of steps each item affects.
+import { readFileSync } from "node:fs";
+import {
+  bare,
+  cellOf,
+  type Edge,
+  ENGINE_EVENTS,
+  edgesOf,
+  endOf,
+  entryStep,
+  type Model,
+  type Process,
+  paramOf,
+  type Step,
+  stepOf,
+  writesOf,
+} from "./model.ts";
+
+export type Item = {
+  id: string;
+  rule: string;
+  kind: "ask" | "fix";
+  field: string;
+  src: string;
+  text: string;
+  affects: number;
+};
+
+const WAIT =
+  /\b(next (working )?day|(working )?days? (before|after)|end of the (week|day|month)|(after|within|in) (a|one|two|three|four|five|\d+) (working )?(day|hour|week|minute)s?|wait (a|one|until))\b/i;
+const ANYTIME = /\bat any (point|time|moment|stage)\b|\bany time before\b|\bat any point before\b/i;
+const ROUTE_WORDS =
+  /\b(goes to|go to|sent to|routes?|leads? to|on to|goes on|is asked|are asked)\b|→/i;
+const TWO_FACTS = /\s(or)\s/i;
+const AFTER_WORDS =
+  /\b(then|after|else|otherwise|as (it stands|is)|stop|give up|gives? up|escalat|goes? out|ends?|until)\b/i;
+
+function srcOf(x: { src?: string } | undefined, fallback = ""): string {
+  return (x?.src ?? fallback).slice(0, 160);
+}
+
+/** The cells written on every route into each step (intersection), from the process's start. */
+export function definitelyWritten(p: Process): Map<string, Set<string>> {
+  const all = new Set((p.cells ?? []).map((c) => c.name));
+  const into = new Map<string, Set<string>>();
+  const first = entryStep(p, p.start ?? p.steps[0].id)!;
+  into.set(first, new Set());
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const s of p.steps) {
+      const inn = into.get(s.id);
+      if (!inn) continue;
+      for (const e of edgesOf(p, s)) {
+        if (!e.to) continue;
+        const t = entryStep(p, e.to);
+        if (!t) continue;
+        const out = new Set([
+          ...inn,
+          ...e.writes.filter((w) => all.has(w)),
+          ...(e.loop ? [e.loop.id] : []),
+        ]);
+        const prev = into.get(t);
+        const next = prev ? new Set([...prev].filter((x) => out.has(x))) : out;
+        if (!prev || next.size !== prev.size) {
+          into.set(t, next);
+          changed = true;
+        }
+      }
+    }
+  }
+  return into;
+}
+
+/** The cells written on some route into each step (union), from the process's start. */
+export function maybeWritten(p: Process): Map<string, Set<string>> {
+  const into = new Map<string, Set<string>>();
+  const first = entryStep(p, p.start ?? p.steps[0].id)!;
+  into.set(first, new Set());
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const s of p.steps) {
+      const inn = into.get(s.id);
+      if (!inn) continue;
+      for (const e of edgesOf(p, s)) {
+        const t = e.to ? entryStep(p, e.to) : undefined;
+        if (!t) continue;
+        const prev = into.get(t) ?? new Set<string>();
+        const n0 = prev.size;
+        for (const w of [...inn, ...e.writes]) prev.add(w);
+        if (!into.has(t) || prev.size !== n0) {
+          into.set(t, prev);
+          changed = true;
+        }
+      }
+    }
+  }
+  return into;
+}
+
+/** Steps reachable from a step (following every edge that stays in the process). */
+function reach(p: Process, from: string, skipRevise = true): Set<string> {
+  const seen = new Set<string>();
+  const todo = [from];
+  while (todo.length) {
+    const x = todo.pop()!;
+    const s = stepOf(p, x);
+    if (!s) continue;
+    for (const e of edgesOf(p, s)) {
+      if (skipRevise && e.how === "revise") continue;
+      const t = e.to ? entryStep(p, e.to) : undefined;
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        todo.push(t);
+      }
+    }
+  }
+  return seen;
+}
+
+/** The edges into an end, with the cells written on that route. */
+function endRoutes(
+  p: Process,
+  into: Map<string, Set<string>>,
+): Map<string, { e: Edge; written: Set<string> }[]> {
+  const out = new Map<string, { e: Edge; written: Set<string> }[]>();
+  for (const s of p.steps) {
+    const inn = into.get(s.id);
+    if (!inn) continue;
+    for (const e of edgesOf(p, s)) {
+      if (e.to) continue;
+      const end = e.end ?? e.event;
+      if (!out.has(end)) out.set(end, []);
+      out.get(end)!.push({
+        e,
+        written: new Set([
+          ...inn,
+          ...e.writes,
+          ...(s.kind === "agent" && e.how === "outcome" ? [] : []),
+        ]),
+      });
+    }
+  }
+  return out;
+}
+
+export function completeness(m: Model): Item[] {
+  const items: Item[] = [];
+  const add = (
+    rule: string,
+    kind: Item["kind"],
+    field: string,
+    src: string,
+    text: string,
+    affects = 1,
+  ) => items.push({ id: `${rule}:${field}`, rule, kind, field, src, text, affects });
+  const roleOf = (id?: string) => m.roles.find((r) => r.id === id);
+  const allSteps = m.processes.flatMap((p) => p.steps.map((s) => ({ p, s })));
+  const sysSteps = new Map<string, string[]>();
+  const spawnedBy = (name: string) =>
+    allSteps.filter(({ s }) => s.kind === "spawn" && s.spawn?.process === name);
+
+  // roles: every role acts; every outside system is reached and faked; agent tiers fit the work, not the role
+  for (const r of m.roles) {
+    const steps = allSteps.filter(({ s }) => s.role === r.id || (s.uses ?? []).includes(r.id));
+    if (!steps.length && !r.starts)
+      add(
+        "role-unused",
+        r.kind === "system" ? "fix" : "ask",
+        `roles.${r.id}`,
+        srcOf(r),
+        r.kind === "system"
+          ? `the outside system ${r.id} is reached by no step (\`uses\`): name the steps that reach it, or drop it`
+          : `${r.id} has no step: what does ${r.id} do, and where?`,
+      );
+    if (r.kind === "system" && !r.fake)
+      add(
+        "system-fake",
+        "fix",
+        `roles.${r.id}.fake`,
+        srcOf(r),
+        `the outside system ${r.id} has no fake: the tests cannot stand in for it`,
+      );
+    if (r.kind === "agent") {
+      const own = allSteps.filter(({ s }) => s.kind === "agent" && s.role === r.id);
+      const inherit = own.filter(({ s, p }) => !s.tier && !p.tier);
+      if (inherit.length >= 4 && r.tier === "big")
+        add(
+          "tier-by-role",
+          "fix",
+          `roles.${r.id}.tier`,
+          srcOf(r),
+          `${inherit.length} of ${own.length} steps of ${r.id} run on ${r.tier}/${r.effort} only because the role does: give each step the tier of its own work (small/low for extraction and checks, normal/medium for writing and judging): ${inherit.map(({ s }) => s.id).join(", ")}`,
+          inherit.length,
+        );
+    }
+  }
+
+  for (const p of m.processes) {
+    const at = (x: string) => `${p.name}/${x}`;
+    const into = definitelyWritten(p);
+    const isChild = p !== m.processes[0];
+    const results = (p.cells ?? []).filter((c) => c.result);
+    const sendsTo = (s: Step, ev: string) => s.next[ev];
+
+    // phases: a long process with no stage gives its agents no context of the stage they serve
+    if (p.steps.length >= 8 && !(p.phases ?? []).length)
+      add(
+        "no-phase",
+        "fix",
+        `${p.name}.phases`,
+        srcOf(p as any),
+        `${p.name} has ${p.steps.length} steps and no phase: give each stage of the source whose steps share cells its phase`,
+      );
+
+    // cells: a read with no writer at all
+    const writers = new Map<string, string[]>();
+    for (const s of p.steps)
+      for (const w of writesOf(p, s)) writers.set(w, [...(writers.get(w) ?? []), s.id]);
+    for (const s of p.steps)
+      for (const r of s.reads ?? []) {
+        const n = bare(r);
+        if (paramOf(p, n) || !cellOf(p, n)) continue;
+        if (!writers.has(n))
+          add(
+            "read-unwritten",
+            "ask",
+            `${at(s.id)}.reads.${n}`,
+            srcOf(s),
+            `${s.id} reads ${n}, which no step of ${p.name} writes: who provides ${n}?`,
+          );
+      }
+
+    // ends: every output written on every route into each end. Declared outputs (`ends[].outputs`) are checked
+    // strictly; without them, a result cell the outcome or the end names, written on some routes into the end and
+    // not on others, is a finding (a result never written into an end is taken as not given by it)
+    const routes = endRoutes(p, into);
+    const may = maybeWritten(p);
+    const mentions = (c: string, e?: { description?: string }) =>
+      new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(
+        `${p.outcome} ${e?.description ?? ""}`,
+      );
+    for (const [end, rs] of routes) {
+      const e = endOf(p, end);
+      if (!e) continue; // an engine end (failed, checkFailed, …): see agent-failure
+      const declared = (e as any).outputs as string[] | undefined;
+      const wanted = declared ?? results.map((c) => c.name).filter((c) => mentions(c, e));
+      for (const c of wanted) {
+        const missing = rs.filter((r) => !r.written.has(c));
+        const some = rs.some((r) => r.written.has(c) || (may.get(r.e.step)?.has(c) ?? false));
+        if (!missing.length || (!declared && !some)) continue;
+        add(
+          "end-output",
+          "fix",
+          `${p.name}.ends.${end}${declared ? ".outputs" : ""}.${c}`,
+          srcOf(e),
+          `${c} is not written on ${missing.length} of ${rs.length} routes into ${end} (${missing
+            .slice(0, 3)
+            .map((r) => `${r.e.step}:${r.e.event}`)
+            .join(
+              ", ",
+            )}), though ${declared ? "the end declares it" : "the outcome names it"}: write it there, or say the end does not give it`,
+          missing.length,
+        );
+      }
+    }
+
+    // the process outcome claims "else nothing ..." while an effect can be followed by a failure
+    if (
+      /\b(else|otherwise)\b[^.]*\bnothing\b|\bnothing (is|was) (changed|published|posted|sent)/i.test(
+        p.outcome,
+      )
+    ) {
+      const effects = p.steps.filter((s) => (s.uses ?? []).length && s.kind === "agent");
+      const lost = effects.filter(
+        (s) => s.next.failed === undefined || s.next.checkFailed === undefined,
+      );
+      if (lost.length)
+        add(
+          "outcome-false-on-failure",
+          "fix",
+          `${p.name}.outcome`,
+          p.outcome.slice(0, 160),
+          `the outcome says nothing changes on the other ends, but ${lost
+            .slice(0, 5)
+            .map((s) => s.id)
+            .join(
+              ", ",
+            )}${lost.length > 5 ? ", …" : ""} act on an outside system and can still fail after acting: say what those ends leave behind`,
+          lost.length,
+        );
+    }
+
+    const failing: { s: Step; effect: boolean; lost: string[] }[] = [];
+    const staleOf: string[] = [];
+    const mergedAt = new Map<string, string[]>();
+    for (const s of p.steps) {
+      const es = edgesOf(p, s);
+      const field = at(s.id);
+      const inn = into.get(s.id) ?? new Set();
+
+      // outcomes stating a route, not a fact
+      if (
+        ROUTE_WORDS.test(s.outcome) ||
+        p.steps.some((x) => x.id !== s.id && new RegExp(`\\b${x.id}\\b`).test(s.outcome))
+      )
+        add(
+          "outcome-route",
+          "fix",
+          `${field}.outcome`,
+          s.outcome.slice(0, 160),
+          `${s.id}'s outcome states where the run goes, not a fact a rule can check in a cell`,
+        );
+
+      // one event, one fact
+      const descs: { ev: string; d: string; how: string }[] = [
+        ...(s.answers ?? []).map((a) => ({
+          ev: a.event,
+          d: a.description,
+          how: a.declined ? "decline" : "answer",
+        })),
+        ...(s.outcomes ?? []).map((o) => ({ ev: o.event, d: o.description, how: "outcome" })),
+        ...(s.branches ?? []).map((b) => ({ ev: b.event, d: b.description, how: "branch" })),
+        ...(s.deadline
+          ? [{ ev: s.deadline.event, d: s.deadline.description, how: "deadline" }]
+          : []),
+        ...(s.spawn
+          ? [
+              { ev: s.spawn.join.event, d: s.spawn.join.description, how: "join" },
+              ...(s.spawn.missing
+                ? [{ ev: s.spawn.missing.event, d: s.spawn.missing.description, how: "missing" }]
+                : []),
+            ]
+          : []),
+        ...(s.kind === "write"
+          ? [{ ev: s.event ?? "written", d: s.eventDescription ?? "", how: "write" }]
+          : []),
+      ];
+      for (const x of descs)
+        if (TWO_FACTS.test(x.d))
+          add(
+            "two-facts",
+            "fix",
+            `${field}.${x.ev}.description`,
+            x.d.slice(0, 160),
+            `${s.id}'s event ${x.ev} joins two facts ("… or …"): two events, or the one fact they share`,
+          );
+      const byEv = new Map<string, Set<string>>();
+      for (const x of descs) byEv.set(x.ev, new Set([...(byEv.get(x.ev) ?? []), x.how]));
+      for (const [ev, hows] of byEv)
+        if (
+          hows.size > 1 &&
+          [...hows].some((h) => ["deadline", "join", "missing", "outcome", "branch"].includes(h)) &&
+          !(hows.size === 2 && hows.has("answer") && hows.has("decline"))
+        )
+          add(
+            "merged-event",
+            "fix",
+            `${field}.${ev}`,
+            srcOf(s),
+            `${s.id} sends ${ev} for ${[...hows].join(" and ")}: different facts under one name; the paths and the map cannot tell them apart`,
+          );
+      // two facts reaching one end from one step under different events (a deadline and a decline both escalate)
+      const toEnd = new Map<string, Set<string>>();
+      for (const x of descs) {
+        const t = s.next[x.ev];
+        if (t && endOf(p, t)) toEnd.set(t, new Set([...(toEnd.get(t) ?? []), x.how]));
+      }
+      for (const [t, hows] of toEnd)
+        if (hows.has("deadline") && hows.size > 1 && !byEv.has(t))
+          mergedAt.set(t, [...(mergedAt.get(t) ?? []), s.id]);
+      for (const e of es)
+        if (e.to && p.ends.some((x) => x.event === e.event) && e.how !== "revise")
+          add(
+            "event-is-end-name",
+            "fix",
+            `${field}.next.${e.event}`,
+            srcOf(s),
+            `${s.id} sends ${e.event}, the name of an end of ${p.name}, to ${e.to}: rename the event`,
+          );
+
+      if (s.kind === "form") {
+        const decl = (s.answers ?? []).filter((a) => a.declined);
+        if (!decl.length)
+          add(
+            "form-decline",
+            "ask",
+            `${field}.answers`,
+            srcOf(s),
+            `what happens when ${s.role} declines ${s.id}?`,
+          );
+        // a boolean answer that cannot be given alone
+        const f = s.form;
+        if (f?.kind === "questions") {
+          const req = (f.fields ?? []).filter((x) => x.required !== false && x.type !== "boolean");
+          for (const a of s.answers ?? []) {
+            const tested =
+              typeof a.when === "object" && a.when
+                ? Object.keys(a.when)
+                : typeof a.when === "string"
+                  ? [...a.when.matchAll(/answer\.(\w+)/g)].map((x) => x[1])
+                  : [];
+            const bools = [...new Set(tested)].filter(
+              (t) => (f.fields ?? []).find((x) => x.name === t)?.type === "boolean",
+            );
+            if (
+              bools.length &&
+              bools.length === new Set(tested).size &&
+              req.length &&
+              !(a.require ?? []).length
+            )
+              add(
+                "answer-alone",
+                "fix",
+                `${field}.answers.${a.event}`,
+                srcOf(s),
+                `${a.event} is chosen by ${bools.join(", ")} alone, but ${req.map((x) => x.name).join(", ")} stay required: the person cannot give that answer without filling them (make them required: false and require them in the other answers)`,
+              );
+          }
+        }
+        // a wait the source asks for, with no timer
+        if (WAIT.test(s.src) && !s.deadline)
+          add(
+            "wait-untimed",
+            "ask",
+            `${field}.deadline`,
+            srcOf(s),
+            `the source asks ${s.id} to wait ("${(s.src.match(WAIT) ?? [""])[0]}"): until when, and what happens then? The model has no timer here`,
+          );
+      }
+
+      if (s.kind === "agent") {
+        if (!s.tier && !p.tier && !roleOf(s.role)?.tier)
+          add("agent-tier", "fix", `${field}.tier`, srcOf(s), `${s.id} has no tier`);
+        // a failure with nowhere to go, where work or an effect is lost: gathered per process below
+        const unrouted = ["failed", "checkFailed"].filter((x) => sendsTo(s, x) === undefined);
+        const effect = (s.uses ?? []).length > 0;
+        const lostResults = results.filter((c) => inn.has(c.name)).map((c) => c.name);
+        if (unrouted.length && (effect || lostResults.length))
+          failing.push({ s, effect, lost: lostResults });
+        if (effect && (s.outcomes ?? []).length < 2 && s.next.failed === undefined)
+          for (const u of s.uses ?? [])
+            sysSteps.set(u, [...(sysSteps.get(u) ?? []), `${p.name}/${s.id}`]);
+        // a check that only counts
+        for (const o of s.outcomes ?? [])
+          if (o.check) {
+            const conj = o.check
+              .split(/&&|\|\|/)
+              .map((x) => x.trim())
+              .filter(Boolean);
+            const counts = conj.filter(
+              (x) =>
+                /\bsize\s*\(/.test(x) &&
+                !/\.(all|exists|exists_one|filter|map)\s*\(|contains|startsWith|matches/.test(x) &&
+                !/(==|>|!=)\s*0\b|>=\s*1\b/.test(x),
+            );
+            const presence = conj.filter(
+              (x) =>
+                /^!?\s*has\s*\(/.test(x) || /\bsize\s*\([^)]*\)\s*(==|>|!=)\s*0\b|>=\s*1\b/.test(x),
+            );
+            if (counts.length && counts.length + presence.length === conj.length)
+              add(
+                "check-counts",
+                "fix",
+                `${field}.outcomes.${o.event}.check`,
+                o.check.slice(0, 160),
+                `${s.id}'s check for ${o.event} only counts (${counts.join("; ").slice(0, 80)}): any list of that size passes; check what the outcome says of the items`,
+              );
+            const pairs = [...o.check.matchAll(/size\(([\w.]+)\)\s*==\s*size\(([\w.]+)\)/g)];
+            for (const pr of pairs)
+              add(
+                "check-counts",
+                "fix",
+                `${field}.outcomes.${o.event}.check`,
+                pr[0],
+                `${s.id}'s check for ${o.event} compares only the sizes of ${pr[1]} and ${pr[2]}, not their items: check that each item matches`,
+              );
+          }
+        // a revisit whose evidence is still there from the previous visit
+        if (reach(p, s.id).has(s.id))
+          for (const o of s.outcomes ?? []) {
+            const stale = (o.requires ?? []).filter(
+              (r) => inn.has(r) || cellOf(p, r)?.kind === "file",
+            );
+            if (stale.length) staleOf.push(`${s.id}:${o.event} (${stale.join(", ")})`);
+          }
+      }
+
+      const childAgents = (name: string, d = 0): boolean => {
+        const c = m.processes.find((x) => x.name === name);
+        return (
+          !!c &&
+          d < 4 &&
+          c.steps.some(
+            (x) =>
+              x.kind === "agent" ||
+              (x.kind === "spawn" && !!x.spawn && childAgents(x.spawn.process, d + 1)),
+          )
+        );
+      };
+      if (
+        s.kind === "spawn" &&
+        s.spawn &&
+        s.next.childFailed === undefined &&
+        childAgents(s.spawn.process)
+      )
+        add(
+          "child-failure",
+          "ask",
+          `${field}.next.childFailed`,
+          srcOf(s),
+          `when one ${s.spawn.process} child fails, what happens to the others and to ${p.name}? Today the whole run fails`,
+        );
+
+      // a send-back into a form that does not show why
+      if (s.kind !== "form") continue;
+    }
+
+    if (failing.length) {
+      failing.sort((a, b) => b.lost.length - a.lost.length);
+      const childNote =
+        isChild && spawnedBy(p.name).some(({ s: sp }) => sp.next.childFailed === undefined)
+          ? `, and the parent's spawn fails with it`
+          : "";
+      add(
+        "agent-failure",
+        "ask",
+        `${p.name}.steps[${failing.map((x) => x.s.id).join(",")}].next.failed`,
+        srcOf(failing[0].s),
+        `when an agent step of ${p.name} fails or cannot give a valid answer, the whole run ends failed${childNote}: is that right for each, or does one keep what was done (a report, a hand-off)? ${failing
+          .slice(0, 6)
+          .map(
+            (x) =>
+              `${x.s.id}${x.effect ? ` (after acting on ${(x.s.uses ?? []).join(", ")})` : ""}${x.lost.length ? ` (losing ${x.lost.slice(0, 3).join(", ")})` : ""}`,
+          )
+          .join("; ")}${failing.length > 6 ? "; …" : ""}`,
+        failing.length,
+      );
+    }
+
+    for (const [t, ss] of mergedAt)
+      add(
+        "merged-event",
+        "fix",
+        `${p.name}.ends.${t}`,
+        srcOf(endOf(p, t)),
+        `${ss.join(", ")} end ${t} both when the deadline passes and when the person declines: the end cannot tell them apart; give each its own end or record which in a cell`,
+        ss.length,
+      );
+    if (staleOf.length)
+      add(
+        "stale-evidence",
+        "fix",
+        `${p.name}.steps[${[...new Set(staleOf.map((x) => x.split(":")[0]))].join(",")}].outcomes.requires`,
+        "",
+        `these agent steps are visited again, and what their previous visit wrote already satisfies the outcome's requires, so an answer that changes nothing passes: ${staleOf.slice(0, 5).join("; ")}${staleOf.length > 5 ? "; …" : ""}. Check that the evidence changed, or clear it before the visit`,
+        staleOf.length,
+      );
+
+    // forms re-entered: does the second visit show what changed?
+    for (const f of p.steps.filter((x) => x.kind === "form")) {
+      const r = reach(p, f.id);
+      if (!r.has(f.id)) continue;
+      const shown = `${f.form?.message ?? ""} ${f.form?.display ?? ""} ${JSON.stringify(f.form?.defaults ?? {})}`;
+      for (const s of p.steps) {
+        if (!r.has(s.id) && s.id !== f.id) continue;
+        for (const e of edgesOf(p, s)) {
+          if (!e.to || entryStep(p, e.to) !== f.id) continue;
+          if (e.how === "revise") continue;
+          const reason =
+            (s.answers ?? []).find((a) => a.event === e.event)?.reason ??
+            (s.branches ?? []).find((b) => b.event === e.event)?.reason ??
+            (s.outcomes ?? []).find((o) => o.event === e.event)?.reason;
+          // the cells written in the loop by other steps, which the form could show
+          const loopWrites = new Set(
+            p.steps
+              .filter((x) => x.id !== f.id && r.has(x.id) && reach(p, x.id).has(f.id))
+              .flatMap((x) => writesOf(p, x)),
+          );
+          const showsLoop = [...loopWrites].some((c) => new RegExp(`\\b${c}\\b`).test(shown));
+          if (!reason && !showsLoop && loopWrites.size)
+            add(
+              "reopen-why",
+              "fix",
+              `${at(f.id)}.form.message`,
+              srcOf(f),
+              `${f.id} is asked again after ${s.id}:${e.event}, but its message shows none of what the loop wrote (${[...loopWrites].slice(0, 4).join(", ")}) and the event carries no reason`,
+            );
+        }
+      }
+    }
+
+    // cycles with no person and no bound
+    for (const s of p.steps) {
+      if (!reach(p, s.id).has(s.id)) continue;
+      const cyc = p.steps.filter((x) => reach(p, s.id).has(x.id) && reach(p, x.id).has(s.id));
+      if (cyc[0]?.id !== s.id) continue; // once per cycle, at its first step in model order
+      const hasPerson = cyc.some((x) => x.kind === "form");
+      const bounded = (p.loops ?? []).some((l) => cyc.some((x) => x.id === l.step));
+      const spawnBound = cyc.some((x) => x.kind === "spawn");
+      if (!hasPerson && !bounded && !spawnBound)
+        add(
+          "cycle-unbounded",
+          "ask",
+          `${p.name}.loops`,
+          srcOf(s),
+          `${cyc.map((x) => x.id).join(" → ")} can repeat with no person in it and no bound: how many times, and what then?`,
+          cyc.length,
+        );
+    }
+
+    // loops: the end their last failure takes, when the source is silent about it
+    for (const l of p.loops ?? []) {
+      const s = stepOf(p, l.step);
+      const to = s?.next[l.exhausted.event];
+      const ex = l.exhausted.src;
+      if ((ex && /^\(assumed\)/.test(ex)) || (!ex && !AFTER_WORDS.test(l.src)))
+        add(
+          "loop-exhausted",
+          "ask",
+          `${p.name}.loops.${l.id}.exhausted`,
+          l.src.slice(0, 160),
+          `after ${l.bound} rounds of ${l.step}:${l.event}, the model sends ${l.exhausted.event} to ${to}; the source does not say: is that right?`,
+        );
+    }
+
+    // extended model (REDESIGN.md): entities and their states, imports and exports
+    for (const ent of p.entities ?? [])
+      for (const [i, st] of ent.states.entries()) {
+        if (i === 0) continue;
+        const by = p.steps.filter((s) =>
+          Object.values(s.enters ?? {}).includes(`${ent.id}.${st.id}`),
+        );
+        if (!by.length)
+          add(
+            "entity-state",
+            "ask",
+            `${p.name}.entities.${ent.id}.${st.id}`,
+            st.src ?? ent.src,
+            `which step puts ${ent.id} in ${st.id} (${st.fact})? No step's event enters it`,
+          );
+      }
+    for (const imp of p.imports ?? []) {
+      if (!imp.process) continue;
+      const q = m.processes.find((x) => x.name === imp.process);
+      if (!q)
+        add(
+          "import-unexported",
+          "fix",
+          `${p.name}.imports.${imp.name}`,
+          imp.src ?? "",
+          `${p.name} imports ${imp.name} from ${imp.process}, which is no process`,
+        );
+      else if (
+        !(q.exports ?? []).some((x) => x.name === imp.name) &&
+        !(q.cells ?? []).some((c) => c.name === imp.name && c.result)
+      )
+        add(
+          "import-unexported",
+          "fix",
+          `${p.name}.imports.${imp.name}`,
+          imp.src ?? "",
+          `${p.name} imports ${imp.name} from ${imp.process}, which does not export it`,
+        );
+    }
+  }
+
+  // a system role's declared failure: every step reaching it routes that failure
+  for (const r of m.roles.filter((x) => x.kind === "system" && x.failure))
+    for (const { p, s } of allSteps.filter(
+      ({ s }) => (s.uses ?? []).includes(r.id) && s.kind === "agent",
+    )) {
+      const ev = r.failure!.event;
+      const ok = ev
+        ? (s.outcomes ?? []).some((o) => o.event === ev) && s.next[ev] !== undefined
+        : s.next.failed !== undefined;
+      if (!ok)
+        add(
+          "system-failure-route",
+          "fix",
+          `${p.name}/${s.id}.${ev ? `outcomes.${ev}` : "next.failed"}`,
+          srcOf(s),
+          `${s.id} reaches ${r.id}, whose failure is declared (${r.failure!.description.slice(0, 80)}), but ${ev ? `has no outcome ${ev} routed` : "does not route failed"}`,
+        );
+    }
+
+  // outside systems: a refusal or an outage is no state of the chart
+  for (const [u, ss] of sysSteps)
+    if (!roleOf(u)?.failure)
+      add(
+        "system-failure",
+        "ask",
+        `roles.${u}`,
+        srcOf(roleOf(u)),
+        `what does the process do when ${u} refuses or is down? ${ss.length} steps reach it with one outcome and no failure route: ${ss.slice(0, 5).join(", ")}${ss.length > 5 ? ", …" : ""}`,
+        ss.length,
+      );
+
+  // "at any point": a cancel the source allows anywhere, against the waiting steps that cannot take it
+  const anywhere = [
+    ...m.roles,
+    ...allSteps.map(({ s }) => s),
+    ...m.processes.flatMap((p) => p.ends),
+    ...(m.departures ?? []),
+    ...(m.assumptions ?? []),
+    ...(m.answers ?? []),
+  ]
+    .map((x: any) => `${x.src ?? ""} ${x.answer ?? ""}`)
+    .find((t) => ANYTIME.test(t));
+  if (anywhere) {
+    const root = m.processes[0];
+    const declineEnds = new Map<string, number>();
+    for (const { p, s } of allSteps)
+      if (p === root)
+        for (const a of s.answers ?? [])
+          if (a.declined) {
+            const t = s.next[a.event];
+            if (endOf(root, t) && endOf(root, t)!.success === false)
+              declineEnds.set(t, (declineEnds.get(t) ?? 0) + 1);
+          }
+    const cancel = [...declineEnds].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const cannot = allSteps.filter(
+      ({ p, s }) =>
+        (s.kind === "form" || s.kind === "spawn") &&
+        !(p === root && Object.values(s.next).includes(cancel ?? "\0")),
+    );
+    if (cannot.length)
+      add(
+        "cancel-anytime",
+        "ask",
+        `${root.name}.ends.${cancel ?? "?"}`,
+        (anywhere.match(new RegExp(`.{0,60}${ANYTIME.source}.{0,60}`, "i")) ?? [
+          anywhere,
+        ])[0].trim(),
+        `the source allows ${cancel ?? "a cancel"} at any point, but ${cannot.length} waiting steps cannot end the run there (${cannot
+          .slice(0, 6)
+          .map(({ p, s }) => `${p.name}/${s.id}`)
+          .join(
+            ", ",
+          )}${cannot.length > 6 ? ", …" : ""}): may it happen while they wait, and what happens to the work in progress?`,
+        cannot.length,
+      );
+  }
+
+  // departures: what the model knows it does not hold
+  for (const [i, d] of (m.departures ?? []).entries())
+    add(
+      "departure",
+      "ask",
+      `departures[${i}]`,
+      (d.src ?? d.what).slice(0, 160),
+      `the model departs from the source: ${d.what.slice(0, 200)} Is the nearest reading acceptable, or must the process do it?`,
+    );
+
+  // rank: most steps affected first, then model order (stable)
+  return items
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => b.x.affects - a.x.affects || a.i - b.i)
+    .map(({ x }) => x);
+}
+
+/** One line per item: what, which model field, why. */
+export const line = (x: Item) => `${x.kind.toUpperCase()} ${x.rule} ${x.field}: ${x.text}`;
+
+if (process.argv[1]?.endsWith("completeness.ts")) {
+  const file = process.argv[2];
+  if (!file) {
+    console.error("usage: completeness.ts <model.json> [--json]");
+    process.exit(2);
+  }
+  const m = JSON.parse(readFileSync(file, "utf8")) as Model;
+  const items = completeness(m);
+  if (process.argv.includes("--json")) console.log(JSON.stringify(items, null, 1));
+  else {
+    for (const x of items) console.log(line(x));
+    console.log(
+      `completeness: ${items.filter((x) => x.kind === "ask").length} questions, ${items.filter((x) => x.kind === "fix").length} findings`,
+    );
+  }
+}
