@@ -1,0 +1,72 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "f2",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 2,
+    "C5": 3,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 23,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The fake tracker supports one outcome only. `gh issue edit 42 --add-label wontfix` returns the issue URL but changes no label, and `gh issue close` has no response (fixtures/.server/gh.json). An extra real-agent probe ('Close #42 as wontfix, we reject it') took the right route (Interpret:move, ConfirmMove, DraftBugRejection, ApplyWontfix), then ended `stopped` instead of `wontfix`: 'the read-back still shows labels bug and needs-triage'. By reading the fixture, needs-info, ready-for-human and needs-triage fail the same way (not run). The f1 evaluation reported the same defect.",
+      "fix": "formalize3/writer/GUIDE.md, 'Outside systems': require, for each end that changes the system, the write response and a read-back that shows it. formalize3/compiler/completeness.ts: simulate the fake for each apply step and report a success end whose labels or closed state it can never read back."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "All 111 paths start with the request \"Let's look at #42\", while in 62 of the 110 scripted ones Interpret reads something else in it: a move (47), what needs attention (8), what is ready (6), not triage work (1). ready-for-human, needs-info and wontfix are reached as an override to ready-for-agent whose target the maintainer changes on the form. The paths pass because the stand-in ignores the request, and they cannot be rerun with a real agent.",
+      "fix": "formalize3/model.schema.json: let an outcome's example set start parameters (`request`). formalize3/compiler/routes.ts and artifacts.ts: use them for each path through that outcome. formalize3/writer/GUIDE.md: ask for one request per mode."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The hierarchy is nearly flat: the root has 35 children: 33 leaves and two composites, Evaluation (3 leaves) and Grilling (2). Verify and Settle, seven Draft states, five Apply states and eight Report states have no stage of their own, though the source has the numbered stage 'Apply the outcome'. Their 'Where this state sits' holds only the root line.",
+      "fix": "formalize3/writer/GUIDE.md, 'phases': ask for a phase per numbered stage of the source, with this case as the example (drafts sharing comment.md, applies sharing applied.md). formalize3/compiler/chart.ts, the dissolving rule: keep a phase whose steps all write one shared output."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The main route is not tested to most outcomes. ready-for-human and needs-info are reached only by the override; Settle:settled leads only to ready-for-agent, even after Verify:refuted and Verify:insufficientDetail, which the source calls 'a strong needs-info signal'. Three planned paths were dropped as 'not realizable' (logs/compile.json notes): the unusual transition to ready-for-human, to needs-info, and one accepted case. No path has a PR (itemKind is never 'pr').",
+      "fix": "formalize3/compiler/simulate.ts and routes.ts: when a route is not realizable because an earlier form answer sends it elsewhere, replan it through the later form (Settle) instead of dropping it; plan one path per value of an enum cell the briefs branch on (itemKind)."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Interpret.md prints a broken sentence for `labels`: 'A JSON object with .'. The cell's schema has no properties.",
+      "fix": "formalize3/compiler/artifacts.ts:127, shapeOf: print 'A JSON object.' when the schema has no properties."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Two pairs of paths tell nothing apart. confirm-move-move-confirmed-sets is identical to ready-for-agent. confirm-unusual-cancelled and confirm-unusual-cancelled-2 differ only in the answer given (a stop or a decline), not in any check. check.sh printed no AMBIGUOUS line for either.",
+      "fix": "formalize3/compiler/routes.ts: drop a path whose route, answers and checks equal another's, and pin the `vars` or `forms` value that differs. scripts/trace.mjs, `ambiguous`: report equal check sets."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "ConfirmMove defaults wontfixReason to 'none', and Outcome treats 'none' as a rejection. Accepting the default on an enhancement therefore writes an .out-of-scope entry without the maintainer giving a reason. The assumption is declared in RESULT.md.",
+      "fix": "model.json, ConfirmMove answers: with state wontfix, require wontfixReason other than 'none' and a note for 'rejected'. formalize3/writer/GUIDE.md: a field that routes must be required for the choice that needs it."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "MAPPING.md names the states inside a composite without it: `Triage/Gather`, where the chart has Triage/Evaluation/Gather.",
+      "fix": "formalize3/compiler/docs.ts: print the full state path."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "A command the fake does not know can send the agent to the real tool: in the wontfix probe, after `gh issue close` was unknown, the agent found /usr/local/bin/gh and tried it on acme/shop. GitHub refused with 403.",
+      "fix": "The runner (scripts/check.sh) should keep any real `gh` out of an agent's reach during fixture runs."
+    }
+  ]
+}
