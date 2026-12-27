@@ -1,0 +1,757 @@
+{
+ "process": {
+  "name": "Preparation",
+  "description": "Do one team's preparation for the new hire (IT, Facilities or Payroll) and hand back its confirmation.",
+  "outcome": "confirmations/<owner>.md in the shared data holds the team's confirmation when it confirmed before confirmBy; else the team has not confirmed.",
+  "src": "Three things then happen in parallel, each owned by a different team",
+  "parameters": [
+   {
+    "name": "owner",
+    "schema": {
+     "type": "string",
+     "enum": [
+      "it",
+      "facilities",
+      "payroll"
+     ]
+    },
+    "example": "it",
+    "description": "The team whose preparation this is.",
+    "src": "each owned by a different team"
+   },
+   {
+    "name": "newHire",
+    "schema": {
+     "type": "string"
+    },
+    "example": "Ada Moreau",
+    "description": "The new hire's name.",
+    "src": "the new hire's name"
+   },
+   {
+    "name": "jobRole",
+    "schema": {
+     "type": "string"
+    },
+    "example": "Data engineer",
+    "description": "The new hire's role.",
+    "src": "role"
+   },
+   {
+    "name": "team",
+    "schema": {
+     "type": "string"
+    },
+    "example": "Analytics",
+    "description": "The team the new hire joins.",
+    "src": "team"
+   },
+   {
+    "name": "startDate",
+    "schema": {
+     "type": "string"
+    },
+    "example": "2030-03-18",
+    "description": "The start date, YYYY-MM-DD.",
+    "src": "start date"
+   },
+   {
+    "name": "laptop",
+    "schema": {
+     "type": "string",
+     "enum": [
+      "Mac",
+      "Linux"
+     ]
+    },
+    "example": "Mac",
+    "description": "The laptop the manager chose in the request.",
+    "src": "laptop choice (Mac or Linux)"
+   },
+   {
+    "name": "contractFile",
+    "schema": {
+     "type": "string"
+    },
+    "example": "contracts/ada-moreau.pdf",
+    "description": "Path or link of the signed contract file; empty when it is not attached.",
+    "src": "Payroll needs the signed contract file"
+   },
+   {
+    "name": "confirmBy",
+    "schema": {
+     "type": "integer"
+    },
+    "example": 1899450000000,
+    "description": "The moment, in epoch milliseconds, by which the team must have confirmed.",
+    "src": "has not confirmed five working days before the start date"
+   }
+  ],
+  "cells": [
+   {
+    "name": "laptopModel",
+    "kind": "var",
+    "schema": {
+     "type": "string",
+     "enum": [
+      "Mac",
+      "Linux"
+     ]
+    },
+    "description": "The laptop model to order: the request's choice, or the other model once the manager picked it.",
+    "src": "the chosen laptop",
+    "example": "Mac"
+   },
+   {
+    "name": "retryDate",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The next working day (YYYY-MM-DD), on which IT tries the order again.",
+    "src": "IT tries again the next working day",
+    "example": "2030-03-05"
+   },
+   {
+    "name": "contract",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "Path or link of the signed contract file, from the request or from People Ops.",
+    "src": "the signed contract file",
+    "example": "contracts/ada-moreau.pdf"
+   },
+   {
+    "name": "confirmation",
+    "kind": "var",
+    "schema": {
+     "type": "string"
+    },
+    "description": "The team's confirmation value: the asset tag, the desk number or the registration note.",
+    "src": "IT confirms with the asset tag of the laptop",
+    "example": "LT-0412"
+   }
+  ],
+  "phases": [
+   {
+    "id": "Laptop",
+    "description": "Order the new hire's laptop, settling with the hiring manager what to do when the chosen model is out of stock.",
+    "outcome": "The laptop of model laptopModel is ordered.",
+    "src": "orders the laptop",
+    "steps": [
+     "OrderLaptop",
+     "ChooseLaptop",
+     "PlanRetry"
+    ]
+   },
+   {
+    "id": "Contract",
+    "description": "Get the signed contract file, from the request or from People Ops, and register the contract.",
+    "outcome": "confirmation holds the registration note of the contract named in contract.",
+    "src": "registers the contract",
+    "steps": [
+     "CheckContract",
+     "SupplyContract",
+     "RegisterContract"
+    ]
+   }
+  ],
+  "start": "RouteTeam",
+  "steps": [
+   {
+    "id": "RouteTeam",
+    "kind": "decision",
+    "src": "each owned by a different team",
+    "description": "Route to the work of the team that owns this preparation.",
+    "outcome": "IT goes to the laptop, with laptopModel the model the request chose; Facilities to the badge and desk; Payroll to the contract.",
+    "reads": [
+     "owner",
+     "laptop"
+    ],
+    "writes": [
+     "laptopModel"
+    ],
+    "branches": [
+     {
+      "event": "itOwns",
+      "description": "The decision read IT as the owner.",
+      "when": "params.owner == \"it\"",
+      "set": {
+       "laptopModel": "params.laptop"
+      },
+      "example": {
+       "owner": "it"
+      }
+     },
+     {
+      "event": "facilitiesOwns",
+      "description": "The decision read Facilities as the owner.",
+      "when": "params.owner == \"facilities\"",
+      "example": {
+       "owner": "facilities"
+      }
+     },
+     {
+      "event": "payrollOwns",
+      "description": "The decision read Payroll as the owner.",
+      "when": "true",
+      "example": {
+       "owner": "payroll"
+      }
+     }
+    ],
+    "next": {
+     "itOwns": "Laptop",
+     "facilitiesOwns": "PrepareDesk",
+     "payrollOwns": "Contract"
+    }
+   },
+   {
+    "id": "OrderLaptop",
+    "kind": "form",
+    "role": "it",
+    "src": "**IT** orders the laptop",
+    "description": "Order the laptop, or report that the model is out of stock.",
+    "outcome": "The answer says whether the laptop of model laptopModel is ordered or out of stock.",
+    "reads": [
+     "laptopModel",
+     "jobRole",
+     "team",
+     "newHire",
+     "startDate",
+     "confirmBy"
+    ],
+    "form": {
+     "kind": "choice",
+     "message": "Order a ${vars.laptopModel} laptop for ${params.newHire} (${params.jobRole}, ${params.team}), starting on ${params.startDate}. Is it ordered, or is this model out of stock?",
+     "options": [
+      {
+       "value": "ordered",
+       "label": "The laptop is ordered"
+      },
+      {
+       "value": "outOfStock",
+       "label": "This model is out of stock"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "event": "ordered",
+      "description": "IT ordered the laptop.",
+      "when": {
+       "choice": "ordered"
+      }
+     },
+     {
+      "event": "outOfStock",
+      "description": "IT found the chosen laptop out of stock.",
+      "when": {
+       "choice": "outOfStock"
+      }
+     },
+     {
+      "event": "declined",
+      "declined": true,
+      "description": "IT declined to order the laptop."
+     }
+    ],
+    "deadline": {
+     "at": "confirmBy",
+     "event": "deadlinePassed",
+     "description": "The confirmation deadline passed without an answer."
+    },
+    "next": {
+     "ordered": "CreateAccounts",
+     "outOfStock": "ChooseLaptop",
+     "deadlinePassed": "notConfirmed",
+     "declined": "notConfirmed"
+    }
+   },
+   {
+    "id": "ChooseLaptop",
+    "kind": "form",
+    "role": "hiring manager",
+    "src": "If the chosen laptop is out of stock, IT asks the manager to pick the other model or to wait",
+    "description": "Pick the other laptop model, or wait for the chosen one.",
+    "outcome": "laptopModel holds the other model when the manager picked it; else it is unchanged and the manager waits.",
+    "reads": [
+     "laptopModel",
+     "newHire",
+     "startDate",
+     "confirmBy"
+    ],
+    "writes": [
+     "laptopModel"
+    ],
+    "form": {
+     "kind": "choice",
+     "message": "The ${vars.laptopModel} laptop for ${params.newHire}, starting on ${params.startDate}, is out of stock. Take the ${vars.laptopModel == \"Mac\" ? \"Linux\" : \"Mac\"} model instead, or wait? If you wait, IT tries again the next working day.",
+     "options": [
+      {
+       "value": "other",
+       "label": "Take the other model"
+      },
+      {
+       "value": "wait",
+       "label": "Wait for the chosen model"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "event": "otherPicked",
+      "description": "The manager picked the other model.",
+      "when": {
+       "choice": "other"
+      },
+      "set": {
+       "laptopModel": "vars.laptopModel == \"Mac\" ? \"Linux\" : \"Mac\""
+      },
+      "reason": "\"The manager picked the other model.\""
+     },
+     {
+      "event": "waitChosen",
+      "description": "The manager chose to wait.",
+      "when": {
+       "choice": "wait"
+      }
+     },
+     {
+      "event": "declined",
+      "declined": true,
+      "description": "The manager declined to settle the laptop choice."
+     }
+    ],
+    "deadline": {
+     "at": "confirmBy",
+     "event": "deadlinePassed",
+     "description": "The confirmation deadline passed without an answer."
+    },
+    "next": {
+     "otherPicked": "OrderLaptop",
+     "waitChosen": "PlanRetry",
+     "deadlinePassed": "notConfirmed",
+     "declined": "notConfirmed"
+    }
+   },
+   {
+    "id": "PlanRetry",
+    "kind": "agent",
+    "role": "scheduler",
+    "src": "waiting means IT tries again the next working day",
+    "description": "Compute the next working day, on which IT tries the order again.",
+    "outcome": "retryDate holds the next working day after today, YYYY-MM-DD.",
+    "writes": [
+     "retryDate"
+    ],
+    "brief": "Working days are Monday to Friday. Return in retryDate (YYYY-MM-DD) the first working day after today (UTC). Take today from the date command and compute with it, not by hand.",
+    "tools": [
+     "Bash"
+    ],
+    "outcomes": [
+     {
+      "event": "retryPlanned",
+      "description": "The scheduler's retry date passed the check.",
+      "requires": [
+       "retryDate"
+      ],
+      "check": "size(outputs.retryDate) == 10",
+      "message": "Return retryDate as YYYY-MM-DD.",
+      "example": {
+       "retryDate": "2030-03-05"
+      },
+      "reason": "\"The manager chose to wait: try the order again on \" + outputs.retryDate + \", and answer then.\""
+     }
+    ],
+    "next": {
+     "retryPlanned": "OrderLaptop"
+    }
+   },
+   {
+    "id": "CreateAccounts",
+    "kind": "form",
+    "role": "it",
+    "src": "creates the accounts (email, chat, code hosting)",
+    "description": "Create the email, chat and code hosting accounts.",
+    "outcome": "The answer says the three accounts are created.",
+    "reads": [
+     "jobRole",
+     "team",
+     "newHire",
+     "startDate",
+     "confirmBy"
+    ],
+    "form": {
+     "kind": "choice",
+     "message": "Create the email, chat and code hosting accounts of ${params.newHire} (${params.jobRole}, ${params.team}), starting on ${params.startDate}. Answer once all three exist.",
+     "options": [
+      {
+       "value": "created",
+       "label": "The email, chat and code hosting accounts are created"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "event": "accountsCreated",
+      "description": "IT created the three accounts.",
+      "when": {
+       "choice": "created"
+      }
+     },
+     {
+      "event": "declined",
+      "declined": true,
+      "description": "IT declined to create the accounts."
+     }
+    ],
+    "deadline": {
+     "at": "confirmBy",
+     "event": "deadlinePassed",
+     "description": "The confirmation deadline passed without an answer."
+    },
+    "next": {
+     "accountsCreated": "ConfirmLaptop",
+     "deadlinePassed": "notConfirmed",
+     "declined": "notConfirmed"
+    }
+   },
+   {
+    "id": "ConfirmLaptop",
+    "kind": "form",
+    "role": "it",
+    "src": "IT confirms with the asset tag of the laptop",
+    "description": "Confirm the preparation with the asset tag of the laptop.",
+    "outcome": "confirmation holds the asset tag of the laptop.",
+    "reads": [
+     "laptopModel",
+     "newHire",
+     "startDate",
+     "confirmBy"
+    ],
+    "writes": [
+     "confirmation"
+    ],
+    "form": {
+     "kind": "questions",
+     "message": "Confirm IT's preparation for ${params.newHire}, starting on ${params.startDate}, with the asset tag of the ${vars.laptopModel} laptop.",
+     "fields": [
+      {
+       "name": "assetTag",
+       "type": "string",
+       "description": "The laptop's asset tag.",
+       "example": "LT-0412"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "event": "teamConfirmed",
+      "description": "IT confirmed with the asset tag.",
+      "require": [
+       "assetTag"
+      ],
+      "message": "Give the asset tag of the laptop.",
+      "set": {
+       "confirmation": "trim(answer.assetTag)"
+      }
+     },
+     {
+      "event": "declined",
+      "declined": true,
+      "description": "IT declined to confirm."
+     }
+    ],
+    "deadline": {
+     "at": "confirmBy",
+     "event": "deadlinePassed",
+     "description": "The confirmation deadline passed without an answer."
+    },
+    "next": {
+     "teamConfirmed": "HandBack",
+     "deadlinePassed": "notConfirmed",
+     "declined": "notConfirmed"
+    }
+   },
+   {
+    "id": "PrepareDesk",
+    "kind": "form",
+    "role": "facilities",
+    "src": "**Facilities** prepares the badge and the desk. They confirm with the desk number.",
+    "description": "Prepare the badge and the desk, and confirm with the desk number.",
+    "outcome": "The badge and the desk are ready, and confirmation holds the desk number.",
+    "reads": [
+     "jobRole",
+     "team",
+     "newHire",
+     "startDate",
+     "confirmBy"
+    ],
+    "writes": [
+     "confirmation"
+    ],
+    "form": {
+     "kind": "questions",
+     "message": "Prepare the badge and the desk of ${params.newHire} (${params.jobRole}, ${params.team}), starting on ${params.startDate}. Once both are ready, confirm with the desk number.",
+     "fields": [
+      {
+       "name": "deskNumber",
+       "type": "string",
+       "description": "The desk number.",
+       "example": "3-117"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "event": "teamConfirmed",
+      "description": "Facilities confirmed with the desk number.",
+      "require": [
+       "deskNumber"
+      ],
+      "message": "Give the desk number.",
+      "set": {
+       "confirmation": "trim(answer.deskNumber)"
+      }
+     },
+     {
+      "event": "declined",
+      "declined": true,
+      "description": "Facilities declined to confirm."
+     }
+    ],
+    "deadline": {
+     "at": "confirmBy",
+     "event": "deadlinePassed",
+     "description": "The confirmation deadline passed without an answer."
+    },
+    "next": {
+     "teamConfirmed": "HandBack",
+     "deadlinePassed": "notConfirmed",
+     "declined": "notConfirmed"
+    }
+   },
+   {
+    "id": "CheckContract",
+    "kind": "decision",
+    "src": "if it is not attached, Payroll asks People Ops for it",
+    "description": "Check whether the signed contract file is attached to the request.",
+    "outcome": "contract holds the attached file, or People Ops is asked for it.",
+    "reads": [
+     "contractFile"
+    ],
+    "writes": [
+     "contract"
+    ],
+    "branches": [
+     {
+      "event": "attached",
+      "description": "The decision found the signed contract file attached.",
+      "when": "trim(params.contractFile) != \"\"",
+      "set": {
+       "contract": "trim(params.contractFile)"
+      },
+      "example": {
+       "contractFile": "contracts/ada-moreau.pdf"
+      }
+     },
+     {
+      "event": "notAttached",
+      "description": "The decision found no signed contract file attached.",
+      "when": "true",
+      "example": {
+       "contractFile": ""
+      }
+     }
+    ],
+    "next": {
+     "attached": "RegisterContract",
+     "notAttached": "SupplyContract"
+    }
+   },
+   {
+    "id": "SupplyContract",
+    "kind": "form",
+    "role": "people ops",
+    "src": "Payroll asks People Ops for it",
+    "description": "Give Payroll the signed contract file.",
+    "outcome": "contract holds the path or link of the signed contract file.",
+    "reads": [
+     "newHire",
+     "startDate",
+     "confirmBy"
+    ],
+    "writes": [
+     "contract"
+    ],
+    "form": {
+     "kind": "questions",
+     "message": "Payroll needs the signed contract file of ${params.newHire}, starting on ${params.startDate}: it was not attached to the request. Give its path or link.",
+     "fields": [
+      {
+       "name": "contract",
+       "type": "string",
+       "description": "Path or link of the signed contract file.",
+       "example": "contracts/ada-moreau.pdf"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "event": "contractSupplied",
+      "description": "People Ops gave the signed contract file.",
+      "require": [
+       "contract"
+      ],
+      "message": "Give the path or link of the signed contract file.",
+      "set": {
+       "contract": "trim(answer.contract)"
+      }
+     },
+     {
+      "event": "declined",
+      "declined": true,
+      "description": "People Ops declined to give the signed contract file."
+     }
+    ],
+    "deadline": {
+     "at": "confirmBy",
+     "event": "deadlinePassed",
+     "description": "The confirmation deadline passed without an answer."
+    },
+    "next": {
+     "contractSupplied": "RegisterContract",
+     "deadlinePassed": "notConfirmed",
+     "declined": "notConfirmed"
+    }
+   },
+   {
+    "id": "RegisterContract",
+    "kind": "form",
+    "role": "payroll",
+    "src": "**Payroll** registers the contract. Payroll needs the signed contract file",
+    "description": "Register the contract from its signed file, and confirm.",
+    "outcome": "The contract is registered, and confirmation holds the registration note or reference.",
+    "reads": [
+     "contract",
+     "jobRole",
+     "team",
+     "newHire",
+     "startDate",
+     "confirmBy"
+    ],
+    "writes": [
+     "confirmation"
+    ],
+    "form": {
+     "kind": "questions",
+     "message": "Register the contract of ${params.newHire} (${params.jobRole}, ${params.team}), starting on ${params.startDate}. Signed contract file: ${vars.contract}. Once it is registered, confirm with a registration note or reference.",
+     "fields": [
+      {
+       "name": "registration",
+       "type": "string",
+       "description": "The registration note or reference, on one line.",
+       "example": "PAY-2030-044"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "event": "teamConfirmed",
+      "description": "Payroll confirmed the registered contract.",
+      "require": [
+       "registration"
+      ],
+      "message": "Give a registration note or reference.",
+      "set": {
+       "confirmation": "join(trim(answer.registration).split(\"\\n\"), \" \")"
+      }
+     },
+     {
+      "event": "declined",
+      "declined": true,
+      "description": "Payroll declined to confirm."
+     }
+    ],
+    "deadline": {
+     "at": "confirmBy",
+     "event": "deadlinePassed",
+     "description": "The confirmation deadline passed without an answer."
+    },
+    "next": {
+     "teamConfirmed": "HandBack",
+     "deadlinePassed": "notConfirmed",
+     "declined": "notConfirmed"
+    }
+   },
+   {
+    "id": "HandBack",
+    "kind": "write",
+    "src": "(engine) a child hands its result back through the shared data",
+    "description": "Put the team's confirmation in the run's shared data.",
+    "outcome": "confirmations/<owner>.md in the shared data holds the confirmation value, on one line.",
+    "reads": [
+     "confirmation",
+     "owner"
+    ],
+    "files": [
+     {
+      "path": "confirmations/${params.owner}.md",
+      "content": "${vars.confirmation}\n",
+      "shared": true
+     }
+    ],
+    "event": "handedBack",
+    "eventDescription": "The handler wrote the team's confirmation to the shared data.",
+    "next": {
+     "handedBack": "confirmed"
+    }
+   }
+  ],
+  "ends": [
+   {
+    "event": "confirmed",
+    "success": true,
+    "description": "The team's confirmation is in the shared data.",
+    "src": "When all three have confirmed"
+   },
+   {
+    "event": "notConfirmed",
+    "success": false,
+    "description": "The team has not confirmed its preparation.",
+    "src": "If any of the three teams has not confirmed"
+   }
+  ]
+ },
+ "assumptions": [
+  {
+   "what": "IT orders the laptop first, then creates the accounts, then confirms, in three forms",
+   "why": "The source lists them in this order; the asset tag confirms the whole of IT's work.",
+   "src": "**IT** orders the laptop and creates the accounts"
+  },
+  {
+   "what": "If the other model is out of stock too, the manager is asked again, with no bound but confirmBy",
+   "why": "The source gives no bound; the confirmation deadline ends the loop.",
+   "src": "IT asks the manager to pick the other model or to wait"
+  },
+  {
+   "what": "Payroll confirms with a registration note or reference",
+   "why": "The source does not say with what Payroll confirms; the contract asks for this value.",
+   "src": "**Payroll** registers the contract"
+  },
+  {
+   "what": "A decision finds the contract file missing and asks People Ops in Payroll's name",
+   "why": "Whether the file is attached is a fact of the data.",
+   "src": "if it is not attached, Payroll asks People Ops for it"
+  }
+ ],
+ "departures": [
+  {
+   "what": "The wait until the next working day is told to IT in the reopened order form, not enforced",
+   "why": "The model has no pure wait with no one to answer; the form stays open until IT tries again, or confirmBy passes.",
+   "src": "waiting means IT tries again the next working day"
+  }
+ ]
+}

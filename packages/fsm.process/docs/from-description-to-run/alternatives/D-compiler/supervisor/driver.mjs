@@ -37,13 +37,19 @@ if (mode === "run") {
   recorded = readFileSync(join(from, ".rec/calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const meta = JSON.parse(readFileSync(join(from, ".rec/meta.json"), "utf8")); tag = meta.tag; sc = meta.scenario;
   globalThis.FROM = from;
-} else { console.error("usage: driver.mjs run <tag> <scenario> | replay <recorded W> <new W>"); process.exit(2); }
+} else if (mode === "continue") {
+  // continue <W> <State> <calls kept>: go on with a run from one of its states (after a fault of the tooling, fixed):
+  // the events from <State> on and the calls past <calls kept> move to .rec/dropped/, the cells come back from the
+  // last kept event, the sessions from the kept calls, and the chart runs on from <State> with real agents
+  W = a1; globalThis.CONTINUE = { state: a2, keep: +process.argv[5] };
+  const meta = JSON.parse(readFileSync(join(W, ".rec/meta.json"), "utf8")); tag = meta.tag; sc = meta.scenario;
+} else { console.error("usage: driver.mjs run <tag> <scenario> | replay <recorded W> <new W> | continue <W> <State> <calls kept>"); process.exit(2); }
 R = join(W, ".rec"); mkdirSync(join(R, "calls"), { recursive: true });
 const D = join(W, "D"), SUP = join(W, "sup"), PARTS = join(W, "parts"), M = join(W, "merged");
 for (const d of [SUP, PARTS, M]) mkdirSync(d, { recursive: true });
 cpSync(join(W, "source.md"), join(SUP, "source.md"));
 const env = { ...process.env, D_REPO: REPO, D_SKILL_SCRIPTS: join(REPO, ".claude/skills/fsm-process-from-description/scripts"), FSM_CLI: join(REPO, "packages/fsm.process/scripts/cli.mjs") };
-writeFileSync(join(R, "meta.json"), JSON.stringify({ tag, scenario: sc, mode, models: MODELS, budget: BUDGET }, null, 1));
+if (mode !== "continue") writeFileSync(join(R, "meta.json"), JSON.stringify({ tag, scenario: sc, mode, models: MODELS, budget: BUDGET }, null, 1));
 
 // ---- recording ----
 const log = (s) => { appendFileSync(join(R, "driver.log"), `${new Date().toISOString().slice(11, 19)} ${s}\n`); console.log(s); };
@@ -60,7 +66,7 @@ function walk(dir, out = {}) {
 const cells = { round: 0, parts: {}, escalated: [], respawned: [], contractChanges: 0, questions: 0, ownerQuestions: 0, findings: 0, contractFaults: 0, end: null };
 let seq = 0, spent = 0;
 const sessionTotals = {};
-function event(state, ev) { appendFileSync(join(R, "events.jsonl"), JSON.stringify({ n: ++seq, state, event: ev, cells: structuredClone(cells) }) + "\n"); log(`${state} -> ${ev}`); return ev; }
+function event(state, ev) { appendFileSync(join(R, "events.jsonl"), JSON.stringify({ n: ++seq, state, event: ev, calls: callN, cells: structuredClone(cells) }) + "\n"); log(`${state} -> ${ev}`); return ev; }
 
 let callN = 0;
 /** One agent call. scope: the folders it may change (its recorded changes are diffed there). */
@@ -129,6 +135,25 @@ const supScope = [SUP, M];
 // ---- the chart ----
 async function main() {
   let state = "Supervise";
+  if (mode === "continue") {
+    const { state: from, keep } = globalThis.CONTINUE;
+    const evs = readFileSync(join(R, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const cut = evs.findIndex((e) => e.state === from);
+    const calls = readFileSync(join(R, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const dropDir = join(R, "dropped", String(Date.now())); mkdirSync(dropDir, { recursive: true });
+    writeFileSync(join(dropDir, "events.jsonl"), evs.slice(cut).map((e) => JSON.stringify(e)).join("\n") + "\n");
+    writeFileSync(join(dropDir, "calls.jsonl"), calls.slice(keep).map((e) => JSON.stringify(e)).join("\n") + "\n");
+    for (const c of calls.slice(keep)) if (existsSync(join(R, "calls", String(c.n)))) cpSync(join(R, "calls", String(c.n)), join(dropDir, "calls", String(c.n)), { recursive: true }), rmSync(join(R, "calls", String(c.n)), { recursive: true });
+    for (const f of ["final-check.txt", "merge-check.txt", "cost.json"]) if (existsSync(join(R, f))) cpSync(join(R, f), join(dropDir, f)), rmSync(join(R, f));
+    writeFileSync(join(R, "events.jsonl"), evs.slice(0, cut).map((e) => JSON.stringify(e)).join("\n") + "\n");
+    writeFileSync(join(R, "calls.jsonl"), calls.slice(0, keep).map((e) => JSON.stringify(e)).join("\n") + "\n");
+    Object.assign(cells, evs[cut - 1].cells); seq = cut; callN = keep;
+    for (const c of calls.slice(0, keep)) { spent += c.cost ?? 0; if (c.session) sessionTotals[c.session] = c.cumulative; }
+    ids.sup = calls.find((c) => c.name === "supervise").session;
+    for (const c of calls.slice(0, keep)) if (/^part-/.test(c.name)) ids.parts[c.name.slice(5)] = c.session;
+    log(`continue from ${from}: ${cut} events and ${keep} calls kept ($${spent.toFixed(2)})`);
+    state = from;
+  }
   while (state) {
     if (state === "Supervise") {
       await agent("supervise", { cwd: SUP, prompt: render("supervise.md", { D }), model: MODELS.sup, session: ids.sup, scope: supScope });

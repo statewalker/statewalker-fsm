@@ -1,0 +1,90 @@
+%% Onboarding
+sequenceDiagram
+  participant Onboarding as Onboarding
+  actor role_hiring_manager as hiring manager
+  participant Onboarding_agent as Onboarding agent
+  participant Shared as Run's shared data
+  participant Preparation as Preparation
+  actor role_it as it
+  actor role_facilities as facilities
+  actor role_payroll as payroll
+  actor role_people_ops as people ops
+  participant Preparation_agent as Preparation agent
+  actor role_head_of_people as head of people
+  actor role_buddy as buddy
+  actor role_new_hire as new hire
+  Onboarding->>role_hiring_manager: FillRequest: asks fillRequest
+  role_hiring_manager-->>Onboarding: answers fillRequest
+  Onboarding->>Onboarding_agent: PlanDates (emailDays, escalationDays, startDate)
+  Onboarding_agent-->>Onboarding: PlanDates_rounds, confirmBy, emailDate
+  Shared-->>Onboarding: Prepare reads confirmations/*.md
+  loop each item of ["it", "facilities", "payroll"]
+    Onboarding->>+Preparation: Prepare spawns Preparation (owner, newHire, jobRole, team, startDate, laptop, contractFile, confirmBy)
+      Preparation->>role_it: OrderLaptop: asks orderLaptop
+      role_it-->>Preparation: answers orderLaptop
+      Preparation->>role_facilities: PrepareDesk: asks prepareDesk
+      role_facilities-->>Preparation: answers prepareDesk
+      Preparation->>role_it: CreateAccounts: asks createAccounts
+      role_it-->>Preparation: answers createAccounts
+      Preparation->>role_hiring_manager: ChooseLaptop: asks chooseLaptop
+      role_hiring_manager-->>Preparation: answers chooseLaptop
+      Preparation->>Shared: HandBack writes confirmations/*.md
+      Preparation->>role_payroll: RegisterContract: asks registerContract
+      role_payroll-->>Preparation: answers registerContract
+      Preparation->>role_people_ops: SupplyContract: asks supplyContract
+      role_people_ops-->>Preparation: answers supplyContract
+      Preparation->>role_it: ConfirmLaptop: asks confirmLaptop
+      role_it-->>Preparation: answers confirmLaptop
+      Preparation->>Preparation_agent: PlanRetry
+      Preparation_agent-->>Preparation: PlanRetry_rounds, retryDate
+      Note over Preparation: again: ChooseLaptop —otherPicked→ OrderLaptop
+      Note over Preparation: again: RegisterContract —teamConfirmed→ HandBack
+      Note over Preparation: again: SupplyContract —contractSupplied→ RegisterContract
+      Note over Preparation: again: ConfirmLaptop —teamConfirmed→ HandBack
+      Note over Preparation: again: PlanRetry —retryPlanned→ OrderLaptop
+    Preparation-->>-Onboarding: notConfirmed | checkFailed | failed | confirmed (Prepare joins)
+  end
+  Note over Onboarding: WelcomeEmail
+  Onboarding->>role_people_ops: PrepareEmail: asks prepareEmail
+  role_people_ops-->>Onboarding: answers prepareEmail
+  Shared-->>Onboarding: ComposeEmail reads confirmations/facilities.md
+  Onboarding->>role_hiring_manager: ReviewEmail: asks reviewEmail
+  role_hiring_manager-->>Onboarding: answers reviewEmail
+  Onboarding->>role_people_ops: ConfirmOffer: asks confirmOffer
+  role_people_ops-->>Onboarding: answers confirmOffer
+  Onboarding->>role_people_ops: SendEmail: asks sendEmail
+  role_people_ops-->>Onboarding: answers sendEmail
+  Note over Onboarding: again: ReviewEmail —roundsSpent→ ConfirmOffer
+  Note over Onboarding: again: ReviewEmail —changesAsked→ PrepareEmail
+  Shared-->>Onboarding: WriteEscalation reads confirmations/*.md
+  Shared-->>Onboarding: WriteCancellation reads confirmations/*.md
+  Onboarding->>role_people_ops: ConfirmDayOne: asks confirmDayOne
+  role_people_ops-->>Onboarding: answers confirmDayOne
+  Onboarding->>role_head_of_people: Escalate: asks escalate
+  role_head_of_people-->>Onboarding: answers escalate
+  Onboarding->>role_people_ops: TellCancellation: asks tellCancellation
+  role_people_ops-->>Onboarding: answers tellCancellation
+  Onboarding->>role_people_ops: TellNewDate: asks tellNewDate
+  role_people_ops-->>Onboarding: answers tellNewDate
+  Onboarding->>role_buddy: MeetNewHire: asks meetNewHire
+  role_buddy-->>Onboarding: answers meetNewHire
+  Onboarding->>role_people_ops: AssignBuddy: asks assignBuddy
+  role_people_ops-->>Onboarding: answers assignBuddy
+  Onboarding->>role_new_hire: Survey: asks survey
+  role_new_hire-->>Onboarding: answers survey
+  Onboarding->>role_people_ops: SettleItem: asks settleItem
+  role_people_ops-->>Onboarding: answers settleItem
+  Onboarding->>role_people_ops: FollowUp: asks followUp
+  role_people_ops-->>Onboarding: answers followUp
+  Note over Onboarding: again: CheckRequest —incomplete→ FillRequest
+  Note over Onboarding: again: ConfirmDayOne —cancelled→ WriteCancellation
+  Note over Onboarding: again: Escalate —cancelled→ WriteCancellation
+  Note over Onboarding: again: TellNewDate —teamsTold→ PlanDates
+  Note over Onboarding: again: TellNewDate —cancelled→ WriteCancellation
+  Note over Onboarding: again: AssignBuddy —assigned→ MeetNewHire
+  Note over Onboarding: again: AssignBuddy —itemOpen→ SettleItem
+  Note over Onboarding: again: Survey —itemOpen→ SettleItem
+  Note over Onboarding: again: SettleItem —surveyChased→ Survey
+  Note over Onboarding: again: SettleItem —buddyReplaced→ CheckBuddy
+  Note over Onboarding: again: CheckRating —low→ FollowUp
+  Note over Onboarding: again: FollowUp —itemOpen→ SettleItem

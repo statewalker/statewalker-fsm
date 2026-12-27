@@ -1,0 +1,141 @@
+TOOL Bash: {"command":"cd /tmp/claude-0/s/255556483265/scratchpad/p5/P5/s8-onboarding/merged && ls . scripted */scripted 2>/dev/null; cat ../D/check.sh; node -e '\nconst m=JSON.parse(require(\"fs\").readFileSync(\"model.json\"));console.log(JSON.stringify(m.processes[1],null,1));console.log(JSON.stringify([m.assumptions,m.departures]))'","description":"Show the check script and the merged Preparation process
+RESULT: .:
+MAPPING.md
+RESULT.md
+findings.txt
+logs
+model.json
+paths
+processes
+source.md
+#!/usr/bin/env bash
+# check.sh <model.json> <work> [<source name>]: compile the model into <work>, then verify the library statically
+# and with one stand-in run of the generated paths, and write RESULT.md. Nothing in <work> is edited by hand.
+#   1. compile.ts: the model's schema and semantics (a problem stops here: fix the model), the library, the data check
+#   2. cli validate --strict (logs/validate-strict.txt), cli scopes --flows, cli sequence (logs/sequence.txt)
+#   3. the skill's check.sh: validate, build, la
+TOOL Bash: {"command":"cd /tmp/claude-0/s/255556483265/scratchpad/p5/P5/s8-onboarding/ && grep -rn \"standins.gen\" D --include=*.ts --include=*.sh --include=*.mjs --include=*.js | grep -v node_modules | head -20; find merged -name \"standins.gen.json\"; sed -n 15,35p merged/Onboarding/lib/standins.ts","description":"Trace where the missing stand-in file is generated"}
+RESULT: Exit code 2
+sed: can't read merged/Onboarding/lib/standins.ts: No such file or directory
+TOOL Bash: {"command":"cd /tmp/claude-0/s/255556483265/scratchpad/p5/P5/s8-onboarding/merged && ls -R processes | head -50; ls logs; echo ---; cat logs/data.txt; echo ---; cat logs/validate-strict.txt; sed -n 15,35p processes/Onboarding/lib/standins.ts; grep -rnE \"standins|scripted\" ../D/compiler | head -20; node -e '\nconst p=JSON.parse(require(\"fs\").readFileSync(\"model.json\")).processes[0];console.lo
+RESULT: processes:
+Onboarding
+Preparation
+cases.json
+
+processes/Onboarding:
+lib
+process.fsm.json
+process.json
+prompts
+scripted
+
+processes/Onboarding/lib:
+standins.ts
+
+processes/Onboarding/prompts:
+PlanDates.md
+
+processes/Onboarding/scripted:
+index.ts
+standins.json
+
+processes/Preparation:
+lib
+process.fsm.json
+process.json
+prompts
+scripted
+
+processes/Preparation/lib:
+standins.ts
+
+processes/Preparation/prompts:
+PlanRetry.md
+
+processes/Preparation/scripted:
+index.ts
+standins.json
+check
+check-run.txt
+compile.json
+data.txt
+phases.txt
+scopes.txt
+sequence.txt
+speculative.txt
+validate-strict.txt
+---
+DATA    On
+TOOL Bash: {"command":"cd /tmp/claude-0/s/255556483265/scratchpad/p5/P5/s8-onboarding && cat > /tmp/fixm.cjs <<'E'\nconst fs=require('fs');const m=JSON.parse(fs.readFileSync('model.json','utf8'));\nfor(const p of m.processes){\n for(const ph of p.phases||[]) if(ph.id!=='WelcomeEmail') for(const s of p.steps) for(const e in s.next) if(s.next[e]===ph.id) s.next[e]=ph.steps[0];\n p.phases=(p.phases||[]).filter(
+RESULT: compiled: 2 process(es), 33 leaves, 22 paths, 39 files (.)
+strict: error P6 Onboarding Onboarding/lib/standins.ts:26: imports "../scripted/standins.gen.json", which is not a file of the process
+strict: error P6 Preparation Preparation/lib/standins.ts:26: imports "../scripted/standins.gen.json", which is not a file of the process
+VALIDATE FAILED (logs/check/validate.txt):
+error P6 Onboarding Onboarding/lib/standins.ts:26: imports "../scripted/standins.gen.json", which is not a file of the process
+error P6 Preparation Preparation/lib/standins.ts:26: imports "../scripted/standins.gen.json", which
+TOOL Bash: {"command":"M=/tmp/claude-0/s/255556483265/scratchpad/p5/P5/s8-onboarding/merged; K=/home/user/statewalker-fsm/.claude/skills/fsm-process-from-description/scripts\ngrep -n \"standins.gen\" -r $K | head\nT=$(mktemp -d); cp -r $M/. $T/; rm -rf $T/logs/check\nfor p in Onboarding Preparation; do echo '{}' > $T/processes/$p/scripted/standins.gen.json; done\nCHECK_LIMIT=60 $K/check.sh $T > $T/out.txt 2>
+RESULT: /home/user/statewalker-fsm/.claude/skills/fsm-process-from-description/scripts/smoke.mjs:1053:    writeFileSync(join(dir, "scripted", "standins.gen.json"), "{}\n");
+/home/user/statewalker-fsm/.claude/skills/fsm-process-from-description/scripts/smoke.mjs:1068:// scripted/standins.gen.json gated to the paths that need them (`"when": { "path": { "matches": "^(gen-…)$" } }`),
+/home/user/statewalker-fsm/.claude/skills/fsm-process-from-description/scripts/smoke.mjs:1466:  // the generated rows go to scripted/standins.gen.json (lib/standins.ts plays them first, gated to their paths), never
+/home/user
+ASSISTANT: The scratch run shows real model findings that the toolchain error was hiding. I'll fix those in `model.json` and test in scratch.
+TOOL Bash: {"command":"cat > /tmp/fix2.cjs <<'E'\nconst fs=require('fs');const m=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));const [o,c]=m.processes;const g=(p,i)=>p.steps.find(s=>s.id===i);\ng(o,'CheckRating').branches[0].description='The decision read the rating within lowRating.';\nfor(const b of g(c,'RouteTeam').branches)b.example.laptop='Mac';\ng(c,'ChooseLaptop').answers[0].set.laptopModel='has
+RESULT: compiled: 2 process(es), 33 leaves, 22 paths, 39 files (../../../../../../../../tmp.HEZuKQ6cVb)
+valid: Onboarding, Preparation
+validate: ok; build: ok
+routes: ok (Onboarding 60 pairs, 23 covering routes; Preparation 33 pairs, 15 covering routes; 9 ms)
+RULE  SET FAILS   Preparation/RouteTeam: itOwns: its when holds but its set or reason fails in 5 cases, e.g. owner="it"; laptop=absent: No such key: laptop
+
+>    1 | params.laptop
+                ^
+cases: 1 finding(s) (33 table leaves, 6317 cases, 40 from cases.json; 260 ms)
+  paths-needed: 31 crossings, 21 covered, 10 no path checks; keep 3 of 2
+TOOL Bash: {"command":"B=/tmp/claude-0/s/255556483265/scratchpad/p5/P5/s8-onboarding; K=/home/user/statewalker-fsm/.claude/skills/fsm-process-from-description/scripts\ncat > /tmp/fix3.cjs <<'E'\nconst fs=require('fs');const f=process.argv[2];const m=JSON.parse(fs.readFileSync(f,'utf8'));\nm.processes[1].steps.find(s=>s.id==='RouteTeam').branches[0].set.laptopModel='has(params.laptop) ? params.laptop : \"Mac\
+RESULT: [1]   Done                    ( prep $T1; CHECK_LIMIT=60 $K/check.sh $T1 > $T1/a.txt 2>&1; echo "exit $?" >> $T1/a.txt )
+[2]-  Done                    ( prep $T2; CHECK_LAYERS=0 CHECK_LIMIT=60 $K/check.sh $T2 > $T2/b.txt 2>&1; echo "exit $?" >> $T2/b.txt )
+[3]+  Exit 1                  ( cd $B/merged && bash ../D/check.sh model.json . > /tmp/official.txt 2>&1 )
+== layers
+compiled: 2 process(es), 33 leaves, 22 paths, 39 files (../../../../../../../../tmp.cjEy820lzU)
+validate: ok; build: ok
+routes: ok (Onboarding 60 pairs, 23 covering routes; Preparation 33 pairs, 15 covering routes; 11 ms)
+case
+ASSISTANT: Last check's final line: **`check: findings (above)`**, so not `check: ok`. That was run 2 of 4; I stopped because no change to the model can clear what's left.
+
+**What's left (toolchain):** two P6 errors, one per process. The compiler copies in a stand-in player (`lib/standins.ts`) that imports `scripted/standins.gen.json`, but it never writes that file. Validation fails there, so the official check never reaches the rules or the paths. The fix is for D's compiler or `check.sh` to write `{}` to that file for each process. I recorded this in the model's `departures`.
+
+**With that file added in a scratch copy only:** strict validation passed before my last small edit to the model. On the final model, normal validation, the build, routes and rules pass, and so do all 22 generated paths. The skill's own check still exits 1 there, with one `AMBIGUOUS` note: the checks of `preparation-confirmed-2` also pass on two similar paths. D's `check.sh` treats that as advice, not a finding.
+
+**Fixed in `merged/model.json`:**
+- **Phases:** removed the five the compiler dissolved, plus `Contract`. Only `WelcomeEmail` remains.
+- **Events:** `Preparation` events that lead to an end now carry that end's name.
+- **`FollowUp`:** its reads of `rating` and `surveyComment` are now optional.
+- **Rules findings the P6 errors were hiding:** reworded one event in `CheckRating`, completed the examples in `RouteTeam`, and guarded the laptop value in `RouteTeam` and `ChooseLaptop`. The guards fall back to a default no real run should reach, also noted in `departures`.
+
+**Not covered by any path:** an incomplete request, the Facilities branch, and a missing contract file. Their routes and rules are checked, but no generated path plays them.
+
+These fixes are only in the merged model; `top.json` and the part files don't have them, so merging again would lose them.
+END: {"cost":1.9700291999999997,"turns":8,"ms":113633}
+ASSISTANT: The compiler now writes the missing file, and the merge has reset `model.json`. I'll reapply my fixes, without the P6 departure that no longer applies.
+TOOL Bash: {"command":"cd /tmp/claude-0/s/255556483265/scratchpad/p5/P5/s8-onboarding/merged && node -e '\nconst m=JSON.parse(require(\"fs\").readFileSync(\"model.json\"));console.log(m.processes.map(p=>(p.phases||[]).map(x=>x.id)),m.departures.length)'\nnode /tmp/fixm.cjs && node /tmp/fix2.cjs model.json && node /tmp/fix3.cjs model.json && node -e '\nconst fs=require(\"fs\");const m=JSON.parse(fs.readFileSy
+RESULT: [
+  [ 'Request', 'TeamWork', 'WelcomeEmail', 'DayOne', 'Feedback' ],
+  [ 'Laptop', 'Contract' ]
+] 5
+compiled: 2 process(es), 33 leaves, 22 paths, 41 files (.)
+strict: valid: Onboarding, Preparation
+routes: ok (Onboarding 60 pairs, 23 covering routes; Preparation 33 pairs, 15 covering routes; 11 ms)
+cases: ok (33 table leaves, 12886 cases, 40 from cases.json; 492 ms)
+  paths-needed: 31 crossings, 21 covered, 10 no path checks; keep 3 of 23 paths: escalate-cancelled, follow-up-item-open, real-completed
+  NEEDED      Onboarding: parameter owner of Preparation (Prepare → Preparation/RouteTeam, Pre
+ASSISTANT: Last check's final line: **`check: ok`**, on the first run this time. Strict validation, routes and rules pass, and so do all 22 generated paths.
+
+No findings are left, only advice about the generated paths, which I can't edit:
+- **Two branches no path plays:** an incomplete request (`CheckRequest:incomplete`) and a contract file that isn't attached (`CheckContract:notAttached`). Their routes and rules are checked.
+- **Ten `NEEDED` notes:** no path checks the values passed into `Preparation`, or handed between its steps, at the point where they are used.
+- **One `AMBIGUOUS` note:** the checks of `preparation-confirmed-2` also pass on `preparation-confirmed-3` and `preparation-confirmed-4`.
+
+**What I changed:** the merge had reset `model.json`, so I reapplied my earlier fixes. I left out the departure about the missing `standins.gen.json`, since the compiler now writes that file. One departure was added: `RouteTeam` and `ChooseLaptop` have a fallback for a missing laptop value, which no real run should reach.
+
+**If you merge again:** these fixes are only in `merged/model.json`. `top.json` and the part files don't have them, so another merge would undo them.
+END: {"cost":2.0946457999999994,"turns":2,"ms":34117}
