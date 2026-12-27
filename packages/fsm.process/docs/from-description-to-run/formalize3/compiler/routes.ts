@@ -717,6 +717,9 @@ const ARMS_PER_STEP = 4;
 
 /** Covering routes of a root process: one per end, one through each loop, one exhausting each bound. */
 export const armNotes: string[] = [];
+/** A path named by the step it is about and the event it sends (a step that only sends the run on names its event after itself). */
+const nameOf = (step: string, event: string) =>
+  kebab(step) === kebab(event) ? kebab(step) : `${kebab(step)}-${kebab(event)}`;
 export function coveringRoutes(p: Process): Route[] {
   const start: Node = { step: entryStep(p, p.start ?? p.steps[0].id)!, counts: {}, visits: {} };
   const routes: Route[] = [];
@@ -795,7 +798,7 @@ export function coveringRoutes(p: Process): Route[] {
         twice && node2 ? concat({ ...twice, node: node2 }, toEnd(node2)) : concat(a, toEnd(a.node));
       if (r) {
         add(
-          `${kebab(s.id)}-${kebab(e.event)}`,
+          nameOf(s.id, e.event),
           `\`${s.id}\` sends \`${e.event}\` back to \`${t}\`${twice && node2 ? " twice, the second round with the same answers" : " once"}`,
           r,
         );
@@ -855,7 +858,7 @@ export function coveringRoutes(p: Process): Route[] {
         withdraw: "is cancelled:",
       };
       add(
-        `${kebab(s.id)}-${kebab(e.event)}`,
+        nameOf(s.id, e.event),
         `\`${s.id}\`${e.how === "deadline" ? "" : " "}${why[e.how as "wait"]} \`${e.event}\``,
         a.node.step ? concat(a, toEnd(a.node)) : a,
       );
@@ -897,7 +900,7 @@ export function coveringRoutes(p: Process): Route[] {
       const a = search(p, start, (x) => same(x, e), false);
       if (a)
         add(
-          `${kebab(s.id)}-${kebab(saidOf(s, e))}`,
+          nameOf(s.id, saidOf(s, e)),
           `\`${s.id}\` sends \`${e.event}\`${saidOf(s, e) === e.event ? "" : ` (\`${saidOf(s, e)}\`)`}${e.how === "decline" ? ", declined" : ""}`,
           a.node.step ? concat(a, toEnd(a.node)) : a,
         );
@@ -969,12 +972,14 @@ export function coveringRoutes(p: Process): Route[] {
       ...(s.outcomes ?? []).map((o) => ({ ev: o.event, set: o.set })),
       ...(s.kind === "write" ? [{ ev: s.event ?? "written", set: s.set }] : []),
     ];
+    // what the compiler keeps for itself is no choice of the model's
+    const kept = (p.cells ?? []).filter((c) => c.own).map((c) => c.name);
     // the sides of several cells' ternaries that can hold together share a route
     const bundles: { ev: string; w: Record<string, Json>; sides: string[] }[] = [];
     for (const st of sets)
       for (const [cell, x] of Object.entries(st.set ?? {})) {
         const ways = waysOf(x);
-        if (ways.length < 2) continue;
+        if (ways.length < 2 || kept.some((c) => c === cell || x.includes(`vars.${c}`))) continue;
         for (const way of ways.slice(0, 6)) {
           const said = way
             .map((y) => `${y.neg ? "not " : ""}\`${y.cond.slice(0, 60)}\``)

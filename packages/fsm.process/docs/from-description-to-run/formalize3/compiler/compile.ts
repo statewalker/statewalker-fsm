@@ -17,10 +17,19 @@ import {
   generatePaths,
   promptOf,
 } from "./artifacts.ts";
-import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.ts";
+import {
+  allReads,
+  askIdOf,
+  compileProcess,
+  keepAccepted,
+  keepSent,
+  offeredAgain,
+  prunePhases,
+  treeOf,
+} from "./chart.ts";
 import { spawnsOf } from "./children.ts";
 import { mappingMd } from "./docs.ts";
-import { findingsOf, readLogs } from "./findings.ts";
+import { findingsOf, listedOf, readLogs } from "./findings.ts";
 import {
   cellOf,
   type Json,
@@ -35,6 +44,7 @@ import {
   type Step,
   settleChildren,
   settleDeadlines,
+  settleFailures,
   stepOf,
 } from "./model.ts";
 import {
@@ -48,6 +58,7 @@ import {
   strayRoute,
 } from "./routes.ts";
 import { validateSchema } from "./schema-check.ts";
+import { timersOf } from "./short.ts";
 import { decider, loadEngine, simulate } from "./simulate.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -139,10 +150,11 @@ export async function compile(
   const m: Model = {
     ...m0,
     processes: settleChildren(m0).processes.map((p) => {
-      const n = normalizeEvents(settleDeadlines(p));
+      const own = keepAccepted(ownOutputs(settleDeadlines(p)));
+      const n = normalizeEvents(settleFailures(own));
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
-      return placeCancel(ownOutputs(r.p));
+      return placeCancel(keepSent(r.p));
     }),
   };
   const files: Record<string, string> = {};
@@ -471,6 +483,18 @@ export async function compile(
         `${p.name}: a cancel during ${agents.join(", ")} takes effect at the next step that waits`,
       );
   }
+  // what the engine cannot do, said where the model asks for it
+  const limits = m.processes.flatMap((p) => {
+    const once = p.steps.filter((s) => s.withdraw && !offeredAgain(s)).map((s) => s.id);
+    return once.length
+      ? [
+          {
+            what: `${p.name}: a cancel turned down in ${once.join(", ")} is not offered again there`,
+            why: "to offer it anew the step would start over: its children stopped, its timer from the beginning; the next step that waits offers it",
+          },
+        ]
+      : [];
+  });
   // the test copies check.sh makes (short.ts): whether a wait passes at once, and the paths a deadline ends
   const steps = m.processes.flatMap((p) => p.steps);
   const long = (s?: Step) => !!s?.deadline?.after && (durationMs(s.deadline.after) ?? 0) > 5000;
@@ -515,6 +539,8 @@ export async function compile(
       ...(g.speculative ? { speculative: true } : {}),
     })),
     short,
+    limits,
+    timers: timersOf(m0),
     speculative: gen.paths.filter((g) => g.speculative).map((g) => g.name),
   });
   return { files, problems, notes };
@@ -592,11 +618,15 @@ function report(m: Model, work: string) {
     "",
   );
   L.push("## Findings", "");
-  const open = found.filter((f) => f.to !== "note" || f.contested);
-  if (!open.length) L.push("None is open.");
+  const open = listedOf(m, found);
+  const lost = (c.notes ?? []).filter((n: string) => /^path \S+ dropped/.test(n)).length;
+  if (!open.length)
+    L.push(
+      `None is open.${lost ? ` The compiler dropped ${lost} path(s) its own data could not take (Notes below); a way no path takes stands in the checks above as \`unproved\`.` : ""}`,
+    );
   for (const f of open)
     L.push(
-      `- ${f.contested ? "contested" : f.to} \`${f.id}\`: ${f.text}${f.contested ? ` The writer's reason: ${f.contested}` : ""}`,
+      `- ${f.contested ? "contested" : f.rule === "needed" ? "unchecked" : f.to} \`${f.id}\`: ${f.text}${f.contested ? ` The writer's reason: ${f.contested}` : ""}`,
     );
   L.push("");
   L.push(
@@ -668,7 +698,10 @@ function report(m: Model, work: string) {
     }
     for (const x of xs) L.push(`- ${x.what}: ${x.why}${x.src ? ` (source: "${x.src}")` : ""}`);
   };
-  notes("Departures (what the model cannot express)", m.departures);
+  notes("Departures (what the model cannot express)", [
+    ...(m.departures ?? []),
+    ...(c.limits ?? []),
+  ]);
   notes("Assumptions and ambiguities", m.assumptions);
   notes("Out of scope", m.outOfScope);
   L.push("", "## Agent states", "");

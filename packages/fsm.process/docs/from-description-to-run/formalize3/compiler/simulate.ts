@@ -5,9 +5,17 @@
 // written (`files`). A form message, a write or a spawn whose expression fails is a finding about the model.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type GenPath, type Given, givenTo, type PlanStep } from "./artifacts.ts";
+import { type GenPath, type Given, givenTo, type PlanStep, UNTOLD, untold } from "./artifacts.ts";
 import { askIdOf, withdrawIdOf } from "./chart.ts";
-import { asChildren, type Child, type Played, playChildren, refusal, wentOf } from "./children.ts";
+import {
+  asChildren,
+  type Child,
+  failedReason,
+  type Played,
+  playChildren,
+  refusal,
+  wentOf,
+} from "./children.ts";
 import { countAt, cyclicOf, type Json, type Model, type Process, type Step } from "./model.ts";
 
 type Lib = Record<string, { chart: Json; manifest: Json }>;
@@ -36,6 +44,14 @@ const plain = (v: unknown): unknown =>
       : v && typeof v === "object"
         ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]))
         : v;
+
+/** Every text in a value: itself, a list's items, an object's fields. */
+const stringsIn = (v: unknown): string[] =>
+  typeof v === "string"
+    ? [v]
+    : v && typeof v === "object"
+      ? Object.values(v).flatMap(stringsIn)
+      : [];
 
 /** A path whose decision (the hop `at`) goes another way than planned: `event`, on the data the path itself made. */
 export type Stray = { path: string; at: number; step: string; event: string };
@@ -292,13 +308,23 @@ export function simulate(
                 ([k, v]) =>
                   (typeof v === "string" || typeof v === "number") &&
                   String(v).length >= 3 &&
+                  !untold(v) &&
                   !String(v).includes("\n") &&
                   !(k in defaults) &&
                   !String(v).startsWith("/") &&
                   text.includes(String(v)),
               )
               .map(([, v]) => String(v));
-            if (shown.length) forms[`${id}#${n}`] = [...new Set(shown)].slice(0, 4);
+            // and of each document it shows, the line that tells this round's from another's
+            const lines = Object.values(data.files).flatMap((f) => {
+              const own = String(f)
+                .split("\n")
+                .map((l) => l.trim())
+                .filter((l) => l.length >= 8 && !/^[#|<{[-]/.test(l) && text.includes(l));
+              return [own.find((l) => /^Round \d/.test(l)) ?? own[0] ?? []].flat();
+            });
+            const checks = [...new Set([...new Set(shown)].slice(0, 4).concat(lines.slice(0, 2)))];
+            if (checks.length) forms[`${id}#${n}`] = checks;
           } catch (e) {
             findings.add(
               `MESSAGE ${root.name}/${ps.step}: the form's message fails: ${String((e as Error).message).split("\n")[0]}`,
@@ -319,7 +345,7 @@ export function simulate(
               : { status: "answered", value: a?.value ?? {}, reason: "" };
       } else if (leaf.agent) {
         if (ps.how === "failed") {
-          reason = "";
+          reason = failedReason(ps.row);
           continue;
         }
         given[`root/${ps.step}#${ps.visit}`] = givenTo(m, root, step, { vars, files, reason });
@@ -359,7 +385,7 @@ export function simulate(
         if (!unknownCount.size) childChecks(step, ps, played, spawned, m, shared, checks);
         spawned += plan.spawns.length;
         if (ps.how === "childFailed") {
-          reason = "";
+          reason = UNTOLD;
           continue;
         }
         shared = played.shared;
@@ -382,15 +408,19 @@ export function simulate(
                 .split("\n")
                 .filter((l) => /^#{1,4} \S/.test(l))
                 .map((l) => `\n${l}`);
-              const values = Object.values(data.vars).filter(
-                (v) =>
-                  typeof v === "string" && v.length >= 6 && !v.includes("\n") && !v.startsWith("/"),
-              ) as string[];
+              // the items of a list too: which ticket stands in the file, not only that there are some
+              const values = Object.values(data.vars)
+                .flatMap(stringsIn)
+                .filter((v) => v.length >= 6 && !v.includes("\n") && !v.startsWith("/"));
               const lines = content
                 .split("\n")
                 .map((l) => l.trim())
                 .filter(
-                  (l) => l.length >= 12 && !/^#/.test(l) && values.some((v) => l.includes(v)),
+                  (l) =>
+                    l.length >= 12 &&
+                    !/^#/.test(l) &&
+                    !l.includes(UNTOLD) &&
+                    values.some((v) => l.includes(v)),
                 );
               // the first full line of each shared result the file takes in
               const taken = Object.values(shared).flatMap((x) =>
@@ -405,7 +435,7 @@ export function simulate(
               const checks = [
                 ...new Set([
                   ...heads.slice(0, 6),
-                  ...lines.slice(0, 4),
+                  ...lines.slice(0, 6),
                   ...lits.slice(0, 4),
                   ...taken.slice(0, 4),
                 ]),
@@ -454,9 +484,9 @@ export function simulate(
     // exact checks
     const finalVars: Json = {};
     for (const c of root.cells ?? []) {
-      if (c.kind !== "var" || !(c.name in vars)) continue;
+      if (c.kind !== "var" || c.own || !(c.name in vars)) continue;
       const v = plain(vars[c.name]);
-      if (v === undefined || v === null) continue;
+      if (v === undefined || v === null || untold(v)) continue;
       if ((root.loops ?? []).some((l) => l.id === c.name)) continue;
       finalVars[c.name] = v;
     }

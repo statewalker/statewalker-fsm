@@ -32,6 +32,7 @@ export type Fake = {
     unless?: string;
     sets?: string;
     once?: boolean;
+    merges?: string;
     keep?: string;
   }[];
   files?: Record<string, string>;
@@ -55,6 +56,8 @@ export type Cell = {
   example?: Json;
   result?: boolean;
   src?: string;
+  /** The compiler's own: no part of the model, and no path checks its value. */
+  own?: boolean;
 };
 export type Phase = {
   id: string;
@@ -158,6 +161,8 @@ export type Step = {
     description: string;
     set?: Record<string, string>;
   };
+  /** What holds where the step ends with no accepted answer: engine event → cells to set, and the reason sent on. */
+  failures?: Record<string, { set?: Record<string, string>; reason?: string }>;
   wait?: { after?: string; at?: string; event: string; description: string };
   /** The cancel offered while the step waits: placed by `placeCancel`, never written in a model. */
   withdraw?: Cancel;
@@ -351,9 +356,8 @@ function allMoves(p: Process, s: Step): Edge[] {
     for (const o of s.outcomes ?? [])
       withLoops(o.event, "outcome", [...(o.requires ?? []), ...setTargets(o.set)]);
     add("revise", "revise", []);
-    add("checkFailed", "checkFailed", []);
-    add("failed", "failed", []);
-    if (s.timeout) add("timedOut", "timedOut", []);
+    for (const ev of ["checkFailed", "failed", ...(s.timeout ? ["timedOut"] : [])] as const)
+      add(ev, ev as Edge["how"], setTargets(s.failures?.[ev]?.set));
   } else if (s.kind === "decision") {
     for (const [i, b] of (s.branches ?? []).entries()) {
       const alike = (s.branches ?? []).filter((x) => x.event === b.event).length > 1;
@@ -365,7 +369,7 @@ function allMoves(p: Process, s: Step): Edge[] {
       ...setTargets(s.spawn.join.set),
     ]);
     if (s.spawn.missing) add(s.spawn.missing.event, "missing", setTargets(s.spawn.missing.set));
-    add("childFailed", "childFailed", []);
+    add("childFailed", "childFailed", setTargets(s.failures?.childFailed?.set));
   } else if (s.kind === "write") {
     const files = (s.files ?? [])
       .filter((f) => !f.shared && !f.path.includes("${"))
@@ -553,6 +557,16 @@ export function modelProblems(m: Model): string[] {
         const plain = !ENGINE_EVENTS.includes(e.event) && e.how !== "revise";
         if (plain && s.next[e.event] === undefined)
           out.push(`${at(s.id)}: ${e.event} has no next (a step, a phase or an end)`);
+      }
+      for (const [ev, f] of Object.entries(s.failures ?? {})) {
+        if (!es.some((e) => e.event === ev && ENGINE_EVENTS.includes(ev)))
+          out.push(`${at(s.id)}: failures.${ev}: the step never ends that way`);
+        else if (s.next[ev] === undefined)
+          out.push(`${at(s.id)}: failures.${ev} has no next: say where the run goes on ${ev}`);
+        if (/\boutputs\./.test(JSON.stringify(f)))
+          out.push(
+            `${at(s.id)}: failures.${ev} reads outputs: no answer was accepted; read vars or state.reason`,
+          );
       }
       if (s.kind === "form") {
         const f = s.form!;
@@ -805,7 +819,9 @@ function relayFailure(p: Process, s: Step, ev: string, to: string): string | und
     description: `Send the run on from ${s.id}, which ended with ${ev}.`,
     outcome: `${s.id} is known to have ended with ${ev}.`,
     reads: [],
-    branches: [{ event, description: `${s.id} ended with ${ev}.`, when: "true" }],
+    branches: [
+      { event, description: `${s.id} ended with ${ev}.`, when: "true", reason: "state.reason" },
+    ],
     next: { [event]: to },
   } as Step);
   ph.steps.push(id);
@@ -844,6 +860,54 @@ export function settleChildren(m0: Model): Model {
   return m;
 }
 
+/** The step's reads a text names. */
+const readIn = (s: Step, text: string) =>
+  (s.reads ?? []).filter((r) =>
+    new RegExp(`\\b${bare(r).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text),
+  );
+
+/**
+ * What holds where an agent or a child stopped (`failures`): the engine sends such an event through no rule, so it
+ * leads to a step that sets the cells and sends the run on, in the phase of the step that stopped.
+ */
+export function settleFailures(p0: Process): Process {
+  const p: Process = structuredClone(p0);
+  for (const s of [...p.steps]) {
+    for (const [ev, { set, reason }] of Object.entries(s.failures ?? {})) {
+      const to = s.next[ev];
+      if (!to || (!reason && !Object.keys(set ?? {}).length)) continue;
+      const own = `${s.id}${pascal(ev)}`;
+      let id = own;
+      for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${own}${i}`;
+      const event = camel(id);
+      const text = [...Object.values(set ?? {}), reason ?? ""].join(" ");
+      p.steps.push({
+        id,
+        kind: "decision",
+        src: `(engine) ${s.src ?? s.description}`,
+        description: `Record that ${s.id} ended with ${ev}.`,
+        outcome: `What holds after ${s.id} ended with ${ev} is recorded.`,
+        reads: readIn(s, text),
+        branches: [
+          {
+            event,
+            description: `${s.id} ended with ${ev}.`,
+            when: "true",
+            ...(set ? { set } : {}),
+            // what the engine would have told the next step itself
+            reason: reason ?? "state.reason",
+          },
+        ],
+        next: { [event]: to },
+      } as Step);
+      (p.phases ?? []).find((x) => x.steps.includes(s.id))?.steps.push(id);
+      s.next[ev] = id;
+    }
+    delete s.failures;
+  }
+  return p;
+}
+
 /**
  * The engine takes a timer's event as it is, through no rule, so a deadline cannot set cells itself: it leads to a
  * step that sets them and sends the deadline's own event on, in the phase of the form.
@@ -869,11 +933,7 @@ export function settleDeadlines(p0: Process): Process {
       src: s.src,
       description: `Record that nobody answered ${s.id} in time.`,
       outcome: `What holds when nobody answered ${s.id} is recorded.`,
-      reads: (s.reads ?? []).filter((r) =>
-        new RegExp(`\\b${r.replace(/\?$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(
-          text,
-        ),
-      ),
+      reads: readIn(s, text),
       branches: [{ event, description: d.description, when: "true", set }],
       next: { [event]: to },
     } as Step);

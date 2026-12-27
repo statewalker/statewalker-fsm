@@ -500,3 +500,73 @@ describe("the generated paths", () => {
     ).toBe('Round 2 of Ann, ["a.md","b.md"], .');
   });
 });
+
+describe("a form opened again by the answer to its question", () => {
+  it("shows the question, where its own message does not", async () => {
+    const { at } = await talkWith(() => {});
+    const own = at("Chair").asks.chair.message;
+    expect(own).toContain("Asked here before");
+    const { at: said } = await talkWith((m) => {
+      const f = stepIn(m, "Chair").form;
+      if (f) f.message += '${has(vars.question) ? vars.question : ""}';
+      stepIn(m, "Chair").reads?.push("question?");
+    });
+    expect(said("Chair").asks.chair.message).not.toContain("Asked here before");
+  });
+});
+
+describe("a value read back", () => {
+  it("is compared with what was decided wherever it is returned", () => {
+    const m = talkModel();
+    const review = stepIn(m, "Review");
+    m.processes[0].cells?.push(text("seen"), text("wanted"));
+    const copy = (id: string, check?: string) =>
+      m.processes[0].steps.push({
+        ...structuredClone(review),
+        id,
+        writes: ["seen"],
+        outcomes: [{ event: "done", description: "It is done.", requires: ["seen"], check }],
+        next: { done: "Bios" },
+      } as Step);
+    copy("PostA", "outputs.seen == vars.wanted");
+    copy("PostB", "outputs.seen == vars.wanted");
+    copy("Close");
+    const found = completeness(m).filter((x) => x.rule === "readback-unchecked");
+    expect(found.map((x) => x.id)).toEqual(["readback-unchecked:Talk/Close.outcomes.done.check"]);
+  });
+});
+
+describe("a form that shows a document", () => {
+  it("is checked for that round's text", async () => {
+    const { out } = await talkWith((m) => {
+      const p = m.processes[0];
+      stepIn(m, "Draft").next.drafted = "Read";
+      p.phases?.[0].steps.push("Read");
+      p.steps.push({
+        id: "Read",
+        kind: "form",
+        role: stepIn(m, "Chair").role,
+        description: "Read the blurb.",
+        outcome: "The chair read it.",
+        src: "the blurb",
+        reads: ["blurb.md"],
+        form: { kind: "approval", message: 'The blurb:\n\n${files["blurb.md"]}' },
+        answers: [
+          { event: "read", description: "The chair read it.", when: { decision: "approve" } },
+          {
+            event: "again",
+            description: "The chair wants another.",
+            when: { decision: "reject" },
+            require: ["comment"],
+            message: "Say why.",
+            reason: "answer.comment",
+          },
+          { event: "declined", declined: true, description: "The chair turned it down." },
+        ],
+        next: { read: "Review", again: "Draft", declined: "declined" },
+      } as Step);
+    });
+    const path = Object.values(out.paths).find((x) => x.route?.includes("Read:again"));
+    expect(path?.forms["read#2"].join()).toMatch(/Round 2/);
+  });
+});

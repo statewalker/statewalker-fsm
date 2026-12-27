@@ -90,6 +90,8 @@ const OTHER_ANSWER = 0.3;
 const WRITTEN_ROW = 3;
 
 const FAILS: Row = { fail: "The stand-in could not work on this generated path." };
+/** The reason the engine tells the next step when an agent could not work. */
+export const failedReason = (row?: Row) => `the agent failed: ${row?.fail ?? FAILS.fail}`;
 /** A stand-in row as lib/standins.ts plays it: text as it is, any other value as JSON. */
 export const fill = (v: Json, visit: number, vars: Json = {}): Json =>
   typeof v === "string"
@@ -278,11 +280,11 @@ export function playChildren(
         );
       };
       if (goal.failAgent) {
-        go("failed", { emitted: [...st.emitted, emit(FAILS)] });
+        go("failed", { emitted: [...st.emitted, emit(FAILS)] }, 0, failedReason());
         return out;
       }
       const row = rowOf(p, s, st, st.emitted, id);
-      if (row.fail) go("failed", {});
+      if (row.fail) go("failed", {}, 0, failedReason(row));
       else play(row, st.emitted, 0);
       // another answer of this agent, written for the path; not where a row of the path is already fixed
       if ((g.rows[p.name]?.[s.id] ?? []).some((r) => !r.when?.instance)) return out;
@@ -299,7 +301,8 @@ export function playChildren(
                   Object.values(to.next).includes(goal.target.step)))
             );
           });
-      if (wanted === "failed") go("failed", { emitted: [...st.emitted, emit(FAILS)] });
+      if (wanted === "failed")
+        go("failed", { emitted: [...st.emitted, emit(FAILS)] }, 0, failedReason());
       const bad = malformedRow(p, s, s.outcomes![0].event, visit);
       // what an earlier step left stands in for a value the answer leaves out: only an unknown event is refused then
       const first = s.outcomes![0];

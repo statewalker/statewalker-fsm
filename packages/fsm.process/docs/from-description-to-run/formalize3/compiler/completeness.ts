@@ -3,7 +3,7 @@
 // Every item names the model field it concerns and the source words (`src`) it is about. Deterministic: the same
 // model gives the same list, in model order, ranked by the number of steps each item affects.
 import { readFileSync } from "node:fs";
-import { evidenceOf } from "./chart.ts";
+import { evidenceOf, readersAfter } from "./chart.ts";
 import {
   bare,
   cellOf,
@@ -13,6 +13,7 @@ import {
   endOf,
   entryStep,
   type Model,
+  movesOf,
   type Process,
   paramOf,
   placeCancel,
@@ -178,7 +179,10 @@ export function completeness(m0: Model): Item[] {
   for (const r of m.roles) {
     // what a call to the fake leaves behind, that no later answer shows
     const answers = r.fake?.responses ?? [];
-    const read = JSON.stringify(answers.map((x) => [x.when, x.unless, x.stdout]));
+    // the fakes share what they were told
+    const read = JSON.stringify(
+      m.roles.flatMap((x) => x.fake?.responses ?? []).map((x) => [x.when, x.unless, x.stdout]),
+    );
     const unread = answers.flatMap((x) => [
       ...(x.sets && !read.includes(x.sets) ? [x.sets] : []),
       ...(x.keep && !read.includes(`{{kept.${x.keep.split("{{")[0]}`) ? [x.keep] : []),
@@ -191,6 +195,33 @@ export function completeness(m0: Model): Item[] {
         srcOf(r),
         `the fake ${r.id} takes ${[...new Set(unread)].join(", ")} and no later answer shows it: an agent that reads its change back sees nothing done`,
       );
+    // answers that contradict the fake repository beside them
+    const gits = m.roles.flatMap((x) => [x.fake?.git ?? []].flat());
+    if (gits.length) {
+      const still = answers.filter(
+        (x) =>
+          !x.merges && !x.exit && /\bmerge\b/.test(x.match) && /\bmerged\b/i.test(x.stdout ?? ""),
+      );
+      const fixed = answers.filter((x) =>
+        /"(headRefOid|headSha|head)\\?":\s*\\?"[0-9a-f]{7,40}\b/.test(x.stdout ?? ""),
+      );
+      if (still.length)
+        add(
+          "fake-merge",
+          "fix",
+          `roles.${r.id}.fake.responses`,
+          srcOf(r),
+          `the fake ${r.id} says merged (${still.map((x) => x.match).join(", ")}) and main of ${gits.join(", ")} never moves: give that answer \`"merges": "<folder>:<branch>"\``,
+        );
+      if (fixed.length)
+        add(
+          "fake-head",
+          "fix",
+          `roles.${r.id}.fake.responses`,
+          srcOf(r),
+          `the fake ${r.id} shows a head commit no repository has (${fixed.map((x) => x.match).join(", ")}): show \`{{head.<folder>:<branch>}}\`, and make a branch the source finds there already with \`commits\``,
+        );
+    }
     const steps = allSteps.filter(
       ({ s }) => s.role === r.id || [...(s.uses ?? []), ...(s.also ?? [])].includes(r.id),
     );
@@ -506,7 +537,12 @@ export function completeness(m0: Model): Item[] {
         if (hows.has("deadline") && hows.size > 1 && !byEv.has(t))
           mergedAt.set(t, [...(mergedAt.get(t) ?? []), s.id]);
       for (const e of es)
-        if (e.to && p.ends.some((x) => x.event === e.event) && e.how !== "revise")
+        if (
+          e.to &&
+          p.ends.some((x) => x.event === e.event) &&
+          e.how !== "revise" &&
+          !ENGINE_EVENTS.includes(e.event)
+        )
           add(
             "event-is-end-name",
             "fix",
@@ -658,6 +694,29 @@ export function completeness(m0: Model): Item[] {
               );
           }
         }
+        // a value an agent returns says nothing of whether it stopped: a refused answer leaves one, and one put back
+        // after it is there too (`keepAccepted`)
+        const byAbsence = movesOf(p, s)
+          .filter((e) => ["checkFailed", "failed", "timedOut"].includes(e.how) && e.to)
+          .flatMap((e) =>
+            (s.writes ?? [])
+              .filter((w) => cellOf(p, w)?.kind === "var")
+              .flatMap((w) => readersAfter(p, s, e, w).map((r) => ({ ev: e.event, w, r }))),
+          )
+          .find(({ w, r }) => {
+            const text = JSON.stringify(stepOf(p, r)).replaceAll('\\"', '"');
+            return [...text.matchAll(new RegExp(`\\bhas\\(vars\\.${w}\\)`, "g"))].some(
+              (x) => !text.slice(x.index + x[0].length, x.index + 160).includes(`vars.${w}`),
+            );
+          });
+        if (byAbsence)
+          add(
+            "tells-by-absence",
+            "fix",
+            `${field}.failures`,
+            srcOf(s),
+            `${byAbsence.r} tells by has(vars.${byAbsence.w}) how far the run came, but ${byAbsence.w} is there after ${s.id}'s ${byAbsence.ev} too: say which step stopped with \`"failures": { "${byAbsence.ev}": { "set": { … } } }\` on ${s.id} and read that`,
+          );
         // a check that only counts
         for (const o of s.outcomes ?? [])
           if (o.check) {
@@ -729,9 +788,29 @@ export function completeness(m0: Model): Item[] {
           srcOf(s),
           `when one ${s.spawn.process} child fails, what happens to the others and to ${p.name}? Today the whole run fails`,
         );
+    }
 
-      // a send-back into a form that does not show why
-      if (s.kind !== "form") continue;
+    // a value read back that every other step compares with what was decided
+    const compared = new Map<string, Set<string>>();
+    for (const s of p.steps)
+      for (const o of s.outcomes ?? [])
+        for (const x of (o.check ?? "").matchAll(/\boutputs\.(\w+)\s*==\s*vars\.(\w+)/g)) {
+          const pair = `${x[1]} ${x[2]}`;
+          compared.set(pair, new Set([...(compared.get(pair) ?? []), s.id]));
+        }
+    for (const [pair, by] of compared) {
+      const [read, decided] = pair.split(" ");
+      if (by.size < 2) continue;
+      for (const s of p.steps)
+        for (const o of s.outcomes ?? [])
+          if (!by.has(s.id) && (o.requires ?? []).includes(read))
+            add(
+              "readback-unchecked",
+              "fix",
+              `${p.name}/${s.id}.outcomes.${o.event}.check`,
+              srcOf(s),
+              `${s.id} reads back ${read} and nothing compares it with ${decided}, as ${[...by].join(", ")} do: add \`outputs.${read} == vars.${decided}\` to the check of ${o.event}, or do not return it`,
+            );
     }
 
     if (failing.length) {

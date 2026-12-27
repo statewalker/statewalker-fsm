@@ -9,6 +9,7 @@ import {
   type Finding,
   findingsOf,
   type Logs,
+  listedOf,
   questionsOf,
   writerText,
 } from "../../docs/from-description-to-run/formalize3/compiler/findings.ts";
@@ -55,6 +56,35 @@ describe("the findings", () => {
       },
     ];
     expect(questionsOf(m, f).questions).toEqual([]);
+  });
+
+  it("say why a path failed, where its run did", () => {
+    const summary = "FAIL       given-up (expected declined, got failed)";
+    const [f] = findingsOf(
+      talkModel(),
+      { ...CLEAN, summary, causes: { "given-up": "No such key: stopped" } },
+      [],
+    );
+    expect(f.text).toBe("expected declined, got failed, because No such key: stopped");
+  });
+
+  it("list a question until it is answered, and a value no path checks", () => {
+    const m = talkModel();
+    const summary = `${CLEAN.summary}\n  NEEDED      Talk: var level (Draft → Review): no path checks it where it is used`;
+    const fs = findingsOf(m, { ...CLEAN, summary }, [
+      item("child-failure", "ask", "Talk/Bios.next.childFailed"),
+    ]);
+    const listed = () => listedOf(m, fs).map((x) => x.id);
+    expect(listed()).toEqual(["needed:Talk", "child-failure:Talk/Bios.next.childFailed"]);
+    m.answers = [
+      {
+        id: "child-failure:Talk/Bios.next.childFailed",
+        question: "?",
+        answer: "Go on.",
+        applied: "",
+      },
+    ];
+    expect(listed()).toEqual(["needed:Talk"]);
   });
 
   it("ask what follows the failure of a step the owner was not asked about", () => {

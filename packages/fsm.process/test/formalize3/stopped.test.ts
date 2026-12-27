@@ -1,0 +1,355 @@
+// What a process knows when an agent ended with no accepted answer: its own words for it, and no refused value.
+import { afterAll, describe, expect, it } from "vitest";
+import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
+import {
+  type Model,
+  modelProblems,
+  type Step,
+} from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import { compiled, dropCache, leaf, talkModel } from "./helpers.ts";
+
+afterAll(dropCache);
+
+const stepIn = (m: Model, id: string): Step => {
+  const s = m.processes.flatMap((p) => p.steps).find((x) => x.id === id);
+  if (!s) throw new Error(`no step ${id}`);
+  return s;
+};
+const text = (name: string) => ({
+  name,
+  kind: "var" as const,
+  schema: { type: "string" },
+  description: `The ${name}.`,
+});
+/** The talk example whose blurb writer may stop: a file then says so, and the talk is declined. */
+const stopping = (change: (m: Model) => void = () => {}) => {
+  const m = talkModel();
+  const p = m.processes[0];
+  p.cells?.push(text("stopped"), {
+    name: "stopped.md",
+    kind: "file",
+    description: "Why the talk stopped.",
+  });
+  const draft = stepIn(m, "Draft");
+  draft.next.checkFailed = "Tell";
+  draft.failures = { checkFailed: { set: { stopped: '"Draft: " + state.reason' } } };
+  p.steps.push({
+    id: "Tell",
+    kind: "write",
+    description: "Tell the chair what stopped the talk.",
+    outcome: "stopped.md says which step stopped.",
+    src: "a talk nobody can write a blurb for is declined",
+    reads: ["stopped"],
+    writes: ["stopped.md"],
+    files: [{ path: "stopped.md", content: `${"${vars.stopped}"}\n` }],
+    event: "declined",
+    eventDescription: "The handler wrote stopped.md.",
+    next: { declined: "declined" },
+  } as Step);
+  change(m);
+  return m;
+};
+const build = async (m: Model) => {
+  expect(modelProblems(m)).toEqual([]);
+  const out = await compiled(m);
+  expect(out.problems).toEqual([]);
+  expect(out.validation.issues).toEqual([]);
+  return { out, at: (key: string) => leaf(out.read("processes/Talk/process.fsm.json"), key) };
+};
+const rules = (m: Model) => completeness(m).map((x) => x.id);
+
+describe("an agent step that stops", () => {
+  it("says in the model's words which step it was", async () => {
+    const { at, out } = await build(stopping());
+    expect(at("DraftCheckFailed").events).toEqual([
+      expect.objectContaining({
+        event: "draftCheckFailed",
+        when: "true",
+        set: { stopped: '"Draft: " + state.reason' },
+      }),
+    ]);
+    const path = Object.values(out.paths).find((p) => p.route?.includes("Draft:checkFailed"));
+    expect(path?.files?.["stopped.md"].join("\n")).toContain("Draft: blurb.md needs a last line");
+  });
+
+  it("may end the run there, saying so", async () => {
+    const { at } = await build(
+      stopping((m) => {
+        const s = stepIn(m, "Draft");
+        s.next.failed = "declined";
+        s.failures = {
+          ...s.failures,
+          failed: { set: { stopped: '"The writer could not work."' } },
+        };
+      }),
+    );
+    expect(at("DraftFailed").events[0]).toMatchObject({
+      event: "declined",
+      set: { stopped: '"The writer could not work."' },
+    });
+  });
+
+  it("names a way that is there, and reads no answer it does not have", () => {
+    const m = stopping((x) => {
+      stepIn(x, "Draft").failures = {
+        failed: { set: { stopped: '"x"' } },
+        checkFailed: { set: { stopped: "outputs.level" } },
+      };
+    });
+    expect(modelProblems(m)).toEqual([
+      "Talk/Draft: failures.failed has no next: say where the run goes on failed",
+      "Talk/Draft: failures.checkFailed reads outputs: no answer was accepted; read vars or state.reason",
+    ]);
+  });
+});
+
+describe("a value a check refused", () => {
+  const readsLevel = (m: Model) => {
+    const tell = stepIn(m, "Tell");
+    tell.reads = ["stopped", "level?"];
+    tell.files = [
+      {
+        path: "stopped.md",
+        content: `${"${vars.stopped}"}\nLevel: ${'${has(vars.level) ? vars.level : ""}'}\n`,
+      },
+    ];
+  };
+  const told = (m: Model) => rules(m).filter((x) => x.startsWith("tells-by-absence"));
+  const quiet = (m: Model) => {
+    readsLevel(m);
+    delete stepIn(m, "Draft").failures;
+    stepIn(m, "Propose").answers?.[0].set &&
+      Object.assign(stepIn(m, "Propose").answers?.[0].set ?? {}, { stopped: '"-"' });
+  };
+  it("is gone where a later step reads the cell: nothing was accepted", async () => {
+    const { at } = await build(
+      stopping((m) => {
+        quiet(m);
+        // Draft is visited once only
+        stepIn(m, "Review").next.fixesNeeded = "Bios";
+        delete m.processes[0].loops;
+        m.processes[0].cells = m.processes[0].cells?.filter((c) => c.name !== "fixRounds");
+        stepIn(m, "Review").next = { accepted: "Bios", fixesNeeded: "Bios" };
+      }),
+    );
+    expect(at("StoppedTell").events[0]).toMatchObject({
+      set: { level: '""' },
+      reason: "state.reason",
+    });
+  });
+  it("gives way to the one accepted before", async () => {
+    const { at, out } = await build(stopping(quiet));
+    expect(at("StoppedTell").events[0].set).toEqual({
+      level: 'has(vars.acceptedLevel) ? vars.acceptedLevel : ""',
+    });
+    expect(at("Draft").events[0].set).toMatchObject({ acceptedLevel: "outputs.level" });
+    // the compiler's own cells are no part of what a path says of the run
+    expect(JSON.stringify(Object.values(out.paths).map((p) => p.vars))).not.toContain("accepted");
+  });
+  it("leaves a step's own words for its failure alone", async () => {
+    const { at } = await build(stopping(readsLevel));
+    expect(at("DraftCheckFailed").events[0].set).toMatchObject({
+      stopped: '"Draft: " + state.reason',
+      level: 'has(vars.acceptedLevel) ? vars.acceptedLevel : ""',
+    });
+  });
+  it("is no sign of how far the run came", () => {
+    expect(told(stopping(readsLevel))).toEqual([]);
+    const m = stopping((x) => {
+      readsLevel(x);
+      stepIn(x, "Tell").files = [
+        { path: "stopped.md", content: '${has(vars.level) ? "Review" : "Draft"} stopped.' },
+      ];
+    });
+    expect(told(m)).toEqual(["tells-by-absence:Talk/Draft.failures"]);
+  });
+});
+
+describe("a step sent back", () => {
+  it("must change what another step wrote since, not only its own last answer", async () => {
+    const m = talkModel();
+    stepIn(m, "Draft").next.drafted = "Sign";
+    m.processes[0].phases?.[0].steps.push("Sign");
+    m.processes[0].steps.push({
+      id: "Sign",
+      kind: "write",
+      description: "Put the speaker's name under the blurb.",
+      outcome: "blurb.md ends with the title.",
+      src: "the blurb",
+      reads: ["title", "blurb.md"],
+      writes: ["blurb.md"],
+      files: [{ path: "blurb.md", content: `${'${files["blurb.md"]}'}\n${"${vars.title}"}\n` }],
+      event: "signed",
+      eventDescription: "The handler wrote blurb.md.",
+      next: { signed: "Review" },
+    } as Step);
+    const { at } = await build(m);
+    const sent = '(("blurb.md" in files) ? files["blurb.md"] : "")';
+    expect(at("Sign").events[0].set).toEqual({ sentDraft: sent });
+    // keeping it makes no reader of the step
+    expect(at("Draft").inputs.files).not.toContainEqual(
+      expect.objectContaining({ required: true }),
+    );
+    expect(at("Draft").events[0].set).toEqual({ sentDraft: 'files["blurb.md"]' });
+  });
+});
+
+describe("a step with two documents", () => {
+  it("keeps each by itself: another step writes one of them", async () => {
+    const m = talkModel();
+    const p = m.processes[0];
+    p.cells?.push({
+      name: "slides.md",
+      kind: "file",
+      description: "The slides.",
+      example: "# Slides\n\nOne slide per idea.\n",
+    });
+    const draft = stepIn(m, "Draft");
+    draft.writes?.push("slides.md");
+    draft.outcomes?.[0].requires?.push("slides.md");
+    draft.next.drafted = "Trim";
+    p.phases?.[0].steps.push("Trim");
+    p.steps.push({
+      id: "Trim",
+      kind: "write",
+      description: "Trim the slides.",
+      outcome: "slides.md is short.",
+      src: "the blurb",
+      reads: ["title"],
+      writes: ["slides.md"],
+      files: [{ path: "slides.md", content: `# Slides\n\n${"${vars.title}"}\n` }],
+      event: "trimmed",
+      eventDescription: "The handler wrote slides.md.",
+      next: { trimmed: "Review" },
+    } as Step);
+    const { at } = await build(m);
+    expect(at("Draft").events[0].when).toContain(
+      '!has(vars.sentDraft) || files["blurb.md"] != vars.sentDraft || !has(vars.sentDraft2) || files["slides.md"] != vars.sentDraft2',
+    );
+    expect(Object.keys(at("Trim").events[0].set)).toEqual(["sentDraft2"]);
+  });
+});
+
+describe("an event of the engine", () => {
+  it("is no name the writer can change", () => {
+    const m = stopping((x) => {
+      x.processes[0].ends.push({
+        event: "failed",
+        description: "The run failed.",
+        success: false,
+        src: "a talk nobody can write a blurb for is declined",
+        outputs: [],
+      });
+      stepIn(x, "Draft").next.failed = "Tell";
+    });
+    expect(rules(m).filter((x) => x.startsWith("event-is-end-name"))).toEqual([]);
+  });
+});
+
+describe("a value one outcome needs", () => {
+  const prompt = async (change: (m: Model) => void) => {
+    const m = talkModel();
+    m.processes[0].cells?.push(text("rival"));
+    const s = stepIn(m, "Review");
+    s.writes?.push("rival");
+    s.outcomes?.[1].requires?.push("rival");
+    change(m);
+    const out = await compiled(m);
+    const file = Object.keys(out.files).find((f) => /Talk.*Review.*\.md$/.test(f));
+    return out.files[file ?? ""].split("\n").find((l) => l.includes("`rival`")) ?? "";
+  };
+  it("is left out with the others, unless a step after them or the brief speaks of it", async () => {
+    const only = "leave it out with any other event";
+    expect(await prompt(() => {})).toContain(only);
+    expect(
+      await prompt((m) => {
+        stepIn(m, "Assemble").reads?.push("rival?");
+      }),
+    ).not.toContain(only);
+  });
+});
+
+describe("a list a person sent back", () => {
+  it("must come back changed, and does on every path", async () => {
+    const m = talkModel();
+    const p = m.processes[0];
+    p.cells?.push(
+      {
+        name: "slots",
+        kind: "var",
+        schema: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { id: { type: "string" }, what: { type: "string" } },
+          },
+        },
+        description: "The parts of the talk.",
+      },
+      text("changes"),
+    );
+    p.steps.push(
+      {
+        id: "Plan",
+        kind: "agent",
+        role: stepIn(m, "Draft").role,
+        description: "Plan the parts.",
+        outcome: "The parts are listed.",
+        src: "the talk",
+        brief: "List the parts.",
+        reads: ["title"],
+        writes: ["slots"],
+        outcomes: [
+          {
+            event: "planned",
+            description: "The parts are listed.",
+            requires: ["slots"],
+            check:
+              "outputs.slots.all(s, trim(s.of) == vars.title && outputs.slots.filter(t, normalize(t.what) == normalize(s.what)).size() == 1)",
+            // (the longest text is the title, which the check compares: a round changes another)
+            example: {
+              slots: [{ id: "1", of: "Tables over triggers", what: "Say why tables win" }],
+            },
+          },
+        ],
+        next: { planned: "Agree" },
+      } as Step,
+      {
+        id: "Agree",
+        kind: "form",
+        role: stepIn(m, "Chair").role,
+        description: "Agree on the parts.",
+        outcome: "The chair agreed.",
+        src: "the talk",
+        reads: ["slots"],
+        form: {
+          kind: "questions",
+          message: '${join(vars.slots.map(x, x.what), "\\n")}',
+          fields: [
+            { name: "ok", type: "boolean", description: "Agree?" },
+            { name: "changes", type: "string", required: false, description: "What to change." },
+          ],
+        },
+        answers: [
+          { event: "agreed", description: "Agreed.", when: { ok: true } },
+          {
+            event: "changed",
+            description: "The chair asked for changes.",
+            when: { ok: false },
+            require: ["changes"],
+            message: "Say what to change.",
+            set: { changes: "answer.changes" },
+            reason: "answer.changes",
+          },
+          { event: "declined", declined: true, description: "The chair turned it down." },
+        ],
+        next: { agreed: "Length", changed: "Plan", declined: "declined" },
+      } as Step,
+    );
+    stepIn(m, "Chair").next.accepted = "Plan";
+    const { at, out } = await build(m);
+    expect(at("Plan").events[0].when).toContain("outputs.slots != vars.sentPlan");
+    const twice = Object.values(out.paths).find((x) => x.route?.includes("Agree:changed"));
+    expect(twice?.vars.slots[0].what).toMatch(/^Say why tables win \(round \d\)$/);
+  });
+});

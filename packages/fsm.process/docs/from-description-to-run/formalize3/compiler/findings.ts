@@ -28,7 +28,14 @@ export type Finding = {
 };
 
 /** The texts check.sh leaves: logs/compile.json, validate-strict.txt, data.txt's fixture line, check/summary.txt. */
-export type Logs = { compile: string; strict: string; setup: string; summary: string };
+export type Logs = {
+  compile: string;
+  strict: string;
+  setup: string;
+  summary: string;
+  /** What a path's run said went wrong, by the path's name (check/<path>.trace.json `errors`). */
+  causes?: Record<string, string>;
+};
 
 export type Question = {
   id: string;
@@ -66,8 +73,8 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
     if (x) add(ADVICE.test(x[1]) ? "note" : "writer", slug(x[1]), x[2], x[3]);
   }
   for (const l of logs.setup.split("\n")) {
-    const x = /^FIXTURE (\S+) (.*)$/.exec(l);
-    if (x) add("writer", "fixture", x[1], x[2]);
+    const x = /^(FIXTURE|TIMER) (\S+) (.*)$/.exec(l);
+    if (x) add(x[1] === "TIMER" ? "compiler" : "writer", slug(x[1]), x[2], x[3]);
   }
   // the skill's check: layers (`RULE  NO CASE     Talk/Edit: text`), then the paths (`FAIL       name (text)`)
   if (!logs.summary.trim())
@@ -81,7 +88,13 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
     x = /^(FAIL|NOT ENDED|REFUSED) +(\S+) \((.*)\)\s*$/.exec(l);
     if (x) {
       const about = why.get(x[2]);
-      add("writer", "path", x[2], about ? `${x[3]} (this path: ${about})` : x[3]);
+      const cause = logs.causes?.[x[2]];
+      add(
+        "writer",
+        "path",
+        x[2],
+        `${x[3]}${cause ? `, because ${cause}` : ""}${about ? ` (this path: ${about})` : ""}`,
+      );
       continue;
     }
     x = /^(REPLAY|BUILD FAILED|VALIDATE FAILED|MISSING PROMPT|STALE PLAYER)\b\s*(.*)$/.exec(l);
@@ -172,16 +185,39 @@ export function questionsOf(m: Model, fs: Finding[]): { questions: Question[]; l
   return { questions: all.slice(0, PER_ROUND), left: all.slice(PER_ROUND) };
 }
 
+/**
+ * What RESULT.md lists: what is open for someone (a question the owner answered is not), what the writer contests, and
+ * a value that crosses states with no path checking it.
+ */
+export function listedOf(m: Model, fs: Finding[]): Finding[] {
+  const { questions, left } = questionsOf(m, fs);
+  const asked = new Set([...questions, ...left].map((x) => x.id));
+  return fs.filter((f) =>
+    f.to === "owner" ? asked.has(f.id) : f.to !== "note" || !!f.contested || f.rule === "needed",
+  );
+}
+
 export function readLogs(work: string): Logs {
   const read = (f: string) => {
     const file = join(work, "logs", f);
     return existsSync(file) ? readFileSync(file, "utf8") : "";
   };
+  const summary = read("check/summary.txt");
+  const causes: Record<string, string> = {};
+  for (const [, name] of summary.matchAll(/^(?:FAIL|NOT ENDED|REFUSED) +(\S+) /gm)) {
+    const errors = JSON.parse(read(`check/${name}.trace.json`) || "{}").errors ?? [];
+    const text = errors
+      .map((e: Json) => String(e.message ?? "").split("\n")[0])
+      .filter(Boolean)
+      .join("; ");
+    if (text) causes[name] = text.slice(0, 300);
+  }
   return {
+    causes,
     compile: read("compile.json"),
     strict: read("validate-strict.txt"),
     setup: read("data.txt"),
-    summary: read("check/summary.txt"),
+    summary,
   };
 }
 

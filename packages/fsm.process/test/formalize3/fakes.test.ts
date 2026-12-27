@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtures } from "../../docs/from-description-to-run/formalize3/compiler/artifacts.ts";
+import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
 import type { Model } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 
 const SRC = "the source";
@@ -30,6 +31,20 @@ const model = {
           { match: "^pr view (\\S+)", stdout: '{"head":"{{head.repo:{{1}}}}"}' },
           { match: "^issue comment (\\d+)", keep: "comment{{1}}", stdout: "commented on #{{1}}" },
           { match: "^issue view (\\d+)", stdout: '{"number":{{1}},"last":"{{kept.comment12}}"}' },
+          { match: "^pr merge (\\S+)", merges: "repo:{{1}}", sets: "released", stdout: "Merged" },
+        ],
+      },
+    },
+    {
+      id: "registry",
+      kind: "system",
+      description: "The registry.",
+      src: SRC,
+      fake: {
+        tool: "npm",
+        responses: [
+          { match: "^view", when: "released", stdout: "1.1.0 {{kept.comment12}}" },
+          { match: "^view", stdout: "1.0.0" },
         ],
       },
     },
@@ -44,7 +59,7 @@ beforeAll(() => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   }
-  chmodSync(join(root, "bin/gh"), 0o755);
+  for (const tool of ["gh", "npm"]) chmodSync(join(root, "bin", tool), 0o755);
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const gh = (...args: string[]) =>
@@ -96,5 +111,46 @@ describe("a fake repository", () => {
     );
     git("repo", "push", "-q", "origin", "later");
     expect(JSON.parse(gh("pr", "view", "later")).head).toBe(git("repo", "rev-parse", "HEAD"));
+  });
+});
+
+describe("a merge", () => {
+  it("moves the fake repository's main, and what every other fake says after it", () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: join(root, "repo"),
+        encoding: "utf8",
+        stdio: "pipe",
+      }).trim();
+    const npm = () => execFileSync(join(root, "bin/npm"), ["view", "shop"], { encoding: "utf8" });
+    expect(npm()).toBe("1.0.0\n");
+    gh("issue", "comment", "12", "--body", "Out");
+    expect(gh("pr", "merge", "feature")).toBe("Merged");
+    git("fetch", "-q", "origin");
+    expect(git("show", "origin/main:price.js")).toBe("2");
+    expect(git("log", "-1", "--format=%s", "origin/main")).toBe("Merge feature");
+    expect(npm()).toBe("1.1.0 Out\n");
+  });
+  it("of a branch nobody pushed is refused, and leaves the rest as it was", () => {
+    expect(() =>
+      execFileSync(join(root, "bin/gh"), ["pr", "merge", "nowhere"], { stdio: "pipe" }),
+    ).toThrow(/nowhere/);
+  });
+});
+
+describe("a fake that contradicts itself", () => {
+  const found = (change: (responses: Record<string, unknown>[]) => void) => {
+    const m = structuredClone(model);
+    change((m.roles[0].fake?.responses ?? []) as Record<string, unknown>[]);
+    return completeness(m)
+      .map((x) => x.rule)
+      .filter((x) => x.startsWith("fake-"));
+  };
+  it("is reported: a merge that moves nothing, a head no repository has", () => {
+    expect(found(() => {})).toEqual([]);
+    expect(found((r) => delete r[3].merges)).toEqual(["fake-merge"]);
+    expect(
+      found((r) => r.push({ match: "^pr list", stdout: '[{"headRefOid":"c0de23c0de23c0de"}]' })),
+    ).toEqual(["fake-head"]);
   });
 });

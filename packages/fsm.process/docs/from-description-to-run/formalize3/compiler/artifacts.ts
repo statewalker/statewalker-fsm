@@ -1,6 +1,15 @@
 // Model → prompts, stand-in rows (default rows from the output schemas, plus one row per agent visit of each
 // generated path), the generated paths themselves, and the fixtures of outside systems.
-import { allReads, askIdOf, offeredAgain, toolsOf, withdrawIdOf } from "./chart.ts";
+import {
+  allReads,
+  askIdOf,
+  listEvidenceOf,
+  offeredAgain,
+  readersAfter,
+  toolsOf,
+  withdrawIdOf,
+  wordsOf,
+} from "./chart.ts";
 import { spawnsOf } from "./children.ts";
 import {
   answerOf,
@@ -16,6 +25,7 @@ import {
   kebab,
   listAt,
   type Model,
+  movesOf,
   type Process,
   paramOf,
   type Step,
@@ -74,7 +84,14 @@ export function promptOf(m: Model, p: Process, s: Step): string {
       const only =
         using.length &&
         using.length < all.length &&
-        all.every((o) => !(w in (o.example ?? {})) || using.includes(o))
+        all.every((o) => !(w in (o.example ?? {})) || using.includes(o)) &&
+        // unless a step on the way from another event reads it
+        !movesOf(p, s).some(
+          (e) =>
+            e.how === "outcome" &&
+            !using.some((o) => o.event === e.event) &&
+            readersAfter(p, s, e, w).length,
+        )
           ? ` Only with ${using.map((o) => `\`${o.event}\``).join(" or ")}: leave it out with any other event.`
           : "";
       lines.push(
@@ -98,7 +115,13 @@ export function promptOf(m: Model, p: Process, s: Step): string {
       "",
       "You may ask a person a question with the `ask` tool when the work cannot go on without their answer.",
     );
-  if ((s.uses ?? []).length)
+  // not for a step told to change nothing there
+  if (
+    (s.uses ?? []).length &&
+    !/\b(change|create|post|write|edit) (nothing|no )|\b(do not|never) (change|create|post|edit) (anything|any )/i.test(
+      s.brief ?? "",
+    )
+  )
     lines.push(
       "",
       "Before you create or change anything outside the run, look up what is already there: an earlier call of yours may have acted before the run sent its answer back. Do only what is missing.",
@@ -182,6 +205,11 @@ export function outcomeRow(
   if (i > 1)
     for (const [k, v] of Object.entries(files))
       if (typeof v === "string" && !example?.[k]) files[k] = marked(v, `Round ${i}.`);
+  const list = listEvidenceOf(p, s, o);
+  if (list && !example?.[list] && (typeof visit === "string" || i > 1)) {
+    const at = wordsOf(outputs[list], o.check);
+    if (at) at.item[at.key] += ` (round ${visit})`;
+  }
   const row: Row = { outputs };
   if (Object.keys(files).length) row.files = files;
   return row;
@@ -274,7 +302,14 @@ const slotValue = (sl: Slot) => {
   if (v === undefined && sl.blank) return "";
   return sl.fn === "trim" && typeof v === "string" ? v.trim() : sl.fn === "string" ? String(v) : v;
 };
+/** Stands in the replay for words of the engine it cannot know (which child failed): no check holds a value with it. */
+export const UNTOLD = "\u0000untold";
 export type Given = Record<string, Record<string, Json>>;
+/** Whether a value holds words the replay cannot know. */
+export const untold = (v: Json): boolean =>
+  typeof v === "string"
+    ? v.includes(UNTOLD)
+    : !!v && typeof v === "object" && Object.values(v).some(untold);
 /** What an agent step is given: the variables and files it reads, and why it was entered. */
 export function givenTo(
   m: Model,
@@ -285,7 +320,7 @@ export function givenTo(
   const out: Record<string, Json> = {};
   // a folder of this machine is another on the next
   const same = (v: Json) =>
-    v !== undefined && !/\/fixtures\b|\$NOW|\$FIXTURES/.test(JSON.stringify(v));
+    v !== undefined && !/\/fixtures\b|\$NOW|\$FIXTURES/.test(JSON.stringify(v)) && !untold(v);
   for (const name of (s.reads ?? []).map((r) => r.replace(/\?$/, ""))) {
     const file = cellOf(p, name)?.kind === "file";
     const v = file ? now.files[name] : now.vars[name];
@@ -1190,13 +1225,12 @@ const tool = basename(fileURLToPath(import.meta.url), ".mjs");
 const args = process.argv.slice(2);
 const line = args.join(" ");
 const { responses } = JSON.parse(readFileSync(join(here, tool + ".json"), "utf8"));
-// flags the calls set (a label added, an issue closed) and later responses depend on ("when"/"unless")
-const stateFile = join(here, tool + ".state.json");
+// flags the calls set (a label added, an issue closed) and later responses depend on ("when"/"unless"): one list for
+// every fake, so what one system was told another answers by (a release merged, then its package in the registry)
+const stateFile = join(here, "state.json");
 let flags = []; try { flags = JSON.parse(readFileSync(stateFile, "utf8")); } catch {}
-const hit = responses.find((r, i) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes("used:" + i)));
-if (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeFileSync(stateFile, JSON.stringify(flags)); }
-// a response marked "once" answers one call: the next call with the same arguments takes the next response
-if (hit && hit.once) { const used = "used:" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }
+const used = (r) => "used:" + tool + ":" + responses.indexOf(r);
+const hit = responses.find((r) => new RegExp(r.match).test(line) && (!r.when || flags.includes(r.when)) && (!r.unless || !flags.includes(r.unless)) && !(r.once && flags.includes(used(r))));
 appendFileSync(join(here, "log.jsonl"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + "\\n");
 // an agent that doubts the tool asks its version, and looks for another when it gets none
 if (!hit && /^(--version|version)$/.test(line)) { process.stdout.write(tool + " version 2.0.0\\n"); process.exit(0); }
@@ -1204,7 +1238,19 @@ if (!hit) { process.stderr.write(tool + ": unknown command: " + line + "\\n"); p
 // what a call sent is kept for later answers ("keep"); {{1}} is the match's first group, {{kept.x}} a kept text
 const groups = new RegExp(hit.match).exec(line) ?? [];
 const group = (t) => t.replace(/\\{\\{(\\d)\\}\\}/g, (_, i) => groups[i] ?? "");
-const keptFile = join(here, tool + ".kept.json");
+// "merges": "<folder>:<branch>" merges that branch of a fake repository's origin into its main
+if (hit.merges) {
+  const [folder, ...rest] = group(hit.merges).split(":");
+  const branch = rest.join(":");
+  const git = (...a) => execFileSync("git", ["-C", join(here, "../.origin", folder + ".git"), "-c", "user.name=fixture", "-c", "user.email=fixture@example.org", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  try {
+    const tree = git("merge-tree", "--write-tree", "main", branch).split("\\n")[0];
+    git("update-ref", "refs/heads/main", git("commit-tree", tree, "-p", "main", "-p", branch, "-m", "Merge " + branch));
+  } catch { process.stderr.write(tool + ": the branch " + branch + " cannot be merged into main: it is not there, or it conflicts\\n"); process.exit(1); }
+}
+// a response marked "once" answers one call: the next call with the same arguments takes the next response
+for (const f of [hit.sets, hit.once && used(hit)]) if (f && !flags.includes(f)) { flags.push(f); writeFileSync(stateFile, JSON.stringify(flags)); }
+const keptFile = join(here, "kept.json");
 let kept = {}; try { kept = JSON.parse(readFileSync(keptFile, "utf8")); } catch {}
 if (hit.keep) {
   const after = (...names) => { const i = args.findIndex((a) => names.includes(a)); return i < 0 ? undefined : args[i + 1]; };

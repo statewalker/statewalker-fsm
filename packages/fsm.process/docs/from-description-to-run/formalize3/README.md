@@ -16,7 +16,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `compiler/model.ts` | types, each step's events and targets (the graph), the semantic checks |
 | `compiler/chart.ts` | `process.json` and `process.fsm.json`: composites from the phases (dissolved where they share no data, kept where their steps form a loop), transitions routed through them, CEL event tables per step kind, re-ask, rounds and loop counters, cells declared at the nearest common parent of their users, `creates`, required inputs from the data check |
 | `compiler/routes.ts` | the data check (cells written on every route into a step), samples from schemas, the covering-route search (loop bounds, rounds, decisions evaluated on the values the route has fixed so far, and other values tried where the example's cannot stand), what the paths must see a child do |
-| `compiler/artifacts.ts` | prompts from the briefs, stand-in rows from the output schemas, the generated paths (answers from the form schemas, decision examples carried back to the writer of each cell), fixtures (a generic fake CLI per outside system, with flags and one-shot answers for state; `setup.sh` for git repositories with commits and branches) |
+| `compiler/artifacts.ts` | prompts from the briefs, stand-in rows from the output schemas, the generated paths (answers from the form schemas, decision examples carried back to the writer of each cell), fixtures (a generic fake CLI per outside system, with flags every fake shares, one-shot answers, and merges that move the fake repository; `setup.sh` for git repositories with commits and branches) |
 | `$given` in `scripted/standins.gen.json` | what the replay gave each agent on each path (the variables and files it reads, the send-back reason): the stand-in fails the path when the run hands it anything else, so a value lost between two states is found |
 | `compiler/children.ts` | a spawn's children played on the engine's tables, from their exact parameters: the cheapest way to the end, or through the event, the path needs; their answers by address (`root.1/Step/ask`), stand-in rows for one item (`when` its parameter), shared files |
 | `compiler/simulate.ts` | each generated path replayed through the engine's own `compileTable`/`evaluateTable` with no run: a path whose hop would send another event is dropped as not realizable; the kept ones get exact `vars`, `forms`, `files`, `children` checks; a form message, write or spawn whose expression fails is a finding; the rules layer's hand cases come from the replayed agent hops |
@@ -77,13 +77,16 @@ A finding the writer judges wrong is a departure with `finding: "<id>"`: it is n
 ## Waits and cancels
 
 - A form's **deadline** may `set` cells, as its answers do; one that leaves unset a cell every answer sets is a finding.
+- **Where an agent stops** (`checkFailed`, `failed`, `timedOut`; a spawn's `childFailed`), `failures` says which cells hold what, and what the next step is told. The engine keeps the values of an answer it refused, so the compiler puts back the last accepted ones (kept beside the cell in `accepted<Cell>`), or empty ones where none was accepted, before the next step reads them (`keepAccepted`).
+- **Sent back**, an agent must change the document it wrote, or the list where it wrote none and a person asked. What it must change is the text as it now stands, another step's edit included (`keepSent`).
+- A form that opens again after its question was answered shows that question, where its own message does not.
 - A form asked again after its deadline passed is answered on a path by its visit (`root/Chair/2/chair`): by its name alone, the answer would be given before the deadline.
 
 - A **`wait` step** is a leaf with a timer and no form. The rule declaring its event is `false`: only the clock sends it.
 - A process's **`cancel`** puts a small form (`withdraw<Step>`, one optional reason) on every step that waits: other people's forms, children, waits. The canceller's own form takes it as the decline. Leaving a step stops its children.
 - The engine asks a form again only when none of the leaf's forms is open, so beside an open withdraw form the table sends `reask` itself, with the reason.
 - A cancel does **not** interrupt an agent at work: it takes effect at the next step that waits (a note in `logs/compile.json` names the steps). Declining the withdraw form means going on, and closes the offer until the next step.
-- **Long timers are tested** in the copies `short.ts` makes: only the clock differs from the library.
+- **Long timers are tested** in the copies `short.ts` makes: only the clock differs from the library. Its timers are compared with the model's (`timerFaults`), since no path on a copy would tell 3 days from 30.
 
 ## What the checks decide
 

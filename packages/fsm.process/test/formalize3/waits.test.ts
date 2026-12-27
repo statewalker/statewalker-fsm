@@ -6,7 +6,11 @@ import {
   type Model,
   modelProblems,
 } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
-import { shortened } from "../../docs/from-description-to-run/formalize3/compiler/short.ts";
+import {
+  shortened,
+  timerFaults,
+  timersOf,
+} from "../../docs/from-description-to-run/formalize3/compiler/short.ts";
 import { type Compiled, compiled, dropCache, leaf } from "./helpers.ts";
 
 afterAll(dropCache);
@@ -222,6 +226,15 @@ describe("a test copy's timers", () => {
     expect(leaf(a, "F").after).toEqual({ "2d": "late" });
     expect(leaf(shortened(chart, true), "F").after).toEqual({ "1500ms": "late" });
     expect(leaf(chart, "W").after).toEqual({ "3d": "on" });
+  });
+  it("tells a timer that is not the model's: no path would, on copies whose timers pass at once", async () => {
+    const m = leave();
+    const lib = (await compiled(m)).read("processes/Leave/process.fsm.json");
+    expect(timerFaults(timersOf(m), { Leave: lib })).toEqual([]);
+    leaf(lib, "Approve").after = { "3d": "x" };
+    expect(timerFaults(timersOf(m), { Leave: lib })).toEqual([
+      expect.stringMatching(/^TIMER Leave\/Approve waits after 3d, the model says after 2d$/),
+    ]);
   });
 });
 

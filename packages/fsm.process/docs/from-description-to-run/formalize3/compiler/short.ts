@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Json } from "./model.ts";
+import type { Json, Model } from "./model.ts";
 
 /** Long enough for a scripted answer to come first, short enough to wait for. */
 export const SHORT = "1500ms";
@@ -36,13 +36,57 @@ export function shortened(chart: Json, deadlines: boolean): Json {
   return out;
 }
 
+/** What each step waits for, as the model says it: process → step → `after 3d`, `at startDay`. */
+export type Timers = Record<string, Record<string, string>>;
+const told = (t: { after?: string; at?: string }) => (t.after ? `after ${t.after}` : `at ${t.at}`);
+export const timersOf = (m: Model): Timers =>
+  Object.fromEntries(
+    m.processes.map((p) => [
+      p.name,
+      Object.fromEntries(
+        p.steps.flatMap((s) => {
+          const t = s.deadline ?? s.wait;
+          return t ? [[s.id, told(t)]] : [];
+        }),
+      ),
+    ]),
+  );
+
+/**
+ * Where a library's timers are not the model's. The paths run on copies whose timers pass at once, so none of them
+ * would tell a wait of 30 days from one of 3: their lengths and the cells they read are compared here.
+ */
+export function timerFaults(timers: Timers, charts: Record<string, Json>): string[] {
+  const out: string[] = [];
+  for (const [name, chart] of Object.entries(charts)) {
+    const want = { ...timers[name] };
+    const walk = (s: Json) => {
+      for (const c of s.states ?? []) walk(c);
+      const has = [
+        ...Object.keys(s.after ?? {}).map((after) => told({ after })),
+        ...Object.keys(s.at ?? {}).map((at) => told({ at })),
+      ].join(", ");
+      if (has !== (want[s.key] ?? ""))
+        out.push(
+          `TIMER ${name}/${s.key} waits ${has || "for no timer"}, the model says ${want[s.key] ?? "none"}`,
+        );
+      delete want[s.key];
+    };
+    walk(chart);
+    for (const [step, t] of Object.entries(want))
+      out.push(`TIMER ${name}/${step} is no state, and the model says it waits ${t}`);
+  }
+  return out;
+}
+
 function main() {
   const [work, copy, mode] = process.argv.slice(2);
   if (!copy || !["waits", "deadlines"].includes(mode)) {
     console.log("usage: short.ts <work> <copy> waits|deadlines");
     process.exit(2);
   }
-  const { short } = JSON.parse(readFileSync(join(work, "logs/compile.json"), "utf8"));
+  const { short, timers } = JSON.parse(readFileSync(join(work, "logs/compile.json"), "utf8"));
+  const charts: Record<string, Json> = {};
   rmSync(copy, { recursive: true, force: true });
   mkdirSync(join(copy, "paths"), { recursive: true });
   for (const part of ["processes", "fixtures"])
@@ -51,9 +95,12 @@ function main() {
   for (const p of readdirSync(join(copy, "processes"), { withFileTypes: true })) {
     if (!p.isDirectory()) continue;
     const file = join(copy, "processes", p.name, "process.fsm.json");
-    const chart = shortened(JSON.parse(readFileSync(file, "utf8")), mode === "deadlines");
+    charts[p.name] = JSON.parse(readFileSync(file, "utf8"));
+    const chart = shortened(charts[p.name], mode === "deadlines");
     writeFileSync(file, `${JSON.stringify(chart, null, 2)}\n`);
   }
+  const faults = timerFaults(timers ?? {}, charts);
+  if (faults.length) console.log(faults.join("\n"));
   const skipped: string[] = [];
   for (const f of readdirSync(join(work, "paths"))) {
     const expires = short.expiry.includes(f.replace(/\.json$/, ""));

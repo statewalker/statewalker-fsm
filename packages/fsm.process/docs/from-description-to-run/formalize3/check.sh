@@ -30,7 +30,7 @@ skill="$repo/.claude/skills/fsm-process-from-description/scripts/check.sh"; expo
 # routes and rules layers hold for the library too. Paths no long timer ends run in the first copy, the rest in the second.
 has() { node -e 'const s=require(process.argv[1]).short;process.exit((process.argv[2]==="waits"?s.waits:s.expiry.length)?0:1)' "$work/logs/compile.json" "$1"; }
 target=$work
-if has waits || has expiry; then target=$work/.home/short-waits; node "$here/compiler/short.ts" "$work" "$target" waits || exit 1; fi
+if has waits || has expiry; then target=$work/.home/short-waits; node "$here/compiler/short.ts" "$work" "$target" waits | tee -a "$work/logs/data.txt"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; fi
 "$skill" "$target" > "$work/logs/check-run.txt" 2>&1
 [ -f "$target/logs/check/summary.txt" ] || { mkdir -p "$target/logs/check"; cp "$work/logs/check-run.txt" "$target/logs/check/summary.txt"; }
 grep -q "^validate: ok" "$work/logs/check-run.txt" || cp "$work/logs/check-run.txt" "$target/logs/check/summary.txt"

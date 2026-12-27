@@ -17,6 +17,7 @@ import {
   kebab,
   listAt,
   type Model,
+  movesOf,
   type Outcome,
   type Process,
   paramOf,
@@ -88,7 +89,10 @@ export function scannedReads(p: Process, s: Step): string[] {
   const texts: string[] = [];
   const add = (x?: string | Record<string, Json>) => {
     if (typeof x === "string") texts.push(x);
-    else if (x) texts.push(...(Object.values(x).filter((v) => typeof v === "string") as string[]));
+    // what the compiler keeps for itself reads nothing for the step
+    else
+      for (const [k, v] of Object.entries(x ?? {}))
+        if (typeof v === "string" && !cellOf(p, k)?.own) texts.push(v);
   };
   if (s.form) {
     add(s.form.message);
@@ -124,6 +128,10 @@ export function scannedReads(p: Process, s: Step): string[] {
   }
   add(s.set);
   add(s.deadline?.set);
+  for (const f of Object.values(s.failures ?? {})) {
+    add(f.set);
+    add(f.reason);
+  }
   for (const l of p.loops ?? []) if (l.step === s.id) add(l.exhausted.set);
   const out = new Set<string>();
   for (const t of texts) {
@@ -139,7 +147,57 @@ export function scannedReads(p: Process, s: Step): string[] {
 export function allReads(p: Process, s: Step): { name: string; optional: boolean }[] {
   const out = readsOf(p, s);
   for (const r of scannedReads(p, s))
-    if (!out.some((x) => x.name === r)) out.push({ name: r, optional: false });
+    if (!out.some((x) => x.name === r)) out.push({ name: r, optional: !!cellOf(p, r)?.own });
+  for (const r of askedBefore(p, s))
+    if (!out.some((x) => x.name === r)) out.push({ name: r, optional: true });
+  return out;
+}
+
+/**
+ * The cells a person's answer in this form set that the next form shows someone else, who sends it back here (a
+ * question put to the requester): where this form's own message does not repeat them, the compiler adds them.
+ */
+export function askedBefore(p: Process, s: Step): string[] {
+  if (s.kind !== "form") return [];
+  const shown = (x: Step) => `${x.form?.message} ${JSON.stringify(x.form?.defaults ?? {})}`;
+  const names = (x: Step, cell: string) =>
+    new RegExp(`\\bvars\\.${cell}\\b`).test(shown(x)) || x.form?.display === cell;
+  return (s.answers ?? [])
+    .filter((a) => !a.declined)
+    .flatMap((a) => {
+      const to = stepOf(p, s.next[a.event] ?? "");
+      if (to?.kind !== "form" || to === s || !Object.values(to.next).includes(s.id)) return [];
+      return Object.entries(a.set ?? {})
+        .filter(([cell, x]) => {
+          const field = /\banswer\.(\w+)/.exec(x)?.[1];
+          return (
+            !!field &&
+            !!a.require?.includes(field) &&
+            cellOf(p, cell)?.schema?.type === "string" &&
+            names(to, cell) &&
+            !names(s, cell)
+          );
+        })
+        .map(([cell]) => cell);
+    });
+}
+
+/**
+ * The steps that read a cell after a move that did not write it, before anything on the way writes it anew: what they
+ * read is what the step the move leaves returned, accepted or not. The step itself is none of them.
+ */
+export function readersAfter(p: Process, s: Step, move: Edge, cell: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const on = (e: Edge) => {
+    const to = e.to && !e.writes.includes(cell) ? entryStep(p, e.to) : undefined;
+    if (!to || seen.has(to)) return;
+    seen.add(to);
+    const t = stepOf(p, to)!;
+    if (t !== s && allReads(p, t).some((r) => r.name === cell)) out.push(to);
+    for (const x of movesOf(p, t)) on(x);
+  };
+  on(move);
   return out;
 }
 
@@ -173,7 +231,7 @@ const DATE = "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$";
 const datesOf = (s: Step) => (s.form?.fields ?? []).filter((f) => f.format === "date");
 
 /** The cell-less variable that keeps what an agent step last handed on, to tell whether a later round changed it. */
-const sentOf = (s: Step) => `sent${s.id}`;
+const sentOf = (s: Step, i = 0) => `sent${s.id}${i ? i + 1 : ""}`;
 /**
  * The files an outcome must have changed when the step is sent back with a reason: those it requires and the step
  * writes, where the step can be visited again. Data (JSON, a table) may rightly come out the same.
@@ -186,6 +244,217 @@ export function evidenceOf(p: Process, s: Step, o: Outcome): string[] {
     const text = String(o.example?.[r] ?? c.example ?? "");
     return text ? isProse(text) : /\.md$/.test(r);
   });
+}
+
+/** What an outcome must have changed, each with the cell that keeps what the step last handed on. */
+function keptOf(p: Process, s: Step, o: Outcome): { name: string; now: string; cell: string }[] {
+  const list = listEvidenceOf(p, s, o);
+  if (list) return [{ name: list, now: `outputs.${list}`, cell: sentOf(s) }];
+  const all = [...new Set((s.outcomes ?? []).flatMap((x) => evidenceOf(p, s, x)))];
+  return evidenceOf(p, s, o).map((f) => ({
+    name: f,
+    now: `files[${q(f)}]`,
+    cell: sentOf(s, all.indexOf(f)),
+  }));
+}
+
+/** The text of a list's last item a further round changes: its longest one in words that the check compares with none. */
+export function wordsOf(list: Json, check = ""): { item: Json; key: string } | undefined {
+  const item = Array.isArray(list) ? list.at(-1) : undefined;
+  if (!item || typeof item !== "object") return;
+  // `trim(s.question) == q` ties a text to another value; `t.heading == s.heading` only tells the items apart
+  const tied = (k: string) => {
+    const it = `\\w*\\(*\\w+\\.${k}\\b\\)*`;
+    const rest = check.replace(new RegExp(`${it}\\s*[!=]=\\s*${it}`, "g"), "");
+    return new RegExp(`${it}\\s*([!=]=|in\\b)|([!=]=|\\bin)\\s*${it}`).test(rest);
+  };
+  const key = Object.keys(item)
+    .filter((k) => typeof item[k] === "string" && /\S \S/.test(item[k]) && !tied(k))
+    .sort((a, b) => item[b].length - item[a].length)[0];
+  return key ? { item, key } : undefined;
+}
+
+/**
+ * The list an outcome must have changed when a person sent the step back with a reason, where no file shows it: a
+ * drafted breakdown handed on as it was is no answer to "split the second one".
+ */
+export function listEvidenceOf(p: Process, s: Step, o: Outcome): string | undefined {
+  if (s.kind !== "agent" || evidenceOf(p, s, o).length) return;
+  const asked = p.steps.some(
+    (t) =>
+      t.kind === "form" &&
+      (t.answers ?? []).some(
+        (a) => a.reason && t.next[a.event] && entryStep(p, t.next[a.event]) === s.id,
+      ),
+  );
+  if (!asked) return;
+  return (o.requires ?? []).find((r) => {
+    const c = cellOf(p, r);
+    return c?.schema?.type === "array" && !!wordsOf(o.example?.[r] ?? c.example, o.check);
+  });
+}
+
+/**
+ * Where another step writes a file an agent must change when it is sent back (a person's own text, composed), what the
+ * agent must change is the text now there: the process keeps it in a cell of the compiler's own, `sent<Agent>`.
+ */
+export function keepSent(p0: Process): Process {
+  const p: Process = structuredClone(p0);
+  for (const t of p.steps) {
+    const docs = new Map(
+      (t.outcomes ?? []).flatMap((o) =>
+        listEvidenceOf(p, t, o) ? [] : keptOf(p, t, o).map((k) => [k.name, k] as const),
+      ),
+    );
+    for (const { name, now, cell } of docs.values()) {
+      const others = p.steps.filter(
+        (s) =>
+          s !== t && ((s.writes ?? []).includes(name) || s.files?.some((f) => f.path === name)),
+      );
+      if (!others.length) continue;
+      listAt(p as Json, "cells").push({
+        name: cell,
+        kind: "var",
+        own: true,
+        schema: { type: "string" },
+        description: `What ${name} last held: sent back, ${t.id} must change it.`,
+      });
+      for (const s of others)
+        if (s.kind === "write") s.set = { ...(s.set ?? {}), [cell]: now };
+        else for (const o of s.outcomes ?? []) o.set = { ...(o.set ?? {}), [cell]: now };
+      for (const o of t.outcomes ?? [])
+        if (evidenceOf(p, t, o).includes(name)) o.set = { ...(o.set ?? {}), [cell]: now };
+    }
+  }
+  return p;
+}
+
+/** The value that says nothing, in CEL: undefined where a type has none a reader is safe with (an object's fields). */
+const emptyOf = (c: Cell | undefined): string | undefined =>
+  ({ string: '""', array: "[]", integer: "0", number: "0.0", boolean: "false" })[
+    String(c?.schema?.type)
+  ];
+const STOPS = ["checkFailed", "failed", "timedOut"];
+
+/**
+ * The engine keeps the values of an answer it refused, so a step after an agent's last refused one would read them as
+ * if they had been accepted. A step between puts back what was last accepted (kept in a cell of the compiler's own,
+ * `accepted<Cell>`, where one may have been), else a value that says nothing. One step serves all that stop alike.
+ */
+export function keepAccepted(p0: Process): Process {
+  const p: Process = structuredClone(p0);
+  type Stop = { s: Step; ev: string };
+  const groups = new Map<string, { to: string; phase?: string; stops: Stop[] }>();
+  for (const s of p.steps)
+    for (const e of s.kind === "agent" ? movesOf(p, s) : []) {
+      if (!STOPS.includes(e.how) || !e.to) continue;
+      const phase = (p.phases ?? []).find((x) => x.steps.includes(s.id))?.id;
+      const key = s.failures?.[e.event] ? `${s.id}:${e.event}` : `${phase ?? ""}:${e.to}`;
+      if (!groups.has(key)) groups.set(key, { to: e.to, phase, stops: [] });
+      groups.get(key)!.stops.push({ s, ev: e.event });
+    }
+  const returned = (s: Step) =>
+    s.kind === "agent" ? (s.writes ?? []).filter((w) => cellOf(p, w)?.kind === "var") : [];
+  const reaches = (e: Edge, ids: Set<string>) => {
+    const seen = new Set<string>();
+    const todo = e.to ? [entryStep(p, e.to)!] : [];
+    while (todo.length) {
+      const x = todo.pop()!;
+      if (ids.has(x)) return true;
+      if (seen.has(x)) continue;
+      seen.add(x);
+      for (const y of movesOf(p, stepOf(p, x)!)) if (y.to) todo.push(entryStep(p, y.to)!);
+    }
+    return false;
+  };
+  // an outcome gives a cell where it needs or names it, or where none does
+  const gives = (s: Step, o: Outcome, w: string) => {
+    const uses = (x: Outcome) =>
+      JSON.stringify([x.requires, x.check, x.set, x.example]).includes(w);
+    return returned(s).includes(w) && (uses(o) || !(s.outcomes ?? []).some(uses));
+  };
+  const kept = new Set<string>();
+  const back: { stops: Stop[]; to: string; phase?: string; set: Record<string, string> }[] = [];
+  for (const { stops, ...at } of groups.values()) {
+    const cells = new Set(
+      stops.flatMap(({ s, ev }) => {
+        const e = movesOf(p, s).find((x) => x.event === ev && STOPS.includes(x.how))!;
+        return returned(s).filter((w) => readersAfter(p, s, e, w).length);
+      }),
+    );
+    const ids = new Set(stops.map((x) => x.s.id));
+    const set: Record<string, string> = {};
+    for (const w of cells) {
+      const before = p.steps.some((t) =>
+        movesOf(p, t).some((e) => {
+          const o = (t.outcomes ?? []).find((x) => e.how === "outcome" && x.event === e.event);
+          return (e.writes.includes(w) || (!!o && gives(t, o, w))) && reaches(e, ids);
+        }),
+      );
+      const none = emptyOf(cellOf(p, w));
+      const cell = `accepted${w[0].toUpperCase()}${w.slice(1)}`;
+      if (before) {
+        kept.add(w);
+        set[w] = `has(vars.${cell}) ? vars.${cell} : ${none ?? `vars.${w}`}`;
+      } else if (none) set[w] = none;
+    }
+    if (Object.keys(set).length) back.push({ stops, ...at, set });
+  }
+  // what is accepted is kept as it is written: beside every `set` of the cell, and where an agent returns it
+  for (const w of kept) {
+    const cell = `accepted${w[0].toUpperCase()}${w.slice(1)}`;
+    const c = cellOf(p, w)!;
+    listAt(p as Json, "cells").push({
+      name: cell,
+      kind: "var",
+      own: true,
+      schema: c.schema,
+      description: `The last accepted value of ${w}: the run keeps a refused answer's in ${w} itself.`,
+    });
+    const beside = (x: Json) => {
+      if (!x || typeof x !== "object") return;
+      if (x.set && typeof x.set === "object" && typeof x.set[w] === "string")
+        x.set[cell] = x.set[w];
+      for (const v of Object.values(x)) beside(v);
+    };
+    beside(p.steps);
+    beside(p.loops ?? []);
+    for (const s of p.steps)
+      for (const o of s.outcomes ?? [])
+        if (!(cell in (o.set ?? {})) && gives(s, o, w))
+          o.set = {
+            ...(o.set ?? {}),
+            [cell]: (o.requires ?? []).includes(w)
+              ? `outputs.${w}`
+              : `has(outputs.${w}) ? outputs.${w} : (has(vars.${cell}) ? vars.${cell} : ${emptyOf(c) ?? `vars.${w}`})`,
+          };
+  }
+  for (const { stops, to, phase, set } of back) {
+    const told = stops[0].s.failures?.[stops[0].ev];
+    if (told) {
+      told.set = { ...set, ...(told.set ?? {}) };
+      continue;
+    }
+    const base = `Stopped${to[0].toUpperCase()}${to.slice(1)}`;
+    let id = base;
+    for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${base}${i}`;
+    const event = camel(id);
+    p.steps.push({
+      id,
+      kind: "decision",
+      src: `(engine) ${stops[0].s.src ?? stops[0].s.description}`,
+      description: "Put back what was accepted before the agent stopped.",
+      outcome: `${Object.keys(set).join(", ")}: known as last accepted, not as refused.`,
+      reads: [],
+      branches: [
+        { event, description: "An agent stopped.", when: "true", set, reason: "state.reason" },
+      ],
+      next: { [event]: to },
+    } as Step);
+    (p.phases ?? []).find((x) => x.id === phase)?.steps.push(id);
+    for (const { s, ev } of stops) s.next[ev] = id;
+  }
+  return p;
 }
 
 /** A rule list for a step, before loops. */
@@ -282,21 +551,23 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
       for (const r of o.requires ?? []) conds.push(...nonBlank(p, r, "outputs"));
       if (o.check) conds.push(`(${guardFiles(o.check)})`);
       // an answer that changes nothing it was sent back for is no answer
-      const files = evidenceOf(p, s, o).map((f) => `files[${q(f)}]`);
-      const sent = files.join(' + "\\n" + ');
-      if (sent)
+      const kept = keptOf(p, s, o);
+      if (kept.length)
         conds.push(
-          `(state.reason == "" || !has(vars.${sentOf(s)}) || ${sent} != vars.${sentOf(s)})`,
+          `(state.reason == "" || ${kept.map((k) => `!has(vars.${k.cell}) || ${k.now} != vars.${k.cell}`).join(" || ")})`,
         );
       const rule: Json = { event: o.event, description: o.description, when: conds.join(" && ") };
       const needs = (o.requires ?? []).map((r) => describeNeed(p, r));
       rule.message =
         o.message ??
         `Return event ${o.event}${needs.length ? ` with ${needs.join(", ")}` : ""}${o.check ? `, so that ${o.check}` : ""}.`;
-      if (sent)
-        rule.message += ` Sent back, the step must change ${evidenceOf(p, s, o).join(" or ")} where the reason asks.`;
-      if (o.set || sent)
-        rule.set = { ...guarded(o.set ?? {}), ...(sent ? { [sentOf(s)]: sent } : {}) };
+      if (kept.length)
+        rule.message += ` Sent back, the step must change ${kept.map((k) => k.name).join(" or ")} where the reason asks.`;
+      if (o.set || kept.length)
+        rule.set = {
+          ...guarded(o.set ?? {}),
+          ...Object.fromEntries(kept.map((k) => [k.cell, k.now])),
+        };
       if (o.reason) rule.reason = guardFiles(o.reason);
       rules.push(rule);
     }
@@ -475,12 +746,16 @@ function toldWhy(p: Process, form: Step): boolean {
   });
 }
 
-function formAsk(m: Model, s: Step, why = false): Json {
+function formAsk(m: Model, s: Step, why = false, before: string[] = []): Json {
   const f = s.form!;
   const ask: Json = { kind: f.kind };
   if (s.role) ask.addressee = { roles: [s.role, ...(s.also ?? [])] };
   // the reason a step gives for opening the form (again): what was wrong with the last answer, a question
-  ask.message = `${guardFiles(f.message)}${why ? '${state.reason != "" ? "\\n\\n" + state.reason : ""}' : ""}`;
+  ask.message = `${guardFiles(f.message)}${why ? '${state.reason != "" ? "\\n\\n" + state.reason : ""}' : ""}${before
+    .map(
+      (c) => `\${state.visit > 1 && has(vars.${c}) ? "\\n\\nAsked here before: " + vars.${c} : ""}`,
+    )
+    .join("")}`;
   if (f.kind === "questions") {
     const props: Json = {};
     const req: string[] = [];
@@ -764,7 +1039,7 @@ export function compileProcess(
     }
     if (Object.keys(outputs).length) j.outputs = outputs;
     if (s.kind === "form") {
-      j.asks = { [askIdOf(s)]: formAsk(m, s, toldWhy(p, s)) };
+      j.asks = { [askIdOf(s)]: formAsk(m, s, toldWhy(p, s), askedBefore(p, s)) };
       if (s.deadline?.after) j.after = { [s.deadline.after]: s.deadline.event };
       if (s.deadline?.at) j.at = { [s.deadline.at]: s.deadline.event };
     }
