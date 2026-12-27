@@ -107,12 +107,9 @@ const byStamp = new Map(
   recs.filter((r) => r.type === "agent").map((r) => [`${r.stamp}${r.state}`, r]),
 );
 const agents = [...byStamp.values()].sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
-const begun = (a) =>
-  Math.min(
-    ...recs
-      .filter((r) => r.type === "outputs" && r.state === a.state && r.visit === a.visit)
-      .map((r) => ms(r.stamp)),
-  );
+// a call begins when the run comes to its state: at the step before it, or at the run's start
+const steps = recs.filter((r) => r.type === "step" || r.type === "start").map((r) => ms(r.stamp));
+const begun = (a) => Math.max(...steps.filter((t) => t <= ms(a.stamp)));
 const calls = agents.map((a) => ({
   state: a.state,
   visit: a.visit,
@@ -146,8 +143,11 @@ for (const f of ["metrics.json", "driver.log", "formalize.log"])
 cpSync(expertDir, join(to, "logs/expert"), { recursive: true });
 const row = (c) =>
   `| ${c.state} | ${c.visit} | ${c.adapter} | ${c.sec} | ${c.costUsd.toFixed(3)} |`;
+const lastText = (a) => (a.events ?? []).filter((e) => e.type === "text").at(-1)?.text ?? "";
 const said = (a) =>
-  `- ${a.state} ${a.visit}: ${(a.summary ?? "").replace(/\s*\n\s*/g, " ").slice(0, 1500)}`;
+  `- ${a.state} ${a.visit}: ${lastText(a)
+    .replace(/\s*\n\s*/g, " ")
+    .slice(0, 1500)}`;
 writeFileSync(
   join(to, "LOG.md"),
   `# Log

@@ -25,7 +25,7 @@ import {
   type Step,
   stepOf,
 } from "./model.ts";
-import { durationMs, mustWritten, setChildCanFail, setDecides } from "./routes.ts";
+import { cellSample, durationMs, mustWritten, setChildCanFail, setDecides } from "./routes.ts";
 import { validateSchema } from "./schema-check.ts";
 import { decider, loadEngine, simulate } from "./simulate.ts";
 
@@ -252,7 +252,8 @@ export async function compile(
         });
       }
   // and each form answer the generated paths give, with a bounded loop's count below and at its bound
-  for (const p of m.processes)
+  for (const p of m.processes) {
+    const written = mustWritten(p);
     for (const s of p.steps)
       if (s.kind === "form") {
         const seen = new Set<string>();
@@ -267,20 +268,29 @@ export async function compile(
           const value = answerValue(s, a.event, 1);
           const form = { [askIdOf(s)]: { status: "answered", value } };
           const loop = (p.loops ?? []).find((l) => l.step === s.id && l.event === a.event);
+          // what the answer's set and reason read of the cells every route into the step wrote
+          const text = [a.reason, ...Object.values(a.set ?? {})].join(" ");
+          const vars = Object.fromEntries(
+            [...(written.get(s.id) ?? [])]
+              .filter((c) => new RegExp(`\\bvars\\.${c}\\b`).test(text))
+              .map((c) => [c, cellSample(p, c)]),
+          );
           listAt<Json>(cases, `${p.name}/${s.id}`).push({
             name: `the generated answer for ${a.event}`,
             forms: form,
+            ...(Object.keys(vars).length ? { vars } : {}),
             expect: a.event,
           });
           if (loop)
             cases[`${p.name}/${s.id}`].push({
               name: `the generated answer for ${a.event} at the bound of ${loop.id}`,
               forms: form,
-              vars: { [loop.id]: loop.bound },
+              vars: { ...vars, [loop.id]: loop.bound },
               expect: loop.exhausted.event,
             });
         }
       }
+  }
   // and each agent outcome a kept path plays: its stand-in row as a case (outputs are read from the variables)
   for (const g of gen.paths)
     for (const ps of g.plan) {

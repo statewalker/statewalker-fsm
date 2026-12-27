@@ -4,7 +4,7 @@
 // A case fills what the rules read (forms' status and fields, variables, outputs, parameters, files and their parsed
 // fields, children) with values drawn from the rules' own literals (and a value besides each), numbers at ±1 around
 // a bound or a parameter, the schemas' enums, empty, blank and absent values, the stand-in rows and the traces'
-// files; a variable or file that every route into the leaf has set (a must-assign fixpoint over layer 1's routes) is
+// files; a required parameter and a variable or file that every route into the leaf has set (a must-assign fixpoint over layer 1's routes) is
 // never absent, nor is one set on every feasible entry the walker makes into it (routeSeeds), whose values the cases
 // take. Each case is evaluated twice and each rule alone. Errors (one line each, exit 1; rankCaseFindings gives the
 // severities, the same in static.mjs: a NO CASE the witness route's data cannot settle is a warning):
@@ -596,6 +596,13 @@ export function casesOf(work, loaded, routes) {
         const all = [...keys[0]].filter((k) => keys.every((ks) => ks.has(k)));
         set = new Set([...(set ?? []), ...all]);
       }
+      // a parameter process.json requires is there: no run and no spawn starts without it
+      const reqParams = new Set(manifest.parameters?.required ?? []);
+      for (const sl of slots)
+        if (sl.kind === "param" && reqParams.has(sl.keys[0])) {
+          const kept = sl.values.filter((v) => v !== ABSENT);
+          sl.values = kept.length ? kept : schemaSamples(manifest.parameters?.properties?.[sl.keys[0]]);
+        }
       const seedValues = (name) => uniq(snaps.map((x) => x.vars[name]).filter((v) => v !== undefined)).slice(0, 3);
       if (set)
         for (const sl of slots) {

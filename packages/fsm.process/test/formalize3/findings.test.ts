@@ -84,6 +84,12 @@ describe("the findings", () => {
     expect(writerText(fs)).toBe("");
   });
 
+  it("ask nothing about a departure: no answer makes the model say what it cannot", () => {
+    const m = talkModel();
+    m.departures = [{ what: "Their own chair reviews it.", why: "a form is for a role", src: "x" }];
+    expect(findingsOf(m, CLEAN).filter((f) => f.to === "owner")).toEqual([]);
+  });
+
   it("go to nobody when they only advise", () => {
     const fs = findingsOf(
       talkModel(),

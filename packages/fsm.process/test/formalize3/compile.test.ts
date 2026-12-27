@@ -32,6 +32,19 @@ describe("the talk example", () => {
     const again = await compiled(talkModel());
     expect(again.files).toEqual(talk.files);
   });
+
+  it("gives a form's case the values its answer reads", async () => {
+    const m = talkModel();
+    const step = m.processes[0].steps.find((s) => s.kind === "form" && s.id !== "Propose");
+    const answer = step?.answers?.find((a) => !a.declined);
+    if (!step || !answer) throw new Error("no form after the first");
+    answer.reason = '"About " + vars.title';
+    const cases = JSON.parse((await compiled(m)).files["processes/cases.json"]);
+    const mine = cases[`Talk/${step.id}`].find((c: { name: string }) =>
+      c.name.endsWith(`for ${answer.event}`),
+    );
+    expect(mine.vars?.title).toBeTruthy();
+  });
 });
 
 describe("a model that names what does not exist", () => {

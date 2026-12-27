@@ -749,17 +749,8 @@ export function completeness(m0: Model): Item[] {
       );
   }
 
-  // departures: what the model knows it does not hold
-  for (const [i, d] of (m.departures ?? []).entries()) {
-    if (d.finding) continue; // it contests a check, not the source
-    add(
-      "departure",
-      "ask",
-      `departures[${i}]`,
-      (d.src ?? d.what).slice(0, 160),
-      `the model departs from the source: ${d.what.slice(0, 200)} Is the nearest reading acceptable, or must the process do it?`,
-    );
-  }
+  // a departure is no question: asking the owner whether the process must do what the model cannot say only makes the
+  // writer imitate it; RESULT.md lists them
 
   // rank: most steps affected first, then model order (stable)
   return items

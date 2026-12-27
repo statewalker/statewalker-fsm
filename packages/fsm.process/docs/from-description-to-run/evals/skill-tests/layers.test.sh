@@ -63,6 +63,11 @@ fresh p "$P"; edit "$tmp/p/$PR" 'const r=leaf("CheckAmount").events.find(r=>r.ev
 expect "a gap between two bounds (the threshold itself)" "$tmp/p" --cases 'RULE +GAP +PurchaseRequest/CheckAmount'
 fresh p "$P"; edit "$tmp/p/$PR" 'leaf("FillIn").events[0].set={request:"forms.fillIn.value.nothing.amount"}'
 expect "a set that fails where its rule holds" "$tmp/p" --cases 'RULE +SET FAILS +PurchaseRequest/FillIn: submitted'
+fresh p "$P"; edit "$tmp/p/$PR" 'leaf("Order").events[0].set={request:"{\"what\": params.site, \"why\": \"w\", \"amount\": 1}"}'
+edit "$tmp/p/processes/PurchaseRequest/process.json" 'c.parameters.properties.site={type:"string"}'
+expect "a set reading a parameter a run may start without" "$tmp/p" --cases 'RULE +SET FAILS +PurchaseRequest/Order: '
+edit "$tmp/p/processes/PurchaseRequest/process.json" 'c.parameters.required=["site"]'
+clean "  and passing once the parameter is required" "$tmp/p" --cases
 fresh p "$P"; cat > "$tmp/p/processes/cases.json" <<'EOF'
 { "CheckAmount": [ { "name": "exactly at the threshold", "vars": { "request": { "what": "a", "why": "b", "amount": 5000 } }, "expect": "aboveThreshold" } ] }
 EOF
