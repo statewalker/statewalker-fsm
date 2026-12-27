@@ -15,3 +15,13 @@ scratchpad (`/tmp/claude-0/s/095379950585/scratchpad`); set your own.
   evaluator agent follows it (C1–C8, 3 points each, plus C9: a real-agent run).
 - `expert-prompt.md`: the expert's rules (answers from the source only; declines when the
   source is silent and a default exists).
+
+## Formalize3
+
+- `run-f3.mjs <repo copy> <tag> <scenario>`: one scenario end to end, without the real-agent trial, from a copy of the
+  repository that holds no `evals/`. A fresh expert answers each round of questions. Stages the run, with `LOG.md` and
+  `logs/metrics.json` (time and own cost of every call), in `evals/runs/<tag>/<scenario>/`; never replaces one.
+- `eval-f3.sh <tag> <scenario>`: scores a staged run with a fresh evaluator.
+- `batch-f3.sh <repo copy> <tag> <scenario>…`: both, two scenarios at once; run it again to go on.
+
+All read `SCRATCH`, the folder for run homes and evaluators' copies.
