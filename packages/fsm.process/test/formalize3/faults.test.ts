@@ -53,7 +53,7 @@ describe("the last round of a bounded loop", () => {
 
 describe("a deadline", () => {
   it("sets cells as the other ways out of its form do", async () => {
-    const { rules, out } = await talkWith((m) => {
+    const { rules, at, out } = await talkWith((m) => {
       const s = stepIn(m, "Chair");
       s.deadline = {
         after: "2d",
@@ -63,8 +63,14 @@ describe("a deadline", () => {
       };
       s.next.late = "declined";
     });
-    const late = rules("Chair").find((r) => r.when === 'forms.chair.status == "expired"');
-    expect(late?.set).toEqual({ chairVerdict: '"unanswered"' });
+    // the engine takes a timer's event as it is, through no rule: a step of its own sets the cells
+    expect(at("Chair").after).toEqual({ "2d": "deadlinePassed" });
+    const expired = rules("Chair").find((r) => r.when === 'forms.chair.status == "expired"');
+    expect(expired?.set).toBeUndefined();
+    expect(rules("ChairLate").map((r) => [r.event, r.when, r.set])).toEqual([
+      // sent under the end's name, as every event straight to an end is
+      ["declined", "true", { chairVerdict: '"unanswered"' }],
+    ]);
     expect(Object.values(out.paths).map((p) => p.vars?.chairVerdict)).toContain("unanswered");
   });
 
@@ -429,11 +435,13 @@ describe("the generated paths", () => {
       };
       s.next.late = "Edit";
     });
-    const late = Object.values(out.paths).filter((p) => p.route?.includes("Chair:late"));
+    const late = Object.values(out.paths).filter((p) => p.route?.includes("Chair:deadlinePassed"));
     const asked = late.flatMap((p) => p.answers.map((a: { request: string }) => a.request));
     expect(asked).toContain("root/Chair/2/chair");
     // where the deadline did not pass before, the form's own name says enough
-    const other = Object.values(out.paths).filter((p) => !p.route?.includes("Chair:late"));
+    const other = Object.values(out.paths).filter(
+      (p) => !p.route?.includes("Chair:deadlinePassed"),
+    );
     expect(JSON.stringify(other.map((p) => p.answers))).not.toContain("root/Chair");
   });
 

@@ -34,6 +34,7 @@ import {
   placeCancel,
   type Step,
   settleChildren,
+  settleDeadlines,
   stepOf,
 } from "./model.ts";
 import {
@@ -138,7 +139,7 @@ export async function compile(
   const m: Model = {
     ...m0,
     processes: settleChildren(m0).processes.map((p) => {
-      const n = normalizeEvents(p);
+      const n = normalizeEvents(settleDeadlines(p));
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
       return placeCancel(ownOutputs(r.p));
@@ -167,15 +168,20 @@ export async function compile(
   const sim = simulate(engine, m, raw, proposed.paths);
   // where a decision goes another way than planned and no path goes that way, a path is made for where it goes
   const seen = new Set(sim.kept.flatMap((g) => g.went ?? []));
-  const strays = sim.strayed.flatMap((x) => {
-    const at = `${root.name}/${x.step}:${x.event}`;
+  const follow = (x: (typeof sim.strayed)[number]) => {
     const from = proposed.routes.find((y) => y.name === x.path)!;
-    // a route made for one side of a condition is followed wherever its values lead
-    if (seen.has(at) && !from.patch) return [];
+    const way = [
+      ...from.hops.slice(0, x.at).map((h) => `${root.name}/${h.e.step}:${h.e.event}`),
+      `${root.name}/${x.step}:${x.event}`,
+    ];
+    // a route made for one side of a condition or for what a child does is followed wherever its values lead;
+    // any other where something on its way there (a step's failure) is on no path yet
+    if (!from.patch && !from.child && way.every((w) => seen.has(w))) return [];
     const r = strayRoute(root, from, x.at, x.event);
-    if (r) seen.add(at);
+    if (r) for (const w of way) seen.add(w);
     return r ? [r] : [];
-  });
+  };
+  const strays = sim.strayed.flatMap(follow);
   // and where no path takes the way planned there, one is looked for that comes to the decision later
   const later = new Set<string>();
   for (const x of sim.strayed) {
@@ -185,14 +191,16 @@ export async function compile(
     later.add(wanted);
     strays.push(...laterRoutes(root, r, x.at, x.event));
   }
-  if (strays.length) {
-    const more = generatePaths(m, root, decide, strays);
+  // a way followed may stray again at a later decision
+  for (let round = 0, next = strays; next.length && round < 4; round++) {
+    const more = generatePaths(m, root, decide, next);
     const again = simulate(engine, m, raw, more.paths);
     proposed.paths.push(...more.paths);
-    proposed.routes.push(...strays);
+    proposed.routes.push(...next);
     sim.kept.push(...again.kept);
     sim.notes.push(...again.notes);
     sim.findings.push(...again.findings.filter((f) => !sim.findings.includes(f)));
+    next = again.strayed.flatMap(follow);
   }
   // the way the example parameters themselves lead: each replay tells the next decision, until all agree
   const sent: Record<string, string> = {};

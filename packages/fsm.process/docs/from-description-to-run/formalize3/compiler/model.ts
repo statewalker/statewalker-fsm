@@ -845,6 +845,49 @@ export function settleChildren(m0: Model): Model {
 }
 
 /**
+ * The engine takes a timer's event as it is, through no rule, so a deadline cannot set cells itself: it leads to a
+ * step that sets them and sends the deadline's own event on, in the phase of the form.
+ */
+export function settleDeadlines(p0: Process): Process {
+  const p: Process = structuredClone(p0);
+  for (const s of [...p.steps]) {
+    const d = s.deadline;
+    if (s.kind !== "form" || !d?.set || !Object.keys(d.set).length) continue;
+    const { event, set } = d;
+    const own = `${s.id}Late`;
+    let id = own;
+    for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${own}${i}`;
+    // a name of its own: another way out of the form may send the deadline's event too, or it may be an end's
+    const used = (x: string) => x === event || x in s.next || !!endOf(p, x);
+    let passed = "deadlinePassed";
+    for (let i = 2; used(passed); i++) passed = `deadlinePassed${i}`;
+    const text = Object.values(set).join(" ");
+    const to = s.next[event];
+    p.steps.push({
+      id,
+      kind: "decision",
+      src: s.src,
+      description: `Record that nobody answered ${s.id} in time.`,
+      outcome: `What holds when nobody answered ${s.id} is recorded.`,
+      reads: (s.reads ?? []).filter((r) =>
+        new RegExp(`\\b${r.replace(/\?$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(
+          text,
+        ),
+      ),
+      branches: [{ event, description: d.description, when: "true", set }],
+      next: { [event]: to },
+    } as Step);
+    (p.phases ?? []).find((x) => x.steps.includes(s.id))?.steps.push(id);
+    const others = [...(s.answers ?? []), ...(s.withdraw ? [s.withdraw] : [])];
+    if (!others.some((x) => x.event === event)) delete s.next[event];
+    s.next[passed] = id;
+    s.deadline = { ...d, event: passed };
+    delete s.deadline.set;
+  }
+  return p;
+}
+
+/**
  * An event sent straight to an end of another name is sent under the end's name (the engine leaves a process
  * with the event itself): `next: { givenUp: "rejected" }` makes the step send `rejected`.
  */

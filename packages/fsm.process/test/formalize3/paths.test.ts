@@ -185,6 +185,59 @@ describe("a branch reading a value no step before it gave", () => {
   });
 });
 
+describe("two steps whose failures meet at one decision", () => {
+  it("each get a path for the failure, though the data takes the decision's other way", async () => {
+    // Why's first branch, and the shortest route's end, is the tracker's; a failed agent leaves no cause
+    const agent = (id: string, next: string): Step => ({
+      id,
+      kind: "agent",
+      role: "worker",
+      description: `Do the work of ${id}.`,
+      outcome: "The work is done.",
+      src: SRC,
+      brief: `Do the work of ${id}.`,
+      writes: ["cause"],
+      outcomes: [
+        { event: "done", description: "The work is done." },
+        { event: "down", description: "The tracker is down.", set: { cause: '"tracker"' } },
+      ],
+      next: { done: next, down: "Why", failed: "Why", checkFailed: "Why" },
+    });
+    const m = asked(
+      [
+        agent("One", "Two"),
+        agent("Two", "ended"),
+        {
+          ...decision(
+            "Why",
+            [
+              branch("trackerDown", 'has(vars.cause) && vars.cause == "tracker"', {
+                cause: "tracker",
+              }),
+              branch("stepFailed", "true", { cause: "" }),
+            ],
+            { trackerDown: "downEnd", stepFailed: "failedEnd" },
+          ),
+          reads: ["cause?"],
+        },
+      ],
+      ["ended", "downEnd", "failedEnd"],
+    );
+    m.roles.push({ id: "worker", kind: "agent", description: "Works.", src: SRC });
+    m.processes[0].cells?.push({
+      name: "cause",
+      kind: "var",
+      schema: { type: "string" },
+      description: "What stopped the work.",
+    });
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const went = Object.values(out.paths).flatMap((p) => p.route ?? []);
+    for (const hop of ["One:failed", "One:checkFailed", "Two:failed", "Two:checkFailed"])
+      expect(went, hop).toContain(hop);
+  });
+});
+
 describe("a decision on what the run counted", () => {
   it("gets a path for where the data leads, when the planned one goes elsewhere", async () => {
     // Count cannot be told how many there are: with kind b it is none, on every route through it

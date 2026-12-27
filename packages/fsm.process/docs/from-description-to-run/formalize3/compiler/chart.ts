@@ -256,12 +256,12 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
         );
       rules.push(rule);
     }
+    // the timer sends it, through no rule: what it sets is set by a step of its own (`settleDeadlines`)
     if (s.deadline)
       rules.push({
         event: s.deadline.event,
         description: s.deadline.description,
         when: `forms.${id}.status == "expired"`,
-        ...(s.deadline.set ? { set: guarded(s.deadline.set) } : {}),
       });
     const declineCel = (x: string) =>
       answerCel(s, x.replace(/\banswer\.reason\b/g, `forms.${id}.reason`));
