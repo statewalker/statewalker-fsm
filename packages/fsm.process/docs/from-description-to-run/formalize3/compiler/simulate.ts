@@ -5,7 +5,7 @@
 // written (`files`). A form message, a write or a spawn whose expression fails is a finding about the model.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { GenPath, PlanStep } from "./artifacts.ts";
+import { type GenPath, type Given, givenTo, type PlanStep } from "./artifacts.ts";
 import { askIdOf, withdrawIdOf } from "./chart.ts";
 import { asChildren, type Child, type Played, playChildren, refusal, wentOf } from "./children.ts";
 import { countAt, cyclicOf, type Json, type Model, type Process, type Step } from "./model.ts";
@@ -238,6 +238,7 @@ export function simulate(
     const checks: Checks = { visits: {}, route: [], forms: {}, files: {} };
     let shared: Record<string, string> = {};
     const answers: Json[] = [];
+    const given: Given = {};
     let spawned = 0;
     let reason = "";
     let broken: string | undefined;
@@ -321,6 +322,7 @@ export function simulate(
           reason = "";
           continue;
         }
+        given[`root/${ps.step}#${ps.visit}`] = givenTo(m, root, step, { vars, files, reason });
         for (const [k, v] of Object.entries(ps.row?.outputs ?? {})) data.vars[k] = v;
         for (const [k, v] of Object.entries(ps.row?.files ?? {})) data.files[k] = String(v);
         expectNone = ps.how === "revise" || ps.how === "checkFailed";
@@ -351,6 +353,7 @@ export function simulate(
         if (unknownCount.has(name)) delete children[name];
         else children[name] = (children[name] ?? 0) + plan.spawns.length;
         for (const c of played.children) answers.push(...c.answers);
+        Object.assign(given, played.given);
         g.late = [...(g.late ?? []), ...played.children.flatMap((c) => c.late)];
         sent.push(...played.children);
         if (!unknownCount.size) childChecks(step, ps, played, spawned, m, shared, checks);
@@ -453,13 +456,7 @@ export function simulate(
     for (const c of root.cells ?? []) {
       if (c.kind !== "var" || !(c.name in vars)) continue;
       const v = plain(vars[c.name]);
-      if (
-        v === undefined ||
-        v === null ||
-        (typeof v === "object" && !Array.isArray(v)) ||
-        (Array.isArray(v) && v.some((x) => x && typeof x === "object"))
-      )
-        continue;
+      if (v === undefined || v === null) continue;
       if ((root.loops ?? []).some((l) => l.id === c.name)) continue;
       finalVars[c.name] = v;
     }
@@ -485,7 +482,7 @@ export function simulate(
       ...g.plan.map((x) => `${root.name}/${x.step}:${x.event}`),
       ...sent.flatMap(wentOf),
     ];
-    kept.push({ ...g, json, went });
+    kept.push({ ...g, json, went, given });
   }
   return { kept, notes, findings: [...findings], strayed };
 }

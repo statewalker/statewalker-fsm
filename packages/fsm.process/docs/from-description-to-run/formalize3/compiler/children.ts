@@ -6,6 +6,8 @@ import {
   defaultRow,
   formAnswers,
   type GenPath,
+  type Given,
+  givenTo,
   malformedRow,
   outcomeRow,
   type PlanStep,
@@ -50,6 +52,8 @@ export type Played = {
   shared: Record<string, string>;
   /** The stand-in rows the way of a child's own children counts on: kept only where that way is taken. */
   emitted: Emitted[];
+  /** What each agent of theirs is given. */
+  given: Given;
   stuck?: string;
 };
 
@@ -67,6 +71,7 @@ type State = {
   kids: Child[];
   forms: Record<string, string[]>;
   emitted: Emitted[];
+  given: Given;
   late: string[];
 };
 type Goal = {
@@ -265,7 +270,12 @@ export function playChildren(
         const r = fill(row, visit);
         for (const [k, v] of Object.entries(r.files ?? {})) files[k] = String(v);
         const vars = { ...st.vars, ...(r.outputs ?? {}) };
-        tried(base({ vars, files }), { emitted, files }, cost);
+        const now = givenTo(m, p, s, st);
+        tried(
+          base({ vars, files }),
+          { emitted, files, given: { ...st.given, [`${id}/${s.id}#${visit}`]: now } },
+          cost,
+        );
       };
       if (goal.failAgent) {
         go("failed", { emitted: [...st.emitted, emit(FAILS)] });
@@ -296,13 +306,20 @@ export function playChildren(
       const there = (c: string) => st.vars[c] !== undefined || st.files[c] !== undefined;
       if (first.requires?.length && bad.outputs?.event === first.event && !first.counterExample)
         if (first.requires.every(there)) bad.outputs = { event: `${first.event}Unchecked` };
-      if (wanted === "revise") go("revise", { emitted: [...st.emitted, emit(bad)] });
+      // the engine keeps what a refused answer returned
+      const kept = {
+        vars: { ...st.vars, ...(bad.outputs ?? {}) },
+        files: { ...st.files, ...(bad.files ?? {}) },
+        given: { ...st.given, [`${id}/${s.id}#${visit}`]: givenTo(m, p, s, st) },
+      };
+      if (wanted === "revise") go("revise", { ...kept, emitted: [...st.emitted, emit(bad)] });
       if (wanted === "checkFailed" || goal.spendRounds) {
         const rounds = s.rounds ?? 3;
         const spent = Array.from({ length: rounds }, (_, i) => emit(bad, visit + i));
         go(
           "checkFailed",
           {
+            ...kept,
             emitted: [...st.emitted, ...spent],
             visits: { ...st.visits, [s.id]: visit + rounds - 1 },
           },
@@ -369,6 +386,7 @@ export function playChildren(
               shared: got.shared,
               answers: [...st.answers, ...got.children.flatMap((c) => c.answers)],
               emitted: [...st.emitted, ...got.emitted],
+              given: { ...st.given, ...got.given },
               kids: [...st.kids, ...got.children.flatMap((c) => [c, ...c.kids])],
               late: [...st.late, ...got.children.flatMap((c) => c.late)],
               ...(wish.target ? { taken: st.taken + needed(wish.target) } : {}),
@@ -424,6 +442,7 @@ export function playChildren(
     );
   let shared = shared0;
   const emitted: Emitted[] = [];
+  const given: Given = {};
   const out: (Child | undefined)[] = spawns.map(() => undefined);
   const engineEnd = (e: string) => ENGINE_EVENTS.includes(e);
   const joined = (e: string) => wish.ends.includes(e);
@@ -446,6 +465,7 @@ export function playChildren(
         kids: [],
         forms: {},
         emitted: [],
+        given: {},
         late: [],
         end: "",
         taken: 0,
@@ -456,6 +476,7 @@ export function playChildren(
     if (!hit) return false;
     shared = hit.shared;
     emitted.push(...hit.emitted);
+    Object.assign(given, hit.given);
     for (const x of depth ? [] : hit.emitted) {
       g.rows[x.process] ??= {};
       g.rows[x.process][x.step] ??= [];
@@ -481,6 +502,7 @@ export function playChildren(
     children: [],
     shared: shared0,
     emitted: [],
+    given: {},
     stuck: `${spawns[0]?.process ?? "a child"} ${what}${deepest.length ? ` (${deepest.join(" > ").slice(-300)})` : ""}`,
   });
 
@@ -517,7 +539,7 @@ export function playChildren(
         return stuck(`does not reach ${wish.ends.join(" or ")}`);
     }
   }
-  return { children: out as Child[], shared, emitted };
+  return { children: out as Child[], shared, emitted, given };
 }
 
 /** Every step a child and its own children took. */

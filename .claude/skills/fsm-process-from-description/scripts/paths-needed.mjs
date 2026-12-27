@@ -7,7 +7,8 @@
 // ask whose text reads it (a spawn parameter: a check in the child, `root.N/…` or `shared/…`, on what a child state
 // reading the parameter shows or writes); when the path's trace is in <work>/logs/check, it must enter the writer and
 // the reader. A writer: a rule's set, a state's declared outputs, a write, a spawn's into. A reader: a state's
-// declared inputs, or its rules, asks, writes and spawn reading the name.
+// declared inputs, or its rules, asks, writes and spawn reading the name. A path also covers a crossing into an agent
+// state whose stand-in compares it (`$given` in scripted/standins.gen.json, lib/standins.ts).
 // Prints one line per crossing (NEEDED when no path covers it), then the paths to keep: the fewest that cover every
 // covered crossing, one happy path (an expected end that is no decline, refusal or failure) and the real-* paths.
 // Exit 0: the list is information for whoever writes the paths.
@@ -132,8 +133,23 @@ export function pathsNeeded(work, loaded, routes) {
         }
       }
   }
+  const given = Object.fromEntries(
+    Object.keys(procs).map((n) => {
+      try {
+        return [n, JSON.parse(readFileSync(join(work, "processes", n, "scripted", "standins.gen.json"), "utf8")).$given ?? {}];
+      } catch {
+        return [n, {}];
+      }
+    }),
+  );
+  const compared = (path, c) => {
+    const name = c.kind === "file" ? `file:${c.name}` : c.name;
+    const states = new Set(c._readers.map((r) => r.key));
+    return Object.entries(given[c.child ?? c.proc]?.[path.name] ?? {}).some(([k, v]) => states.has(k.slice(k.indexOf("/") + 1, k.lastIndexOf("#"))) && name in v);
+  };
   const spawnsOf = (proc) => new Set((procs[proc]?.leaves ?? []).flatMap((l) => l.spawns.map((x) => x.process)));
   const covers = (path, c) => {
+    if (compared(path, c)) return true;
     let vars = Object.keys(path.vars ?? {});
     let files = Object.keys(path.files ?? {}).filter((k) => !k.startsWith("!"));
     let forms = Object.keys(path.forms ?? {});

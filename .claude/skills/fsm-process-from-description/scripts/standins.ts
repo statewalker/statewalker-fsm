@@ -24,10 +24,14 @@
 // play it (`"when": { "path": { "matches": "^(gen-…)$" } }`); kept apart so that a session rewriting standins.json
 // never loses them (check.sh writes `{}` when there is none). Read after the hand rows, played first: no hand path
 // matches their gate, and a generated path finds its own rows before a hand row that would also apply.
+// Its key "$given" is no state: { <path>: { "<instance>/<State>#<visit>": { <input>: <value> } } }, what the agent must be
+// given there (an input variable, "reason", "file:<path>"; a long value shortened as `brief` does). An input that
+// arrives as anything else fails the run, so a value lost between two states is not played over.
 import generated from "../scripted/standins.gen.json";
 import rows from "../scripted/standins.json";
 
 type Matcher = unknown;
+type Given = Record<string, Record<string, Record<string, unknown>>>;
 type Row = {
   when?: Record<string, Matcher>;
   attempt?: number;
@@ -50,6 +54,7 @@ type Call = {
 
 const hand = rows as unknown as Record<string, Row[]>;
 const gen = (generated ?? {}) as unknown as Record<string, Row[]>;
+const given = ((generated as Record<string, unknown>)?.$given ?? {}) as Given;
 const table: Record<string, Row[]> = {};
 for (const state of new Set([...Object.keys(hand), ...Object.keys(gen)])) {
   table[state] = [...(Array.isArray(gen[state]) ? gen[state] : []), ...(Array.isArray(hand[state]) ? hand[state] : [])];
@@ -101,6 +106,21 @@ function fill(v: unknown, scope: Record<string, unknown>): unknown {
   return v;
 }
 
+/** A value to compare: as it is, or a long one's first characters, its length and a hash. */
+export function brief(v: unknown): unknown {
+  const text = JSON.stringify(v) ?? "";
+  if (text.length <= 160) return v;
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${text.slice(0, 80)}… (${text.length} characters, ${h.toString(36)})`;
+}
+/** A value with its objects' keys in order, and nothing told apart that JSON does not. */
+function plain(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(plain);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, plain(x)]));
+  return v;
+}
+
 // The inputs the ancestors declare, with their values, as the prompt's "Where this state sits" lists them
 // ("  - variable `name` = <JSON>[ — description]"); the state's own inputs win.
 function ancestorInputs(prompt: string | undefined): Record<string, unknown> {
@@ -127,6 +147,13 @@ export function play(state: string) {
     const reason = call.previousReason ?? call.enteredReason ?? "";
     const visit = Number(call.source?.visit ?? 1);
     const inputs = { ...ancestorInputs(call.prompt), ...call.inputs };
+    const path = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH;
+    for (const [key, want] of Object.entries(given[path ?? ""]?.[`${call.source?.instance}/${state}#${visit}`] ?? {})) {
+      // an empty file reads as a missing one
+      const got = brief(plain(key === "reason" ? reason : key.startsWith("file:") ? ((await readText(call, key.slice(5))) ?? "") : inputs[key]));
+      if (JSON.stringify(got) !== JSON.stringify(want))
+        throw new Error(`${state} (visit ${visit}) was not given what the run made: ${key} is ${JSON.stringify(got)?.slice(0, 200) ?? "missing"}, not ${JSON.stringify(want).slice(0, 200)}`);
+    }
     let row: Row | undefined;
     for (const r of table[state] ?? []) {
       if (r.attempt !== undefined && r.attempt !== visit) continue;

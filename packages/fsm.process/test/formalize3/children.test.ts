@@ -1,7 +1,10 @@
 // The children of a spawn in the generated paths: each child's own ways are found, a child's end decides the
 // parent's event, and what the children hand on is checked.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { Model } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import type { Json, Model } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, talkModel } from "./helpers.ts";
 
 afterAll(dropCache);
@@ -404,6 +407,67 @@ describe("a spawn's children", () => {
     // the order's loop spent, two levels down
     expect(ways.some((x: string) => /^root\.\d+\.\d+\/Look:thrown$/.test(x))).toBe(true);
     expect(ways.some((x: string) => /^root\.\d+\/CheckAll:refused$/.test(x))).toBe(true);
+  });
+
+  it("keep what a refused answer returned, as the engine does", async () => {
+    const m = orders();
+    const fix = m.processes[1].steps[0];
+    fix.reads = ["name", "state?"];
+    const first = fix.outcomes?.[0];
+    if (!first) throw new Error("no outcome");
+    first.check = 'outputs.text != "?"';
+    first.counterExample = { text: "?", state: "bad" };
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const { $given } = out.read("processes/Order/scripted/standins.gen.json");
+    const back = Object.entries($given as Record<string, Json>).filter(([n]) => /revise/.test(n));
+    const second = back.flatMap(([, x]) =>
+      Object.entries(x)
+        .filter(([k]) => k.endsWith("/Fix#2"))
+        .map(([, v]) => (v as Json).state),
+    );
+    expect(second).toContain("bad");
+  });
+
+  it("and the root's agents fail a path that hands them anything but what was made", async () => {
+    const out = await compiled(talkModel());
+    // the player as copied to the library, with the rows of the compiled process
+    const dir = mkdtempSync(join(tmpdir(), "standins-"));
+    for (const f of ["lib/standins.ts", "scripted/standins.json", "scripted/standins.gen.json"]) {
+      mkdirSync(join(dir, f, ".."), { recursive: true });
+      writeFileSync(join(dir, f), out.files[`processes/Talk/${f}`]);
+    }
+    const { play } = await import(join(dir, "lib/standins.ts"));
+    const { $given } = out.read("processes/Talk/scripted/standins.gen.json");
+    const [path, steps] = Object.entries($given as Record<string, Json>).find(([, x]) =>
+      Object.keys(x).some((k) => /^root\/Draft#2$/.test(k)),
+    ) ?? ["", {}];
+    const want = steps["root/Draft#2"];
+    expect(want.reason).toBeTruthy();
+    const call = (over: Json) => ({
+      inputs: { ...want, ...over.inputs },
+      previousReason: over.reason ?? want.reason,
+      source: { visit: 2, instance: "root" },
+      tools: [],
+      files: {
+        read: async function* (p: string) {
+          if (!over.noFiles) yield new TextEncoder().encode(want[`file:${p.slice(1)}`] ?? "");
+        },
+        write: async () => {},
+      },
+    });
+    const before = process.env.CHECK_PATH;
+    process.env.CHECK_PATH = path;
+    try {
+      await expect(play("Draft")(call({ reason: "LOST" }))).rejects.toThrow(/was not given/);
+      await expect(play("Draft")(call({ noFiles: true }))).rejects.toThrow(/file:blurb\.md is ""/);
+      const input = Object.keys(want).find((k) => k !== "reason" && !k.startsWith("file:")) ?? "";
+      await expect(play("Draft")(call({ inputs: { [input]: "" } }))).rejects.toThrow(input);
+    } finally {
+      if (before === undefined) delete process.env.CHECK_PATH;
+      else process.env.CHECK_PATH = before;
+      rmSync(dir, { recursive: true });
+    }
   });
 
   it("are answered by name: two children's forms never take each other's answers", async () => {

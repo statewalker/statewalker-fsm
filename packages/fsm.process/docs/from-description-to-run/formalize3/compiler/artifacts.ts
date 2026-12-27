@@ -274,6 +274,46 @@ const slotValue = (sl: Slot) => {
   if (v === undefined && sl.blank) return "";
   return sl.fn === "trim" && typeof v === "string" ? v.trim() : sl.fn === "string" ? String(v) : v;
 };
+export type Given = Record<string, Record<string, Json>>;
+/** What an agent step is given: the variables and files it reads, and why it was entered. */
+export function givenTo(
+  m: Model,
+  p: Process,
+  s: Step,
+  now: { vars: Json; files: Json; reason: string },
+): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  // a folder of this machine is another on the next
+  const same = (v: Json) =>
+    v !== undefined && !/\/fixtures\b|\$NOW|\$FIXTURES/.test(JSON.stringify(v));
+  for (const name of (s.reads ?? []).map((r) => r.replace(/\?$/, ""))) {
+    const file = cellOf(p, name)?.kind === "file";
+    const v = file ? now.files[name] : now.vars[name];
+    if (same(v) && !isFolder(m, p, name)) out[file ? `file:${name}` : name] = brief(plain(v));
+  }
+  if (now.reason && same(now.reason)) out.reason = brief(now.reason);
+  return out;
+}
+/** As the stand-in player compares them (its `brief` and `plain`). */
+export function brief(v: Json): Json {
+  const text = JSON.stringify(v) ?? "";
+  if (text.length <= 160) return v;
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${text.slice(0, 80)}… (${text.length} characters, ${h.toString(36)})`;
+}
+function plain(v: Json): Json {
+  if (typeof v === "bigint") return Number(v);
+  if (Array.isArray(v)) return v.map(plain);
+  if (v && typeof v === "object")
+    return Object.fromEntries(
+      Object.entries(v)
+        .filter(([, x]) => x !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([k, x]) => [k, plain(x)]),
+    );
+  return v;
+}
 export type PlanStep = {
   step: string;
   event: string;
@@ -301,6 +341,8 @@ export type GenPath = {
   went?: string[];
   /** `Process/Step` of each form of a child whose deadline passes on the path: the replay fills it. */
   late?: string[];
+  /** What each agent is given on the path, by `instance/Step#visit`: the replay fills it, the stand-ins compare. */
+  given?: Given;
   /** What one child must do on this path: no path is needed for it once another kept one shows it. */
   shows?: { process: string; target: Target };
 };
@@ -1156,6 +1198,8 @@ if (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeF
 // a response marked "once" answers one call: the next call with the same arguments takes the next response
 if (hit && hit.once) { const used = "used:" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }
 appendFileSync(join(here, "log.jsonl"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + "\\n");
+// an agent that doubts the tool asks its version, and looks for another when it gets none
+if (!hit && /^(--version|version)$/.test(line)) { process.stdout.write(tool + " version 2.0.0\\n"); process.exit(0); }
 if (!hit) { process.stderr.write(tool + ": unknown command: " + line + "\\n"); process.exit(1); }
 // what a call sent is kept for later answers ("keep"); {{1}} is the match's first group, {{kept.x}} a kept text
 const groups = new RegExp(hit.match).exec(line) ?? [];
