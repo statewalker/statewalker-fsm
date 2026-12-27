@@ -1,0 +1,692 @@
+{
+  "key": "Formalize3",
+  "description": "Turn a written process into a runnable process library, proven to behave as the text says.",
+  "outcome": "The target folder holds the library, its paths, the mapping and RESULT.md; the run ended formalized when every check passed, else unverified with what is open.",
+  "roles": ["model writer", "process owner", "formalizer"],
+  "agent": {
+    "tier": "big",
+    "effort": "high"
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "model.json",
+        "description": "The intermediate model of the process, valid against kit/model.schema.json."
+      },
+      {
+        "path": "source.md",
+        "description": "The written process, word for word."
+      },
+      {
+        "path": "findings.txt",
+        "description": "What the checks found wrong in the model, one per line: `[id] what`."
+      },
+      {
+        "path": "questions.json",
+        "description": "This round's questions to the owner: id, question, options, default, src."
+      }
+    ],
+    "variables": [
+      {
+        "name": "answers",
+        "description": "The owner's answers, one line per question: `<id>: <answer>`.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "fixes",
+        "description": "How often findings went back to the writer.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      {
+        "name": "proven",
+        "description": "Whether every check, and the trial when asked for, passed.",
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "asks",
+        "description": "How many rounds of questions the owner got.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      {
+        "name": "trials",
+        "description": "How often the real-agent path ran.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Read"],
+    ["Read", "ready", "Model"],
+    ["Read", "unreadable", ""],
+    ["Read", "failed", ""],
+    ["Model", "modelled", "Compile"],
+    ["Model", "revise", "Model"],
+    ["Model", "checkFailed", ""],
+    ["Model", "failed", ""],
+    ["Compile", "refused", "Fix"],
+    ["Compile", "questions", "Ask"],
+    ["Compile", "compiled", "Check"],
+    ["Compile", "stuck", "Report"],
+    ["Compile", "failed", ""],
+    ["Ask", "answered", "Answer"],
+    ["Ask", "defaults", "Check"],
+    ["Ask", "cancelled", ""],
+    ["Answer", "modelled", "Compile"],
+    ["Answer", "revise", "Answer"],
+    ["Answer", "checkFailed", "Report"],
+    ["Answer", "failed", ""],
+    ["Check", "clean", "Trial"],
+    ["Check", "proven", "Report"],
+    ["Check", "findings", "Fix"],
+    ["Check", "open", "Report"],
+    ["Check", "failed", ""],
+    ["Fix", "modelled", "Compile"],
+    ["Fix", "revise", "Fix"],
+    ["Fix", "checkFailed", "Report"],
+    ["Fix", "failed", ""],
+    ["Trial", "passed", "Report"],
+    ["Trial", "sentBack", "Fix"],
+    ["Trial", "gaveUp", "Report"],
+    ["Trial", "failed", ""],
+    ["Report", "formalized", ""],
+    ["Report", "unverified", ""],
+    ["Report", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Read",
+      "description": "Copy the source and the writer's kit into the run.",
+      "outcome": "source.md holds the source word for word; kit/ the guide, the schema, the example and the check.",
+      "roles": ["formalizer"],
+      "inputs": {},
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The written process, word for word.",
+            "required": false
+          },
+          {
+            "path": "kit/check.mjs",
+            "description": "The model's check.",
+            "required": false
+          },
+          {
+            "path": "kit/GUIDE.md",
+            "description": "What the model holds.",
+            "required": false
+          },
+          {
+            "path": "kit/model.schema.json",
+            "description": "The model's shape.",
+            "required": false
+          },
+          {
+            "path": "kit/talk/source.md",
+            "description": "The example's source.",
+            "required": false
+          },
+          {
+            "path": "kit/talk/model.json",
+            "description": "The example's model.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "ready, or unreadable: the source is missing or empty.",
+            "schema": {
+              "type": "string",
+              "enum": ["ready", "unreadable"]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "ready",
+          "description": "The source and the kit are in the run.",
+          "when": "outputs.event == \"ready\""
+        },
+        {
+          "event": "unreadable",
+          "description": "The source is missing or empty.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Model",
+      "description": "Write the model of the process the source describes, and what the source leaves open.",
+      "outcome": "model.json models every sentence of the source, as a step, a route, an end or a note, and passes the model's check.",
+      "roles": ["model writer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The written process, word for word."
+          }
+        ]
+      },
+      "agent": {
+        "tools": ["Read", "Write", "Edit", "Bash"],
+        "session": "writer",
+        "timeout": 2400000
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "modelled: `node kit/check.mjs` prints `model: ok`.",
+            "schema": {
+              "type": "string",
+              "enum": ["modelled"]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "modelled",
+          "description": "The model is written and passes its check.",
+          "when": "outputs.event == \"modelled\" && \"model.json\" in files && files[\"model.json\"] != \"\"",
+          "message": "model.json must hold the model, and `node kit/check.mjs` print `model: ok`."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Compile",
+      "description": "Compile the library from the model, and collect the questions the source leaves open.",
+      "outcome": "The target folder holds the library of model.json, or findings.txt says why the model does not compile.",
+      "roles": ["formalizer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          }
+        ]
+      },
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "findings.txt",
+            "description": "What the checks found wrong in the model, one per line: `[id] what`.",
+            "required": false
+          },
+          {
+            "path": "questions.json",
+            "description": "This round's questions to the owner: id, question, options, default, src.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "problems",
+            "description": "The problems that keep the model from compiling.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "questions",
+            "description": "The questions this round has for the owner.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "refused",
+          "description": "The model does not compile.",
+          "when": "outputs.problems > 0 && (has(vars.fixes) ? int(vars.fixes) : 0) < params.maxFixes",
+          "set": {
+            "fixes": "(has(vars.fixes) ? int(vars.fixes) : 0) + 1"
+          }
+        },
+        {
+          "event": "stuck",
+          "description": "The model does not compile, and its rounds are spent.",
+          "when": "outputs.problems > 0",
+          "set": {
+            "proven": "false"
+          }
+        },
+        {
+          "event": "questions",
+          "description": "The source leaves something open the owner can settle.",
+          "when": "outputs.questions > 0 && (has(vars.asks) ? int(vars.asks) : 0) < params.maxAsks",
+          "set": {
+            "asks": "(has(vars.asks) ? int(vars.asks) : 0) + 1"
+          }
+        },
+        {
+          "event": "compiled",
+          "description": "The library is compiled and nothing is left to ask.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Ask",
+      "description": "The owner answers what the source leaves open.",
+      "outcome": "answers holds the owner's answers, or the writer's defaults stand.",
+      "roles": ["process owner"],
+      "inputs": {
+        "files": [
+          {
+            "path": "questions.json",
+            "description": "This round's questions to the owner: id, question, options, default, src."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "answers",
+            "description": "The owner's answers, one line per question: `<id>: <answer>`.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "questions": {
+          "kind": "questions",
+          "message": "The source leaves these open:\n\n${join(parse(files[\"questions.json\"]).map(q, \"**\" + q.id + \"**: \" + q.question + (has(q.options) ? \" Options: \" + join(q.options, \"; \") + \".\" : \"\") + (has(q.default) ? \" Default: \" + q.default : \"\")), \"\\n\\n\")}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answers": {
+                "type": "string",
+                "title": "Answers",
+                "description": "One line per question, `<id>: <answer>`. A question left out keeps its default; leave the field empty to keep them all."
+              }
+            }
+          },
+          "addressee": {
+            "kinds": ["person"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "description": "The owner answered.",
+          "when": "forms.questions.status == \"answered\" && has(forms.questions.value.answers) && trim(forms.questions.value.answers) != \"\"",
+          "set": {
+            "answers": "forms.questions.value.answers"
+          }
+        },
+        {
+          "event": "defaults",
+          "description": "The owner leaves every question to its default.",
+          "when": "forms.questions.status == \"answered\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The owner gives the work up.",
+          "when": "forms.questions.status in [\"declined\", \"expired\"]"
+        }
+      ]
+    },
+    {
+      "key": "Answer",
+      "description": "Change the model to hold the owner's answers.",
+      "outcome": "model.json records every answer and behaves as it says.",
+      "roles": ["model writer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The written process, word for word."
+          },
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          },
+          {
+            "path": "questions.json",
+            "description": "This round's questions to the owner: id, question, options, default, src."
+          }
+        ],
+        "variables": [
+          {
+            "name": "answers",
+            "description": "The owner's answers, one line per question: `<id>: <answer>`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "agent": {
+        "tools": ["Read", "Write", "Edit", "Bash"],
+        "session": "writer",
+        "timeout": 2400000
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "modelled: `node kit/check.mjs` prints `model: ok`.",
+            "schema": {
+              "type": "string",
+              "enum": ["modelled"]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "modelled",
+          "description": "The model is written and passes its check.",
+          "when": "outputs.event == \"modelled\" && \"model.json\" in files && files[\"model.json\"] != \"\"",
+          "message": "model.json must hold the model, and `node kit/check.mjs` print `model: ok`."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Check",
+      "description": "Run every check on the compiled library and address each finding.",
+      "outcome": "findings.txt holds what is wrong in the model; the target folder's logs hold every check's output.",
+      "roles": ["formalizer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          }
+        ]
+      },
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "findings.txt",
+            "description": "What the checks found wrong in the model, one per line: `[id] what`.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The findings for the writer.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "broken",
+            "description": "The findings no model change repairs.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "clean",
+          "description": "Every check passed; the real-agent trial is next.",
+          "when": "outputs.findings == 0 && outputs.broken == 0 && params.trial"
+        },
+        {
+          "event": "proven",
+          "description": "Every check passed, and no trial was asked for.",
+          "when": "outputs.findings == 0 && outputs.broken == 0",
+          "set": {
+            "proven": "true"
+          }
+        },
+        {
+          "event": "findings",
+          "description": "The model is wrong somewhere, and the writer has a round left.",
+          "when": "outputs.findings > 0 && (has(vars.fixes) ? int(vars.fixes) : 0) < params.maxFixes",
+          "set": {
+            "fixes": "(has(vars.fixes) ? int(vars.fixes) : 0) + 1"
+          }
+        },
+        {
+          "event": "open",
+          "description": "Something stays open: the rounds are spent, or no model change repairs it.",
+          "when": "true",
+          "set": {
+            "proven": "false"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Fix",
+      "description": "Change the model for each finding, or contest it.",
+      "outcome": "Each line of findings.txt is fixed in model.json, or named in its departures with why.",
+      "roles": ["model writer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          },
+          {
+            "path": "findings.txt",
+            "description": "What the checks found wrong in the model, one per line: `[id] what`."
+          }
+        ]
+      },
+      "agent": {
+        "tools": ["Read", "Write", "Edit", "Bash"],
+        "session": "writer",
+        "timeout": 2400000
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "modelled: `node kit/check.mjs` prints `model: ok`.",
+            "schema": {
+              "type": "string",
+              "enum": ["modelled"]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "modelled",
+          "description": "The model is written and passes its check.",
+          "when": "outputs.event == \"modelled\" && \"model.json\" in files && files[\"model.json\"] != \"\"",
+          "message": "model.json must hold the model, and `node kit/check.mjs` print `model: ok`."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Trial",
+      "description": "Run the library's real-agent path with the agents it declares.",
+      "outcome": "The path ended where it should, or findings.txt says how it went.",
+      "roles": ["formalizer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          }
+        ]
+      },
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "findings.txt",
+            "description": "What the checks found wrong in the model, one per line: `[id] what`.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "event",
+            "description": "passed: the path ended as expected, or there is no agent to try.",
+            "schema": {
+              "type": "string",
+              "enum": ["passed", "wentWrong"]
+            },
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "passed",
+          "description": "Real agents take the path to its end.",
+          "when": "outputs.event == \"passed\"",
+          "set": {
+            "proven": "true"
+          }
+        },
+        {
+          "event": "sentBack",
+          "description": "Real agents went another way: the writer sees how, once.",
+          "when": "(has(vars.trials) ? int(vars.trials) : 0) < 1",
+          "set": {
+            "trials": "(has(vars.trials) ? int(vars.trials) : 0) + 1"
+          }
+        },
+        {
+          "event": "gaveUp",
+          "description": "Real agents went another way twice.",
+          "when": "true",
+          "set": {
+            "proven": "false"
+          }
+        }
+      ]
+    },
+    {
+      "key": "Report",
+      "description": "Write what was proven and what is open.",
+      "outcome": "RESULT.md in the target folder says what the library does, what was proven and what is open.",
+      "roles": ["formalizer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "model.json",
+            "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          }
+        ],
+        "variables": [
+          {
+            "name": "proven",
+            "description": "Whether every check, and the trial when asked for, passed.",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [],
+        "variables": [
+          {
+            "name": "open",
+            "description": "What stays open, one line each.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "formalized",
+          "description": "The library is proven.",
+          "when": "has(vars.proven) && vars.proven"
+        },
+        {
+          "event": "unverified",
+          "description": "The library is written, and RESULT.md lists what is open.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

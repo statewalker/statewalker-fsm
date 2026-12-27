@@ -1,0 +1,289 @@
+// formalize.ts <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>] [--model-tier <tier>=<model>]:
+// the host of the Formalize3 process. Its model writer is the claude CLI, in one conversation over the run
+// (`agent.session`); its code states (`agent.adapter: "code"`) are the functions below, over the compiler and
+// check.sh. A run stops when it asks the owner: its questions are printed, and the same command with
+// `--answers <file>` (`<id>: <answer>` lines, empty for the defaults) goes on. So does the same command after an
+// interruption: everything the run holds is in its home (<target>/.formalize by default).
+import { spawn } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type AgentAdapter,
+  type AgentCall,
+  type AgentResult,
+  createAgents,
+  scriptedAdapter,
+} from "../../../src/agents/index.ts";
+import type { TierModels } from "../../../src/core/index.ts";
+import { buildLibrary, singleUserPolicy } from "../../../src/index.ts";
+import {
+  cliAdapter,
+  createNodeHost,
+  type HostedRun,
+  nodeBundler,
+  readLibrary,
+} from "../../../src/node/index.ts";
+import { findingsOf, questionsOf, readLogs, writerText } from "./compiler/findings.ts";
+import type { Json, Model } from "./compiler/model.ts";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+
+export type FormalizeOptions = {
+  source: string;
+  target: string;
+  /** Where the run lives (default: `<target>/.formalize`). */
+  home?: string;
+  /** Whether a proven library is tried with real agents (default: true). */
+  trial?: boolean;
+  /** Answers a round of questions: `<id>: <answer>` lines, "" for the defaults; undefined stops the run there. */
+  answer?: (questions: Json[]) => Promise<string | undefined>;
+  /** Plays the writer (default: the claude CLI). */
+  writer?: AgentAdapter;
+  /** The check and the trial, as commands (default: check.sh, and the skill's): tests give stubs. */
+  commands?: { check?: string; trial?: string };
+  /** The models of the writer's tiers, over the CLI's own. */
+  tiers?: TierModels;
+};
+
+export type Formalized = {
+  run: string;
+  /** The end reached (`formalized`, `unverified`, …), or `waiting`: the owner has questions to answer. */
+  end: string;
+  questions?: Json[];
+};
+
+const dec = new TextDecoder();
+const enc = new TextEncoder();
+
+async function read(call: AgentCall, path: string): Promise<string> {
+  let text = "";
+  if (await call.files.exists(`/${path}`))
+    for await (const b of call.files.read(`/${path}`)) text += dec.decode(b, { stream: true });
+  return text;
+}
+const write = (call: AgentCall, path: string, text: string) =>
+  call.files.write(`/${path}`, [enc.encode(text)]);
+
+/** Runs a command to its end; everything it printed. */
+function run(cmd: string, args: string[], signal: AbortSignal, env: Record<string, string> = {}) {
+  return new Promise<{ code: number; out: string }>((done, fail) => {
+    const child = spawn(cmd, args, { signal, env: { ...process.env, ...env } });
+    let out = "";
+    child.stdout.on("data", (b) => {
+      out += b;
+    });
+    child.stderr.on("data", (b) => {
+      out += b;
+    });
+    child.on("error", fail);
+    child.on("close", (code) => done({ code: code ?? 1, out }));
+  });
+}
+
+/** The process's code states: each a function over the run's files and the target folder. */
+function codeStates(opts: {
+  source: string;
+  target: string;
+  commands?: FormalizeOptions["commands"];
+}): AgentAdapter {
+  const { source, target } = opts;
+  const at = (path: string) => join(target, path);
+  /** The model as the writer left it, in the target folder. */
+  const model = async (call: AgentCall): Promise<Model> => {
+    const text = await read(call, "model.json");
+    await mkdir(target, { recursive: true });
+    await writeFile(at("model.json"), text);
+    return JSON.parse(text);
+  };
+  type Code = (call: AgentCall, options: { signal: AbortSignal }) => Promise<AgentResult>;
+  const states: Record<string, Code> = {
+    async Read(call) {
+      const text = existsSync(source) ? await readFile(source, "utf8") : "";
+      if (!text.trim()) return { outputs: { event: "unreadable" } };
+      await mkdir(target, { recursive: true });
+      if (resolve(source) !== at("source.md")) await copyFile(source, at("source.md"));
+      await write(call, "source.md", text);
+      for (const [from, to] of [
+        ["writer/GUIDE.md", "GUIDE.md"],
+        ["model.schema.json", "model.schema.json"],
+        ["examples/talk/source.md", "talk/source.md"],
+        ["examples/talk/model.json", "talk/model.json"],
+      ])
+        await write(call, `kit/${to}`, await readFile(join(HERE, from), "utf8"));
+      const args = [join(HERE, "compiler/compile.ts"), "--check", "model.json"];
+      await write(
+        call,
+        "kit/check.mjs",
+        `// Checks model.json, in the folder it is run from.\nimport { spawnSync } from "node:child_process";\nprocess.exit(spawnSync(process.execPath, ${JSON.stringify(args)}, { stdio: "inherit" }).status ?? 1);\n`,
+      );
+      return { outputs: { event: "ready" } };
+    },
+
+    async Compile(call, { signal }) {
+      const refused = async (lines: string[]) => {
+        await write(call, "findings.txt", lines.map((l) => `[model] ${l}\n`).join(""));
+        return { outputs: { problems: Math.max(1, lines.length), questions: 0 } };
+      };
+      let m: Model;
+      try {
+        m = await model(call);
+      } catch (e) {
+        return refused([`model.json is not JSON: ${(e as Error).message}`]);
+      }
+      const { code, out } = await run(
+        process.execPath,
+        [join(HERE, "compiler/compile.ts"), at("model.json"), target, "source.md"],
+        signal,
+      );
+      if (code) return refused(out.split("\n").filter((l) => l.trim() && !/^model: \d+/.test(l)));
+      // the checks have not run yet: only the questions are taken from what is found so far
+      const compile = await readFile(at("logs/compile.json"), "utf8");
+      const found = findingsOf(m, { compile, strict: "", setup: "", summary: "" });
+      const { questions } = questionsOf(m, found);
+      await write(call, "questions.json", `${JSON.stringify(questions, null, 2)}\n`);
+      return { outputs: { problems: 0, questions: questions.length } };
+    },
+
+    async Check(call, { signal }) {
+      const m = await model(call);
+      const { out } = await run(
+        "bash",
+        [opts.commands?.check ?? join(HERE, "check.sh"), at("model.json"), target, "source.md"],
+        signal,
+      );
+      await writeFile(at("logs/check-sh.txt"), out);
+      const found = findingsOf(m, readLogs(target));
+      await write(call, "findings.txt", writerText(found));
+      const count = (to: string) => found.filter((f) => f.to === to).length;
+      return { outputs: { findings: count("writer"), broken: count("compiler") } };
+    },
+
+    async Trial(call, { signal }) {
+      const real = (await readdir(at("paths"))).find((f) => f.startsWith("real-"));
+      if (!real) return { outputs: { event: "passed" }, summary: "no agent state: nothing to try" };
+      const name = real.replace(/\.json$/, "");
+      const skill = join(HERE, "../../../../..", ".claude/skills/fsm-process-from-description");
+      const cli = join(HERE, "../../../scripts/cli.mjs");
+      const { out } = await run(
+        "bash",
+        [opts.commands?.trial ?? join(skill, "scripts/check.sh"), target, "claude", name],
+        signal,
+        { FSM_CLI: process.env.FSM_CLI ?? cli },
+      );
+      await writeFile(at("logs/check/summary-claude.txt"), out);
+      if (new RegExp(`^PASS +${name}\\b`, "m").test(out)) return { outputs: { event: "passed" } };
+      const how = out.split("\n").filter((l) => /^(FAIL|NOT ENDED|REFUSED|BUILD| {2})/.test(l));
+      await write(
+        call,
+        "findings.txt",
+        `[trial:${name}] with real agents this path did not end as expected; an agent's brief, its outcomes' conditions or its fixtures are likely wrong:\n${how.slice(0, 12).join("\n").slice(0, 3000)}\n`,
+      );
+      return { outputs: { event: "wentWrong" } };
+    },
+
+    async Report(call, { signal }) {
+      await run(
+        process.execPath,
+        [join(HERE, "compiler/compile.ts"), "--report", at("model.json"), target],
+        signal,
+      );
+      const findings = await read(call, "findings.txt");
+      const open = call.inputs.proven === true ? [] : findings.split("\n").filter(Boolean);
+      return { outputs: { open } };
+    },
+  };
+  return scriptedAdapter({ standIns: states });
+}
+
+/** Runs Formalize3 on a source, or goes on with the run its home holds, up to its end or an open question. */
+export async function formalize(options: FormalizeOptions): Promise<Formalized> {
+  const source = resolve(options.source);
+  const target = resolve(options.target);
+  const home = resolve(options.home ?? join(target, ".formalize"));
+  await mkdir(home, { recursive: true });
+  const actor = { kind: "person" as const, id: "owner" };
+  const host = await createNodeHost({
+    home,
+    actor,
+    policy: singleUserPolicy(actor),
+    agents: () =>
+      createAgents({
+        adapters: {
+          code: codeStates({ source, target, commands: options.commands }),
+          claude:
+            options.writer ??
+            cliAdapter({ preset: "claude", sessionsDir: join(home, "sessions"), tmpDir: home }),
+        },
+        default: "claude",
+        ...(options.tiers ? { tiers: options.tiers } : {}),
+      }),
+  });
+  try {
+    const kept = join(home, "run-id");
+    let hosted: HostedRun;
+    if (existsSync(kept)) hosted = await host.open((await readFile(kept, "utf8")).trim());
+    else {
+      const library = await readLibrary(join(HERE, "processes"));
+      const built = await buildLibrary(library, { bundler: nodeBundler() });
+      if (!built.valid) throw new Error(built.issues.map((i) => i.message).join("\n"));
+      await host.publish(built.bundles);
+      hosted = await host.start("Formalize3", {
+        parameters: { source, target, trial: options.trial ?? true },
+      });
+      await writeFile(kept, `${hosted.id}\n`);
+    }
+    while ((await hosted.settle()) === "waiting") {
+      const [open] = hosted.openRequests();
+      if (!open) throw new Error(`run ${hosted.id} waits for nothing it shows`);
+      const file = join(home, "runs", hosted.id, "instances", "root", "data", "questions.json");
+      const questions: Json[] = JSON.parse(await readFile(file, "utf8"));
+      const answers = await options.answer?.(questions);
+      if (answers === undefined) return { run: hosted.id, end: "waiting", questions };
+      const outcome = await hosted.answer(open.surface, { action: "accept", value: { answers } });
+      if (!outcome.accepted) throw new Error(`the answer was refused: ${JSON.stringify(outcome)}`);
+    }
+    return { run: hosted.id, end: (await hosted.handle.finished).event ?? "failed" };
+  } finally {
+    await host.close();
+  }
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const take = (flag: string, value = false) => {
+    const i = args.indexOf(flag);
+    if (i < 0) return undefined;
+    return args.splice(i, value ? 2 : 1).at(-1);
+  };
+  const home = take("--home", true);
+  const answers = take("--answers", true);
+  const trial = take("--no-trial") === undefined;
+  const [source, target] = args;
+  if (!target) {
+    console.log(
+      "usage: formalize.ts <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>]",
+    );
+    process.exit(2);
+  }
+  let given = answers === undefined ? undefined : await readFile(answers, "utf8");
+  const out = await formalize({
+    source,
+    target,
+    trial,
+    ...(home ? { home } : {}),
+    // one round's answers: a later round stops the run again
+    async answer() {
+      const now = given;
+      given = undefined;
+      return now;
+    },
+  });
+  if (out.questions) console.log(JSON.stringify(out.questions, null, 2));
+  console.log(`run ${out.run}: ${out.end}`);
+  process.exit(out.end === "formalized" || out.end === "waiting" ? 0 : 1);
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  await main();
