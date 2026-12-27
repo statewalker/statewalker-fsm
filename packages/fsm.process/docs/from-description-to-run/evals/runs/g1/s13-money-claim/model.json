@@ -1,0 +1,3956 @@
+{
+  "title": "Claiming money through the court",
+  "roles": [
+    {
+      "id": "business",
+      "kind": "person",
+      "description": "The small business that is owed the money.",
+      "src": "a small business that is owed money by a customer",
+      "starts": true
+    }
+  ],
+  "processes": [
+    {
+      "name": "MoneyClaim",
+      "description": "Take one late debt of a small business in England from the decision to claim through the court until it is paid, given up or can no longer be collected.",
+      "outcome": "The debt is paid, given up or no longer collectable; claim.md holds the figures of the claim once they were worked out.",
+      "src": "one run is one debt, from the decision to claim until it is paid, given up or can no longer be collected",
+      "parameters": [
+        {
+          "name": "defaultDueDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 30,
+          "description": "With no agreed payment date, a payment is late after this many days.",
+          "src": "the law says the payment is late 30 days after either"
+        },
+        {
+          "name": "usualRate",
+          "schema": {
+            "type": "number"
+          },
+          "default": 8,
+          "description": "The usual yearly interest rate on a claim, in percent.",
+          "src": "The rate is usually 8%"
+        },
+        {
+          "name": "statutoryRate",
+          "schema": {
+            "type": "number"
+          },
+          "default": 8,
+          "description": "Statutory interest before the Bank of England base rate is added, in percent.",
+          "src": "8% plus the Bank of England base rate"
+        },
+        {
+          "name": "manyDefendants",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 3,
+          "description": "From this many defendants on, the claim goes by post.",
+          "src": "your claim is against 3 or more people or organisations"
+        },
+        {
+          "name": "compulsoryMediationLimit",
+          "schema": {
+            "type": "number"
+          },
+          "default": 10000,
+          "description": "Up to this claim, in pounds, mediation must be attended.",
+          "src": "If your claim is £10,000 or less"
+        },
+        {
+          "name": "highCourtMinimum",
+          "schema": {
+            "type": "number"
+          },
+          "default": 600,
+          "description": "The least owed, in pounds, for a High Court warrant.",
+          "src": "you must be owed at least £600"
+        },
+        {
+          "name": "countyCourtMaximum",
+          "schema": {
+            "type": "number"
+          },
+          "default": 5000,
+          "description": "The most owed, in pounds, for a county court warrant.",
+          "src": "you must be owed £5,000 or less"
+        }
+      ],
+      "cells": [
+        {
+          "name": "customer",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The name of the customer who owes the money.",
+          "src": "a person or business",
+          "example": "Harbour Cafe Ltd"
+        },
+        {
+          "name": "customerType",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "person",
+              "business",
+              "publicAuthority",
+              "governmentDepartment"
+            ]
+          },
+          "description": "What kind of customer owes the money.",
+          "src": "owed by a person or business",
+          "example": "business"
+        },
+        {
+          "name": "amountKind",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "estimated",
+              "blank"
+            ]
+          },
+          "description": "Whether the amount is known, estimated, or left blank on the claim.",
+          "src": "You’ll need to estimate the amount you’re claiming or leave the ‘amount claimed’ blank",
+          "example": "exact"
+        },
+        {
+          "name": "amount",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The amount owed or estimated, in pounds; 0 when it is left blank.",
+          "src": "the money you’re owed",
+          "example": 1000
+        },
+        {
+          "name": "dateAgreed",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether a payment date was agreed.",
+          "src": "If you do not agree a payment date",
+          "example": true
+        },
+        {
+          "name": "daysSince",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Days since the agreed date or, with none agreed, since the invoice arrived or the delivery, whichever is later.",
+          "src": "the customer gets the invoice",
+          "example": 50
+        },
+        {
+          "name": "claimInterest",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether interest is claimed.",
+          "src": "If you want to claim interest, you must include it in your claim",
+          "example": true
+        },
+        {
+          "name": "daysOverdue",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "Days the payment has been late; 0 or less when it is not late yet.",
+          "src": "the number of days the debt has been overdue",
+          "example": 50
+        },
+        {
+          "name": "interest",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The interest claimed, in pounds; 0 when none is claimed or the court decides it.",
+          "src": "the total amount of interest",
+          "example": 11.5
+        },
+        {
+          "name": "severalRates",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether different interest rates are claimed for different periods.",
+          "src": "If you’re claiming different interest rates for different periods",
+          "example": false
+        },
+        {
+          "name": "recoveryCosts",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The debt recovery costs charged, in pounds.",
+          "src": "a fixed sum for the cost of recovering a late commercial payment",
+          "example": 70
+        },
+        {
+          "name": "claimTotal",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The amount claimed: debt, interest and recovery costs, in pounds; 0 when left blank.",
+          "src": "the amount you’re claiming, including any interest",
+          "example": 1081.5
+        },
+        {
+          "name": "claimFee",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The court fee for making the claim, in pounds.",
+          "src": "You must pay a fee when you make your claim",
+          "example": 80
+        },
+        {
+          "name": "claim.md",
+          "kind": "file",
+          "description": "The claim's figures: debt, days overdue, interest, recovery costs, total and court fee.",
+          "headings": [
+            "Amount",
+            "Court fee"
+          ],
+          "result": true,
+          "src": "Work out the total amount of interest"
+        },
+        {
+          "name": "severalClaimants",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the claim is on behalf of more than one person or organisation.",
+          "src": "on behalf of more than one person or organisation",
+          "example": false
+        },
+        {
+          "name": "defendants",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "How many people or organisations the claim is against.",
+          "src": "your claim is against 3 or more people or organisations",
+          "example": 1
+        },
+        {
+          "name": "addressesInArea",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether every party has an address in England or Wales.",
+          "src": "do not have an address in England or Wales",
+          "example": true
+        },
+        {
+          "name": "feeHelp",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "none",
+              "online",
+              "post"
+            ]
+          },
+          "description": "Whether help with fees is applied for, and how.",
+          "src": "You can apply for help with fees online or by post",
+          "example": "none"
+        },
+        {
+          "name": "preferredRoute",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "online",
+              "post"
+            ]
+          },
+          "description": "How the business would rather claim.",
+          "src": "You can apply online or by post",
+          "example": "online"
+        },
+        {
+          "name": "channel",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "online",
+              "post"
+            ]
+          },
+          "description": "How the claim is made.",
+          "src": "Claim by post if you cannot claim online",
+          "example": "online"
+        },
+        {
+          "name": "claimNumber",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The claim's reference number, empty when the paper claim has none yet.",
+          "src": "your reference number",
+          "example": "000MC123"
+        },
+        {
+          "name": "respondBy",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The end of the day the defendant must respond by, as a date and time.",
+          "src": "the date they need to respond by",
+          "example": "2027-02-01T23:59:00Z"
+        },
+        {
+          "name": "responseDetail",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the defendant says: the amount admitted, the terms offered, or why nothing is owed.",
+          "src": "how they have offered to repay you",
+          "example": "We will pay 200 pounds a month."
+        },
+        {
+          "name": "settlementTerms",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The terms of the agreement reached.",
+          "src": "You’ll be given the terms of the agreement in a document",
+          "example": "600 pounds within 14 days."
+        },
+        {
+          "name": "absenceReason",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the business missed the mediation appointment.",
+          "src": "tell the court why you did not attend your mediation appointment",
+          "example": "Hospital appointment."
+        },
+        {
+          "name": "owed",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "What the court ordered and is still unpaid, in pounds.",
+          "src": "you’re owed between £600 and £5,000",
+          "example": 1081.5
+        },
+        {
+          "name": "orderForm",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the business applies with for the enforcement it chose.",
+          "src": "download and fill in",
+          "example": "form N323 (county court)"
+        },
+        {
+          "name": "evidence",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the debtor's income, spending or accounts show.",
+          "src": "evidence of their income or spending",
+          "example": "Trading, one bank account with 4000 pounds."
+        },
+        {
+          "name": "invoiceAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "paid",
+              "unanswered"
+            ]
+          },
+          "description": "What became of the new invoice (unanswered when the form was turned down).",
+          "src": "Send a new invoice if you decide to add interest to the money you’re owed"
+        },
+        {
+          "name": "protection",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "none",
+              "protected",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the business was told of a Breathing Space (unanswered when the form was turned down).",
+          "src": "You cannot make a claim if you’re told that someone is temporarily protected from creditors"
+        },
+        {
+          "name": "breathingClaimAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "over",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the protection is over (unanswered when the form was turned down).",
+          "src": "You cannot make a claim if you’re told that someone is temporarily protected from creditors"
+        },
+        {
+          "name": "response",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "willPay",
+              "offersTerms",
+              "disputesAmount",
+              "owesNothing",
+              "refusesToPay",
+              "noResponse",
+              "unanswered"
+            ]
+          },
+          "description": "How the defendant responded (unanswered when the form was turned down).",
+          "src": "They must respond to your claim"
+        },
+        {
+          "name": "considerAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "agree",
+              "disagree",
+              "unanswered"
+            ]
+          },
+          "description": "What the business made of the response (unanswered when the form was turned down).",
+          "src": "you do not agree with how they have offered to repay you"
+        },
+        {
+          "name": "paymentAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "judgment",
+              "hearing",
+              "unanswered"
+            ]
+          },
+          "description": "What became of the agreed payment (unanswered when the form was turned down).",
+          "src": "If either side breaks the terms, then the other side can ask for a judgment or hearing"
+        },
+        {
+          "name": "questionnaireAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "returned",
+              "none",
+              "unanswered"
+            ]
+          },
+          "description": "What became of the questionnaire (unanswered when the form was turned down).",
+          "src": "Fill in the questionnaire and return it to the court"
+        },
+        {
+          "name": "mediationChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "court",
+              "independent",
+              "none",
+              "unanswered"
+            ]
+          },
+          "description": "Which mediation was chosen (unanswered when the form was turned down).",
+          "src": "The court may offer to organise mediation. If both sides agree to it"
+        },
+        {
+          "name": "mediationResult",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "agreed",
+              "noAgreement",
+              "businessAbsent",
+              "unanswered"
+            ]
+          },
+          "description": "How the mediation ended (unanswered when the form was turned down).",
+          "src": "A mediator is an impartial professional who will speak to both you and the defendant separately"
+        },
+        {
+          "name": "hearingPlan",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "myself",
+              "lawyer",
+              "someoneElse",
+              "agreed",
+              "unanswered"
+            ]
+          },
+          "description": "How the business goes to the hearing (unanswered when the form was turned down).",
+          "src": "If there’s a hearing, you can"
+        },
+        {
+          "name": "hearingDecision",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "won",
+              "lost",
+              "struckOut",
+              "unanswered"
+            ]
+          },
+          "description": "What the court decided (unanswered when the form was turned down).",
+          "src": "You’ll get a decision on the day of the hearing"
+        },
+        {
+          "name": "appealChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "appeal",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the business appealed (unanswered when the form was turned down).",
+          "src": "You can appeal the decision if you think the judge made a mistake during the hearing"
+        },
+        {
+          "name": "appealResult",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "won",
+              "lost",
+              "unanswered"
+            ]
+          },
+          "description": "How the appeal ended (unanswered when the form was turned down).",
+          "src": "Find out which court or tribunal to appeal to"
+        },
+        {
+          "name": "judgmentRequest",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the judgment was requested (unanswered when the form was turned down).",
+          "src": "You can ask the court to order the defendant to pay"
+        },
+        {
+          "name": "orderAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "unpaid",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the debtor paid (unanswered when the form was turned down).",
+          "src": "if they do not pay you after receiving the court order"
+        },
+        {
+          "name": "enforcement",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "question",
+              "bailiffs",
+              "wages",
+              "account",
+              "property",
+              "breathingSpace",
+              "nothingLeft",
+              "unanswered"
+            ]
+          },
+          "description": "What the business chose (unanswered when the form was turned down).",
+          "src": "You can ask the court to collect payment from the person or business who owes you money"
+        },
+        {
+          "name": "breathingEnforceAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "over",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the protection is over (unanswered when the form was turned down).",
+          "src": "You cannot enforce a judgment if you’re told that the person who owes you money has got a ‘Breathing Space’"
+        },
+        {
+          "name": "courtChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "county",
+              "high",
+              "unanswered"
+            ]
+          },
+          "description": "Which court was chosen (unanswered when the form was turned down).",
+          "src": "You can apply to either a county court or the High Court if you’re owed between £600 and £5,000"
+        },
+        {
+          "name": "warrantAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the warrant was applied for (unanswered when the form was turned down).",
+          "src": "You can ask the court to send bailiffs to collect the money"
+        },
+        {
+          "name": "bailiffRequestAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "unpaid",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the debtor paid the bailiff (unanswered when the form was turned down).",
+          "src": "The bailiff will ask for payment within 7 days"
+        },
+        {
+          "name": "visitResult",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "collected",
+              "notCollected",
+              "unanswered"
+            ]
+          },
+          "description": "What the visit brought (unanswered when the form was turned down).",
+          "src": "the bailiff will visit the debtor’s home or business to see if anything can be sold to pay the debt"
+        },
+        {
+          "name": "orderRequest",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the order was applied for (unanswered when the form was turned down).",
+          "src": "Download and fill in a request for"
+        },
+        {
+          "name": "orderResult",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "collected",
+              "notCollected",
+              "unanswered"
+            ]
+          },
+          "description": "What the order brought (unanswered when the form was turned down).",
+          "src": "The court will decide if money from the account can be used to pay the debt"
+        },
+        {
+          "name": "paidNotice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "told",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the defendant was told (unanswered when the form was turned down).",
+          "src": "Tell the defendant when you’ve received their payment"
+        }
+      ],
+      "constants": {
+        "feeBands": [
+          {
+            "upTo": 300,
+            "fee": 35
+          },
+          {
+            "upTo": 500,
+            "fee": 50
+          },
+          {
+            "upTo": 1000,
+            "fee": 70
+          },
+          {
+            "upTo": 1500,
+            "fee": 80
+          },
+          {
+            "upTo": 3000,
+            "fee": 115
+          },
+          {
+            "upTo": 5000,
+            "fee": 205
+          },
+          {
+            "upTo": 10000,
+            "fee": 455
+          }
+        ]
+      },
+      "phases": [
+        {
+          "id": "Reckoning",
+          "description": "Establish the late debt and work out what to claim on it.",
+          "outcome": "claim.md, claimTotal and claimFee hold the amount claimed and its court fee.",
+          "steps": [
+            "Debt",
+            "Lateness",
+            "NotLateYet",
+            "Basis",
+            "PersonalInterest",
+            "CommercialCharges",
+            "Reckon"
+          ],
+          "src": "Interest on money claims"
+        },
+        {
+          "id": "Claiming",
+          "description": "Make the claim, online or by post.",
+          "outcome": "channel holds how the claim was made, claimNumber its number.",
+          "steps": [
+            "Protection",
+            "ClaimFacts",
+            "BreathingBeforeClaim",
+            "Channel",
+            "ClaimOnline",
+            "ClaimPost"
+          ],
+          "src": "Make a claim"
+        },
+        {
+          "id": "Enforcing",
+          "description": "Have the court collect what the debtor did not pay.",
+          "outcome": "enforcement holds the last way tried, owed what is still unpaid.",
+          "steps": [
+            "ChooseEnforcement",
+            "BreathingBeforeEnforcement",
+            "QuestionDebtor",
+            "WarrantCourt",
+            "ChooseCourt",
+            "ApplyWarrant",
+            "BailiffRequest",
+            "BailiffVisit",
+            "ApplyOrder",
+            "OrderResult"
+          ],
+          "src": "Enforce a judgment"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Debt",
+          "kind": "form",
+          "role": "business",
+          "src": "claim money you’re owed by a person or business",
+          "description": "State the debt: who owes it, how much, and since when.",
+          "outcome": "customer, customerType, amountKind, amount, dateAgreed and daysSince hold the debt.",
+          "reads": [],
+          "writes": [
+            "customer",
+            "customerType",
+            "amountKind",
+            "amount",
+            "dateAgreed",
+            "daysSince"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Which debt do you want to claim?\n\nWith no agreed payment date, a payment is late ${string(params.defaultDueDays)} days after the customer got the invoice or you delivered, whichever is later. An agreed date must usually be within 30 days for a public authority and 60 days between businesses; longer must be fair to both.\n\nThis is the process for England; Scotland and Northern Ireland have their own. Advicenow and Citizens Advice give help.",
+            "fields": [
+              {
+                "name": "customer",
+                "type": "string",
+                "description": "The customer's name.",
+                "example": "Harbour Cafe Ltd"
+              },
+              {
+                "name": "customerType",
+                "type": "string",
+                "description": "What the customer is.",
+                "enum": [
+                  "person",
+                  "business",
+                  "publicAuthority",
+                  "governmentDepartment"
+                ],
+                "example": "business"
+              },
+              {
+                "name": "amountKind",
+                "type": "string",
+                "description": "Do you know the exact amount, estimate it, or leave it blank?",
+                "enum": [
+                  "exact",
+                  "estimated",
+                  "blank"
+                ],
+                "example": "exact"
+              },
+              {
+                "name": "amount",
+                "type": "number",
+                "description": "The amount owed in pounds, before interest (0 when left blank).",
+                "example": 1000,
+                "minimum": 0
+              },
+              {
+                "name": "dateAgreed",
+                "type": "boolean",
+                "description": "Did you agree a payment date?",
+                "example": true
+              },
+              {
+                "name": "daysSince",
+                "type": "integer",
+                "description": "Days since the agreed date; with none agreed, since the invoice arrived or you delivered, whichever is later.",
+                "example": 50,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "debtStated",
+              "description": "The business stated the debt.",
+              "set": {
+                "customer": "trim(answer.customer)",
+                "customerType": "answer.customerType",
+                "amountKind": "answer.amountKind",
+                "amount": "answer.amount",
+                "dateAgreed": "answer.dateAgreed",
+                "daysSince": "answer.daysSince"
+              },
+              "require": [
+                "customer"
+              ],
+              "message": "Name the customer who owes the money."
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "debtStated": "Lateness",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Lateness",
+          "kind": "decision",
+          "src": "the law says the payment is late 30 days after either",
+          "description": "Check that the payment is late.",
+          "outcome": "daysOverdue holds the days the payment is late: counted from the agreed date, else from defaultDueDays after the invoice or delivery.",
+          "reads": [
+            "dateAgreed",
+            "daysSince",
+            "defaultDueDays"
+          ],
+          "branches": [
+            {
+              "event": "lateAsAgreed",
+              "description": "The decision read days past the agreed payment date.",
+              "when": "vars.dateAgreed && vars.daysSince > 0",
+              "example": {
+                "dateAgreed": true,
+                "daysSince": 50
+              },
+              "set": {
+                "daysOverdue": "vars.daysSince"
+              }
+            },
+            {
+              "event": "lateByLaw",
+              "description": "The decision read more than defaultDueDays passed with no payment date agreed.",
+              "when": "!vars.dateAgreed && vars.daysSince > params.defaultDueDays",
+              "example": {
+                "dateAgreed": false,
+                "daysSince": 50
+              },
+              "set": {
+                "daysOverdue": "vars.daysSince - params.defaultDueDays"
+              }
+            },
+            {
+              "event": "notLate",
+              "description": "The decision read a payment that is not late yet.",
+              "when": "true",
+              "example": {
+                "dateAgreed": false,
+                "daysSince": 30
+              }
+            }
+          ],
+          "next": {
+            "lateAsAgreed": "Basis",
+            "lateByLaw": "Basis",
+            "notLate": "NotLateYet"
+          },
+          "writes": [
+            "daysOverdue"
+          ]
+        },
+        {
+          "id": "NotLateYet",
+          "kind": "form",
+          "role": "business",
+          "src": "When a payment becomes late",
+          "description": "Wait until the payment is late.",
+          "outcome": "daysOverdue holds the days the payment is late.",
+          "reads": [
+            "customer",
+            "dateAgreed",
+            "defaultDueDays"
+          ],
+          "writes": [
+            "daysOverdue"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${vars.customer} is not late yet: ${vars.dateAgreed ? \"the agreed payment date has not passed\" : \"no payment date was agreed, and no more than \" + string(params.defaultDueDays) + \" days have passed since the invoice or delivery\"}. Answer once the payment is late.",
+            "fields": [
+              {
+                "name": "daysOverdue",
+                "type": "integer",
+                "description": "How many days late is the payment now?",
+                "example": 1,
+                "minimum": 1
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "lateNow",
+              "description": "The business reported that the payment has become late.",
+              "set": {
+                "daysOverdue": "answer.daysOverdue"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "lateNow": "Basis",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Basis",
+          "kind": "decision",
+          "src": "there’s a different way to charge interest on a late commercial payment",
+          "description": "Find which rules on interest the debt falls under.",
+          "outcome": "The rules that apply are known: the court's for an amount not known exactly, the late payment ones for any customer but a person.",
+          "reads": [
+            "amountKind",
+            "customerType"
+          ],
+          "branches": [
+            {
+              "event": "amountUnknown",
+              "description": "The decision read an amount that is not exact.",
+              "when": "vars.amountKind != \"exact\"",
+              "example": {
+                "amountKind": "estimated"
+              },
+              "set": {
+                "claimInterest": "false",
+                "interest": "0.0",
+                "recoveryCosts": "0.0",
+                "severalRates": "false"
+              }
+            },
+            {
+              "event": "personal",
+              "description": "The decision read a person as the customer.",
+              "when": "vars.customerType == \"person\"",
+              "example": {
+                "amountKind": "exact",
+                "customerType": "person"
+              }
+            },
+            {
+              "event": "commercial",
+              "description": "The decision read an organisation as the customer.",
+              "when": "true",
+              "example": {
+                "amountKind": "exact",
+                "customerType": "business"
+              }
+            }
+          ],
+          "next": {
+            "amountUnknown": "Reckon",
+            "personal": "PersonalInterest",
+            "commercial": "CommercialCharges"
+          },
+          "writes": [
+            "claimInterest",
+            "interest",
+            "recoveryCosts",
+            "severalRates"
+          ]
+        },
+        {
+          "id": "PersonalInterest",
+          "kind": "form",
+          "role": "business",
+          "src": "If you want to claim interest, you must include it in your claim",
+          "description": "Decide whether to claim interest from the person, and at what rate.",
+          "outcome": "interest holds the interest claimed; severalRates whether rates differ.",
+          "reads": [
+            "customer",
+            "amount",
+            "daysOverdue",
+            "usualRate"
+          ],
+          "writes": [
+            "claimInterest",
+            "interest",
+            "severalRates",
+            "recoveryCosts"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${vars.customer} owes £${string(vars.amount)}, ${string(vars.daysOverdue)} days overdue. You may be able to claim interest, usually at ${string(params.usualRate)}% a year. Interest you do not include now cannot be claimed. If you and the defendant cannot agree on it, the court decides.",
+            "fields": [
+              {
+                "name": "claimInterest",
+                "type": "boolean",
+                "description": "Do you claim interest?",
+                "example": true
+              },
+              {
+                "name": "contractRate",
+                "type": "number",
+                "description": "The yearly rate in your contract, in percent (leave empty when it sets none).",
+                "required": false,
+                "minimum": 0
+              },
+              {
+                "name": "severalRates",
+                "type": "boolean",
+                "description": "Do you claim different rates for different periods?",
+                "example": false
+              },
+              {
+                "name": "ownInterest",
+                "type": "number",
+                "description": "With different rates: the interest you worked out yourself, in pounds.",
+                "required": false,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "interestSettled",
+              "description": "The business settled the interest it claims from the person.",
+              "set": {
+                "interest": "!answer.claimInterest ? 0.0 : answer.severalRates ? (has(answer.ownInterest) ? double(answer.ownInterest) : 0.0) : double(int(((double(int((double(vars.amount) * (has(answer.contractRate) ? double(answer.contractRate) : double(params.usualRate)) / 100.0 / 365.0) * 100.0 + 0.5)) / 100.0) * double(vars.daysOverdue)) * 100.0 + 0.5)) / 100.0",
+                "claimInterest": "answer.claimInterest",
+                "severalRates": "answer.claimInterest && answer.severalRates",
+                "recoveryCosts": "0.0"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "interestSettled": "Reckon",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "CommercialCharges",
+          "kind": "form",
+          "role": "business",
+          "src": "You can also charge a business a fixed sum for the cost of recovering a late commercial payment on top of claiming interest from it",
+          "description": "Decide on statutory interest and debt recovery costs for the late commercial payment.",
+          "outcome": "interest holds the interest charged, recoveryCosts the costs charged, severalRates whether rates differ.",
+          "reads": [
+            "customer",
+            "customerType",
+            "amount",
+            "daysOverdue",
+            "statutoryRate"
+          ],
+          "writes": [
+            "claimInterest",
+            "interest",
+            "severalRates",
+            "recoveryCosts"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${vars.customer} owes £${string(vars.amount)}, ${string(vars.daysOverdue)} days overdue. Statutory interest is ${string(params.statutoryRate)}% plus the Bank of England base rate; a different rate in your contract replaces it, but never a lower one with a public authority.\n\nYou can also charge a fixed sum once for each payment (£40 up to £999.99, £70 up to £9,999.99, £100 from £10,000), and as a supplier your reasonable costs.",
+            "fields": [
+              {
+                "name": "claimInterest",
+                "type": "boolean",
+                "description": "Do you claim interest?",
+                "example": true
+              },
+              {
+                "name": "contractRate",
+                "type": "number",
+                "description": "The yearly rate in your contract, in percent (leave empty when it sets none).",
+                "required": false,
+                "minimum": 0
+              },
+              {
+                "name": "severalRates",
+                "type": "boolean",
+                "description": "Do you claim different rates for different periods?",
+                "example": false
+              },
+              {
+                "name": "ownInterest",
+                "type": "number",
+                "description": "With different rates: the interest you worked out yourself, in pounds.",
+                "required": false,
+                "minimum": 0
+              },
+              {
+                "name": "baseRate",
+                "type": "number",
+                "description": "The Bank of England base rate, in percent.",
+                "example": 0.5,
+                "minimum": 0
+              },
+              {
+                "name": "fixedSum",
+                "type": "boolean",
+                "description": "Charge the fixed sum? (Only if not already charged for this payment.)",
+                "example": true
+              },
+              {
+                "name": "reasonableCosts",
+                "type": "number",
+                "description": "Your reasonable costs of trying to recover the debt, in pounds, if any.",
+                "required": false,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "chargesSettled",
+              "description": "The business settled the interest and costs it charges the organisation.",
+              "set": {
+                "interest": "!answer.claimInterest ? 0.0 : answer.severalRates ? (has(answer.ownInterest) ? double(answer.ownInterest) : 0.0) : double(int(((double(int((double(vars.amount) * (has(answer.contractRate) ? (vars.customerType != \"business\" && double(answer.contractRate) < (double(params.statutoryRate) + double(answer.baseRate)) ? (double(params.statutoryRate) + double(answer.baseRate)) : double(answer.contractRate)) : (double(params.statutoryRate) + double(answer.baseRate))) / 100.0 / 365.0) * 100.0 + 0.5)) / 100.0) * double(vars.daysOverdue)) * 100.0 + 0.5)) / 100.0",
+                "claimInterest": "answer.claimInterest",
+                "severalRates": "answer.claimInterest && answer.severalRates",
+                "recoveryCosts": "(answer.fixedSum ? (double(vars.amount) < 1000.0 ? 40.0 : double(vars.amount) < 10000.0 ? 70.0 : 100.0) : 0.0) + (has(answer.reasonableCosts) ? double(answer.reasonableCosts) : 0.0)"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "chargesSettled": "Reckon",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Reckon",
+          "kind": "write",
+          "src": "The fee is based on the amount you’re claiming, including any interest",
+          "description": "Work out the amount claimed and its court fee.",
+          "outcome": "claim.md, claimTotal and claimFee hold the amount claimed and its court fee.",
+          "reads": [
+            "customer",
+            "amountKind",
+            "amount",
+            "daysOverdue",
+            "interest",
+            "recoveryCosts"
+          ],
+          "writes": [
+            "claim.md",
+            "claimTotal",
+            "claimFee"
+          ],
+          "files": [
+            {
+              "path": "claim.md",
+              "content": "# Claim against ${vars.customer}\n\n## Amount\n\n- Debt: ${vars.amountKind == \"blank\" ? \"left blank, the court decides\" : \"£\" + string(vars.amount) + \" (\" + vars.amountKind + \")\"}\n- Days overdue: ${string(vars.daysOverdue)}\n- Interest: £${string(vars.interest)}\n- Debt recovery costs: £${string(vars.recoveryCosts)}\n- Total: ${vars.amountKind == \"blank\" ? \"left blank\" : \"£\" + string((vars.amountKind == \"blank\" ? 0.0 : double(vars.amount)) + double(vars.interest) + double(vars.recoveryCosts))}\n\n## Court fee\n\n£${string([(vars.amountKind == \"blank\" ? 0.0 : double(vars.amount)) + double(vars.interest) + double(vars.recoveryCosts)].map(t, vars.amountKind == \"blank\" ? 10000.0 : t <= 10000.0 ? double(constants.feeBands.filter(b, t <= double(b.upTo))[0].fee) : t <= 200000.0 ? double(int(t * 5.0 + 0.0001)) / 100.0 : 10000.0)[0])}\n"
+            }
+          ],
+          "event": "reckoned",
+          "eventDescription": "The handler wrote claim.md.",
+          "set": {
+            "claimTotal": "(vars.amountKind == \"blank\" ? 0.0 : double(vars.amount)) + double(vars.interest) + double(vars.recoveryCosts)",
+            "claimFee": "[(vars.amountKind == \"blank\" ? 0.0 : double(vars.amount)) + double(vars.interest) + double(vars.recoveryCosts)].map(t, vars.amountKind == \"blank\" ? 10000.0 : t <= 10000.0 ? double(constants.feeBands.filter(b, t <= double(b.upTo))[0].fee) : t <= 200000.0 ? double(int(t * 5.0 + 0.0001)) / 100.0 : 10000.0)[0]"
+          },
+          "next": {
+            "reckoned": "InterestAdded"
+          }
+        },
+        {
+          "id": "InterestAdded",
+          "kind": "decision",
+          "src": "Send a new invoice if you decide to add interest to the money you’re owed",
+          "description": "Check whether interest was added to a commercial debt.",
+          "outcome": "Whether a new invoice is due is known: only when interest is charged to an organisation.",
+          "reads": [
+            "amountKind",
+            "claimInterest",
+            "customerType"
+          ],
+          "branches": [
+            {
+              "event": "invoiceDue",
+              "description": "The decision read interest charged to an organisation.",
+              "when": "vars.amountKind == \"exact\" && vars.customerType != \"person\" && vars.claimInterest",
+              "example": {
+                "amountKind": "exact",
+                "customerType": "business",
+                "claimInterest": true
+              }
+            },
+            {
+              "event": "noInvoiceDue",
+              "description": "The decision read no interest that needs a new invoice.",
+              "when": "true",
+              "example": {
+                "amountKind": "exact",
+                "customerType": "business",
+                "claimInterest": false
+              }
+            }
+          ],
+          "next": {
+            "invoiceDue": "NewInvoice",
+            "noInvoiceDue": "Protection"
+          }
+        },
+        {
+          "id": "NewInvoice",
+          "kind": "form",
+          "role": "business",
+          "src": "Send a new invoice if you decide to add interest to the money you’re owed",
+          "description": "Send the customer a new invoice with the interest added.",
+          "outcome": "invoiceAnswer holds whether the new invoice went out or was paid.",
+          "reads": [
+            "customer",
+            "claimTotal",
+            "interest"
+          ],
+          "writes": [
+            "invoiceAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Send ${vars.customer} a new invoice for £${string(vars.claimTotal)}, interest of £${string(vars.interest)} included.",
+            "options": [
+              {
+                "value": "sent",
+                "label": "Sent, go on to the claim"
+              },
+              {
+                "value": "paid",
+                "label": "Sent, and the customer paid it"
+              }
+            ],
+            "display": "claim.md"
+          },
+          "answers": [
+            {
+              "event": "invoiceSent",
+              "description": "The business sent the new invoice.",
+              "when": "answer.choice == \"sent\"",
+              "set": {
+                "invoiceAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "invoicePaid",
+              "description": "The customer paid the new invoice.",
+              "when": "answer.choice == \"paid\"",
+              "set": {
+                "invoiceAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "invoiceAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "invoiceSent": "Protection",
+            "invoicePaid": "paid",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "invoicePaid": "debt.paid",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Protection",
+          "kind": "form",
+          "role": "business",
+          "src": "You cannot make a claim if you’re told that someone is temporarily protected from creditors",
+          "description": "Say whether the customer is protected from creditors.",
+          "outcome": "protection holds whether the business was told of a Breathing Space.",
+          "reads": [
+            "customer"
+          ],
+          "writes": [
+            "protection"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Were you told that ${vars.customer} is temporarily protected from creditors through the 'Breathing Space' scheme? You cannot claim while they are.",
+            "options": [
+              {
+                "value": "none",
+                "label": "No"
+              },
+              {
+                "value": "protected",
+                "label": "Yes"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "notProtected",
+              "description": "The business was told of no Breathing Space.",
+              "when": "answer.choice == \"none\"",
+              "set": {
+                "protection": "answer.choice"
+              }
+            },
+            {
+              "event": "customerProtected",
+              "description": "The business was told that the customer is in a Breathing Space.",
+              "when": "answer.choice == \"protected\"",
+              "set": {
+                "protection": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "protection": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "notProtected": "ClaimFacts",
+            "customerProtected": "BreathingBeforeClaim",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "ClaimFacts",
+          "kind": "form",
+          "role": "business",
+          "src": "You can make your claim online, unless",
+          "description": "Say what decides how the claim can be made.",
+          "outcome": "severalClaimants, defendants, addressesInArea, feeHelp and preferredRoute hold the facts of the claim the online service asks about.",
+          "reads": [
+            "customer",
+            "claimTotal",
+            "claimFee"
+          ],
+          "writes": [
+            "severalClaimants",
+            "defendants",
+            "addressesInArea",
+            "feeHelp",
+            "preferredRoute"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Before you claim £${string(vars.claimTotal)} from ${vars.customer} (court fee £${string(vars.claimFee)}):\n\nYou may need legal advice if the claim is complex. Help with fees is for a low income or certain benefits; applied for by post, the claim goes by post too.",
+            "fields": [
+              {
+                "name": "severalClaimants",
+                "type": "boolean",
+                "description": "Do you claim on behalf of more than one person or organisation?",
+                "example": false
+              },
+              {
+                "name": "defendants",
+                "type": "integer",
+                "description": "How many people or organisations do you claim against?",
+                "example": 1,
+                "minimum": 1
+              },
+              {
+                "name": "addressesInArea",
+                "type": "boolean",
+                "description": "Do you and everyone you claim against have an address in England or Wales?",
+                "example": true
+              },
+              {
+                "name": "feeHelp",
+                "type": "string",
+                "description": "Do you apply for help with fees, online or by post?",
+                "enum": [
+                  "none",
+                  "online",
+                  "post"
+                ],
+                "example": "none"
+              },
+              {
+                "name": "preferredRoute",
+                "type": "string",
+                "description": "How would you rather claim?",
+                "enum": [
+                  "online",
+                  "post"
+                ],
+                "example": "online"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "factsGiven",
+              "description": "The business gave the facts that decide the route.",
+              "set": {
+                "severalClaimants": "answer.severalClaimants",
+                "defendants": "answer.defendants",
+                "addressesInArea": "answer.addressesInArea",
+                "feeHelp": "answer.feeHelp",
+                "preferredRoute": "answer.preferredRoute"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "factsGiven": "Channel",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "BreathingBeforeClaim",
+          "kind": "form",
+          "role": "business",
+          "src": "You cannot make a claim if you’re told that someone is temporarily protected from creditors",
+          "description": "Wait until the customer's Breathing Space is over.",
+          "outcome": "breathingClaimAnswer holds that the protection is over.",
+          "reads": [
+            "customer"
+          ],
+          "writes": [
+            "breathingClaimAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.customer} is temporarily protected from creditors. Answer once the Breathing Space is over; you cannot claim before.",
+            "options": [
+              {
+                "value": "over",
+                "label": "The Breathing Space is over"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "claimProtectionOver",
+              "description": "The business learned that the Breathing Space before the claim is over.",
+              "when": "answer.choice == \"over\"",
+              "set": {
+                "breathingClaimAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "breathingClaimAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "claimProtectionOver": "ClaimFacts",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Channel",
+          "kind": "decision",
+          "src": "Claim by post if you cannot claim online",
+          "description": "Choose between an online and a postal claim.",
+          "outcome": "Whether the claim must be posted is known: only when it meets one of the guide's conditions for a paper claim, such as an estimated amount, manyDefendants, a government department.",
+          "reads": [
+            "amountKind",
+            "severalRates",
+            "severalClaimants",
+            "defendants",
+            "addressesInArea",
+            "customerType",
+            "feeHelp",
+            "preferredRoute",
+            "manyDefendants"
+          ],
+          "branches": [
+            {
+              "event": "byPost",
+              "description": "The decision read a claim that goes by post.",
+              "when": "vars.amountKind != \"exact\" || vars.severalRates || vars.severalClaimants || vars.defendants >= params.manyDefendants || !vars.addressesInArea || vars.customerType == \"governmentDepartment\" || vars.feeHelp == \"post\" || vars.preferredRoute == \"post\"",
+              "example": {
+                "amountKind": "exact",
+                "severalRates": false,
+                "severalClaimants": false,
+                "defendants": 3,
+                "addressesInArea": true,
+                "customerType": "business",
+                "feeHelp": "none",
+                "preferredRoute": "online"
+              }
+            },
+            {
+              "event": "byWeb",
+              "description": "The decision read a claim that can go online.",
+              "when": "true",
+              "example": {
+                "amountKind": "exact",
+                "severalRates": false,
+                "severalClaimants": false,
+                "defendants": 2,
+                "addressesInArea": true,
+                "customerType": "business",
+                "feeHelp": "none",
+                "preferredRoute": "online"
+              }
+            }
+          ],
+          "next": {
+            "byPost": "ClaimPost",
+            "byWeb": "ClaimOnline"
+          }
+        },
+        {
+          "id": "ClaimOnline",
+          "kind": "form",
+          "role": "business",
+          "src": "You’ll be asked for the name, address and email address of the person you’re claiming against",
+          "description": "Make the claim online and pay its fee.",
+          "outcome": "claimNumber holds the reference number of the claim made online.",
+          "reads": [
+            "customer",
+            "claimFee",
+            "feeHelp"
+          ],
+          "writes": [
+            "channel",
+            "claimNumber"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Make the claim against ${vars.customer} at https://www.gov.uk/make-court-claim-for-money/make-claim. Have the name, address and email address of each defendant, and a debit or credit card for the fee of about £${string(vars.claimFee)}, or your 'help with fees' reference number${vars.feeHelp == \"online\" ? \" (apply for that help online first, or while you claim)\" : \"\"}. The service works out the interest and the fee. For help with the service: We Are Group, 03300 160 051.",
+            "fields": [
+              {
+                "name": "claimNumber",
+                "type": "string",
+                "description": "The claim's reference number.",
+                "example": "000MC123"
+              }
+            ],
+            "display": "claim.md"
+          },
+          "answers": [
+            {
+              "event": "claimedOnline",
+              "description": "The business made the claim online.",
+              "set": {
+                "channel": "\"online\"",
+                "claimNumber": "trim(answer.claimNumber)"
+              },
+              "require": [
+                "claimNumber"
+              ],
+              "message": "Give the claim's reference number."
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "claimedOnline": "RespondBy",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "claimedOnline": "debt.claimed",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "ClaimPost",
+          "kind": "form",
+          "role": "business",
+          "src": "To claim by post, download and fill in paper claim form N1",
+          "description": "Send the paper claim form N1 with its fee or the help with fees papers.",
+          "outcome": "claimNumber holds the posted claim's number, or is empty when the court gave none yet.",
+          "reads": [
+            "customer",
+            "claimFee",
+            "feeHelp"
+          ],
+          "writes": [
+            "channel",
+            "claimNumber"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Fill in form N1 against ${vars.customer}, with the interest you worked out, and send it to: Civil National Business Centre, St Katharine's House, 21-27 St Katharine's Street, Northampton NN1 2LH.\n\n${vars.feeHelp == \"post\" ? \"Send your completed help with fees form EX160 with it.\" : vars.feeHelp == \"online\" ? \"Apply for help with fees online first and give the reference number you get with the form.\" : \"Send the fee of £\" + string(vars.claimFee) + \": a cheque or postal order payable to HM Courts and Tribunals Service, or a letter asking to pay by card with your telephone number and a time to call.\"}\n\nFor help or a reasonable adjustment: 0300 123 1056.",
+            "fields": [
+              {
+                "name": "claimNumber",
+                "type": "string",
+                "description": "The claim number, if the court has given one.",
+                "required": false
+              }
+            ],
+            "display": "claim.md"
+          },
+          "answers": [
+            {
+              "event": "claimedByPost",
+              "description": "The business posted the claim.",
+              "set": {
+                "channel": "\"post\"",
+                "claimNumber": "has(answer.claimNumber) ? trim(answer.claimNumber) : \"\""
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "claimedByPost": "RespondBy",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "claimedByPost": "debt.claimed",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "RespondBy",
+          "kind": "form",
+          "role": "business",
+          "src": "You’ll be sent a letter or email telling you the date they need to respond by",
+          "description": "Record the date the defendant must respond by.",
+          "outcome": "respondBy holds the end of the day the defendant must respond by.",
+          "reads": [
+            "customer"
+          ],
+          "writes": [
+            "respondBy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The claim against ${vars.customer} goes to the defendant. By which date must they respond? The court tells you in a letter or email.",
+            "fields": [
+              {
+                "name": "date",
+                "type": "string",
+                "description": "The date to respond by.",
+                "example": "2027-02-01",
+                "format": "date"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "dateSet",
+              "description": "The business recorded that the court gave the date to respond by.",
+              "set": {
+                "respondBy": "answer.date + \"T23:59:00Z\""
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "dateSet": "Response",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Response",
+          "kind": "form",
+          "role": "business",
+          "src": "They must respond to your claim",
+          "description": "Record how the defendant responded to the claim.",
+          "outcome": "response holds how the defendant responded, or that they did not; responseDetail what they say.",
+          "reads": [
+            "customer",
+            "amountKind",
+            "claimTotal",
+            "respondBy"
+          ],
+          "writes": [
+            "response",
+            "responseDetail",
+            "settlementTerms"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "You claimed ${vars.amountKind == \"blank\" ? \"an amount the court decides\" : \"£\" + string(vars.claimTotal)} from ${vars.customer}, who must respond by ${vars.respondBy}. How did they respond?",
+            "fields": [
+              {
+                "name": "response",
+                "type": "string",
+                "description": "The response.",
+                "enum": [
+                  "paid",
+                  "willPay",
+                  "offersTerms",
+                  "disputesAmount",
+                  "owesNothing",
+                  "refusesToPay",
+                  "noResponse"
+                ],
+                "example": "paid"
+              },
+              {
+                "name": "detail",
+                "type": "string",
+                "description": "The terms they offer, the amount they agree with, or why they say nothing is owed.",
+                "required": false,
+                "example": "We will pay 200 pounds a month."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "claimPaid",
+              "description": "The business recorded that the defendant paid the claim.",
+              "when": "answer.response == \"paid\"",
+              "set": {
+                "response": "answer.response"
+              }
+            },
+            {
+              "event": "claimAdmitted",
+              "description": "The business recorded that the defendant agreed to pay.",
+              "when": "answer.response == \"willPay\"",
+              "set": {
+                "response": "answer.response",
+                "settlementTerms": "\"Payment of the claim in full.\""
+              }
+            },
+            {
+              "event": "termsOffered",
+              "description": "The business recorded that the defendant offered terms to repay.",
+              "when": "answer.response == \"offersTerms\"",
+              "set": {
+                "response": "answer.response",
+                "responseDetail": "answer.detail"
+              },
+              "require": [
+                "detail"
+              ],
+              "message": "Say what they offer."
+            },
+            {
+              "event": "amountDisputed",
+              "description": "The business recorded that the defendant disagreed with the amount.",
+              "when": "answer.response == \"disputesAmount\"",
+              "set": {
+                "response": "answer.response",
+                "responseDetail": "answer.detail"
+              },
+              "require": [
+                "detail"
+              ],
+              "message": "Say what amount they agree with."
+            },
+            {
+              "event": "debtDenied",
+              "description": "The business recorded that the defendant said that nothing is owed.",
+              "when": "answer.response == \"owesNothing\"",
+              "set": {
+                "response": "answer.response",
+                "responseDetail": "has(answer.detail) ? answer.detail : \"\""
+              }
+            },
+            {
+              "event": "paymentRefused",
+              "description": "The business recorded that the defendant refused to pay what they owe.",
+              "when": "answer.response == \"refusesToPay\"",
+              "set": {
+                "response": "answer.response"
+              }
+            },
+            {
+              "event": "noResponse",
+              "description": "The business recorded that the defendant gave no response.",
+              "when": "answer.response == \"noResponse\"",
+              "set": {
+                "response": "answer.response"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "response": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "claimPaid": "TellPaid",
+            "claimAdmitted": "AwaitPayment",
+            "termsOffered": "ConsiderResponse",
+            "amountDisputed": "ConsiderResponse",
+            "debtDenied": "Questionnaire",
+            "paymentRefused": "RequestJudgment",
+            "noResponse": "RequestJudgment",
+            "responseOverdue": "RequestJudgment",
+            "givenUp": "givenUp"
+          },
+          "deadline": {
+            "at": "respondBy",
+            "event": "responseOverdue",
+            "description": "The date to respond by passed."
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "ConsiderResponse",
+          "kind": "form",
+          "role": "business",
+          "src": "you do not agree with how they have offered to repay you",
+          "description": "Agree or disagree with the defendant's response.",
+          "outcome": "considerAnswer holds whether the business agrees with the response.",
+          "reads": [
+            "customer",
+            "claimTotal",
+            "responseDetail"
+          ],
+          "writes": [
+            "considerAnswer",
+            "settlementTerms"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.customer} answered your claim for £${string(vars.claimTotal)}: ${vars.responseDetail}\n\nDo you agree? If not, you might have to go to a hearing.",
+            "options": [
+              {
+                "value": "agree",
+                "label": "I agree"
+              },
+              {
+                "value": "disagree",
+                "label": "I disagree"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "responseAccepted",
+              "description": "The business agreed with the defendant's response.",
+              "when": "answer.choice == \"agree\"",
+              "set": {
+                "considerAnswer": "answer.choice",
+                "settlementTerms": "vars.responseDetail"
+              }
+            },
+            {
+              "event": "responseRejected",
+              "description": "The business disagreed with the defendant's response.",
+              "when": "answer.choice == \"disagree\"",
+              "set": {
+                "considerAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "considerAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "responseAccepted": "AwaitPayment",
+            "responseRejected": "Questionnaire",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "responseAccepted": "debt.settled",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "AwaitPayment",
+          "kind": "form",
+          "role": "business",
+          "src": "If either side breaks the terms, then the other side can ask for a judgment or hearing",
+          "description": "Record whether the agreed payment came.",
+          "outcome": "paymentAnswer holds whether the agreed payment came, and what the business asks for if not.",
+          "reads": [
+            "customer",
+            "settlementTerms"
+          ],
+          "writes": [
+            "paymentAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Agreed with ${vars.customer}: ${vars.settlementTerms}\n\nWas it paid in full? Answer once the money came, or once the agreed payment date has passed without it; how long you wait after that date is up to you.",
+            "options": [
+              {
+                "value": "paid",
+                "label": "Paid in full"
+              },
+              {
+                "value": "judgment",
+                "label": "Terms broken: ask for a judgment"
+              },
+              {
+                "value": "hearing",
+                "label": "Terms broken: ask for a hearing"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "agreedSumPaid",
+              "description": "The business recorded that the defendant paid what was agreed.",
+              "when": "answer.choice == \"paid\"",
+              "set": {
+                "paymentAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "judgmentWanted",
+              "description": "The business asked for a judgment after the terms were broken.",
+              "when": "answer.choice == \"judgment\"",
+              "set": {
+                "paymentAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "hearingWanted",
+              "description": "The business asked for a hearing after the terms were broken.",
+              "when": "answer.choice == \"hearing\"",
+              "set": {
+                "paymentAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "paymentAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "agreedSumPaid": "TellPaid",
+            "judgmentWanted": "RequestJudgment",
+            "hearingWanted": "PrepareHearing",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Questionnaire",
+          "kind": "form",
+          "role": "business",
+          "src": "Fill in the questionnaire and return it to the court",
+          "description": "Return the court's questionnaire, if it sends one.",
+          "outcome": "questionnaireAnswer holds whether the questionnaire was returned or none came.",
+          "reads": [
+            "responseDetail"
+          ],
+          "writes": [
+            "questionnaireAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The claim is disputed${vars.responseDetail == \"\" ? \"\" : \": \" + vars.responseDetail}\n\nThe court may send you a questionnaire asking for more information. Fill it in, return it to the court and pay the extra court fee.",
+            "options": [
+              {
+                "value": "returned",
+                "label": "Returned, fee paid"
+              },
+              {
+                "value": "none",
+                "label": "The court sent none"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "questionnaireReturned",
+              "description": "The business returned the questionnaire.",
+              "when": "answer.choice == \"returned\"",
+              "set": {
+                "questionnaireAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "noQuestionnaire",
+              "description": "The court sent no questionnaire.",
+              "when": "answer.choice == \"none\"",
+              "set": {
+                "questionnaireAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "questionnaireAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "questionnaireReturned": "MediationKind",
+            "noQuestionnaire": "MediationKind",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "MediationKind",
+          "kind": "decision",
+          "src": "If your claim is £10,000 or less",
+          "description": "Check whether mediation is compulsory.",
+          "outcome": "Whether the business must attend mediation is known: only for a claim whose amount is given and within compulsoryMediationLimit.",
+          "reads": [
+            "amountKind",
+            "claimTotal",
+            "compulsoryMediationLimit"
+          ],
+          "branches": [
+            {
+              "event": "mediationRequired",
+              "description": "The decision read a claim within compulsoryMediationLimit.",
+              "when": "vars.amountKind != \"blank\" && double(vars.claimTotal) <= double(params.compulsoryMediationLimit)",
+              "example": {
+                "amountKind": "exact",
+                "claimTotal": 10000,
+                "amount": 1000
+              }
+            },
+            {
+              "event": "mediationOptional",
+              "description": "The decision read a claim that mediation is optional for.",
+              "when": "true",
+              "example": {
+                "amountKind": "exact",
+                "claimTotal": 10001,
+                "amount": 20000
+              }
+            }
+          ],
+          "next": {
+            "mediationRequired": "Mediation",
+            "mediationOptional": "MediationOffer"
+          }
+        },
+        {
+          "id": "MediationOffer",
+          "kind": "form",
+          "role": "business",
+          "src": "The court may offer to organise mediation. If both sides agree to it",
+          "description": "Choose whether to try mediation.",
+          "outcome": "mediationChoice holds the mediation both sides agreed to, or that there is none.",
+          "reads": [],
+          "writes": [
+            "mediationChoice"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Mediation is optional for this claim. The court may offer to organise it, if both sides agree. If it does not, you can use an independent mediator for a fixed fee. You will not wait longer for a hearing by trying mediation first.",
+            "options": [
+              {
+                "value": "court",
+                "label": "Mediation organised by the court, both sides agree"
+              },
+              {
+                "value": "independent",
+                "label": "An independent mediator"
+              },
+              {
+                "value": "none",
+                "label": "No mediation"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "courtMediation",
+              "description": "Both sides agreed to the mediation the court offered.",
+              "when": "answer.choice == \"court\"",
+              "set": {
+                "mediationChoice": "answer.choice"
+              }
+            },
+            {
+              "event": "independentMediation",
+              "description": "The business engaged an independent mediator.",
+              "when": "answer.choice == \"independent\"",
+              "set": {
+                "mediationChoice": "answer.choice"
+              }
+            },
+            {
+              "event": "noMediation",
+              "description": "The business goes on without mediation.",
+              "when": "answer.choice == \"none\"",
+              "set": {
+                "mediationChoice": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "mediationChoice": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "courtMediation": "Mediation",
+            "independentMediation": "Mediation",
+            "noMediation": "PrepareHearing",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Mediation",
+          "kind": "form",
+          "role": "business",
+          "src": "A mediator is an impartial professional who will speak to both you and the defendant separately",
+          "description": "Attend the mediation and record what was agreed.",
+          "outcome": "mediationResult holds how the appointment ended; settlementTerms the terms, when they agreed.",
+          "reads": [
+            "customer",
+            "claimNumber"
+          ],
+          "writes": [
+            "mediationResult",
+            "settlementTerms"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Your mediation with ${vars.customer}: a mediator speaks to you and to them separately, by phone, up to one hour when the court organises it. How did it end? What was said is confidential and stays out of the hearing. For support needs or questions beforehand: Small claims mediation service, 0300 123 4593, with the claim number${vars.claimNumber == \"\" ? \"\" : \" \" + vars.claimNumber}.",
+            "fields": [
+              {
+                "name": "result",
+                "type": "string",
+                "description": "How the appointment ended.",
+                "enum": [
+                  "agreed",
+                  "noAgreement",
+                  "businessAbsent"
+                ],
+                "example": "agreed"
+              },
+              {
+                "name": "terms",
+                "type": "string",
+                "description": "The terms of the settlement agreement.",
+                "required": false,
+                "example": "600 pounds within 14 days."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "mediationSettled",
+              "description": "The business recorded that both sides reached an agreement.",
+              "when": "answer.result == \"agreed\"",
+              "set": {
+                "mediationResult": "answer.result",
+                "settlementTerms": "answer.terms"
+              },
+              "require": [
+                "terms"
+              ],
+              "message": "Write down the terms of the agreement."
+            },
+            {
+              "event": "mediationFailed",
+              "description": "The business recorded that the sides reached no agreement.",
+              "when": "answer.result == \"noAgreement\"",
+              "set": {
+                "mediationResult": "answer.result"
+              }
+            },
+            {
+              "event": "mediationMissed",
+              "description": "The business did not attend the appointment.",
+              "when": "answer.result == \"businessAbsent\"",
+              "set": {
+                "mediationResult": "answer.result"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "mediationResult": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "mediationSettled": "AwaitPayment",
+            "mediationFailed": "PrepareHearing",
+            "mediationMissed": "ExplainAbsence",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "mediationSettled": "debt.settled",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "ExplainAbsence",
+          "kind": "form",
+          "role": "business",
+          "src": "If you tell the court why you did not attend your mediation appointment, the judge will take your reasons into account",
+          "description": "Tell the court why you missed the mediation appointment.",
+          "outcome": "absenceReason holds the reason given to the court, or is empty.",
+          "reads": [],
+          "writes": [
+            "absenceReason"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "You missed the mediation. If you were told you must attend, the judge can strike your case out or make you pay all court costs even if you win; your reasons count. Give them in your Money Claims online account or at the hearing. To keep them private, contact the court of your hearing: it may ask for form N244 and a fee.",
+            "fields": [
+              {
+                "name": "reason",
+                "type": "string",
+                "description": "Why you did not attend (empty: give no reason).",
+                "required": false,
+                "example": "Hospital appointment."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "absenceExplained",
+              "description": "The business settled what it tells the court about its absence.",
+              "set": {
+                "absenceReason": "has(answer.reason) ? trim(answer.reason) : \"\""
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "absenceExplained": "PrepareHearing",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "PrepareHearing",
+          "kind": "form",
+          "role": "business",
+          "src": "If there’s a hearing, you can",
+          "description": "Choose who speaks at the hearing, or settle before it.",
+          "outcome": "hearingPlan holds who represents the business, or that an agreement was reached first.",
+          "reads": [
+            "customer",
+            "absenceReason?",
+            "paymentAnswer?",
+            "settlementTerms?"
+          ],
+          "writes": [
+            "hearingPlan",
+            "settlementTerms"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Your claim against ${vars.customer} goes to a hearing in a county court; it might be more formal above £10,000. There may be a court fee.${has(vars.paymentAnswer) && vars.paymentAnswer == \"hearing\" ? \" You asked for it because the agreed terms were broken: \" + vars.settlementTerms : \"\"}${has(vars.absenceReason) && vars.absenceReason != \"\" ? \"\\n\\nTell the court why you missed the mediation: \" + vars.absenceReason : \"\"}\n\nUp to that day you can still agree with the other side; then nobody needs to attend.",
+            "fields": [
+              {
+                "name": "plan",
+                "type": "string",
+                "description": "Represent yourself, pay a barrister or solicitor, ask someone to speak for you (you might need the court's permission), or report an agreement.",
+                "enum": [
+                  "myself",
+                  "lawyer",
+                  "someoneElse",
+                  "agreed"
+                ],
+                "example": "myself"
+              },
+              {
+                "name": "terms",
+                "type": "string",
+                "description": "The terms, when you agreed.",
+                "required": false,
+                "example": "600 pounds within 14 days."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "selfRepresented",
+              "description": "The business will represent itself.",
+              "when": "answer.plan == \"myself\"",
+              "set": {
+                "hearingPlan": "answer.plan"
+              }
+            },
+            {
+              "event": "lawyerEngaged",
+              "description": "The business engaged a lawyer.",
+              "when": "answer.plan == \"lawyer\"",
+              "set": {
+                "hearingPlan": "answer.plan"
+              }
+            },
+            {
+              "event": "speakerAsked",
+              "description": "The business asked someone to speak on its behalf.",
+              "when": "answer.plan == \"someoneElse\"",
+              "set": {
+                "hearingPlan": "answer.plan"
+              }
+            },
+            {
+              "event": "settledBeforeHearing",
+              "description": "Both sides agreed before the hearing.",
+              "when": "answer.plan == \"agreed\"",
+              "set": {
+                "hearingPlan": "answer.plan",
+                "settlementTerms": "answer.terms"
+              },
+              "require": [
+                "terms"
+              ],
+              "message": "Write down the terms you agreed."
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "hearingPlan": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "selfRepresented": "Hearing",
+            "lawyerEngaged": "Hearing",
+            "speakerAsked": "Hearing",
+            "settledBeforeHearing": "AwaitPayment",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "settledBeforeHearing": "debt.settled",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Hearing",
+          "kind": "form",
+          "role": "business",
+          "src": "You’ll get a decision on the day of the hearing",
+          "description": "Record the court's decision on the claim.",
+          "outcome": "hearingDecision holds the court's decision; owed what the debtor must pay.",
+          "reads": [
+            "customer",
+            "amountKind",
+            "claimTotal"
+          ],
+          "writes": [
+            "hearingDecision",
+            "owed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The hearing of the claim against ${vars.customer} for ${vars.amountKind == \"blank\" ? \"an amount the court decides\" : \"£\" + string(vars.claimTotal)}. What did the court decide, interest and the return of court fees included? You get the decision on the day, and a copy by post.",
+            "fields": [
+              {
+                "name": "decision",
+                "type": "string",
+                "description": "The decision.",
+                "enum": [
+                  "won",
+                  "lost",
+                  "struckOut"
+                ],
+                "example": "won"
+              },
+              {
+                "name": "awarded",
+                "type": "number",
+                "description": "What the debtor must pay in pounds, with the interest and fees awarded (0 when nothing).",
+                "example": 1161.5,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "claimWon",
+              "description": "The business recorded that the court ordered the debtor to pay.",
+              "when": "answer.decision == \"won\"",
+              "set": {
+                "hearingDecision": "answer.decision",
+                "owed": "answer.awarded"
+              }
+            },
+            {
+              "event": "claimLost",
+              "description": "The business recorded that the court decided against the business.",
+              "when": "answer.decision == \"lost\"",
+              "set": {
+                "hearingDecision": "answer.decision"
+              }
+            },
+            {
+              "event": "struckOut",
+              "description": "The business recorded that the court struck the case out.",
+              "when": "answer.decision == \"struckOut\"",
+              "set": {
+                "hearingDecision": "answer.decision"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "hearingDecision": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "claimWon": "AwaitOrder",
+            "claimLost": "Appeal",
+            "struckOut": "notCollectable",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "claimWon": "debt.ordered",
+            "struckOut": "debt.notCollectable",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Appeal",
+          "kind": "form",
+          "role": "business",
+          "src": "You can appeal the decision if you think the judge made a mistake during the hearing",
+          "description": "Decide whether to appeal.",
+          "outcome": "appealChoice holds whether the business appealed.",
+          "reads": [
+            "customer"
+          ],
+          "writes": [
+            "appealChoice"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The court decided against your claim on ${vars.customer}. You can appeal within 21 days of getting the decision if you think the judge made a mistake during the hearing. Citizens Advice gives free advice on appealing and on which court to appeal to.\n\nWithout an appeal in that time the debt can no longer be collected; turn this down to give it up now.",
+            "options": [
+              {
+                "value": "appeal",
+                "label": "I appealed"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "appealed",
+              "description": "The business appealed.",
+              "when": "answer.choice == \"appeal\"",
+              "set": {
+                "appealChoice": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "appealChoice": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "appealed": "AppealDecision",
+            "givenUp": "givenUp",
+            "appealTimeOver": "notCollectable"
+          },
+          "deadline": {
+            "after": "21d",
+            "event": "appealTimeOver",
+            "description": "The 21 days to appeal passed."
+          },
+          "enters": {
+            "givenUp": "debt.givenUp",
+            "appealTimeOver": "debt.notCollectable"
+          }
+        },
+        {
+          "id": "AppealDecision",
+          "kind": "form",
+          "role": "business",
+          "src": "Find out which court or tribunal to appeal to",
+          "description": "Record how the appeal was decided.",
+          "outcome": "appealResult holds how the appeal ended; owed what the debtor must pay.",
+          "reads": [
+            "customer"
+          ],
+          "writes": [
+            "appealResult",
+            "owed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The appeal on the claim against ${vars.customer}: how was it decided?",
+            "fields": [
+              {
+                "name": "decision",
+                "type": "string",
+                "description": "The decision.",
+                "enum": [
+                  "won",
+                  "lost"
+                ],
+                "example": "won"
+              },
+              {
+                "name": "awarded",
+                "type": "number",
+                "description": "What the debtor must pay in pounds, with the interest and fees awarded (0 when nothing).",
+                "example": 1161.5,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "appealWon",
+              "description": "The business recorded that the appeal ended with an order that the debtor pay.",
+              "when": "answer.decision == \"won\"",
+              "set": {
+                "appealResult": "answer.decision",
+                "owed": "answer.awarded"
+              }
+            },
+            {
+              "event": "appealLost",
+              "description": "The business recorded that the appeal was turned down.",
+              "when": "answer.decision == \"lost\"",
+              "set": {
+                "appealResult": "answer.decision"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "appealResult": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "appealWon": "AwaitOrder",
+            "appealLost": "notCollectable",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "appealWon": "debt.ordered",
+            "appealLost": "debt.notCollectable",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "RequestJudgment",
+          "kind": "form",
+          "role": "business",
+          "src": "You can ask the court to order the defendant to pay",
+          "description": "Ask the court for a judgment.",
+          "outcome": "judgmentRequest holds that the judgment was requested.",
+          "reads": [
+            "customer",
+            "channel",
+            "amountKind"
+          ],
+          "writes": [
+            "judgmentRequest"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Ask the court to order ${vars.customer} to pay: ${vars.channel == \"online\" ? \"request a judgment where you claimed online\" : vars.amountKind == \"exact\" ? \"send request for judgment form N225 (a specified amount)\" : \"send request for judgment form N227 (an unspecified amount)\"}.",
+            "options": [
+              {
+                "value": "requested",
+                "label": "Requested"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "judgmentRequested",
+              "description": "The business requested a judgment.",
+              "when": "answer.choice == \"requested\"",
+              "set": {
+                "judgmentRequest": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "judgmentRequest": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "judgmentRequested": "Judgment",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "Judgment",
+          "kind": "form",
+          "role": "business",
+          "src": "the court will order the person or business who owes you money (the ‘debtor’) to pay you",
+          "description": "Record the court's order to pay.",
+          "outcome": "owed holds the amount the court ordered the debtor to pay.",
+          "reads": [
+            "customer"
+          ],
+          "writes": [
+            "owed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "You requested a judgment against ${vars.customer}. How much must they pay, interest included? Enter it from the court's order.",
+            "fields": [
+              {
+                "name": "awarded",
+                "type": "number",
+                "description": "What the debtor must pay in pounds, with the interest and fees awarded (0 when nothing).",
+                "example": 1161.5,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "paymentOrdered",
+              "description": "The business recorded that the court issued its judgment for the business.",
+              "set": {
+                "owed": "answer.awarded"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "paymentOrdered": "AwaitOrder",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "paymentOrdered": "debt.ordered",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "AwaitOrder",
+          "kind": "form",
+          "role": "business",
+          "src": "if they do not pay you after receiving the court order",
+          "description": "Record whether the debtor paid what the court ordered.",
+          "outcome": "orderAnswer holds whether the debtor paid after the court order.",
+          "reads": [
+            "customer",
+            "owed"
+          ],
+          "writes": [
+            "orderAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The court ordered ${vars.customer} to pay £${string(vars.owed)}. Was it paid? Answer once the money came, or once any payment date in the order has passed without it; how long you wait after that date is up to you.",
+            "options": [
+              {
+                "value": "paid",
+                "label": "Paid in full"
+              },
+              {
+                "value": "unpaid",
+                "label": "Not paid"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "orderPaid",
+              "description": "The business recorded that the debtor paid what the court ordered.",
+              "when": "answer.choice == \"paid\"",
+              "set": {
+                "orderAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "orderIgnored",
+              "description": "The business recorded that the debtor did not pay after the court order.",
+              "when": "answer.choice == \"unpaid\"",
+              "set": {
+                "orderAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "orderAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "orderPaid": "TellPaid",
+            "orderIgnored": "ChooseEnforcement",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "ChooseEnforcement",
+          "kind": "form",
+          "role": "business",
+          "src": "You can ask the court to collect payment from the person or business who owes you money",
+          "description": "Choose how the court should collect the money, or stop.",
+          "outcome": "enforcement holds how the business wants the money collected, or that there is nothing left to collect; orderForm its form.",
+          "reads": [
+            "customer",
+            "owed",
+            "evidence?"
+          ],
+          "writes": [
+            "enforcement",
+            "orderForm"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.customer} still owes £${string(vars.owed)}.${has(vars.evidence) && vars.evidence != \"\" ? \"\\n\\nTheir means: \" + vars.evidence : \"\"}\n\nYou can first have the debtor questioned about what they can afford, then choose. Each request has a court fee. You cannot enforce a judgment while you are told the debtor is in a Breathing Space.",
+            "options": [
+              {
+                "value": "question",
+                "label": "Find out what the debtor can afford"
+              },
+              {
+                "value": "bailiffs",
+                "label": "Send bailiffs (warrant of control)"
+              },
+              {
+                "value": "wages",
+                "label": "Take it from wages (attachment of earnings)"
+              },
+              {
+                "value": "account",
+                "label": "Freeze money in an account (third-party debt order)"
+              },
+              {
+                "value": "property",
+                "label": "Charge land or property (charging order)"
+              },
+              {
+                "value": "breathingSpace",
+                "label": "I was told the debtor is in a Breathing Space"
+              },
+              {
+                "value": "nothingLeft",
+                "label": "The debt can no longer be collected"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "questioningChosen",
+              "description": "The business asked for the debtor to be questioned.",
+              "when": "answer.choice == \"question\"",
+              "set": {
+                "enforcement": "answer.choice"
+              }
+            },
+            {
+              "event": "bailiffsChosen",
+              "description": "The business chose a warrant of control.",
+              "when": "answer.choice == \"bailiffs\"",
+              "set": {
+                "enforcement": "answer.choice"
+              }
+            },
+            {
+              "event": "wagesChosen",
+              "description": "The business chose an attachment of earnings.",
+              "when": "answer.choice == \"wages\"",
+              "set": {
+                "enforcement": "answer.choice",
+                "orderForm": "\"form N337 (attachment of earnings order)\""
+              }
+            },
+            {
+              "event": "accountChosen",
+              "description": "The business chose a third-party debt order.",
+              "when": "answer.choice == \"account\"",
+              "set": {
+                "enforcement": "answer.choice",
+                "orderForm": "\"form N349 (third party debt order)\""
+              }
+            },
+            {
+              "event": "propertyChosen",
+              "description": "The business chose a charging order.",
+              "when": "answer.choice == \"property\"",
+              "set": {
+                "enforcement": "answer.choice",
+                "orderForm": "\"form N379 (charging order)\""
+              }
+            },
+            {
+              "event": "debtorProtected",
+              "description": "The business was told that the debtor is in a Breathing Space.",
+              "when": "answer.choice == \"breathingSpace\"",
+              "set": {
+                "enforcement": "answer.choice"
+              }
+            },
+            {
+              "event": "nothingToCollect",
+              "description": "The business found nothing left to collect from.",
+              "when": "answer.choice == \"nothingLeft\"",
+              "set": {
+                "enforcement": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "enforcement": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "questioningChosen": "QuestionDebtor",
+            "bailiffsChosen": "WarrantCourt",
+            "wagesChosen": "ApplyOrder",
+            "accountChosen": "ApplyOrder",
+            "propertyChosen": "ApplyOrder",
+            "debtorProtected": "BreathingBeforeEnforcement",
+            "nothingToCollect": "notCollectable",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "nothingToCollect": "debt.notCollectable",
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "BreathingBeforeEnforcement",
+          "kind": "form",
+          "role": "business",
+          "src": "You cannot enforce a judgment if you’re told that the person who owes you money has got a ‘Breathing Space’",
+          "description": "Wait until the debtor's Breathing Space is over.",
+          "outcome": "breathingEnforceAnswer holds that the protection is over.",
+          "reads": [
+            "customer",
+            "enforcement"
+          ],
+          "writes": [
+            "breathingEnforceAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.enforcement == \"breathingSpace\" ? \"You were told of a Breathing Space: \" : \"\"}${vars.customer} is temporarily protected from creditors. Find out your responsibilities and what you need to tell the court meanwhile. Answer once the Breathing Space is over.",
+            "options": [
+              {
+                "value": "over",
+                "label": "The Breathing Space is over"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "debtorProtectionOver",
+              "description": "The business learned that the debtor's Breathing Space is over.",
+              "when": "answer.choice == \"over\"",
+              "set": {
+                "breathingEnforceAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "breathingEnforceAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "debtorProtectionOver": "ChooseEnforcement",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "QuestionDebtor",
+          "kind": "form",
+          "role": "business",
+          "src": "Ask the court to order the debtor to attend court to provide evidence of their income or spending",
+          "description": "Have the court question the debtor and record what they can afford.",
+          "outcome": "evidence holds what the debtor's means are.",
+          "reads": [
+            "customer",
+            "customerType",
+            "evidence?",
+            "orderForm?"
+          ],
+          "writes": [
+            "evidence"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Ask the court to order ${vars.customer} to attend court with evidence of income and spending, such as bills and statements${vars.customerType == \"person\" ? \"\" : \"; an officer of the company can be asked for details of its accounts\"}. Pay the court fee. What did the evidence show?${has(vars.evidence) && vars.evidence != \"\" ? \"\\n\\nEarlier evidence: \" + vars.evidence : \"\"}${has(vars.orderForm) && vars.orderForm != \"\" ? \"\\n\\nAlready tried without collecting everything: \" + vars.orderForm : \"\"}",
+            "fields": [
+              {
+                "name": "evidence",
+                "type": "string",
+                "description": "Income, spending, accounts and property.",
+                "example": "Trading, one bank account with 4000 pounds."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "meansKnown",
+              "description": "The business recorded that the debtor gave evidence of their means.",
+              "set": {
+                "evidence": "trim(answer.evidence)"
+              },
+              "require": [
+                "evidence"
+              ],
+              "message": "Say what the evidence shows."
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up."
+            }
+          ],
+          "next": {
+            "meansKnown": "ChooseEnforcement",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "WarrantCourt",
+          "kind": "decision",
+          "src": "How you apply to the court depends on how you made your claim",
+          "description": "Find where the warrant can be applied for.",
+          "outcome": "Where to apply is known: Money Claim Online for an online claim without MC in its number, else by the amount owed against highCourtMinimum and countyCourtMaximum.",
+          "reads": [
+            "channel",
+            "claimNumber",
+            "owed",
+            "highCourtMinimum",
+            "countyCourtMaximum"
+          ],
+          "branches": [
+            {
+              "event": "onlineWarrant",
+              "description": "The decision read an online claim whose number has no MC.",
+              "when": "vars.channel == \"online\" && !vars.claimNumber.contains(\"MC\")",
+              "example": {
+                "channel": "online",
+                "claimNumber": "K1QZ2345",
+                "owed": 1000
+              },
+              "set": {
+                "orderForm": "\"Money Claim Online\""
+              }
+            },
+            {
+              "event": "countyOnly",
+              "description": "The decision read an amount below highCourtMinimum.",
+              "when": "double(vars.owed) < double(params.highCourtMinimum)",
+              "example": {
+                "channel": "post",
+                "claimNumber": "",
+                "owed": 599
+              },
+              "set": {
+                "orderForm": "\"form N323 (county court)\""
+              }
+            },
+            {
+              "event": "highOnly",
+              "description": "The decision read an amount above countyCourtMaximum.",
+              "when": "double(vars.owed) > double(params.countyCourtMaximum)",
+              "example": {
+                "channel": "post",
+                "claimNumber": "",
+                "owed": 5001
+              },
+              "set": {
+                "orderForm": "\"form N293A (High Court)\""
+              }
+            },
+            {
+              "event": "eitherCourt",
+              "description": "The decision read an amount both courts take.",
+              "when": "true",
+              "example": {
+                "channel": "post",
+                "claimNumber": "",
+                "owed": 5000
+              }
+            }
+          ],
+          "next": {
+            "onlineWarrant": "ApplyWarrant",
+            "countyOnly": "ApplyWarrant",
+            "highOnly": "ApplyWarrant",
+            "eitherCourt": "ChooseCourt"
+          },
+          "writes": [
+            "orderForm"
+          ]
+        },
+        {
+          "id": "ChooseCourt",
+          "kind": "form",
+          "role": "business",
+          "src": "You can apply to either a county court or the High Court if you’re owed between £600 and £5,000",
+          "description": "Choose the court for the warrant.",
+          "outcome": "courtChoice holds the court chosen; orderForm its form.",
+          "reads": [
+            "owed"
+          ],
+          "writes": [
+            "courtChoice",
+            "orderForm"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "You are owed £${string(vars.owed)}, so you can apply to a county court or to the High Court. You may need legal advice for the High Court.",
+            "options": [
+              {
+                "value": "county",
+                "label": "A county court"
+              },
+              {
+                "value": "high",
+                "label": "The High Court"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "countyChosen",
+              "description": "The business chose a county court.",
+              "when": "answer.choice == \"county\"",
+              "set": {
+                "courtChoice": "answer.choice",
+                "orderForm": "\"form N323 (county court)\""
+              }
+            },
+            {
+              "event": "highChosen",
+              "description": "The business chose the High Court.",
+              "when": "answer.choice == \"high\"",
+              "set": {
+                "courtChoice": "answer.choice",
+                "orderForm": "\"form N293A (High Court)\""
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "courtChoice": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "countyChosen": "ApplyWarrant",
+            "highChosen": "ApplyWarrant",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "ApplyWarrant",
+          "kind": "form",
+          "role": "business",
+          "src": "You can ask the court to send bailiffs to collect the money",
+          "description": "Apply for the warrant of control and pay its fee.",
+          "outcome": "warrantAnswer holds that the warrant was applied for.",
+          "reads": [
+            "owed",
+            "orderForm"
+          ],
+          "writes": [
+            "warrantAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Apply for a warrant of control over £${string(vars.owed)} with ${vars.orderForm}, and pay the court fee.",
+            "options": [
+              {
+                "value": "applied",
+                "label": "Applied, fee paid"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "warrantRequested",
+              "description": "The business applied for the warrant.",
+              "when": "answer.choice == \"applied\"",
+              "set": {
+                "warrantAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "warrantAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "warrantRequested": "BailiffRequest",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "BailiffRequest",
+          "kind": "form",
+          "role": "business",
+          "src": "The bailiff will ask for payment within 7 days",
+          "description": "Record whether the debtor paid at the bailiff's request.",
+          "outcome": "bailiffRequestAnswer holds whether the debtor paid on the bailiff's request.",
+          "reads": [
+            "customer",
+            "owed"
+          ],
+          "writes": [
+            "bailiffRequestAnswer"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The bailiff asks ${vars.customer} for £${string(vars.owed)} within 7 days. Was the debt paid?",
+            "options": [
+              {
+                "value": "paid",
+                "label": "Paid in full"
+              },
+              {
+                "value": "unpaid",
+                "label": "Not paid after 7 days"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "bailiffPaid",
+              "description": "The business recorded that the debtor paid on the bailiff's request.",
+              "when": "answer.choice == \"paid\"",
+              "set": {
+                "bailiffRequestAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "bailiffIgnored",
+              "description": "The business recorded that the debtor did not pay on the bailiff's request.",
+              "when": "answer.choice == \"unpaid\"",
+              "set": {
+                "bailiffRequestAnswer": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "bailiffRequestAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "bailiffPaid": "TellPaid",
+            "bailiffIgnored": "BailiffVisit",
+            "givenUp": "givenUp",
+            "bailiffTimeOver": "BailiffVisit"
+          },
+          "deadline": {
+            "after": "7d",
+            "event": "bailiffTimeOver",
+            "description": "The 7 days to pay the bailiff passed."
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "BailiffVisit",
+          "kind": "form",
+          "role": "business",
+          "src": "the bailiff will visit the debtor’s home or business to see if anything can be sold to pay the debt",
+          "description": "Record what the bailiff's visit brought.",
+          "outcome": "visitResult holds whether the visit paid the debt; owed what is still unpaid.",
+          "reads": [
+            "customer",
+            "owed"
+          ],
+          "writes": [
+            "visitResult",
+            "owed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The bailiff visits the home or business of ${vars.customer} to see if anything can be sold to pay £${string(vars.owed)}. What came of it?",
+            "fields": [
+              {
+                "name": "result",
+                "type": "string",
+                "description": "Was everything owed collected?",
+                "enum": [
+                  "collected",
+                  "notCollected"
+                ],
+                "example": "collected"
+              },
+              {
+                "name": "stillOwed",
+                "type": "number",
+                "description": "If not: what is still owed, in pounds (empty: all of it).",
+                "required": false,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "visitCollected",
+              "description": "The business recorded that the bailiff collected the debt.",
+              "when": "answer.result == \"collected\"",
+              "set": {
+                "visitResult": "answer.result"
+              }
+            },
+            {
+              "event": "visitShort",
+              "description": "The business recorded that the bailiff did not collect the whole debt.",
+              "when": "answer.result == \"notCollected\"",
+              "set": {
+                "visitResult": "answer.result",
+                "owed": "has(answer.stillOwed) ? double(answer.stillOwed) : double(vars.owed)"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "visitResult": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "visitCollected": "TellPaid",
+            "visitShort": "ChooseEnforcement",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "ApplyOrder",
+          "kind": "form",
+          "role": "business",
+          "src": "Download and fill in a request for",
+          "description": "Apply for the chosen order and pay its fee.",
+          "outcome": "orderRequest holds that the order was applied for.",
+          "reads": [
+            "orderForm",
+            "owed",
+            "customer"
+          ],
+          "writes": [
+            "orderRequest"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Download and fill in ${vars.orderForm} for the £${string(vars.owed)} ${vars.customer} owes, send it to the court and pay the court fee.",
+            "options": [
+              {
+                "value": "applied",
+                "label": "Applied, fee paid"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "orderRequested",
+              "description": "The business applied for the order.",
+              "when": "answer.choice == \"applied\"",
+              "set": {
+                "orderRequest": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "orderRequest": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "orderRequested": "OrderResult",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "OrderResult",
+          "kind": "form",
+          "role": "business",
+          "src": "The court will decide if money from the account can be used to pay the debt",
+          "description": "Record what the order brought in.",
+          "outcome": "orderResult holds whether the order paid the debt; owed what is still unpaid.",
+          "reads": [
+            "customer",
+            "owed",
+            "orderForm"
+          ],
+          "writes": [
+            "orderResult",
+            "owed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "You applied with ${vars.orderForm} against ${vars.customer} for £${string(vars.owed)}. Wages: the order goes to the employer. An account: the court decides if its money can pay the debt. Property: the charge is paid when it is sold. What came of it?",
+            "fields": [
+              {
+                "name": "result",
+                "type": "string",
+                "description": "Was everything owed collected?",
+                "enum": [
+                  "collected",
+                  "notCollected"
+                ],
+                "example": "collected"
+              },
+              {
+                "name": "stillOwed",
+                "type": "number",
+                "description": "If not: what is still owed, in pounds (empty: all of it).",
+                "required": false,
+                "minimum": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "orderCollected",
+              "description": "The business recorded that the order brought in the whole debt.",
+              "when": "answer.result == \"collected\"",
+              "set": {
+                "orderResult": "answer.result"
+              }
+            },
+            {
+              "event": "orderShort",
+              "description": "The business recorded that the order did not bring in the whole debt.",
+              "when": "answer.result == \"notCollected\"",
+              "set": {
+                "orderResult": "answer.result",
+                "owed": "has(answer.stillOwed) ? double(answer.stillOwed) : double(vars.owed)"
+              }
+            },
+            {
+              "event": "givenUp",
+              "declined": true,
+              "description": "The business gave the claim up.",
+              "set": {
+                "orderResult": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "orderCollected": "TellPaid",
+            "orderShort": "ChooseEnforcement",
+            "givenUp": "givenUp"
+          },
+          "enters": {
+            "givenUp": "debt.givenUp"
+          }
+        },
+        {
+          "id": "TellPaid",
+          "kind": "form",
+          "role": "business",
+          "src": "Tell the defendant when you’ve received their payment",
+          "description": "Tell the defendant the payment arrived, by updating the claim.",
+          "outcome": "paidNotice holds whether the defendant was told that the payment arrived.",
+          "reads": [
+            "customer",
+            "channel",
+            "claimNumber"
+          ],
+          "writes": [
+            "paidNotice"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "You received the payment from ${vars.customer}. Tell them by updating the claim${vars.claimNumber == \"\" ? \"\" : \" \" + vars.claimNumber}: ${vars.channel == \"post\" ? \"contact the court where you sent your claim.\" : vars.claimNumber.contains(\"MC\") ? \"online in the Money Claims service, or call Civil Money Claims on 0300 123 7050.\" : \"in Money Claim Online, or at 0300 123 1056 or caseprogression.cnbc@justice.gov.uk.\"}",
+            "options": [
+              {
+                "value": "told",
+                "label": "The claim is updated"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "paymentConfirmed",
+              "description": "The business told the defendant that the payment arrived.",
+              "when": "answer.choice == \"told\"",
+              "set": {
+                "paidNotice": "answer.choice"
+              }
+            },
+            {
+              "event": "noticeSkipped",
+              "declined": true,
+              "description": "The business did not confirm that it told the defendant.",
+              "set": {
+                "paidNotice": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "paymentConfirmed": "paid",
+            "noticeSkipped": "paid"
+          },
+          "enters": {
+            "paymentConfirmed": "debt.paid",
+            "noticeSkipped": "debt.paid"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "paid",
+          "description": "The business has received the money.",
+          "success": true,
+          "src": "until it is paid",
+          "outputs": [
+            "claim.md"
+          ]
+        },
+        {
+          "event": "givenUp",
+          "description": "The business gave the claim up.",
+          "success": false,
+          "src": "given up",
+          "outputs": []
+        },
+        {
+          "event": "notCollectable",
+          "description": "The debt can no longer be collected.",
+          "success": false,
+          "src": "can no longer be collected",
+          "outputs": [
+            "claim.md"
+          ]
+        }
+      ],
+      "cancel": {
+        "role": "business",
+        "event": "givenUp",
+        "description": "The business gave the claim up.",
+        "before": "TellPaid",
+        "message": "Give up this debt?",
+        "src": "given up"
+      },
+      "entities": [
+        {
+          "id": "debt",
+          "description": "The money the customer owes the business.",
+          "src": "one run is one debt",
+          "states": [
+            {
+              "id": "owed",
+              "fact": "The customer owes the business money.",
+              "src": "owed money by a customer"
+            },
+            {
+              "id": "claimed",
+              "fact": "The business sent the claim to the court.",
+              "src": "make your claim"
+            },
+            {
+              "id": "settled",
+              "fact": "Both sides agreed on terms of payment.",
+              "src": "If you reach an agreement"
+            },
+            {
+              "id": "ordered",
+              "fact": "The court ordered the debtor to pay.",
+              "src": "the court will order the person or business"
+            },
+            {
+              "id": "paid",
+              "fact": "The business received the money.",
+              "src": "until it is paid"
+            },
+            {
+              "id": "givenUp",
+              "fact": "The business gave the claim up.",
+              "src": "given up"
+            },
+            {
+              "id": "notCollectable",
+              "fact": "The debt can no longer be collected.",
+              "src": "can no longer be collected"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "claim.md",
+          "src": "Work out the total amount of interest"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "whoRecords",
+      "question": "Who enters what the defendant, the court, the mediator and the bailiff did: they themselves, or the business from their letters and calls?",
+      "options": [
+        "Either: the form is theirs and the business may answer it",
+        "Only the business",
+        "Only they themselves"
+      ],
+      "default": "Either: the form is theirs and the business may answer it",
+      "src": "You’ll be sent a letter or email"
+    },
+    {
+      "id": "breathingSpace",
+      "question": "What does the business do when told the customer is in a Breathing Space?",
+      "options": [
+        "Wait until it is over, then go on",
+        "Give the debt up"
+      ],
+      "default": "Wait until it is over, then go on",
+      "src": "temporarily protected from creditors"
+    },
+    {
+      "id": "lostClaim",
+      "question": "How does the run end when the claim is lost or struck out?",
+      "options": [
+        "The debt can no longer be collected",
+        "The debt is given up"
+      ],
+      "default": "The debt can no longer be collected",
+      "src": "can no longer be collected"
+    },
+    {
+      "id": "afterAppeal",
+      "question": "What follows an appeal?",
+      "options": [
+        "Its decision is recorded: an order to pay, or the debt can no longer be collected",
+        "The run ends when the business appeals"
+      ],
+      "default": "Its decision is recorded: an order to pay, or the debt can no longer be collected",
+      "src": "You can appeal the decision"
+    },
+    {
+      "id": "whenUncollectable",
+      "question": "When can a debt with a judgment no longer be collected?",
+      "options": [
+        "When the business says nothing is left to collect; it may try any way, in any order, as often as it likes",
+        "After every way was tried once"
+      ],
+      "default": "When the business says nothing is left to collect; it may try any way, in any order, as often as it likes",
+      "src": "can no longer be collected"
+    },
+    {
+      "id": "partPayment",
+      "question": "What happens when enforcement collects only part of the money?",
+      "options": [
+        "The rest stays owed and the business chooses again",
+        "The debt counts as paid"
+      ],
+      "default": "The rest stays owed and the business chooses again",
+      "src": "ask the court to collect payment"
+    },
+    {
+      "id": "notLateYet",
+      "question": "What happens when the payment turns out not to be late yet?",
+      "options": [
+        "The run waits until the business says it is late",
+        "The run ends as given up"
+      ],
+      "default": "The run waits until the business says it is late",
+      "src": "When a payment becomes late"
+    },
+    {
+      "id": "paymentWait",
+      "question": "How long does the business wait for an agreed or ordered payment before it acts?",
+      "options": [
+        "As long as it decides",
+        "A fixed number of days"
+      ],
+      "default": "As long as it decides",
+      "src": "if they do not pay you after receiving the court order"
+    }
+  ],
+  "departures": [
+    {
+      "what": "Payment is recorded at the steps where it is awaited (the new invoice, the response, the agreement, the order, the enforcement), not at every moment",
+      "why": "The model has one stop at any point, which is giving up; a payment in between is recorded at the next of these steps.",
+      "src": "What to do if you get paid"
+    },
+    {
+      "what": "Interest that goes on building after the figures were worked out is not reckoned again; the amount the court awards is entered instead",
+      "why": "The figures are worked out once, before the claim; the online service and the court settle the final interest.",
+      "src": "Interest can continue to build up until your claim is paid, settled or decided by the court"
+    },
+    {
+      "what": "The payment date is entered as a number of days, not worked out from dates",
+      "why": "The rules the model writes have no date of today to count from.",
+      "src": "the number of days the debt has been overdue"
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "The Welsh version of the guide and forms, call charges and opening hours",
+      "why": "They change no step.",
+      "src": "This guide is also available in Welsh"
+    },
+    {
+      "what": "Claims in Scotland and Northern Ireland",
+      "why": "The business is in England; the first form says so.",
+      "src": "There’s a different process to make a court claim in Scotland"
+    },
+    {
+      "what": "Updating claims made before 8 October 2024 for £10,000 to £25,000",
+      "why": "Every run makes a new claim, after that date.",
+      "src": "If you made your claim before 8 October 2024"
+    },
+    {
+      "what": "The licence and the list of references",
+      "why": "They describe the text, not the process.",
+      "src": "Contains public sector information"
+    },
+    {
+      "what": "Bringing a friend, relative or solicitor to mediation",
+      "why": "The business may do so without the process changing.",
+      "src": "You can have someone with you during your mediation appointment"
+    },
+    {
+      "what": "The room of the hearing and the copy of the decision by post",
+      "why": "The court's own arrangements; no act of the business follows.",
+      "src": "The court will also send you a copy of the decision by post"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Daily interest is rounded to the penny before it is multiplied by the days",
+      "why": "The guide's two examples do so (22p x 50 = £11, 23p x 50 = £11.50).",
+      "src": "50 x 0.22 = 11"
+    },
+    {
+      "what": "An estimated or blank amount carries no separate interest or recovery costs",
+      "why": "The court decides the amount and the interest then, and the estimate is the amount claimed.",
+      "src": "The court will decide how much you’re owed and any interest that applies to your claim"
+    },
+    {
+      "what": "An estimated amount counts as unspecified (form N227)",
+      "why": "The guide does not say which form an estimate takes; the court decides the amount.",
+      "src": "use request for judgment form N227 if you claimed an unspecified amount using a claim form"
+    },
+    {
+      "what": "A blank claim is treated as one above £10,000 for mediation",
+      "why": "It pays the highest fee and no amount shows it to be small.",
+      "src": "If your claim is more than £10,000"
+    },
+    {
+      "what": "The 30-day rule also dates a debt of a private person, and a contract's rate replaces the usual 8%",
+      "why": "The guide gives no other rule for a person.",
+      "src": "The rate is usually 8%"
+    },
+    {
+      "what": "A public authority or government department is charged by the late payment rules",
+      "why": "The guide names public authorities in them.",
+      "src": "You cannot use a lower interest rate if you have a contract with public authorities"
+    },
+    {
+      "what": "An online claim with MC in its number was made in Civil Money Claims, any other in Money Claim Online",
+      "why": "The guide tells the two apart by the number when enforcing.",
+      "src": "If your reference number has ‘MC’ in it"
+    },
+    {
+      "what": "Money that arrived ends the run as paid even when the notice to the defendant is not confirmed",
+      "why": "The debt is paid by then.",
+      "src": "Tell the defendant when you’ve received their payment"
+    },
+    {
+      "what": "When the business agrees with an amount or terms the defendant names, the run waits for that payment",
+      "why": "The guide only says what follows a disagreement.",
+      "src": "If you disagree with the response"
+    }
+  ],
+  "answers": [
+    {
+      "id": "whoRecords",
+      "question": "Who enters what the defendant, the court, the mediator and the bailiff did: they themselves, or the business from their letters and calls?",
+      "answer": "Only the business. This is practice, not text: it is the business's own process, and the defendant, court, mediator and bailiff answer by letter, email or phone (\"You'll be sent a letter or email telling you the date they need to respond by\"), so the business records what they did.",
+      "kind": "fact",
+      "applied": "The only role is business: RespondBy, Response, AwaitPayment, Mediation, Hearing, AppealDecision, Judgment, AwaitOrder, QuestionDebtor, BailiffRequest, BailiffVisit and OrderResult are its forms, recording what the others did."
+    },
+    {
+      "id": "breathingSpace",
+      "question": "What does the business do when told the customer is in a Breathing Space?",
+      "answer": "Wait until it is over, then go on. The text says the protection is temporary (\"temporarily protected from creditors\") and bars claiming and enforcing meanwhile (\"You cannot make a claim\", \"You cannot enforce a judgment\"). Resuming afterwards is practice: the pause does not by itself cancel the debt.",
+      "kind": "fact",
+      "applied": "Protection and BreathingBeforeClaim before the claim; ChooseEnforcement and BreathingBeforeEnforcement before enforcing."
+    },
+    {
+      "id": "lostClaim",
+      "question": "How does the run end when the claim is lost or struck out?",
+      "answer": "The debt can no longer be collected. A lost or struck-out claim is not the business choosing to give up, and it leaves no court route to the money (subject to any appeal).",
+      "kind": "assume",
+      "applied": "Hearing struckOut, Appeal appealTimeOver and AppealDecision appealLost end at notCollectable."
+    },
+    {
+      "id": "afterAppeal",
+      "question": "What follows an appeal?",
+      "answer": "Its decision is recorded: either an order to pay, or the debt can no longer be collected. This lets the run continue to payment or enforcement as the process intends, whereas ending when the business appeals would leave the outcome unknown.",
+      "kind": "assume",
+      "applied": "AppealDecision: appealWon goes to AwaitOrder, appealLost to notCollectable."
+    },
+    {
+      "id": "whenUncollectable",
+      "question": "When can a debt with a judgment no longer be collected?",
+      "answer": "When the business says nothing is left to collect; it may try any way, in any order, as often as it likes. The text offers the enforcement methods as alternatives with no order or limit (\"You can then decide if you want the court to take further action\"), subject to each method's own conditions, such as amount limits, and a court fee each time.",
+      "kind": "assume",
+      "applied": "ChooseEnforcement: every way is offered each time; nothingToCollect ends at notCollectable."
+    },
+    {
+      "id": "partPayment",
+      "question": "What happens when enforcement collects only part of the money?",
+      "answer": "The rest stays owed and the business chooses again. This is practice, not text: a part payment only reduces the judgment debt, and the balance can still be enforced.",
+      "kind": "fact",
+      "applied": "BailiffVisit visitShort and OrderResult orderShort set owed to the rest and return to ChooseEnforcement."
+    },
+    {
+      "id": "notLateYet",
+      "question": "What happens when the payment turns out not to be late yet?",
+      "answer": "The run waits until the business says the payment is late. The decision to claim has only come early and the debt is still owed, so ending it as given up would be wrong.",
+      "kind": "assume",
+      "applied": "Lateness notLate goes to NotLateYet, which waits for the business."
+    },
+    {
+      "id": "paymentWait",
+      "question": "How long does the business wait for an agreed or ordered payment before it acts?",
+      "answer": "As long as it decides, once any agreed or ordered payment date has passed. The text sets no extra waiting period before acting, so how patient to be is the creditor's call.",
+      "kind": "assume",
+      "applied": "AwaitPayment and AwaitOrder have no deadline; their messages say to answer once the payment date has passed."
+    }
+  ]
+}

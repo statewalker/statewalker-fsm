@@ -1,0 +1,78 @@
+{
+  "scenario": "s15-learn-to-drive",
+  "iteration": "g1",
+  "scores": {
+    "C1": 3,
+    "C2": 2,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 2
+  },
+  "total": 19,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The retest rule can be bypassed. After a failed driving test, RebookDriving goes through DrivingRetestDate (10 working days), but DrivingReady:drivingRearranged goes to BookDriving, which goes straight to DrivingDate. My probe failed the test of 2028-01-10, rebooked, rearranged to 2028-01-11 and ended driving. The theory test has the same shape: TheoryReady:theoryRearranged and TheoryResult:theoryCancelled go to BookTheory, not to TheoryRetestDate.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md: a limit that starts at an event (a failure) holds on every later route that sets the same cell, so send a rearranged date back through the same check. packages/fsm.process/docs/from-description-to-run/formalize3/compiler/completeness.ts: report a decision that guards a cell when another step writes that cell and reaches the same reader without passing the decision."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The root is a flat list of 29 children with only two phases, Eligibility and DrivingTest. The nine steps that get the provisional licence and the fifteen steps after the pass have no composite, although LicenceFirstWeek, LicenceReminder, LicenceArrival and ProvisionalAwaited all write provisionalLicence, and the Pass Plus certificate steps share passPlusCertificate. The guide already asks for a phase per stage whose steps share a cell; no check noticed.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/completeness.ts: a FIX finding when consecutive root steps share a written cell and stand in no phase, or when a process has more than about 12 loose children; name the steps to group."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "No generated path has a learner who is too young, and the two ApplyAge paths cannot pass on the delivered library. Every path uses the birth date 2008-05-12 (model.json:745), so applyFromAt is 2024-02-12: the timer fires at once. On the unmodified library apply-age-cancelled and apply-age-cancelled-asked-again are NOT ENDED at ApplyLicence; they pass only in the copies short.ts makes, which replace the computed date with 1500 ms. RESULT.md reports 104 passing paths and does not say the waits were shortened for all of them. With a birth date of 2013-05-12 the delivered chart waits correctly (applyFromAt 2029-02-12).",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/simulate.ts: evaluate a wait's `at` cell against the run's start; when it is already past, drop a path that acts during the wait, or carry back an example that puts it in the future. packages/fsm.process/docs/from-description-to-run/formalize3/compiler/short.ts: shorten only timers still in the future. Say in RESULT.md that paths ran with shortened timers."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A pass that lapsed is still recorded as a pass. LapsedTests sets only tracks, so drivingResult stays passed. My probe let the pass lapse, then stopped at ChooseCar: the run ended cancelled with drivingResult = passed, which the root outcome reads as 'may drive on their own'.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md: a route that undoes a result clears the cell that holds it. packages/fsm.process/docs/from-description-to-run/formalize3/compiler/completeness.ts: report a cell named in the root outcome that a loop back leaves at its success value."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The stop form shows one process-wide message at every waiting step. A learner waiting to reach 15 years 9 months (ApplyAge) and one waiting for the driving test (DrivingDay) both read 'Practice and theory stop at once', although neither track is running (process.fsm.json:1242 and 3278, from model.json:3468).",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/model.schema.json: let cancel.message be set per step or phase. packages/fsm.process/docs/from-description-to-run/formalize3/compiler/chart.ts (withdrawAsk): use it. Until then, tell the writer in writer/GUIDE.md that the message must be true at every step that waits."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A booked date is not checked against today or the failed test. My probe booked the driving test for 2020-01-10 and the run ended driving. The generated paths do the same in small: court-appeal-appeal-settled fails on 2029-03-10 and rebooks 2029-03-10 while claiming 10 working days.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md: a date a person books is refused when it is not after the date it replaces. packages/fsm.process/docs/from-description-to-run/formalize3/compiler/routes.ts: give the second visit of a date form a later sample."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Some path checks tell little. driving also passes on five other paths (AMBIGUOUS). Three pairs have the same route and visits, for example apply-pass-plus-driving and apply-pass-plus-driving-2, which differ only by an answer and a decline. No path checks the practice rules' inputs or the theory scores where they are used (14 NEEDED lines). Prepare:childFailed has no path.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/artifacts.ts: add the child's visits for each child to the shortest path, and mark a declined twin by its form's status."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "TrackProblem tells the learner that a track stopped and lists every track under way, not the one that stopped. The writer contested the finding as a departure, but the parent knows each child's end.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/chart.ts: let the join's events set a cell with the keys and ends of the children that stopped, for the next form's message."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "A child that fails makes the parent leave the spawn at once, so the other track's open step stops too. The owner asked that the other tracks keep running. The writer worked around it for the only agent step (PlanProblem) and declared the rest.",
+      "fix": "Let a spawn state the rule for a failed child: keep the others and report at the join."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "'Too young' reads as a path to an end, while the source only gives the age from which one may apply. Waiting until then is the better reading.",
+      "fix": "expectations.md: say that a wait until the age is reached, with a way to stop, meets it."
+    }
+  ]
+}

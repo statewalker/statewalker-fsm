@@ -1,0 +1,66 @@
+{
+  "scenario": "s16-tenancy-deposit",
+  "iteration": "g1",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Formalize3: a form's deadline cannot set a cell, so what an expired form should record is missing or stale. Reproduced (probe: evidence given, service declines to decide, service asked again, landlord silent): landlordEvidenceLate fires and the serviceDecision form still shows \"Landlord's evidence: OLD INVOICE\" from the first round; the decline of the same form does write \"none given\". On expiry letterAnswer and serviceConsent also stay undefined (traces of letter-reply-letter-unanswered and service-consent-no-reply), though the outcomes of LetterReply, ServiceConsent and the phase Letter say they hold the landlord's answer.",
+      "fix": "formalize3/model.schema.json: add `set` to step.deadline; compiler/model.ts (type, line 148) and compiler/chart.ts:217 (rules.push for s.deadline): emit it; writer/GUIDE.md, form: 'a deadline sets the same cells as the decline'."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Formalize3: normalizeEvents (compiler/model.ts) renames every event sent to an end after the end, so the writer's repaymentOrdered, schemePaymentOrdered and noOrder are all `decided` in the chart, and `describe` in compiler/docs.ts takes the first description. MAPPING.md:105 therefore says `CourtDecision` `decided`: \"The court ordered the landlord to repay the deposit.\" for a lost claim too. Path names (court-decision-decided, -2, -3) and their `covers` text do not tell won from lost, and their routes are equal; only the pinned `decision` and `decidedAmount` do.",
+      "fix": "compiler/docs.ts: one MAPPING row per answer (its own description and original event name); compiler/model.ts normalizeEvents: keep the original name on the answer; compiler/routes.ts: name the path and its `why` from it."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Formalize3: nothing compares a step's outcome with its deadline route or finds a cell that a later round reads stale. data.txt and the rules layer both passed this model.",
+      "fix": "compiler/completeness.ts: report a form with a deadline whose event leaves unset a cell that every answer sets, above all where that cell is read afterwards."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The end `decided` (\"The dispute resolution service or the court made its decision on the deposit\", success: true) also takes runs with no such decision: Refund declined (the agreed refund is not paid), CourtDecision and MoneyDecision declined (\"The court did not take the claim.\"). It also takes won and lost claims alike.",
+      "fix": "writer/GUIDE.md, ends: an answer that contradicts the end's description may not route to it; ask which end takes a refusal to act or an unpaid award."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Amounts are not bounded by the deposit: my probes end `returned` with returnedAmount 5000 and `decided` with decidedAmount 5000 on a deposit of 900.",
+      "fix": "writer/GUIDE.md, form: a number that may not exceed another cell needs a `when` (answer.amount <= vars.depositAmount) and a `message`."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Generated paths: check-protection-not-held and -2 have identical checks (answered or declined cannot be told apart); no path has both sides' evidence and then a decision (my own path of it passes); only one of the 11 withdraw forms is answered on a path; sampled answers are implausible (offer of £1, \"Reason 1\", a refusal explained by \"The landlord did not answer the scheme either.\").",
+      "fix": "compiler/routes.ts: prefer the first answers on the shortest route through each phase; compiler/artifacts.ts: give an optional field an example related to its cells, and skip a declined twin whose sets are the same."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "scripts/mapping.mjs prints 7 wording lines that ask for no change here: 'joins two facts' for \"The tenant and the landlord agreed how much is returned.\" (one shared fact), and four deadline events whose subject is the late person.",
+      "fix": "scripts/mapping.mjs: accept 'X and Y agreed'; accept a deadline description naming who did not act."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The skill's check.sh, run on the folder as delivered, exits 1: 5 deadline paths are NOT ENDED, since their timers last 10 or 14 days. They pass only in the copy made by compiler/short.ts.",
+      "fix": "compiler/docs.ts or formalize3/check.sh: say in RESULT.md how to rerun the deadline paths (short.ts <work> <copy> deadlines, then check.sh <copy>)."
+    }
+  ]
+}
