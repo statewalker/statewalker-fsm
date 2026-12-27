@@ -1,20 +1,22 @@
 // The intermediate model's types, its graph (every step's events and where each goes) and its semantic
 // checks: what the schema cannot say (targets exist, cells are declared, events leave a phase once).
 export type Json = any;
-export type Role = { id: string; kind: "person" | "agent" | "system"; description: string; starts?: boolean; tier?: string; effort?: string; assumed?: boolean; src: string; fake?: Fake };
+export type Role = { id: string; kind: "person" | "agent" | "system"; description: string; starts?: boolean; tier?: string; effort?: string; assumed?: boolean; src: string; fake?: Fake; failure?: { event?: string; description: string; src?: string } };
+export type Entity = { id: string; description: string; states: { id: string; fact: string; src?: string }[]; src: string };
+export type Flow = { name: string; process?: string; src?: string };
 export type Fake = { tool?: string; param?: string; at?: string; responses?: { match: string; stdout?: string; exit?: number; when?: string; unless?: string; sets?: string; once?: boolean }[]; files?: Record<string, string>; git?: string; commits?: { branch?: string; message: string; files?: Record<string, string> }[] };
 export type Param = { name: string; schema: Json; default?: Json; example?: Json; description: string; src?: string };
 export type Cell = { name: string; kind: "var" | "file"; schema?: Json; description: string; headings?: string[]; example?: Json; result?: boolean; src?: string };
 export type Phase = { id: string; description: string; outcome: string; steps: string[]; tier?: string; effort?: string; src?: string };
-export type End = { event: string; description: string; success?: boolean; src: string };
-export type Loop = { id: string; step: string; event: string; bound: number; exhausted: { event: string; description: string; set?: Record<string, string> }; src: string };
+export type End = { event: string; description: string; success?: boolean; src: string; outputs?: string[] };
+export type Loop = { id: string; step: string; event: string; bound: number; exhausted: { event: string; description: string; set?: Record<string, string>; src?: string }; src: string };
 export type Field = { name: string; type: string; description: string; required?: boolean; enum?: string[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; format?: string; example?: Json };
 export type FormAnswer = { event: string; description: string; declined?: boolean; when?: string | Record<string, Json>; require?: string[]; message?: string; set?: Record<string, string>; reason?: string };
 export type Outcome = { event: string; description: string; requires?: string[]; check?: string; message?: string; set?: Record<string, string>; reason?: string; example?: Record<string, Json> };
 export type Branch = { event: string; description: string; when: string; example?: Record<string, Json>; set?: Record<string, string>; reason?: string };
 export type Step = {
   id: string; kind: "form" | "agent" | "decision" | "spawn" | "write"; description: string; outcome: string; role?: string;
-  reads?: string[]; writes?: string[]; uses?: string[]; src: string; next: Record<string, string>;
+  reads?: string[]; writes?: string[]; uses?: string[]; src: string; next: Record<string, string>; enters?: Record<string, string>;
   form?: { kind: "questions" | "approval" | "choice"; message: string; fields?: Field[]; options?: { value: string; label: string }[]; defaults?: Record<string, string>; display?: string };
   answers?: FormAnswer[]; deadline?: { after?: string; at?: string; event: string; description: string };
   brief?: string; tools?: string[]; ask?: boolean; timeout?: string; tier?: string; effort?: string; rounds?: number; outcomes?: Outcome[];
@@ -23,7 +25,7 @@ export type Step = {
     join: { event: string; description: string; ends: string[]; set?: Record<string, string> }; missing?: { event: string; description: string; set?: Record<string, string> } };
   files?: { path: string; content: string; shared?: boolean; when?: string }[]; event?: string; eventDescription?: string; set?: Record<string, string>;
 };
-export type Process = { name: string; description: string; outcome: string; parameters?: Param[]; cells?: Cell[]; constants?: Json; phases?: Phase[]; start?: string; steps: Step[]; ends: End[]; loops?: Loop[]; tier?: string; effort?: string; src?: string };
+export type Process = { name: string; description: string; outcome: string; parameters?: Param[]; cells?: Cell[]; constants?: Json; phases?: Phase[]; start?: string; steps: Step[]; ends: End[]; loops?: Loop[]; tier?: string; effort?: string; src?: string; entities?: Entity[]; imports?: Flow[]; exports?: Flow[] };
 export type Note = { what: string; why: string; src?: string };
 export type Model = { title: string; roles: Role[]; processes: Process[]; questions?: Json[]; answers?: Json[]; departures?: Note[]; outOfScope?: Note[]; assumptions?: Note[] };
 
@@ -126,6 +128,7 @@ export function modelProblems(m: Model): string[] {
   const procs = new Set(m.processes.map((p) => p.name));
   if (m.roles.filter((r) => r.starts).length < 1) out.push("roles: no role `starts` the run");
   for (const r of m.roles) if (r.kind === "agent" && (!r.tier || !r.effort)) out.push(`role ${r.id}: an agent role needs tier and effort`);
+  for (const r of m.roles) if (r.failure && r.kind !== "system") out.push(`role ${r.id}: failure is for a system role`);
   for (const p of m.processes) {
     const at = (x: string) => `${p.name}${x ? "/" + x : ""}`;
     const ids = new Set<string>();
@@ -218,6 +221,17 @@ export function modelProblems(m: Model): string[] {
       if (s.next[l.exhausted.event] === undefined) out.push(`${at(s.id)}: loop ${l.id}'s exhausted event ${l.exhausted.event} has no next`);
       if (!cells.has(l.id)) out.push(`${at("")}: loop ${l.id} counts in a var cell named ${l.id} (schema integer): declare it`);
     }
+    // the extended model (REDESIGN.md): entities and their states, ends' outputs, imports and exports
+    const ents = new Map((p.entities ?? []).map((e) => [e.id, new Set(e.states.map((x) => x.id))]));
+    for (const s of p.steps) for (const [ev, es] of Object.entries(s.enters ?? {})) {
+      const [en, st] = es.split(".");
+      if (!ents.has(en)) out.push(`${at(s.id)}: enters ${es}: ${en} is no entity of ${p.name}`);
+      else if (!ents.get(en)!.has(st)) out.push(`${at(s.id)}: enters ${es}: ${st} is no state of ${en}`);
+      if (!edgesOf(p, s).some((e) => e.event === ev)) out.push(`${at(s.id)}: enters names ${ev}, which the step does not send`);
+    }
+    for (const e of p.ends) for (const o of e.outputs ?? []) if (!cells.has(o)) out.push(`${at("")}: end ${e.event} outputs ${o}, which is no cell`);
+    for (const x of p.imports ?? []) if (!known(x.name) && !x.name.includes("/")) out.push(`${at("")}: imports ${x.name}, which is no cell or parameter`);
+    for (const x of p.exports ?? []) if (!cells.has(x.name) && !x.name.includes("/")) out.push(`${at("")}: exports ${x.name}, which is no cell (a shared file is a path with a /)`);
     // reachability
     const seen = new Set<string>();
     const first = entryStep(p, p.start ?? p.steps[0].id);

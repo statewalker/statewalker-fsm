@@ -46,6 +46,21 @@ export function decider(engine: Json, raw: Lib): (process: string, step: string,
   };
 }
 
+/** The lines of a write's template outside every \${…}: headings (with `heads`) and fixed text of 12 characters or more. */
+function literalLines(m: Model, step: string, path: string, heads = false): string[] {
+  const st = m.processes[0].steps.find((x) => x.id === step);
+  const f = (st?.files ?? []).find((x) => x.path === path);
+  if (!f) return [];
+  const segs = f.content.split(/\$\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/);
+  const out: string[] = [];
+  for (const seg of segs) {
+    const ls = seg.split("\n");
+    // only whole lines: the first and last parts of a segment may continue an expression's value
+    for (let i = 1; i < ls.length - 1; i++) { const l = ls[i].trim(); if (/^#{1,4} \S/.test(l)) { if (heads) out.push(`\n${l}`); } else if (l.length >= 12) out.push(l); }
+  }
+  return [...new Set(out)];
+}
+
 export function simulate(engine: Json, m: Model, raw: Lib, gen: GenPath[]): { kept: GenPath[]; notes: string[]; findings: string[] } {
   const { normalizeChart, compileTable, chartVariableSchemas, evaluateTable, tableContext } = engine;
   const notes: string[] = [];
@@ -131,12 +146,16 @@ export function simulate(engine: Json, m: Model, raw: Lib, gen: GenPath[]): { ke
               const heads = content.split("\n").filter((l) => /^#{1,4} \S/.test(l)).map((l) => `\n${l}`);
               const values = Object.values(data.vars).filter((v) => typeof v === "string" && v.length >= 6 && !v.includes("\n") && !v.startsWith("/")) as string[];
               const lines = content.split("\n").map((l) => l.trim()).filter((l) => l.length >= 12 && !/^#/.test(l) && values.some((v) => l.includes(v)));
-              const checks = [...new Set([...heads.slice(0, 6), ...lines.slice(0, 4)])];
+              // and the template's own literal lines (they hold whatever the data: a fixed note, a table header)
+              const lits = literalLines(m, ps.step, path).filter((l) => content.includes(l));
+              const checks = [...new Set([...heads.slice(0, 6), ...lines.slice(0, 4), ...lits.slice(0, 4)])];
               if (checks.length) fileChecks[path] = checks;
             }
           } catch (e) {
             const msg = String((e as Error).message).split("\n")[0];
             if (!/shared/.test(msg)) findings.add(`WRITE   ${root.name}/${ps.step}: a written file's expression fails: ${msg}`);
+            // a file made from the children's shared results: its headings and literal lines are still checked
+            else { const st = root.steps.find((x) => x.id === ps.step); for (const f of st?.files ?? []) if (!f.shared && !f.path.includes("${")) { const t = literalLines(m, ps.step, f.path, true); if (t.length) fileChecks[f.path] = t.slice(0, 8); } }
           }
         }
       }

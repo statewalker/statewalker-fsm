@@ -17,6 +17,14 @@ You turn a written process (a procedure, a runbook, an agent skill) into **one J
 - **outOfScope**: a sentence you leave out on purpose (what follows the end, the source's own runtime: "run /setup first"), with why. **assumptions**: a choice you make without asking.
 - Every source sentence asking for work, a decision, a wait or an end is a step, a branch, an answer, an end, a loop, or a note above. Nothing is invented: no step the source does not ask for, beyond what the engine needs (`src: "(engine) …"`).
 
+## What the process changes, takes and gives (each small; leave out what does not apply)
+
+- **entities** (per process): the things it changes (a request, a talk, an issue), each with `states` in order, every state a **fact someone can observe** (`"fact": "The chair accepted the talk."`), the first the one it starts in. A step names the state each event puts it in: `"enters": { "accepted": "talk.accepted" }`. Every state but the first is entered by some step.
+- **ends[].outputs**: the cells each end gives its caller (default: the result cells). Each is written on **every** route into that end; an end that gives nothing says `[]`.
+- **imports / exports** (per process): what crosses its boundary: `imports` the caller's cells or files it reads (default: its parameters), `exports` what it hands back (a result cell, a shared file's path). `process` names the other side when it is not the caller.
+- **loops[].exhausted.src**: the source's words for what happens once the bound is spent, or `"(assumed) …"` when the source is silent (then ask it in `questions`).
+- **roles[].failure** (a system role): what the process does when the system refuses or is down: `{ "event": "trackerDown", "description": "…", "src": "…" }`, an outcome every step reaching it has and routes; without `event`, those steps route `failed`. Leave it out only when the source says a failure stops everything.
+
 ## Step kinds
 
 Expressions are CEL. They read `vars.<cell>`, `params.<parameter>`, `files["<path>"]` (a declared file; the compiler makes a read of an absent file `""`), `constants.<name>`, and per kind `answer.<field>` (a form's answer), `outputs.<name>` (an agent's returned values), `children`, `state.visit`. Functions: `trim`, `size`, `has`, `hasHeading(text, "Heading")`, `containsLoose(text, phrase)`, `lines`, `join(list, sep)`, `slug`, `normalize`, `parse`, `.split`, `.map`, `.filter`, `.exists`, `.all`, `.contains`, `.startsWith`, `int`, `string`. Text with `${<cel>}` inserts run data (messages, file contents, paths).

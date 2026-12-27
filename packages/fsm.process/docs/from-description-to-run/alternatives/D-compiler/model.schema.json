@@ -218,6 +218,26 @@
         },
         "fake": {
           "$ref": "#/$defs/fake"
+        },
+        "failure": {
+          "type": "object",
+          "required": [
+            "description"
+          ],
+          "additionalProperties": false,
+          "description": "For a system role: what the process does when the system refuses or is down. Default: the agent step fails (the run ends failed).",
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/event",
+              "description": "The outcome event the steps reaching it send (route it with next), or omit to route `failed`."
+            },
+            "description": {
+              "type": "string"
+            },
+            "src": {
+              "$ref": "#/$defs/src"
+            }
+          }
         }
       }
     },
@@ -462,6 +482,27 @@
         },
         "src": {
           "$ref": "#/$defs/src"
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entity"
+          },
+          "description": "Default: none. The things the process changes, with their states."
+        },
+        "imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flow"
+          },
+          "description": "Default: the parameters. What the process takes from another (its caller's cells, a shared file)."
+        },
+        "exports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flow"
+          },
+          "description": "Default: the result cells. What it hands back (a shared file, a result cell)."
         }
       }
     },
@@ -524,6 +565,13 @@
         },
         "src": {
           "$ref": "#/$defs/src"
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Default: the result cells. The cells this end gives its caller, written on every route into it."
         }
       }
     },
@@ -573,6 +621,10 @@
               "additionalProperties": {
                 "$ref": "#/$defs/cel"
               }
+            },
+            "src": {
+              "$ref": "#/$defs/src",
+              "description": "The source's words for what happens once the bound is spent; \"(assumed) \u2026\" when the source is silent (then ask)."
             }
           }
         },
@@ -648,6 +700,9 @@
             "type": "string"
           },
           "description": "The system roles this agent step reaches (its prompt names their command)."
+        },
+        "enters": {
+          "type": "object"
         }
       }
     },
@@ -827,7 +882,15 @@
             "$ref": "#/$defs/cel"
           }
         },
-        "uses": {}
+        "uses": {},
+        "enters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$"
+          },
+          "description": "Event \u2192 \"entity.state\": the state this event puts an entity in. Default: none."
+        }
       },
       "additionalProperties": false
     },
@@ -1177,6 +1240,75 @@
         },
         "when": {
           "$ref": "#/$defs/cel"
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "required": [
+        "id",
+        "description",
+        "states",
+        "src"
+      ],
+      "additionalProperties": false,
+      "description": "A thing the process changes (a request, a talk, an issue), with the states it goes through, each named as a fact someone can observe.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "states": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "fact"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$"
+              },
+              "fact": {
+                "type": "string",
+                "description": "What one sees when the entity is in this state (\"the chair accepted the talk\")."
+              },
+              "src": {
+                "$ref": "#/$defs/src"
+              }
+            }
+          },
+          "description": "In order; the first is the state the entity starts in."
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "A cell or parameter crossing the process's boundary: what it takes from its caller (imports) or hands back (exports).",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "process": {
+          "type": "string",
+          "description": "The process on the other side (default: the caller, or for the root the one starting the run)."
+        },
+        "src": {
+          "$ref": "#/$defs/src"
         }
       }
     }

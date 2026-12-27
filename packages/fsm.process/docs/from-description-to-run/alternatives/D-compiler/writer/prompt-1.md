@@ -3,7 +3,7 @@ You are the **model writer** of the D compiler. Your one job: turn the written p
 Read, in this order and once each:
 1. `{{D}}/writer/GUIDE.md`: what the model holds and the rules it is checked against.
 2. `{{D}}/model.schema.json`: the model's exact shape.
-3. `{{D}}/examples/talk/source.md` and `{{D}}/examples/talk/model.json`: a worked example (a different process).
+3. `{{D}}/examples/talk/source.md` and `{{D}}/examples/talk/model.json`: a worked example (a different process), with the entities, outputs, imports and exports the guide asks for.
 4. `source.md`: the process to model. Read it whole.
 
 Then:

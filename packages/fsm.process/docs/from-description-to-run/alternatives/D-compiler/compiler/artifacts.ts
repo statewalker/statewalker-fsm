@@ -118,7 +118,58 @@ export function answerValue(s: Step, ev: string, visit: number): Json | undefine
   return value;
 }
 
-function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slot: Record<string, Slot>, params: Json, opened = 1): { answer?: Json } {
+/**
+ * Answers that must name something the run made (a heading of the outline, an item of a list an agent returned):
+ * a field compared, in any expression of the process, with a property of a list cell's items gets the first item's
+ * value from the simulated data (a list field gets a list of it).
+ */
+function runtimeIds(p: Process, s: Step, value: Json, env: Json) {
+  const exprs = JSON.stringify([s.answers, (p.steps ?? []).map((x) => [x.branches, x.answers, x.spawn, x.files])]);
+  for (const f of s.form?.fields ?? []) {
+    if (f.enum || (f.type !== "string" && f.type !== "array")) continue;
+    // the cells set from this field
+    const cells = new Set<string>([f.name]);
+    for (const a of s.answers ?? []) for (const [k, x] of Object.entries(a.set ?? {})) if (new RegExp(`answer\\.${f.name}\\b`).test(x)) cells.add(k);
+    let hit: { list: string; prop: string } | undefined;
+    for (const m of exprs.matchAll(/vars\.(\w+)\.(?:exists|all|filter|map|exists_one)\((\w+),([^()]*(?:\([^()]*\))?[^()]*)\)/g)) {
+      const [, list, v, body] = m;
+      if (!Array.isArray(env[list]) || typeof env[list][0] !== "object") continue;
+      const prop = new RegExp(`\\b${v}\\.(\\w+)`).exec(body)?.[1];
+      const refs = [...cells].some((c) => new RegExp(`(answer|vars)\\.${c}\\b|\\b${c}\\b`).test(body) || exprs.includes(`vars.${c}.exists(`) || exprs.includes(`vars.${c}.all(`));
+      if (prop && refs && env[list][0][prop] !== undefined) { hit = { list, prop }; break; }
+    }
+    if (!hit) continue;
+    const v = env[hit.list][env[hit.list].length > 1 ? 1 : 0][hit.prop];
+    value[f.name] = f.type === "array" ? [v] : String(v);
+  }
+}
+
+/** A route's patch for one step (`{"vars.x": v, "answer.f": v}`), as plain values per prefix. */
+export function patchOf(p: Process, w: Json | undefined, prefix: string): Json {
+  const out: Json = {};
+  for (const [k, v0] of Object.entries(w ?? {})) {
+    const [pre, name] = [k.slice(0, k.indexOf(".")), k.slice(k.indexOf(".") + 1)];
+    if (pre !== prefix) continue;
+    let v: Json = v0;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      if ((v as Json).$absent) continue;
+      const schema = cellOf(p, name)?.schema ?? paramOf(p, name)?.schema;
+      if ((v as Json).$present) v = cellSample(p, name);
+      else if ((v as Json).$size !== undefined) {
+        const n = (v as Json).$size as number;
+        if (schema?.type === "string") v = n ? "x".repeat(n) : "";
+        else { const items = schema?.items; v = Array.from({ length: n }, (_, k) => sample(items, name.replace(/s$/, ""), k + 1)); }
+      }
+    }
+    // an enum takes another of its values, never an invented one
+    const en = prefix === "answer" ? undefined : (cellOf(p, name)?.schema ?? paramOf(p, name)?.schema)?.enum;
+    out[name] = otherOf(en, v);
+  }
+  return out;
+}
+const otherOf = (en: Json[] | undefined, v: Json) => (en && typeof v === "string" && !en.includes(v) ? en.find((x) => x !== v.replace(/-other$/, "")) ?? en[0] : v);
+
+function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slot: Record<string, Slot>, params: Json, opened = 1, patch?: Json): { answer?: Json } {
   const id = askIdOf(s);
   if (e.how === "decline") return { answer: { request: id, decline: "Declined on a generated path." } };
   if (e.how === "deadline") { if (s.deadline?.at && paramOf(p, s.deadline.at)) params[s.deadline.at] = "$NOW+1500"; return {}; }
@@ -137,6 +188,8 @@ function formAnswers(p: Process, s: Step, e: Edge, visit: number, env: Json, slo
   applyWhen(s, value, a.when);
   if (s.form?.kind === "approval" && value.decision === "reject") value.comment ??= "Please change the part named here.";
   for (const r of a.require ?? []) if (value[r] === undefined || value[r] === "") value[r] = `${r} ${visit}`;
+  runtimeIds(p, s, value, env);
+  if (patch) for (const [k, v] of Object.entries(patch)) value[k] = otherOf(s.form?.fields?.find((x) => x.name === k)?.enum, v);
   if (e.how === "exhausted") { for (const k of Object.keys(e.loop!.exhausted.set ?? {})) { env[k] = undefined; delete slot[k]; } return { answer: { request: id, value } }; }
   for (const [k, expr] of Object.entries(a.set ?? {})) {
     const mm = /^\s*(?:(trim|string|int)\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(expr) ?? (() => { const h = /^\s*has\(\s*answer\.(\w+)\s*\)\s*\?\s*(?:(trim)\(\s*)?answer\.(\w+)\s*\)?\s*:\s*""\s*$/.exec(expr); return h && h[1] === h[3] ? [h[0], h[2], h[1]] as unknown as RegExpExecArray : null; })();
@@ -262,7 +315,9 @@ export function generatePaths(m: Model, root: Process, decide?: Decide): { paths
           shown.push({ key: `${id}#${n}`, env: env[mm[1]], slot: slot[mm[1]] ? { ...slot[mm[1]] } : undefined });
         }
         const repeat = r.repeat && lastAnswer[id] && h.e.how !== "decline" && h.e.event === lastAnswer[id].event;
-        const { answer } = formAnswers(root, s, h.e, repeat ? lastAnswer[id].visit : h.visit, env, slot, params, n);
+        const pf = r.patch?.[s.id];
+        if (pf) witness(root, { ...patchOf(root, pf, "vars"), ...patchOf(root, pf, "params") }, env, slot, params, notes, false, pinned);
+        const { answer } = formAnswers(root, s, h.e, repeat ? lastAnswer[id].visit : h.visit, env, slot, params, n, pf ? patchOf(root, pf, "answer") : undefined);
         if (answer) {
           ps.answer = answer;
           answers.push(answer); lastAnswer[id] ??= { event: h.e.event, visit: h.visit };
@@ -276,6 +331,7 @@ export function generatePaths(m: Model, root: Process, decide?: Decide): { paths
         else {
           const ev = h.e.how === "exhausted" ? h.e.loop!.event : h.e.event;
           row = outcomeRow(root, s, ev, h.visit);
+          if (r.patch?.[s.id]) { const po = { ...patchOf(root, r.patch[s.id], "vars"), ...patchOf(root, r.patch[s.id], "outputs") }; row = { ...row, outputs: { ...(row.outputs ?? {}), ...po } }; }
           for (const w of s.writes ?? []) if (cellOf(root, w)?.kind === "var") { env[w] = row.outputs[w]; slot[w] = { obj: row.outputs, key: w, files: row.files }; }
           const o = (s.outcomes ?? []).find((x) => x.event === ev)!;
           for (const [k, expr] of Object.entries(h.e.how === "exhausted" ? {} : o.set ?? {})) { const mm = /^\s*outputs\.(\w+)\s*$/.exec(expr); if (mm && row.outputs[mm[1]] !== undefined) { env[k] = row.outputs[mm[1]]; slot[k] = { obj: row.outputs, key: mm[1] }; } else { env[k] = undefined; delete slot[k]; } }
@@ -286,7 +342,8 @@ export function generatePaths(m: Model, root: Process, decide?: Decide): { paths
       } else if (s.kind === "decision") {
         const bs = s.branches ?? [];
         const b = bs.find((x) => x.event === (h.e.how === "exhausted" ? h.e.loop!.event : h.e.event));
-        witness(root, b?.example, env, slot, params, notes, b === bs[bs.length - 1], pinned);
+        const pw = r.patch?.[s.id] ? { ...patchOf(root, r.patch[s.id], "vars"), ...patchOf(root, r.patch[s.id], "params") } : undefined;
+        witness(root, pw ? { ...(b?.example ?? {}), ...pw } : b?.example, env, slot, params, notes, !pw && b === bs[bs.length - 1], pinned);
       } else if (s.kind === "spawn" && (h.e.how === "missing" || h.e.how === "childFailed")) {
         // the first item stops on an end the join does not wait for (missing), or every item's agent fails (childFailed)
         const sp = s.spawn!;
@@ -359,8 +416,29 @@ export function generatePaths(m: Model, root: Process, decide?: Decide): { paths
         const decideFor = (k: number) => (decide ? (st: string) => decide(child.name, st, itemParams(k)) : undefined);
         const natural = (k: number) => childRoute(child, sp.join.ends, decideFor(k));
         // a child route of its own goes to the first item whose parameters let its decisions go that way
-        const agrees = (k: number) => !!own && own.every((x) => { if (stepOf(child, x.e.step)?.kind !== "decision") return true; const d = decideFor(k)?.(x.e.step); return d === undefined || d === x.e.event; });
-        const ownAt = own ? Array.from({ length: n }, (_, k) => k).find(agrees) : undefined;
+        // a decision reading the child's own cells (a position in its list, a counter) decides per visit: only the
+        // decisions on the parameters alone are held to the item
+        const onParams = (st: Step) => !allReads(child, st).some((x) => cellOf(child, x.name) && !paramOf(child, x.name));
+        const agrees = (k: number) => !!own && own.every((x) => { const st = stepOf(child, x.e.step); if (st?.kind !== "decision" || !onParams(st)) return true; const d = decideFor(k)?.(x.e.step); return d === undefined || d === x.e.event; });
+        let ownAt = own ? Array.from({ length: n }, (_, k) => k).find(agrees) : undefined;
+        // no item goes that way: rewrite the first item (in the list a step of this route made) so that its
+        // parameters take the child's decisions the way the child route needs, from their examples
+        if (own && ownAt === undefined && lv && Array.isArray(env[lv[1]]) && env[lv[1]].length) {
+          const items = env[lv[1]];
+          for (const x of own) {
+            const cs = stepOf(child, x.e.step);
+            if (cs?.kind !== "decision") continue;
+            const b = (cs.branches ?? []).find((y) => y.event === x.e.event);
+            for (const [k, v] of Object.entries(b?.example ?? {})) {
+              const bind = (sp.parameters ?? {})[k]?.trim();
+              const mm = bind ? /^item(?:\.(\w+))?$/.exec(bind) : null;
+              if (!mm) continue;
+              if (mm[1] && items[0] && typeof items[0] === "object") items[0][mm[1]] = v;
+              else if (!mm[1]) items[0] = v;
+            }
+          }
+          if (agrees(0)) { ownAt = 0; notes.push(`${r.name}: the first item of ${lv[1]} rewritten so that ${child.name} goes that way`); }
+        }
         if (own && ownAt === undefined) { notes.push(`${r.name}: no item's parameters take ${child.name} that way`); broken = true; }
         const routeFor = (k: number) => (own && k === ownAt ? own : natural(k));
         const hops = own && ownAt !== undefined ? own : routeFor(0);

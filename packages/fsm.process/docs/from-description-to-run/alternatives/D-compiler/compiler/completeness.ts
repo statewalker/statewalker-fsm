@@ -236,7 +236,8 @@ export function completeness(m: Model): Item[] {
         }
       }
 
-      if (s.kind === "spawn" && s.spawn && s.next.childFailed === undefined) add("child-failure", "ask", `${field}.next.childFailed`, srcOf(s), `when one ${s.spawn.process} child fails, what happens to the others and to ${p.name}? Today the whole run fails`);
+      const childAgents = (name: string, d = 0): boolean => { const c = m.processes.find((x) => x.name === name); return !!c && d < 4 && c.steps.some((x) => x.kind === "agent" || (x.kind === "spawn" && !!x.spawn && childAgents(x.spawn.process, d + 1))); };
+      if (s.kind === "spawn" && s.spawn && s.next.childFailed === undefined && childAgents(s.spawn.process)) add("child-failure", "ask", `${field}.next.childFailed`, srcOf(s), `when one ${s.spawn.process} child fails, what happens to the others and to ${p.name}? Today the whole run fails`);
 
       // a send-back into a form that does not show why
       if (s.kind !== "form") continue;
@@ -285,25 +286,33 @@ export function completeness(m: Model): Item[] {
     for (const l of p.loops ?? []) {
       const s = stepOf(p, l.step);
       const to = s?.next[l.exhausted.event];
-      const ex = (l as any).exhaustedSrc as string | undefined;
-      if (!ex && !AFTER_WORDS.test(l.src)) add("loop-exhausted", "ask", `${p.name}.loops.${l.id}.exhausted`, l.src.slice(0, 160), `after ${l.bound} rounds of ${l.step}:${l.event}, the model sends ${l.exhausted.event} to ${to}; the source does not say: is that right?`);
+      const ex = l.exhausted.src;
+      if ((ex && /^\(assumed\)/.test(ex)) || (!ex && !AFTER_WORDS.test(l.src))) add("loop-exhausted", "ask", `${p.name}.loops.${l.id}.exhausted`, l.src.slice(0, 160), `after ${l.bound} rounds of ${l.step}:${l.event}, the model sends ${l.exhausted.event} to ${to}; the source does not say: is that right?`);
     }
 
     // extended model (REDESIGN.md): entities and their states, imports and exports
-    for (const ent of ((p as any).entities ?? []) as { id: string; states: { id: string; src?: string }[]; src?: string }[]) {
-      for (const st of ent.states ?? []) {
-        const reached = p.steps.some((s) => JSON.stringify((s as any).enters ?? []).includes(`"${ent.id}.${st.id}"`) || ((s as any).enters ?? []).some?.((x: any) => (typeof x === "string" ? x : `${x.entity}.${x.state}`) === `${ent.id}.${st.id}`));
-        if (!reached && st !== ent.states[0]) add("entity-state", "ask", `${p.name}.entities.${ent.id}.${st.id}`, st.src ?? ent.src ?? "", `which step puts ${ent.id} in ${st.id}? No step enters it`);
-      }
+    for (const ent of p.entities ?? []) for (const [i, st] of ent.states.entries()) {
+      if (i === 0) continue;
+      const by = p.steps.filter((s) => Object.values(s.enters ?? {}).includes(`${ent.id}.${st.id}`));
+      if (!by.length) add("entity-state", "ask", `${p.name}.entities.${ent.id}.${st.id}`, st.src ?? ent.src, `which step puts ${ent.id} in ${st.id} (${st.fact})? No step's event enters it`);
     }
-    for (const imp of ((p as any).imports ?? []) as { cell: string; from?: string }[]) {
-      const exporters = m.processes.filter((q) => ((q as any).exports ?? []).some((x: any) => (x.cell ?? x) === imp.cell));
-      if (!exporters.length) add("import-unexported", "fix", `${p.name}.imports.${imp.cell}`, "", `${p.name} imports ${imp.cell}, which no process exports`);
+    for (const imp of p.imports ?? []) {
+      if (!imp.process) continue;
+      const q = m.processes.find((x) => x.name === imp.process);
+      if (!q) add("import-unexported", "fix", `${p.name}.imports.${imp.name}`, imp.src ?? "", `${p.name} imports ${imp.name} from ${imp.process}, which is no process`);
+      else if (!(q.exports ?? []).some((x) => x.name === imp.name) && !(q.cells ?? []).some((c) => c.name === imp.name && c.result)) add("import-unexported", "fix", `${p.name}.imports.${imp.name}`, imp.src ?? "", `${p.name} imports ${imp.name} from ${imp.process}, which does not export it`);
     }
   }
 
+  // a system role's declared failure: every step reaching it routes that failure
+  for (const r of m.roles.filter((x) => x.kind === "system" && x.failure)) for (const { p, s } of allSteps.filter(({ s }) => (s.uses ?? []).includes(r.id) && s.kind === "agent")) {
+    const ev = r.failure!.event;
+    const ok = ev ? (s.outcomes ?? []).some((o) => o.event === ev) && s.next[ev] !== undefined : s.next.failed !== undefined;
+    if (!ok) add("system-failure-route", "fix", `${p.name}/${s.id}.${ev ? `outcomes.${ev}` : "next.failed"}`, srcOf(s), `${s.id} reaches ${r.id}, whose failure is declared (${r.failure!.description.slice(0, 80)}), but ${ev ? `has no outcome ${ev} routed` : "does not route failed"}`);
+  }
+
   // outside systems: a refusal or an outage is no state of the chart
-  for (const [u, ss] of sysSteps) add("system-failure", "ask", `roles.${u}`, srcOf(roleOf(u)), `what does the process do when ${u} refuses or is down? ${ss.length} steps reach it with one outcome and no failure route: ${ss.slice(0, 5).join(", ")}${ss.length > 5 ? ", …" : ""}`, ss.length);
+  for (const [u, ss] of sysSteps) if (!roleOf(u)?.failure) add("system-failure", "ask", `roles.${u}`, srcOf(roleOf(u)), `what does the process do when ${u} refuses or is down? ${ss.length} steps reach it with one outcome and no failure route: ${ss.slice(0, 5).join(", ")}${ss.length > 5 ? ", …" : ""}`, ss.length);
 
   // "at any point": a cancel the source allows anywhere, against the waiting steps that cannot take it
   const anywhere = [...m.roles, ...allSteps.map(({ s }) => s), ...m.processes.flatMap((p) => p.ends), ...(m.departures ?? []), ...(m.assumptions ?? []), ...(m.answers ?? [])]

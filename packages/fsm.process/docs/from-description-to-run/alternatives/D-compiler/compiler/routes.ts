@@ -182,9 +182,94 @@ function search(p: Process, from: Node, goal: (e: Edge, n: Node) => boolean, chi
   return undefined;
 }
 
-export type Route = { name: string; why: string; hops: Hop[]; end: string; repeat?: boolean; child?: Record<string, Hop[]> };
+export type Route = { name: string; why: string; hops: Hop[]; end: string; repeat?: boolean; child?: Record<string, Hop[]>; patch?: Record<string, Json> };
+
+// ---------------------------------------------------------------------------------------------
+// Arms of a condition: the parts of a `||` (or a ternary's condition) and values that make one hold
+
+/** The top-level parts of an expression split on `sep` (outside parentheses, brackets and strings). */
+export function splitTop(x: string, sep: string): string[] {
+  const out: string[] = []; let depth = 0; let q = ""; let cur = "";
+  for (let i = 0; i < x.length; i++) {
+    const c = x[i];
+    if (q) { cur += c; if (c === "\\") { cur += x[++i] ?? ""; continue; } if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'") { q = c; cur += c; continue; }
+    if ("([{".includes(c)) depth++;
+    if (")]}".includes(c)) depth--;
+    if (depth === 0 && x.startsWith(sep, i)) { out.push(cur.trim()); cur = ""; i += sep.length - 1; continue; }
+    cur += c;
+  }
+  out.push(cur.trim());
+  return out.filter(Boolean);
+}
+const unparen = (x: string) => { let t = x.trim(); while (t.startsWith("(") && t.endsWith(")") && splitTop(t.slice(1, -1), "||").join("||") === t.slice(1, -1).split("||").map((y) => y.trim()).join("||") && balanced(t.slice(1, -1))) t = t.slice(1, -1).trim(); return t; };
+const balanced = (t: string) => { let d = 0; for (const c of t) { if (c === "(") d++; if (c === ")") d--; if (d < 0) return false; } return d === 0; };
+/** A ternary at the top of an expression: [condition, then, else]. */
+export function ternary(x: string): [string, string, string] | undefined {
+  const q = splitTop(x, "?");
+  if (q.length !== 2) return undefined;
+  const ab = splitTop(q[1], ":");
+  return ab.length === 2 ? [q[0], ab[0], ab[1]] : undefined;
+}
+const LIT = String.raw`("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)`;
+const REF = String.raw`(vars|params|answer|outputs)\.(\w+)`;
+/** Values ({"vars.x": v}) that make an atom (or its negation) hold, or undefined when the form is not understood. */
+function atomWitness(atom0: string, neg: boolean): Record<string, Json> | undefined {
+  let atom = unparen(atom0);
+  if (atom.startsWith("!") && !atom.startsWith("!=")) { atom = atom.slice(1).trim(); neg = !neg; atom = unparen(atom); }
+  let m = new RegExp(`^(?:trim\\(\\s*)?${REF}\\s*\\)?\\s*(==|!=|>=|<=|>|<)\\s*${LIT}$`).exec(atom);
+  if (m) {
+    const key = `${m[1]}.${m[2]}`; const v = JSON.parse(m[4]); let op = m[3];
+    if (neg) op = ({ "==": "!=", "!=": "==", ">": "<=", "<": ">=", ">=": "<", "<=": ">" } as Json)[op];
+    if (op === "==") return { [key]: v };
+    if (op === "!=") return { [key]: typeof v === "string" ? (v === "" ? "some text" : `${v}-other`) : typeof v === "boolean" ? !v : v + 1 };
+    if (typeof v !== "number") return undefined;
+    return { [key]: op === ">" ? v + 1 : op === "<" ? v - 1 : v };
+  }
+  m = new RegExp(`^${LIT}\\s*(==|!=)\\s*(?:trim\\(\\s*)?${REF}\\s*\\)?$`).exec(atom);
+  if (m) return atomWitness(`${m[3]}.${m[4]} ${m[2]} ${m[1]}`, neg);
+  m = new RegExp(`^${REF}\\s+in\\s+\\[\\s*${LIT}`).exec(atom);
+  if (m) return neg ? undefined : { [`${m[1]}.${m[2]}`]: JSON.parse(m[3]) };
+  m = new RegExp(`^size\\(\\s*(?:trim\\(\\s*)?${REF}\\s*\\)?\\s*\\)\\s*(==|!=|>=|<=|>|<)\\s*(\\d+)$`).exec(atom);
+  if (m) {
+    let op = m[3]; const n = Number(m[4]);
+    if (neg) op = ({ "==": "!=", "!=": "==", ">": "<=", "<": ">=", ">=": "<", "<=": ">" } as Json)[op];
+    const len = op === "==" || op === ">=" || op === "<=" ? n : op === ">" ? n + 1 : op === "<" ? Math.max(n - 1, 0) : n === 0 ? 1 : 0;
+    return { [`${m[1]}.${m[2]}`]: { $size: len } };
+  }
+  m = new RegExp(`^has\\(\\s*${REF}\\s*\\)$`).exec(atom);
+  if (m) return neg ? { [`${m[1]}.${m[2]}`]: { $absent: true } } : { [`${m[1]}.${m[2]}`]: { $present: true } };
+  m = new RegExp(`^${REF}$`).exec(atom);
+  if (m) return { [`${m[1]}.${m[2]}`]: !neg };
+  return undefined;
+}
+/** Values making one arm of an expression hold (every atom of a `&&`), or its negation (one atom false). */
+export function armWitness(arm: string, neg = false): Record<string, Json> | undefined {
+  const atoms = splitTop(unparen(arm), "&&");
+  if (neg) { for (const a of atoms) { const w = atomWitness(a, true); if (w) return w; } return undefined; }
+  const out: Record<string, Json> = {};
+  for (const a of atoms) { const w = atomWitness(a, false); if (!w) return undefined; for (const [k, v] of Object.entries(w)) { if (k in out && JSON.stringify(out[k]) !== JSON.stringify(v)) return undefined; out[k] = v; } }
+  return out;
+}
+/** For each arm of a `||`, values making it hold and the others fail; undefined for an arm not understood. */
+export function armsOf(when: string): { arm: string; w?: Record<string, Json> }[] {
+  const arms = splitTop(unparen(when), "||");
+  if (arms.length < 2) return [];
+  return arms.map((arm, i) => {
+    const w = armWitness(arm);
+    if (!w) return { arm };
+    for (const [j, other] of arms.entries()) {
+      if (j === i) continue;
+      const n = armWitness(other, true);
+      if (!n) continue;
+      for (const [k, v] of Object.entries(n)) if (!(k in w)) w[k] = v;
+    }
+    return { arm, w };
+  });
+}
 
 /** Covering routes of a root process: one per end, one through each loop, one exhausting each bound. */
+export const armNotes: string[] = [];
 export function coveringRoutes(p: Process): Route[] {
   const start: Node = { step: entryStep(p, p.start ?? p.steps[0].id)!, counts: {}, visits: {} };
   const routes: Route[] = [];
@@ -243,6 +328,56 @@ export function coveringRoutes(p: Process): Route[] {
     const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
     if (a) add(`${kebab(s.id)}-${kebab(e.event)}`, `\`${s.id}\` sends \`${e.event}\``, a.node.step ? concat(a, toEnd(a.node)) : a);
   }
+  // every arm of a rule's condition: each part of a decision's or a form answer's `||`, each side of a `set`'s
+  // ternary, with values that make that arm hold (the route carries them as a patch the paths apply)
+  const via = (s: Step, ev: string) => search(p, start, (x) => x.step === s.id && x.event === ev, false);
+  const armRoute = (s: Step, ev: string, label: string, why: string, w: Record<string, Json>) => {
+    const a = via(s, ev);
+    const r = a ? (a.node.step ? concat(a, toEnd(a.node)) : a) : undefined;
+    if (!r) { armNotes.push(`${p.name}/${s.id}: no route reaches ${ev} for ${label}`); return; }
+    const k = r.hops.map((h) => `${h.e.step}:${h.e.event}`).join(">") + JSON.stringify(w);
+    if (armSig.has(k)) return;
+    armSig.add(k);
+    let n = `${kebab(s.id)}-${kebab(ev)}-${label}`;
+    for (let i = 2; routes.some((x) => x.name === n); i++) n = `${kebab(s.id)}-${kebab(ev)}-${label}-${i}`;
+    routes.push({ name: n, why, hops: r.hops, end: r.hops[r.hops.length - 1].e.end ?? r.hops[r.hops.length - 1].e.event, patch: { [s.id]: w } });
+  };
+  const armSig = new Set<string>();
+  for (const s of p.steps) {
+    const conds: { ev: string; when: string; kind: string }[] = [
+      ...(s.branches ?? []).filter((b) => b.when.trim() !== "true").map((b) => ({ ev: b.event, when: b.when, kind: "branch" })),
+      ...(s.answers ?? []).filter((a) => !a.declined && typeof a.when === "string").map((a) => ({ ev: a.event, when: a.when as string, kind: "answer" })),
+      ...(s.outcomes ?? []).filter((o) => o.check).map((o) => ({ ev: o.event, when: o.check!, kind: "check" })),
+    ];
+    for (const c of conds) for (const [i, a] of armsOf(c.when).entries()) {
+      if (!a.w) { armNotes.push(`${p.name}/${s.id}: ${c.ev}'s arm ${i + 1} (${a.arm.slice(0, 60)}) has no witness the generator can build`); continue; }
+      armRoute(s, c.ev, `arm-${i + 1}`, `\`${s.id}\` sends \`${c.ev}\` by the arm ${i + 1} of its ${c.kind === "check" ? "check" : "condition"}: \`${a.arm.slice(0, 80)}\``, a.w);
+    }
+    // a ternary in a set: each side
+    const sets: { ev: string; set?: Record<string, string> }[] = [
+      ...(s.answers ?? []).filter((a) => !a.declined).map((a) => ({ ev: a.event, set: a.set })),
+      ...(s.branches ?? []).map((b) => ({ ev: b.event, set: b.set })),
+      ...(s.outcomes ?? []).map((o) => ({ ev: o.event, set: o.set })),
+      ...(s.kind === "write" ? [{ ev: s.event ?? "written", set: s.set }] : []),
+    ];
+    for (const st of sets) for (const [cell, x] of Object.entries(st.set ?? {})) {
+      const t = ternary(x);
+      if (!t) continue;
+      for (const [side, neg] of [["then", false], ["else", true]] as const) {
+        const w = armWitness(t[0], neg);
+        if (!w) { armNotes.push(`${p.name}/${s.id}: ${cell}'s ternary (${t[0].slice(0, 60)}) has no witness for its ${side} side`); continue; }
+        armRoute(s, st.ev, `${kebab(cell)}-${side}`, `\`${s.id}\` sets \`${cell}\` by the ${side} side of \`${t[0].slice(0, 80)}\``, w);
+      }
+    }
+  }
+  // every bounded loop taken twice and then left the normal way (a bound of 2 or more: the bound route spends it)
+  for (const l of p.loops ?? []) {
+    if (l.bound < 2) continue;
+    const a = search(p, start, (e, n) => e.loop?.id === l.id && e.how !== "exhausted" && (n.counts[l.id] ?? 0) === 1, false);
+    if (!a || !a.node.step) continue;
+    const b = search(p, a.node, (e, n) => !e.to && (n.counts[l.id] ?? 0) === 2, false);
+    if (b) add(`${kebab(l.id)}-twice`, `loop \`${l.id}\` taken twice, then left before its bound`, concat(a, b));
+  }
   // every success end reached through each branch of each decision (the modes, the categories): a route per pair
   // the routes so far do not take, a decision's branch then an end, so each end is reached from each mode
   const successEnds = p.ends.filter((e) => e.success !== false).map((e) => e.event);
@@ -281,6 +416,26 @@ export function childCovering(c: Process, ends: string[]): { why: string; hops: 
     const a = search(c, start, (e, n) => e.how === "exhausted" && e.loop?.id === l.id && (n.counts[l.id] ?? 0) >= l.bound, false);
     const b = a && (a.node.step ? toJoin(a.node) : { hops: [] });
     if (a && b) out.push({ why: `in each ${c.name}, loop \`${l.id}\` taken ${l.bound} time(s), then \`${l.exhausted.event}\``, hops: [...a.hops, ...b.hops] });
+  }
+  // each bounded loop of the child taken twice, then on to the join
+  for (const l of c.loops ?? []) {
+    if (l.bound < 2) continue;
+    const a = search(c, start, (e, n) => e.loop?.id === l.id && e.how !== "exhausted" && (n.counts[l.id] ?? 0) === 1, false);
+    const b = a && a.node.step ? search(c, a.node, (e, n) => !e.to && ends.includes(e.end ?? e.event) && (n.counts[l.id] ?? 0) === 2, false) : undefined;
+    if (a && b) out.push({ why: `in each ${c.name}, loop \`${l.id}\` taken twice, then on`, hops: [...a.hops, ...b.hops] });
+  }
+  // each edge back to an earlier step of the child (a review sending a draft back): round it twice
+  for (const s of c.steps) for (const e of edgesOf(c, s)) {
+    if (!e.to || e.loop || !["branch", "answer", "outcome"].includes(e.how)) continue;
+    const t = entryStep(c, e.to)!;
+    const a = search(c, start, (x) => x.step === s.id && x.event === e.event, false);
+    if (!a || !a.node.step) continue;
+    const at = a.hops.findIndex((h) => h.e.step === t);
+    if (at < 0) continue;
+    const round = a.hops.slice(at).map((h) => ({ e: h.e, visit: h.visit + 1 }));
+    const node2 = (() => { let n: Node | undefined = a.node; for (const h of round) { if (!n || n.step !== h.e.step) return undefined; n = stepNext(c, n, h.e); } return n; })();
+    const b = node2 && node2.step ? toJoin(node2) : undefined;
+    if (b) out.push({ why: `in each ${c.name}, \`${s.id}\` sends \`${e.event}\` back to \`${t}\` twice`, hops: [...a.hops, ...round, ...b.hops] });
   }
   for (const s of c.steps) for (const e of edgesOf(c, s)) {
     if (!["branch", "answer", "outcome"].includes(e.how) || taken(base, e) || out.some((o) => taken(o.hops, e))) continue;
