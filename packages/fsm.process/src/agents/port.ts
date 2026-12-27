@@ -83,7 +83,10 @@ export type AgentCall = {
   transcript?: TranscriptEntry[];
 };
 
-/** What a call returns. `usage`, when given, is the whole call's (it replaces the events' sum). */
+/**
+ * What a call returns. `usage`, when given, replaces the sum of the events' `usage`: this turn's,
+ * when an ask divided the call into turns (the engine adds the earlier turns').
+ */
 export type AgentResult = {
   outputs: Record<string, unknown>;
   summary?: string;

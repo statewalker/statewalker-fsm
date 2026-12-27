@@ -165,7 +165,7 @@ check_one() {
   # that opens no form, a trigger that never fires), checked every 6 quiet seconds.
   rm -f "$logs/$name.waits" "$logs/$name.norow"
   ( quiet=0; size=0
-    for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5
+    for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:|^error: " "$out" && break; sleep 0.5
       # a stand-in with no row for the call (scripts/standins.ts): no retry can match it, so the path ends now
       if grep -q "standins.json has no row for" "$out"; then grep -m1 -o "standins.json has no row for [^*]*" "$out" | sed 's/ *(scripted)$//; s/\*\*$//' > "$logs/$name.norow"; break; fi
       now=$(wc -c < "$out"); if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else quiet=0; size=$now; fi
@@ -179,6 +179,8 @@ check_one() {
   got=$(grep -oE "^run [0-9a-f-]+: ended \([a-zA-Z]*\)" "$out" | tail -1 | sed 's/.*ended (\(.*\))/\1/')   # the CLI's own line, never an agent's text
   if [ -z "$got" ] && grep -qE "^ *refused:" "$out"; then
     say "REFUSED    $name ($(grep -m1 -E '^ *refused:' "$out" | sed 's/^ *//' | cut -c1-200): an answer breaks the form's schema)"; return; fi
+  if [ -z "$got" ] && grep -qE "^error: " "$out"; then   # the CLI never started the run (a required parameter missing)
+    say "FAIL       $name (the run did not start: $(grep -m1 -E "^error: " "$out" | cut -c8-300))"; return; fi
   if [ -z "$got" ]; then
     run=$(grep -o "run [0-9a-f-]\{36\}" "$out" | head -1 | cut -d" " -f2)
     [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"

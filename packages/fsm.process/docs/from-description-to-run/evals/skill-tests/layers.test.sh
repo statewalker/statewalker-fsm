@@ -116,6 +116,11 @@ if [ $st -ne 0 ] && grep -q "^LAYERS FAILED" <<<"$out" && ! grep -qE "^(PASS|FAI
 n=$((n + 1)); out=$(bash "$scripts/check.sh" --routes --cases "$tmp/p" 2>&1); st=$?
 if [ $st -ne 0 ] && grep -q "^RULE  NO CASE" <<<"$out" && grep -q "^routes: ok" <<<"$out"; then echo "ok    check.sh --routes --cases"; else echo "FAIL  check.sh --routes --cases: exit $st"; sed 's/^/        /' <<<"$out" | tail -8; fails=$((fails + 1)); fi
 
+# A run the engine refuses to start fails its path at once, with the reason (it was waited on to the limit).
+fresh p "$P"; edit "$tmp/p/processes/PurchaseRequest/process.json" 'c.parameters.properties.site={type:"string"};c.parameters.required=["site"]'
+n=$((n + 1)); first=$(basename "$(ls "$tmp/p/paths"/*.json | head -1)" .json); out=$(CHECK_LAYERS=0 CHECK_LIMIT=20 bash "$scripts/check.sh" "$tmp/p" scripted "$first" 2>&1)
+if grep -q "^FAIL .*the run did not start: .*site is required" <<<"$out"; then echo "ok    a run that does not start fails its path, with the reason"; else echo "FAIL  a run that does not start"; sed 's/^/        /' <<<"$out" | tail -4; fails=$((fails + 1)); fi
+
 # The static check (static.mjs, check.sh --static): reachability with witnesses, triggers, data flow; no run.
 # sexpect <label> <work> <exit> <pattern>: static.mjs exits <exit> and prints a line matching the pattern
 sexpect() { local out; n=$((n + 1)); out=$(node "$scripts/static.mjs" "$2" 2>&1); local st=$?
