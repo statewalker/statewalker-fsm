@@ -6,15 +6,18 @@ import {
   type Cell,
   camel,
   cellOf,
+  cyclicOf,
   type Edge,
   ENGINE_EVENTS,
   edgesOf,
   entryStep,
   insidePhase,
+  isProse,
   type Json,
   kebab,
   listAt,
   type Model,
+  type Outcome,
   type Process,
   paramOf,
   phaseOf,
@@ -74,6 +77,10 @@ export const guardFiles = (x: string) =>
 export const answerCel = (s: Step, x: string) =>
   guardFiles(x).replace(/\banswer\.(\w+)/g, (_, f) => `forms.${askIdOf(s)}.value.${f}`);
 
+/** A `set` whose expressions read only files that are there. */
+const guarded = (set: Record<string, string>) =>
+  Object.fromEntries(Object.entries(set).map(([k, v]) => [k, guardFiles(v)]));
+
 const lit = (v: Json) => (typeof v === "string" ? q(v) : JSON.stringify(v));
 
 /** The cells a step's expressions name (vars.x, files["p"]) beside its declared reads. */
@@ -116,6 +123,7 @@ export function scannedReads(p: Process, s: Step): string[] {
     add(f.when);
   }
   add(s.set);
+  add(s.deadline?.set);
   for (const l of p.loops ?? []) if (l.step === s.id) add(l.exhausted.set);
   const out = new Set<string>();
   for (const t of texts) {
@@ -160,6 +168,26 @@ function describeNeed(p: Process, name: string): string {
   return `${name} (${c.schema?.enum ? `one of ${c.schema.enum.join(", ")}` : (c.schema?.type ?? "a value")})`;
 }
 
+/** A calendar date as text (its month and day in range; whether the month has that day is not told). */
+const DATE = "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$";
+const datesOf = (s: Step) => (s.form?.fields ?? []).filter((f) => f.format === "date");
+
+/** The cell-less variable that keeps what an agent step last handed on, to tell whether a later round changed it. */
+const sentOf = (s: Step) => `sent${s.id}`;
+/**
+ * The files an outcome must have changed when the step is sent back with a reason: those it requires and the step
+ * writes, where the step can be visited again. Data (JSON, a table) may rightly come out the same.
+ */
+export function evidenceOf(p: Process, s: Step, o: Outcome): string[] {
+  if (s.kind !== "agent" || !cyclicOf(p).has(s.id)) return [];
+  return (o.requires ?? []).filter((r) => {
+    const c = cellOf(p, r);
+    if (c?.kind !== "file" || !(s.writes ?? []).includes(r)) return false;
+    const text = String(o.example?.[r] ?? c.example ?? "");
+    return text ? isProse(text) : /\.md$/.test(r);
+  });
+}
+
 /** A rule list for a step, before loops. */
 function rulesOf(m: Model, p: Process, s: Step): Json[] {
   const id = askIdOf(s);
@@ -185,6 +213,13 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
             : `has(forms.${id}.value.${r}) && trim(forms.${id}.value.${r}) != ""`,
         );
       }
+      // the engine takes any text for a date: the rule asks again for one
+      const dates = datesOf(s);
+      for (const d of dates) {
+        const v = `forms.${id}.value.${d.name}`;
+        const is = `${v}.matches(${q(DATE)})`;
+        conds.push(d.required === false ? `(!has(${v}) || ${v} == "" || ${is})` : is);
+      }
       // a field the set or reason reads is present in the rule's own test, so the rules layer generates it
       const used = new Set<string>();
       for (const x of [a.reason, ...Object.values(a.set ?? {})])
@@ -203,10 +238,17 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
           conds.push(`has(forms.${id}.value.${fld})`);
       }
       const rule: Json = { event: a.event, description: a.description, when: conds.join(" && ") };
-      if (a.message || a.require?.length || typeof a.when === "string")
-        rule.message =
-          a.message ??
-          `Fill in ${(a.require ?? []).join(", ") || "the answer"}: it may not be left blank.`;
+      const asks = [
+        ...(a.message
+          ? [a.message]
+          : a.require?.length || typeof a.when === "string"
+            ? [`Fill in ${(a.require ?? []).join(", ") || "the answer"}: it may not be left blank.`]
+            : []),
+        ...(dates.length
+          ? [`Write ${dates.map((d) => d.name).join(", ")} as a date: 2030-01-31.`]
+          : []),
+      ];
+      if (asks.length) rule.message = asks.join(" ");
       if (a.reason) rule.reason = answerCel(s, a.reason);
       if (a.set)
         rule.set = Object.fromEntries(
@@ -219,6 +261,7 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
         event: s.deadline.event,
         description: s.deadline.description,
         when: `forms.${id}.status == "expired"`,
+        ...(s.deadline.set ? { set: guarded(s.deadline.set) } : {}),
       });
     const declineCel = (x: string) =>
       answerCel(s, x.replace(/\banswer\.reason\b/g, `forms.${id}.reason`));
@@ -238,13 +281,22 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
       const conds = [`outputs.event == ${q(o.event)}`];
       for (const r of o.requires ?? []) conds.push(...nonBlank(p, r, "outputs"));
       if (o.check) conds.push(`(${guardFiles(o.check)})`);
+      // an answer that changes nothing it was sent back for is no answer
+      const files = evidenceOf(p, s, o).map((f) => `files[${q(f)}]`);
+      const sent = files.join(' + "\\n" + ');
+      if (sent)
+        conds.push(
+          `(state.reason == "" || !has(vars.${sentOf(s)}) || ${sent} != vars.${sentOf(s)})`,
+        );
       const rule: Json = { event: o.event, description: o.description, when: conds.join(" && ") };
       const needs = (o.requires ?? []).map((r) => describeNeed(p, r));
       rule.message =
         o.message ??
         `Return event ${o.event}${needs.length ? ` with ${needs.join(", ")}` : ""}${o.check ? `, so that ${o.check}` : ""}.`;
-      if (o.set)
-        rule.set = Object.fromEntries(Object.entries(o.set).map(([k, v]) => [k, guardFiles(v)]));
+      if (sent)
+        rule.message += ` Sent back, the step must change ${evidenceOf(p, s, o).join(" or ")} where the reason asks.`;
+      if (o.set || sent)
+        rule.set = { ...guarded(o.set ?? {}), ...(sent ? { [sentOf(s)]: sent } : {}) };
       if (o.reason) rule.reason = guardFiles(o.reason);
       rules.push(rule);
     }
@@ -321,10 +373,14 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
         description: l.exhausted.description,
         when: `${r.when} && ${counter(l.id)} >= ${l.bound}`,
       };
+      // the last answer is kept as any other: only the count stops
       if (l.exhausted.set || r.set)
-        ex.set = Object.fromEntries(
-          Object.entries(l.exhausted.set ?? {}).map(([k, v]) => [k, guardFiles(v)]),
-        );
+        ex.set = {
+          ...(r.set ?? {}),
+          ...Object.fromEntries(
+            Object.entries(l.exhausted.set ?? {}).map(([k, v]) => [k, guardFiles(v)]),
+          ),
+        };
       r.when = `${r.when} && ${counter(l.id)} < ${l.bound}`;
       r.set = { ...(r.set ?? {}), [l.id]: `${counter(l.id)} + 1` };
       rules.splice(at, 0, ex);
@@ -335,6 +391,7 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
       event: s.withdraw.event,
       description: s.withdraw.description,
       when: `forms.${withdrawIdOf(s)}.status == "answered"`,
+      reason: `has(forms.${withdrawIdOf(s)}.value.reason) ? forms.${withdrawIdOf(s)}.value.reason : ""`,
     });
     // the engine asks a form again only when no form of the leaf is open, and the withdraw form stays open
     if (s.kind === "form" && !exhaustive(s))
@@ -364,6 +421,7 @@ export const offeredAgain = (s: Step): boolean =>
 /** Whether every answer a form accepts satisfies one of its answers' rules. */
 export function exhaustive(s: Step): boolean {
   const f = s.form!;
+  if (datesOf(s).length) return false;
   const taken: Record<string, Set<string>> = {};
   for (const a of s.answers ?? []) {
     if (a.declined || a.require?.length || typeof a.when === "string") continue;
@@ -407,12 +465,12 @@ function toldWhy(p: Process, form: Step): boolean {
       const to = s.next[x.event];
       if (!x.reason || !to || entryStep(p, to) !== form.id) return false;
       const named = [...x.reason.matchAll(/\b(answer|outputs|vars)\.(\w+)/g)].map((y) => y[0]);
-      const cells = named.flatMap((y) =>
-        y.startsWith("vars.")
-          ? [y.slice(5)]
-          : Object.entries(x.set ?? {}).flatMap(([c, e]) => (e.includes(y) ? [c] : [])),
-      );
-      return !cells.some((c) => new RegExp(`\\bvars\\.${c}\\b`).test(text));
+      const cells = (y: string) => [
+        ...(y.startsWith("answer.") ? [] : [y.slice(y.indexOf(".") + 1)]),
+        ...Object.entries(x.set ?? {}).flatMap(([c, e]) => (e.includes(y) ? [c] : [])),
+      ];
+      const shown = (y: string) => cells(y).some((c) => new RegExp(`\\bvars\\.${c}\\b`).test(text));
+      return !named.length || !named.every(shown);
     });
   });
 }

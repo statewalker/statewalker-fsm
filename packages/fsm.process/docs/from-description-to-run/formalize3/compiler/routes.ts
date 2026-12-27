@@ -4,6 +4,7 @@
 import { allReads } from "./chart.ts";
 import {
   answerOf,
+  branchOf,
   cellOf,
   type Edge,
   ENGINE_EVENTS,
@@ -17,6 +18,7 @@ import {
   type Process,
   paramOf,
   type Step,
+  saidOf,
   stepOf,
   writesOf,
 } from "./model.ts";
@@ -126,6 +128,8 @@ export function cellSample(p: Process, name: string, i = 1): Json {
 
 /** An event one child must send, this many times, and an event of the same step it must not send. */
 export type Target = {
+  /** The process of the step, where it is no direct child of the run's root. */
+  process?: string;
   step: string;
   event: string;
   times: number;
@@ -193,8 +197,15 @@ export const durationMs = (d: string): number | undefined => {
 function literalSets(s: Step, e: Edge): Record<string, string> {
   const ev = e.how === "exhausted" ? e.loop!.event : e.event;
   const sets = [
+    ...(e.how === "deadline" ? [s.deadline?.set] : []),
     ...(s.answers ?? [])
-      .filter((a, i) => a.event === ev && !a.declined && (e.nth === undefined || e.nth === i))
+      .filter(
+        (a, i) =>
+          e.how !== "deadline" &&
+          a.event === ev &&
+          !a.declined &&
+          (e.nth === undefined || e.nth === i),
+      )
       .map((a) => a.set),
     ...(s.outcomes ?? []).filter((o) => o.event === ev).map((o) => o.set),
     ...(s.kind === "write" ? [s.set] : []),
@@ -297,8 +308,7 @@ function agree(
     domain: Record<string, Json[]>;
   },
 ): Record<string, Json> | undefined {
-  const example: Record<string, Json> =
-    (s.branches ?? []).find((b) => b.event === e.event)?.example ?? {};
+  const example: Record<string, Json> = branchOf(s, e)?.example ?? {};
   const pinned = Object.fromEntries(Object.entries(n.pins).map(([k, v]) => [k, JSON.parse(v)]));
   const clash = Object.keys(example).filter(
     (k) => k in pinned && n.pins[k] !== JSON.stringify(example[k]),
@@ -816,8 +826,8 @@ export function coveringRoutes(p: Process): Route[] {
       const a = search(p, start, (x) => same(x, e), false);
       if (a)
         add(
-          `${kebab(s.id)}-${kebab(e.event)}`,
-          `\`${s.id}\` sends \`${e.event}\`${e.how === "decline" ? ", declined" : ""}`,
+          `${kebab(s.id)}-${kebab(saidOf(s, e))}`,
+          `\`${s.id}\` sends \`${e.event}\`${saidOf(s, e) === e.event ? "" : ` (\`${saidOf(s, e)}\`)`}${e.how === "decline" ? ", declined" : ""}`,
           a.node.step ? concat(a, toEnd(a.node)) : a,
         );
     }

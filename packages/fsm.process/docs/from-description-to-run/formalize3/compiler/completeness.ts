@@ -3,6 +3,7 @@
 // Every item names the model field it concerns and the source words (`src`) it is about. Deterministic: the same
 // model gives the same list, in model order, ranked by the number of steps each item affects.
 import { readFileSync } from "node:fs";
+import { evidenceOf } from "./chart.ts";
 import {
   bare,
   cellOf,
@@ -34,6 +35,10 @@ const WAIT =
   /\b(next (working )?day|(working )?days? (before|after)|end of the (week|day|month)|(after|within|in) (a|one|two|three|four|five|\d+) (working )?(day|hour|week|minute)s?|wait (a|one|until))\b/i;
 /** A check over a list's items or a count: the kind that can be wrong and still pass its example. */
 const OVER_A_LIST = /\.(all|exists|exists_one|filter|map)\(|\bsize\(/;
+/** The most steps a process may have outside every phase. */
+const LOOSE_STEPS = 12;
+/** An instruction to write files. */
+const WRITES_FILES = /\b(write|create|save|add|append)\b[^.\n]{0,60}\bfiles?\b/i;
 const VERDICT = /verdict|\b(decision|decided|choice|word)\b/i;
 const ANYTIME = /\bat any (point|time|moment|stage)\b|\bany time before\b|\bat any point before\b/i;
 const ROUTE_WORDS =
@@ -235,15 +240,51 @@ export function completeness(m0: Model): Item[] {
     const results = (p.cells ?? []).filter((c) => c.result);
     const sendsTo = (s: Step, ev: string) => s.next[ev];
 
-    // phases: a long process with no stage gives its agents no context of the stage they serve
-    if (p.steps.length >= 8 && !(p.phases ?? []).length)
+    // phases: a long process with no stage gives its agents no context of the stage they serve, and its reader none
+    const staged = new Set((p.phases ?? []).flatMap((ph) => ph.steps));
+    const loose = p.steps.filter((s) => !staged.has(s.id));
+    if ((p.steps.length >= 8 && !(p.phases ?? []).length) || loose.length > LOOSE_STEPS) {
+      // steps in a row, one leading to the next, that hold a cell in common no step far off uses
+      const uses = (s: Step) =>
+        new Set([...writesOf(p, s), ...(s.reads ?? []).map(bare).filter((r) => cellOf(p, r))]);
+      const groups = (p.cells ?? [])
+        .map((c) => ({ c: c.name, by: loose.filter((s) => uses(s).has(c.name)).map((s) => s.id) }))
+        .filter((x) => x.by.length >= 2 && x.by.length <= 6)
+        .sort((a, b) => b.by.length - a.by.length)
+        .slice(0, 5)
+        .map((x) => `${x.by.join(", ")} (${x.c})`);
       add(
         "no-phase",
         "fix",
         `${p.name}.phases`,
         srcOf(p as any),
-        `${p.name} has ${p.steps.length} steps and no phase: give each stage of the source whose steps share cells its phase`,
+        `${p.name} has ${loose.length} steps in no phase (${loose.map((s) => s.id).join(", ")}): give each stage of the source whose steps share cells its phase${groups.length ? `. Steps that share a cell: ${groups.join("; ")}` : ""}`,
       );
+    }
+
+    // ends: results that differ sent to one end, which hands on nothing that tells them apart
+    for (const e of p.ends) {
+      const names = new Map<string, string>();
+      for (const s of p.steps)
+        for (const x of [
+          ...(s.answers ?? []).filter((a) => !a.declined),
+          ...(s.outcomes ?? []),
+          ...(s.branches ?? []),
+        ])
+          if (s.next[x.event] === e.event && x.event !== e.event) names.set(x.event, s.id);
+      const tells = (e.outputs ?? results.map((c) => c.name)).some(
+        (c) => cellOf(p, c)?.schema?.enum?.length > 1,
+      );
+      if (names.size >= 3 && !tells && !isChild)
+        add(
+          "end-merges",
+          "ask",
+          `${p.name}.ends.${e.event}`,
+          srcOf(e),
+          `${names.size} different results all end ${p.name} as ${e.event} ("${e.description}"): ${[...names].map(([ev, s]) => `${ev} (${s})`).join(", ")}. Does whoever started it do something else after some of them, so that they need ends of their own?`,
+          names.size,
+        );
+    }
 
     // cells: a read with no writer at all
     const writers = new Map<string, string[]>();
@@ -474,6 +515,43 @@ export function completeness(m0: Model): Item[] {
             `${s.id} sends ${e.event}, the name of an end of ${p.name}, to ${e.to}: rename the event`,
           );
 
+      // a decline that records the value another answer gives: a verdict nobody gave
+      for (const d of (s.answers ?? []).filter((a) => a.declined))
+        for (const [c, x] of Object.entries(d.set ?? {})) {
+          if (!cellOf(p, c)?.schema?.enum) continue;
+          const like = (s.answers ?? []).find((a) => {
+            if (a.declined) return false;
+            const theirs = a.set?.[c]?.trim();
+            const f = /^answer\.(\w+)$/.exec(theirs ?? "")?.[1];
+            const v = f && typeof a.when === "object" ? a.when[f] : undefined;
+            return theirs === x.trim() || (v !== undefined && JSON.stringify(v) === x.trim());
+          });
+          if (like && s.next[like.event] !== s.next[d.event])
+            add(
+              "decline-verdict",
+              "fix",
+              `${field}.answers.${d.event}.set.${c}`,
+              srcOf(s),
+              `when ${s.role} declines ${s.id}, ${c} is set to ${x}, as if they had answered ${like.event}: give the decline a value of its own ("declined", "unanswered")`,
+            );
+        }
+
+      // a deadline that leaves what every answer records unset, or as an earlier round left it
+      if (s.kind === "form" && s.deadline) {
+        const [first, ...rest] = (s.answers ?? []).map((a) => Object.keys(a.set ?? {}));
+        const unset = (first ?? []).filter(
+          (c) => rest.every((x) => x.includes(c)) && !(c in (s.deadline?.set ?? {})),
+        );
+        if (unset.length)
+          add(
+            "deadline-unset",
+            "fix",
+            `${field}.deadline.set`,
+            srcOf(s),
+            `${s.id}'s deadline passes without setting ${unset.join(", ")}, which every answer sets: a later step reads nothing, or what an earlier round left. Give the deadline its \`set\` (what holds when nobody answered)`,
+          );
+      }
+
       if (s.kind === "form") {
         const decl = (s.answers ?? []).filter((a) => a.declined);
         if (!decl.length)
@@ -540,6 +618,46 @@ export function completeness(m0: Model): Item[] {
         if (effect && (s.outcomes ?? []).length < 2 && s.next.failed === undefined)
           for (const u of s.uses ?? [])
             sysSteps.set(u, [...(sysSteps.get(u) ?? []), `${p.name}/${s.id}`]);
+        // told to write files that no cell names, with no tool to do it
+        const writer = ["Write", "Edit", "Bash"].some((x) => (s.tools ?? []).includes(x));
+        if (
+          !writer &&
+          !(s.writes ?? []).some((w) => cellOf(p, w)?.kind === "file") &&
+          WRITES_FILES.test(`${s.description} ${s.brief ?? ""}`)
+        )
+          add(
+            "agent-tools",
+            "fix",
+            `${field}.tools`,
+            srcOf(s),
+            `${s.id} is told to write files, but writes no file cell and has no tool for it: give it \`tools: ["Read", "Write"]\``,
+          );
+        // a value the decision after it turns on, which the check lets it leave out
+        for (const o of s.outcomes ?? []) {
+          const d = stepOf(p, entryStep(p, s.next[o.event] ?? "") ?? "");
+          if (d?.kind !== "decision") continue;
+          const text = JSON.stringify((d.branches ?? []).map((b) => b.when));
+          for (const w of s.writes ?? []) {
+            if (cellOf(p, w)?.kind !== "var" || !new RegExp(`\\bvars\\.${w}\\b`).test(text))
+              continue;
+            const holds = (y: typeof o) =>
+              (y.requires ?? []).includes(w) ||
+              w in (y.set ?? {}) ||
+              new RegExp(`\\boutputs\\.${w}\\b`).test(y.check ?? "");
+            // where another outcome gives it and leads there too, its absence says which it was
+            const other = (s.outcomes ?? []).some(
+              (y) => y !== o && holds(y) && entryStep(p, s.next[y.event] ?? "") === d.id,
+            );
+            if (!holds(o) && !other)
+              add(
+                "decides-on-absent",
+                "fix",
+                `${field}.outcomes.${o.event}.check`,
+                srcOf(s),
+                `${d.id} decides on ${w}, which ${s.id} may leave out of ${o.event} unnoticed: require it, or where it may be empty check \`has(outputs.${w})\``,
+              );
+          }
+        }
         // a check that only counts
         for (const o of s.outcomes ?? [])
           if (o.check) {
@@ -578,6 +696,7 @@ export function completeness(m0: Model): Item[] {
         // a revisit whose evidence is still there from the previous visit
         if (reach(p, s.id).has(s.id))
           for (const o of s.outcomes ?? []) {
+            if (evidenceOf(p, s, o).length) continue;
             const stale = (o.requires ?? []).filter(
               (r) => inn.has(r) || cellOf(p, r)?.kind === "file",
             );

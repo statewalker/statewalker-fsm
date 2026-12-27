@@ -195,7 +195,7 @@ describe("a spawn's children", () => {
     );
     expect(own.map((r: { when: object }) => r.when)).toContainEqual({
       path: "order-look-bad-twice",
-      name: "pears",
+      instance: "root.1",
     });
   });
 
@@ -326,6 +326,73 @@ describe("a spawn's children", () => {
       .map(([n]) => n);
     expect(late.length).toBeGreaterThan(0);
     expect(short.expiry).toEqual(late);
+  });
+
+  it("succeed on a second try, after the first came short", async () => {
+    const m = orders();
+    const [all] = m.processes;
+    all.steps[0].next.someRefused = "Again";
+    all.steps.push({
+      id: "Again",
+      kind: "form",
+      role: "clerk",
+      description: "Have the orders checked once more, or stop.",
+      outcome: "The clerk said whether to go on.",
+      src: SRC,
+      form: { kind: "approval", message: "Check them again?" },
+      answers: [
+        { event: "again", description: "The clerk said yes.", when: { decision: "approve" } },
+        { event: "stopped", description: "The clerk said no.", when: { decision: "reject" } },
+        { event: "stopped", declined: true, description: "The clerk said no." },
+      ],
+      next: { again: "CheckAll", stopped: "refused" },
+    } as never);
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const route = ["CheckAll:someRefused", "Again:again", "CheckAll:allAccepted"];
+    const twice = Object.values(out.paths).find((p) => route.every((x) => p.route.includes(x)));
+    expect(twice?.expect).toBe("done");
+    expect(twice?.children.Order).toBeGreaterThanOrEqual(4);
+  });
+
+  it("go every way of their own children too", async () => {
+    // a shop has its orders checked, and the root has two shops
+    const m = orders();
+    const [all] = m.processes;
+    all.name = "Shop";
+    all.ends[0].src = SRC;
+    m.processes.unshift({
+      name: "Town",
+      description: "Every shop's orders are checked.",
+      outcome: "Every shop's orders are checked.",
+      steps: [
+        {
+          id: "Shops",
+          kind: "spawn",
+          description: "Have each shop's orders checked.",
+          outcome: "Every shop is done.",
+          src: SRC,
+          spawn: {
+            process: "Shop",
+            forEach: '["north", "south"]',
+            itemKey: "item",
+            join: { event: "checked", description: "Every shop is done.", ends: ["done"] },
+            missing: { event: "short", description: "A shop's order was refused." },
+          },
+          next: { checked: "checked", short: "short" },
+        },
+      ],
+      ends: [
+        { event: "checked", description: "Checked.", src: SRC },
+        { event: "short", description: "Not checked.", success: false, src: SRC },
+      ],
+    } as never);
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const ways = Object.values(out.paths).flatMap((p) => p.route);
+    // the order's loop spent, two levels down
+    expect(ways.some((x: string) => /^root\.\d+\.\d+\/Look:thrown$/.test(x))).toBe(true);
+    expect(ways.some((x: string) => /^root\.\d+\/CheckAll:refused$/.test(x))).toBe(true);
   });
 
   it("are answered by name: two children's forms never take each other's answers", async () => {

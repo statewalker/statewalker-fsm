@@ -2,7 +2,18 @@
 
 import type { GenPath } from "./artifacts.ts";
 import { exhaustive } from "./chart.ts";
-import { type Edge, edgesOf, entryStep, type Model, type Process, type Step } from "./model.ts";
+import {
+  answerOf,
+  branchOf,
+  type Edge,
+  edgesOf,
+  entryStep,
+  type Model,
+  movesOf,
+  type Process,
+  type Step,
+  saidOf,
+} from "./model.ts";
 
 const cellText = (t: string) => t.replace(/\|/g, "\\|").replace(/\n/g, " ");
 const quote = (src?: string) =>
@@ -77,8 +88,15 @@ export function mappingMd(m: Model, paths: GenPath[], source: string): string {
           );
           continue;
         }
-        const why = describe(s, e);
-        L.push(`| ${tick(s.id)} ${tick(e.event)}: ${cellText(why)} | ${targetText(p, e)} |`);
+        // each answer and branch its own row: several may end alike
+        const ways = movesOf(p, s).filter((x) => x.event === e.event);
+        const rows = new Set(
+          (ways.length ? ways : [e]).map((x) => {
+            const own = saidOf(s, x);
+            return `| ${tick(s.id)} ${tick(e.event)}: ${cellText(describe(s, x))}${own === e.event ? "" : ` (${tick(own)})`} | ${targetText(p, e)} |`;
+          }),
+        );
+        L.push(...rows);
       }
     for (const s of p.steps)
       if (s.withdraw && s.kind === "form" && !exhaustive(s))
@@ -165,6 +183,15 @@ function describe(s: Step, e: Edge): string {
   if (e.how === "deadline") return s.deadline!.description;
   if (e.how === "wait") return s.wait!.description;
   if (e.how === "withdraw") return s.withdraw!.description;
+  const own =
+    e.how === "answer"
+      ? answerOf(s, e)
+      : e.how === "branch"
+        ? branchOf(s, e)
+        : e.how === "decline"
+          ? s.answers?.find((a) => a.declined && a.event === e.event)
+          : undefined;
+  if (own) return own.description;
   const all = [...(s.answers ?? []), ...(s.outcomes ?? []), ...(s.branches ?? [])];
   const d = all.find((x) => x.event === e.event)?.description;
   if (d) return d;

@@ -1,0 +1,341 @@
+// Faults the evaluations of compiled libraries found: what a chart did that its model did not say.
+import { afterAll, describe, expect, it } from "vitest";
+import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
+import type { Model, Step } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import { compiled, dropCache, leaf, talkModel } from "./helpers.ts";
+
+afterAll(dropCache);
+
+type Rule = { event: string; when: string; set?: Record<string, string>; reason?: string };
+
+const stepIn = (m: Model, id: string): Step => {
+  const s = m.processes.flatMap((p) => p.steps).find((x) => x.id === id);
+  if (!s) throw new Error(`no step ${id}`);
+  return s;
+};
+/** The compiled library of the talk example after a change to its model, checked by the engine's validator. */
+const talkWith = async (change: (m: Model) => void) => {
+  const m = talkModel();
+  change(m);
+  const out = await compiled(m);
+  expect(out.problems).toEqual([]);
+  expect(out.validation.issues).toEqual([]);
+  const at = (key: string, process = "Talk") =>
+    leaf(out.read(`processes/${process}/process.fsm.json`), key);
+  return { out, m, at, rules: (key: string, process?: string): Rule[] => at(key, process).events };
+};
+const text = (name: string) => ({
+  name,
+  kind: "var" as const,
+  schema: { type: "string" },
+  description: `The ${name}.`,
+});
+
+describe("the last round of a bounded loop", () => {
+  it("keeps what its answer set, and lets the bound's own set win", async () => {
+    const { rules } = await talkWith((m) => {
+      m.processes[0].cells?.push(text("lastNotes"), text("verdict"));
+      const fixes = stepIn(m, "Review").outcomes?.[1];
+      if (!fixes) throw new Error("no fixesNeeded");
+      fixes.set = { lastNotes: "outputs.reviewNotes", verdict: '"fix"' };
+      const loop = m.processes[0].loops?.[0];
+      if (loop) loop.exhausted.set = { verdict: '"as is"' };
+    });
+    const spent = rules("Review").find((r) => r.event === "acceptedAsIs");
+    expect(spent?.set).toEqual({ lastNotes: "outputs.reviewNotes", verdict: '"as is"' });
+  });
+});
+
+describe("a deadline", () => {
+  it("sets cells as the other ways out of its form do", async () => {
+    const { rules, out } = await talkWith((m) => {
+      const s = stepIn(m, "Chair");
+      s.deadline = {
+        after: "2d",
+        event: "late",
+        description: "The chair did not answer in two days.",
+        set: { chairVerdict: '"unanswered"' },
+      };
+      s.next.late = "declined";
+    });
+    const late = rules("Chair").find((r) => r.when === 'forms.chair.status == "expired"');
+    expect(late?.set).toEqual({ chairVerdict: '"unanswered"' });
+    const path = Object.values(out.paths).find((p) => /deadline|late/.test(JSON.stringify(p)));
+    expect(Object.values(out.paths).map((p) => p.vars?.chairVerdict)).toContain("unanswered");
+    expect(path === undefined || path.vars !== undefined).toBe(true);
+  });
+
+  it("is found to leave unset a cell every answer sets", () => {
+    const m = talkModel();
+    const s = stepIn(m, "Chair");
+    s.deadline = { after: "2d", event: "late", description: "The chair did not answer in time." };
+    s.next.late = "declined";
+    const found = () => completeness(m).filter((x) => x.rule === "deadline-unset");
+    expect(found().map((x) => x.id)).toEqual(["deadline-unset:Talk/Chair.deadline.set"]);
+    s.deadline.set = { chairVerdict: '"unanswered"' };
+    expect(found()).toEqual([]);
+  });
+});
+
+describe("the reason a form is opened with", () => {
+  it("is left out only where the message shows every cell it names", async () => {
+    const message = async (shown: string) => {
+      const { at } = await talkWith((m) => {
+        m.processes[0].cells?.push(text("missing"));
+        const chair = stepIn(m, "Chair");
+        const asked = chair.answers?.find((a) => a.event === "asked");
+        if (!asked) throw new Error("no asked");
+        asked.set = { ...asked.set, missing: '"a date"' };
+        asked.reason = 'answer.question + ": " + vars.title';
+        const edit = stepIn(m, "Edit");
+        if (edit.form) edit.form.message = shown;
+      });
+      return at("Edit").asks.edit.message as string;
+    };
+    // biome-ignore-start lint/suspicious/noTemplateCurlyInString: a model's templates
+    expect(await message("The chair asks: ${vars.question}")).toContain("state.reason");
+    expect(await message("About ${vars.title}: ${vars.question}")).not.toContain("state.reason");
+    // biome-ignore-end lint/suspicious/noTemplateCurlyInString: a model's templates
+  });
+});
+
+describe("a date a person types", () => {
+  it("is asked again when it is no date", async () => {
+    const { rules, out } = await talkWith((m) => {
+      m.processes[0].cells?.push(text("day"));
+      const s = stepIn(m, "Propose");
+      s.form?.fields?.push({
+        name: "day",
+        type: "string",
+        format: "date",
+        description: "The day.",
+      });
+      const a = s.answers?.[0];
+      if (a) a.set = { ...a.set, day: "answer.day" };
+    });
+    const sent = rules("Propose").find((r) => r.event === "proposed");
+    expect(sent?.when).toContain("forms.propose.value.day.matches(");
+    for (const p of Object.values(out.paths))
+      for (const a of p.answers)
+        if (a.request === "propose" && a.value) expect(a.value.day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe("a child that fails", () => {
+  it("lets the others finish where the join has a way for the missing", async () => {
+    const { rules, at } = await talkWith((m) => {
+      const bio = m.processes[1];
+      bio.cells?.push({ name: "bio.md", kind: "file", description: "The bio, polished." });
+      bio.steps[0].next.answered = "Polish";
+      bio.steps.push({
+        id: "Polish",
+        kind: "agent",
+        role: "writer",
+        description: "Polish the bio.",
+        outcome: "bio.md holds the bio.",
+        src: "a short bio",
+        reads: ["bio"],
+        writes: ["bio.md"],
+        brief: "Polish the bio.",
+        outcomes: [
+          { event: "polished", description: "The bio is polished.", requires: ["bio.md"] },
+        ],
+        next: { polished: "Publish" },
+      });
+    });
+    // the child ends by itself instead of failing, so the parent's join waits for its siblings
+    const chart = at("Bio", "Bio");
+    expect(chart.transitions).toContainEqual(["Polish", "failed", "EndCouldNotWork"]);
+    expect(chart.transitions).toContainEqual(["EndCouldNotWork", "couldNotWork", ""]);
+    expect(rules("Bios").find((r) => r.event === "bioMissing")?.when).toContain('"done"');
+  });
+});
+
+describe("a step sent back with a reason", () => {
+  it("must change the file it is asked to change", async () => {
+    const { rules, out } = await talkWith(() => {});
+    const drafted = rules("Draft").find((r) => r.event === "drafted");
+    expect(drafted?.when).toContain('files["blurb.md"] != vars.sentDraft');
+    expect(drafted?.set).toMatchObject({ sentDraft: expect.stringContaining("blurb.md") });
+    // the paths that go round still pass: a stand-in's later round differs
+    expect(Object.keys(out.paths)).toContain("fix-rounds-bound");
+    expect(completeness(talkModel()).map((x) => x.rule)).not.toContain("stale-evidence");
+  });
+});
+
+describe("why a run was cancelled", () => {
+  it("goes with the cancel", async () => {
+    const { rules } = await talkWith((m) => {
+      m.processes[0].cancel = {
+        role: "speaker",
+        event: "withdrawn",
+        description: "The speaker gave up the proposal.",
+        src: "withdrawn when the speaker gives up",
+      };
+    });
+    const r = rules("Bios").find((x) => x.event === "withdrawn");
+    expect(r?.reason).toContain("forms.withdrawBios.value.reason");
+  });
+});
+
+describe("an answer sent to an end of another name", () => {
+  const rejected = (m: Model) => {
+    const s = stepIn(m, "Committee");
+    const a = s.answers?.[1];
+    if (!a) throw new Error("no reject");
+    a.event = "turnedDown";
+    a.description = "The committee turned the talk down.";
+    s.next.turnedDown = "declined";
+  };
+
+  it("keeps its own words and name in the map and the paths", async () => {
+    const { out } = await talkWith(rejected);
+    expect(out.files["MAPPING.md"]).toContain(
+      "| `Committee` `declined`: The committee turned the talk down. (`turnedDown`) | the end `declined` |",
+    );
+    expect(out.files["MAPPING.md"]).toContain("| `Committee` `declined`: The committee did not");
+    const all = Object.keys(out.paths);
+    expect(all.some((n) => n.includes("committee-turned-down"))).toBe(true);
+  });
+
+  it("gives each branch a path, though they end alike", async () => {
+    const { out } = await talkWith((m) => {
+      const s = stepIn(m, "Length");
+      s.branches?.unshift({
+        event: "tooLong",
+        description: "The decision read more than two hours.",
+        when: "vars.minutes > 120",
+        example: { minutes: 150 },
+      });
+      s.branches?.splice(1, 0, {
+        event: "tooShort",
+        description: "The decision read less than ten minutes.",
+        when: "vars.minutes < 10",
+        example: { minutes: 8 },
+      });
+      s.next.tooLong = "declined";
+      s.next.tooShort = "declined";
+    });
+    const minutes = Object.values(out.paths)
+      .filter((p) => p.route?.includes("Length:declined"))
+      .map((p) => p.vars.minutes);
+    expect([...new Set(minutes)].sort()).toEqual([150, 8]);
+  });
+
+  it("leaves a cell of the same name alone in what an agent is told", async () => {
+    const { out } = await talkWith((m) => {
+      const s = stepIn(m, "Review");
+      const o = s.outcomes?.[0];
+      if (!o) throw new Error("no accepted");
+      m.processes[0].cells?.push(text("allGood"));
+      s.writes?.push("allGood");
+      o.event = "allGood";
+      o.requires = ["allGood"];
+      s.brief += " Say in allGood what is good.";
+      s.next.allGood = "declined";
+    });
+    expect(out.files["processes/Talk/prompts/Review.md"]).toContain("Say in allGood what is good.");
+  });
+
+  it("keeps two of an agent's facts apart", async () => {
+    const { rules } = await talkWith((m) => {
+      const s = stepIn(m, "Review");
+      s.outcomes?.push(
+        { event: "offTopic", description: "The blurb is about another talk." },
+        { event: "unreadable", description: "The blurb cannot be read." },
+      );
+      s.next.offTopic = "declined";
+      s.next.unreadable = "declined";
+    });
+    const events = rules("Review").map((r) => r.event);
+    expect(events).toContain("offTopic");
+    expect(events).toContain("unreadable");
+  });
+});
+
+describe("what the model leaves out", () => {
+  const rulesOf = (change: (m: Model) => void) => {
+    const m = talkModel();
+    change(m);
+    return completeness(m);
+  };
+  const one = (change: (m: Model) => void, rule: string) =>
+    rulesOf(change).filter((x) => x.rule === rule);
+
+  it("is asked where results that differ share an end that tells nothing", () => {
+    const found = one((m) => {
+      const s = stepIn(m, "Length");
+      for (const [i, event] of ["tooLong", "clashes", "duplicate"].entries()) {
+        s.branches?.unshift({ event, description: `Case ${i}.`, when: `vars.minutes == ${i}` });
+        s.next[event] = "declined";
+      }
+    }, "end-merges");
+    expect(found.map((x) => [x.kind, x.field])).toEqual([["ask", "Talk.ends.declined"]]);
+    expect(found[0].text).toContain("tooLong");
+    expect(one(() => {}, "end-merges")).toEqual([]);
+  });
+
+  it("is a verdict nobody gave, on a decline", () => {
+    const decline = (value: string) =>
+      one((m) => {
+        const a = stepIn(m, "Committee").answers?.[2];
+        if (a) a.set = { committeeVerdict: value };
+      }, "decline-verdict");
+    expect(decline('"approve"')).toHaveLength(1);
+    expect(decline('"unanswered"')).toEqual([]);
+  });
+
+  it("is a stage for the many steps outside every phase", () => {
+    const steps = (n: number) =>
+      one((m) => {
+        const [talk] = m.processes;
+        for (let i = 0; i < n; i++)
+          talk.steps.push({ ...structuredClone(stepIn(m, "Edit")), id: `Edit${i}` });
+      }, "no-phase");
+    expect(steps(12)).toHaveLength(1);
+    expect(steps(12)[0].text).toContain("Edit3");
+    expect(steps(2)).toEqual([]);
+  });
+
+  it("is a value a decision turns on, which the agent before it may leave out", () => {
+    const found = (check?: string) =>
+      one((m) => {
+        const [talk] = m.processes;
+        talk.cells?.push({ ...text("risks"), schema: { type: "array" } });
+        const s = stepIn(m, "Review");
+        s.writes?.push("risks");
+        if (s.outcomes?.[0]) s.outcomes[0].check = check;
+        s.next.accepted = "Risky";
+        talk.steps.push({
+          id: "Risky",
+          kind: "decision",
+          description: "Read the risks.",
+          outcome: "Whether it has risks is known.",
+          src: "x",
+          reads: ["risks?"],
+          branches: [
+            {
+              event: "risky",
+              description: "Risky.",
+              when: "has(vars.risks) && size(vars.risks) > 0",
+            },
+            { event: "safe", description: "Safe.", when: "true" },
+          ],
+          next: { risky: "declined", safe: "Bios" },
+        });
+      }, "decides-on-absent");
+    expect(found().map((x) => x.field)).toEqual(["Talk/Review.outcomes.accepted.check"]);
+    expect(found("has(outputs.risks)")).toEqual([]);
+  });
+
+  it("is the tool of an agent told to write files", () => {
+    const found = (tools?: string[]) =>
+      one((m) => {
+        const s = stepIn(m, "Review");
+        s.brief = "Write one file per note under the folder notes.";
+        s.tools = tools as Step["tools"];
+      }, "agent-tools");
+    expect(found()).toHaveLength(1);
+    expect(found(["Write"])).toEqual([]);
+  });
+});

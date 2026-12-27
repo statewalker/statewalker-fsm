@@ -5,10 +5,10 @@
 // written (`files`). A form message, a write or a spawn whose expression fails is a finding about the model.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { cyclicOf, type GenPath, type PlanStep } from "./artifacts.ts";
+import type { GenPath, PlanStep } from "./artifacts.ts";
 import { askIdOf, withdrawIdOf } from "./chart.ts";
 import { asChildren, type Child, type Played, playChildren, refusal, wentOf } from "./children.ts";
-import { countAt, type Json, type Model, type Process, type Step } from "./model.ts";
+import { countAt, cyclicOf, type Json, type Model, type Process, type Step } from "./model.ts";
 
 type Lib = Record<string, { chart: Json; manifest: Json }>;
 
@@ -164,6 +164,18 @@ function childChecks(
       if (ps.childAt !== undefined)
         out.route.push(...c.route.filter((x) => !x.endsWith(":revise")).map((x) => `${id}/${x}`));
       for (const st of loops) out.visits[`${id}/${st}`] = c.visits[st] ?? 0;
+      // what the path is about may stand one level further down
+      const t = ps.child?.target;
+      const kid = c.kids.find(
+        (x) => x.process === t?.process && x.route.includes(`${t?.step}:${t?.event}`),
+      );
+      const deep = kid
+        ? [...c.kids.filter((y) => kid.id.startsWith(`${y.id}.`)), kid]
+        : ps.childAt === undefined
+          ? []
+          : c.kids.slice(0, 3);
+      for (const x of deep)
+        out.route.push(...x.route.filter((y) => !y.endsWith(":revise")).map((y) => `${x.id}/${y}`));
     }
     if (k === at || k === 0)
       for (const [f, v] of Object.entries(c.forms).slice(0, 4)) out.forms[`${id}/${f}`] = v;
@@ -201,12 +213,14 @@ export function simulate(
   // the ways the children of the kept paths went
   const shown: Child[] = [];
   const isShown = ({ process, target }: NonNullable<GenPath["shows"]>) =>
-    shown.some(
-      (c) =>
-        c.process === process &&
-        c.route.filter((x) => x === `${target.step}:${target.event}`).length >= target.times &&
-        !c.route.includes(`${target.step}:${target.avoid}`),
-    );
+    shown
+      .flatMap((c) => [c, ...c.kids])
+      .some(
+        (c) =>
+          c.process === process &&
+          c.route.filter((x) => x === `${target.step}:${target.event}`).length >= target.times &&
+          !c.route.includes(`${target.step}:${target.avoid}`),
+      );
   for (const g of gen) {
     if (g.shows && isShown(g.shows)) continue;
     const sent: Child[] = [];

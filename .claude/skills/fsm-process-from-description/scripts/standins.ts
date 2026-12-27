@@ -10,7 +10,8 @@
 //   holding. An input variable is the state's own or one an ancestor (a composite, the root) declares,
 //   as the prompt's "Where this state sits" shows it to the agent. A matcher is a value (equal as JSON), { "contains": text }, { "matches": regex } or
 //   { "absent": true }; "path" is the path check.sh runs (its file name, $CHECK_PATH). "reason" is how the previous visit ended (a check's send-back, a person's
-//   comment), else why the state was entered; "file:<path>" a file of the run's folder.
+//   comment), else why the state was entered; "file:<path>" a file of the run's folder; "instance" the
+//   process instance the state runs in ("root", "root.2" for the root's second child).
 // - attempt: the visit number (1 on the first visit, 2 after one send-back).
 // - ask: questions put to a person through the agent's ask tool, in order ({ message, schema? });
 //   the paths answer them as agent-ask-1, agent-ask-2…
@@ -42,7 +43,7 @@ type Call = {
   inputs: Record<string, unknown>;
   previousReason?: string;
   enteredReason?: string;
-  source?: { visit?: number };
+  source?: { visit?: number; instance?: string };
   tools: Tool[];
   files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> };
 };
@@ -131,7 +132,7 @@ export function play(state: string) {
       if (r.attempt !== undefined && r.attempt !== visit) continue;
       let ok = true;
       for (const [key, matcher] of Object.entries(r.when ?? {})) {
-        const value = key === "reason" ? reason : key === "path" ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH : key.startsWith("file:") ? await readText(call, key.slice(5)) : inputs[key];
+        const value = key === "reason" ? reason : key === "instance" ? call.source?.instance : key === "path" ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH : key.startsWith("file:") ? await readText(call, key.slice(5)) : inputs[key];
         if (!holds(matcher, value)) { ok = false; break; }
       }
       if (ok) { row = r; break; }

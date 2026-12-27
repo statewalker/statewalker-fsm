@@ -1,13 +1,17 @@
 // Model → prompts, stand-in rows (default rows from the output schemas, plus one row per agent visit of each
 // generated path), the generated paths themselves, and the fixtures of outside systems.
 import { allReads, askIdOf, offeredAgain, toolsOf, withdrawIdOf } from "./chart.ts";
+import { spawnsOf } from "./children.ts";
 import {
   answerOf,
+  branchOf,
   cellOf,
   countAt,
+  cyclicOf,
   type Edge,
   edgesOf,
   entryStep,
+  isProse,
   type Json,
   kebab,
   listAt,
@@ -123,6 +127,7 @@ const shapeOf = (sc: Json): string => {
           ? ` of ${sc.items.type}s`
           : ""
     }.`;
+  if (sc.type === "object" && !Object.keys(sc.properties ?? {}).length) return "A JSON object.";
   if (sc.type === "object")
     return `A JSON object with ${Object.keys(sc.properties ?? {})
       .map((k) => `\`${k}\``)
@@ -187,7 +192,7 @@ const marked = (text: string, line: string) =>
     ? text.replace(/^(# [^\n]*\n)/, `$1\n${line}\n`)
     : /^\n*## /.test(text)
       ? text.replace(/^(\n*## [^\n]*\n)/, `$1\n${line}\n`)
-      : /^\s*([[{|<]|---)/.test(text) || !text.includes("\n")
+      : !isProse(text)
         ? text
         : `${text.replace(/\n*$/, "")}\n\n${line}\n`;
 export function malformedRow(p: Process, s: Step, event: string, visit = 1): Row {
@@ -400,6 +405,9 @@ const otherOf = (en: Json[] | undefined, v: Json) =>
     ? (en.find((x) => x !== v.replace(/-other$/, "")) ?? en[0])
     : v;
 
+/** An expression that is a literal. */
+const LITERAL = /^\s*("(?:[^"\\]|\\.)*"|true|false|-?\d+)\s*$/;
+
 export function formAnswers(
   p: Process,
   s: Step,
@@ -416,6 +424,11 @@ export function formAnswers(
     return { answer: { request: id, decline: "Declined on a generated path." } };
   if (e.how === "deadline") {
     if (s.deadline?.at && paramOf(p, s.deadline.at)) params[s.deadline.at] = "$NOW+1500";
+    for (const [k, x] of Object.entries(s.deadline?.set ?? {})) {
+      const v = LITERAL.exec(x);
+      env[k] = v ? JSON.parse(v[1]) : undefined;
+      delete slot[k];
+    }
     return {};
   }
   const a = answerOf(s, e)!;
@@ -446,14 +459,8 @@ export function formAnswers(
   if (patch)
     for (const [k, v] of Object.entries(patch))
       value[k] = otherOf(s.form?.fields?.find((x) => x.name === k)?.enum, v);
-  if (e.how === "exhausted") {
-    for (const k of Object.keys(e.loop!.exhausted.set ?? {})) {
-      env[k] = undefined;
-      delete slot[k];
-    }
-    return { answer: { request: id, value } };
-  }
-  for (const [k, expr] of Object.entries(a.set ?? {})) {
+  const spent = e.how === "exhausted" ? e.loop!.exhausted.set : undefined;
+  for (const [k, expr] of Object.entries({ ...(a.set ?? {}), ...(spent ?? {}) })) {
     const mm =
       /^\s*(?:(trim|string|int)\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(expr) ??
       (() => {
@@ -475,7 +482,7 @@ export function formAnswers(
         blank: s.form?.fields?.find((x) => x.name === mm[2])?.required === false,
       };
     } else {
-      const lit = /^\s*("(?:[^"\\]|\\.)*"|true|false|-?\d+)\s*$/.exec(expr);
+      const lit = LITERAL.exec(expr);
       env[k] = lit ? JSON.parse(lit[1]) : undefined;
       delete slot[k];
       // a list split from one text field: a witness for the list is that text, one item a line
@@ -552,7 +559,10 @@ function returned(
       slot[w] = { obj: row.outputs, key: w, files: row.files };
     }
   const o = (s.outcomes ?? []).find((x) => x.event === ev);
-  for (const [k, expr] of Object.entries(h.e.how === "exhausted" ? {} : (o?.set ?? {}))) {
+  for (const [k, expr] of Object.entries({
+    ...(o?.set ?? {}),
+    ...(h.e.how === "exhausted" ? h.e.loop!.exhausted.set : {}),
+  })) {
     const mm = /^\s*outputs\.(\w+)\s*$/.exec(expr);
     if (mm && row.outputs[mm[1]] !== undefined) {
       env[k] = row.outputs[mm[1]];
@@ -562,30 +572,6 @@ function returned(
       delete slot[k];
     }
   }
-}
-
-/** The steps on a cycle: a path pins their visits, so a path without the loop is told from one with it. */
-export function cyclicOf(p: Process): Set<string> {
-  const succ = (id: string) =>
-    edgesOf(p, stepOf(p, id)!)
-      .filter((e) => e.to)
-      .map((e) => entryStep(p, e.to)!);
-  const out = new Set<string>();
-  for (const st of p.steps) {
-    const seen = new Set<string>();
-    const todo = succ(st.id);
-    while (todo.length) {
-      const x = todo.pop()!;
-      if (x === st.id) {
-        out.add(st.id);
-        break;
-      }
-      if (seen.has(x)) continue;
-      seen.add(x);
-      todo.push(...succ(x));
-    }
-  }
-  return out;
 }
 
 /**
@@ -612,7 +598,7 @@ function steerItem(m: Model, s: Step, target: Target, env: Json, decide?: Decide
   const child = m.processes.find((x) => x.name === sp.process)!;
   const items = env[/^\s*vars\.(\w+)\s*$/.exec(sp.forEach)?.[1] ?? ""];
   const b = stepOf(child, target.step)?.branches?.find((x) => x.event === target.event);
-  if (!Array.isArray(items) || !items.length || !b) return;
+  if (!Array.isArray(items) || !items.length || !b || target.process) return;
   const bound = Object.entries(b.example ?? {})
     .map(([k, v]) => ({ field: /^\s*item(?:\.(\w+))?\s*$/.exec(sp.parameters?.[k] ?? ""), k, v }))
     .filter((x) => x.field);
@@ -655,9 +641,18 @@ export function generatePaths(
       notes.push(`no route through ${s.id}: ${child.name}'s own steps go untested`);
       continue;
     }
-    for (const x of childTargets(child)) {
+    // its own ways, then those of the children it has itself
+    const below = [...spawnsOf(m, child.name)].slice(1).flatMap((name) =>
+      name === root.name || root.steps.some((y) => y.spawn?.process === name)
+        ? []
+        : childTargets(m.processes.find((y) => y.name === name)!).map((x) => ({
+            ...x,
+            target: { ...x.target, process: name },
+          })),
+    );
+    for (const x of [...childTargets(child), ...below]) {
       // as the parent's own route goes, else with the values the child's way there needs from the parent
-      const given = parentValues(s, child, x.target);
+      const given = (x.target as Target).process ? {} : parentValues(s, child, x.target);
       const tries = ways.flatMap(({ r, how }, i) => {
         const name = `${x.name}${i ? "-elsewhere" : ""}`;
         return [
@@ -809,10 +804,7 @@ export function generatePaths(
         ps.row = row;
         list.push({ when: { path: r.name }, attempt: h.visit, ...row });
       } else if (s.kind === "decision") {
-        const bs = s.branches ?? [];
-        const b = bs.find(
-          (x) => x.event === (h.e.how === "exhausted" ? h.e.loop!.event : h.e.event),
-        );
+        const b = branchOf(s, h.e);
         const pw = patch
           ? { ...patchOf(root, patch, "vars"), ...patchOf(root, patch, "params") }
           : undefined;
@@ -919,7 +911,12 @@ export function generatePaths(
       why: r.why,
       ...(r.insteadOf ? { insteadOf: r.insteadOf } : {}),
       ...(r.child
-        ? { shows: { process: stepOf(root, r.child.step)!.spawn!.process, target: r.child.target } }
+        ? {
+            shows: {
+              process: r.child.target.process ?? stepOf(root, r.child.step)!.spawn!.process,
+              target: r.child.target,
+            },
+          }
         : {}),
       json,
       rows,

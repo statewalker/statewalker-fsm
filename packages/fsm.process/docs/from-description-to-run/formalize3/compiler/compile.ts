@@ -18,6 +18,7 @@ import {
   promptOf,
 } from "./artifacts.ts";
 import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.ts";
+import { spawnsOf } from "./children.ts";
 import { mappingMd } from "./docs.ts";
 import { findingsOf, readLogs } from "./findings.ts";
 import {
@@ -32,6 +33,7 @@ import {
   paramOf,
   placeCancel,
   type Step,
+  settleChildren,
   stepOf,
 } from "./model.ts";
 import {
@@ -134,7 +136,7 @@ export async function compile(
   const pruned: string[] = [];
   const m: Model = {
     ...m0,
-    processes: m0.processes.map((p) => {
+    processes: settleChildren(m0).processes.map((p) => {
       const n = normalizeEvents(p);
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
@@ -157,7 +159,7 @@ export async function compile(
   const decide = decider(engine, raw);
   setChildCanFail((s) => {
     const c = m.processes.find((x) => x.name === s.spawn?.process);
-    return !!c?.steps.some((x) => x.kind === "agent");
+    return !!c?.steps.some((x) => x.kind === "agent" && !x.next.failed);
   });
   setDecides({ root: root.name, event: (step, vars) => decide(root.name, step, vars) });
   const proposed = generatePaths(m, root, decide);
@@ -252,11 +254,13 @@ export async function compile(
     const tried = proposed.routes.filter((r) =>
       p === root
         ? r.hops.some((h) => h.e.step === step && h.e.event === event)
-        : r.child?.target.step === step && r.child.target.event === event,
+        : r.child?.target.step === step &&
+          r.child.target.event === event &&
+          [undefined, p.name].includes(r.child.target.process),
     );
     return blocked(tried);
   };
-  const children = new Set(root.steps.flatMap((s) => (s.spawn ? [s.spawn.process] : [])));
+  const children = spawnsOf(m, root.name);
   for (const p of m.processes)
     if (p === root || children.has(p.name))
       for (const s of p.steps) {

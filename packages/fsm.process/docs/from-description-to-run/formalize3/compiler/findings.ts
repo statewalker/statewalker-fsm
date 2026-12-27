@@ -138,9 +138,21 @@ export const writerText = (fs: Finding[]): string =>
  */
 export function questionsOf(m: Model, fs: Finding[]): { questions: Question[]; left: Question[] } {
   const answered = new Set((m.answers ?? []).map((a: Json) => a.id));
-  // one answer on what follows an agent's failure holds for the whole model, however its steps are named since
-  const rules = new Set([...answered].map((id) => String(id).split(":")[0]));
-  const settled = (f: Finding) => f.rule === "agent-failure" && rules.has(f.rule);
+  // an answer on what follows an agent's failure holds for the steps it names, and for as many new ones as the
+  // model has lost since: a step renamed is not asked about again
+  const named = (id: string) =>
+    /\.steps\[([^\]]*)\]/
+      .exec(id)?.[1]
+      .split(",")
+      .map((x) => x.trim()) ?? [];
+  const told = [...answered].filter((id) => String(id).startsWith("agent-failure:")).map(String);
+  const known = new Set(told.flatMap(named));
+  const there = new Set(m.processes.flatMap((p) => p.steps.map((s) => s.id)));
+  const gone = [...known].filter((x) => !there.has(x)).length;
+  const settled = (f: Finding) =>
+    f.rule === "agent-failure" &&
+    told.length > 0 &&
+    (!known.size || named(f.id).filter((x) => !known.has(x)).length <= gone);
   const own = (m.questions ?? []) as Question[];
   const asks = (src?: string) => !!src && own.some((q) => q.src?.includes(src));
   const mine = own.filter((q) => !answered.has(q.id));

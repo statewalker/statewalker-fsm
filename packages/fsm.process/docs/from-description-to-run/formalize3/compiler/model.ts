@@ -95,6 +95,8 @@ export type Field = {
 };
 export type FormAnswer = {
   event: string;
+  /** The name the model gives an event sent under its end's name (`normalizeEvents`). */
+  as?: string;
   description: string;
   declined?: boolean;
   when?: string | Record<string, Json>;
@@ -105,6 +107,8 @@ export type FormAnswer = {
 };
 export type Outcome = {
   event: string;
+  /** The name the model gives an event sent under its end's name (`normalizeEvents`). */
+  as?: string;
   description: string;
   requires?: string[];
   check?: string;
@@ -116,6 +120,8 @@ export type Outcome = {
 };
 export type Branch = {
   event: string;
+  /** The name the model gives an event sent under its end's name (`normalizeEvents`). */
+  as?: string;
   description: string;
   when: string;
   example?: Record<string, Json>;
@@ -145,7 +151,13 @@ export type Step = {
     display?: string;
   };
   answers?: FormAnswer[];
-  deadline?: { after?: string; at?: string; event: string; description: string };
+  deadline?: {
+    after?: string;
+    at?: string;
+    event: string;
+    description: string;
+    set?: Record<string, string>;
+  };
   wait?: { after?: string; at?: string; event: string; description: string };
   /** The cancel offered while the step waits: placed by `placeCancel`, never written in a model. */
   withdraw?: Cancel;
@@ -243,7 +255,7 @@ export type Edge = {
   /** The cells this event writes (set targets, an agent outcome's required outputs). */
   writes: string[];
   loop?: Loop;
-  /** Which of a form's answers this is, where several send one event. */
+  /** Which of a form's answers or a decision's branches this is, where several send one event. */
   nth?: number;
 };
 
@@ -308,7 +320,17 @@ function allMoves(p: Process, s: Step): Edge[] {
   };
   const withLoops = (event: string, how: Edge["how"], writes: string[], nth?: number) => {
     const l = loops.find((x) => x.event === event);
-    if (l) add(l.exhausted.event, "exhausted", setTargets(l.exhausted.set), l, nth);
+    // a decline that goes round spends the bound too, with what it sets
+    const declines = (s.answers ?? []).filter((a) => a.declined && a.event === event);
+    const kept = writes.filter((w) => declines.every((a) => w in (a.set ?? {})));
+    if (l)
+      add(
+        l.exhausted.event,
+        "exhausted",
+        [...new Set([...kept, ...setTargets(l.exhausted.set)])],
+        l,
+        nth,
+      );
     add(event, how, writes, l, nth);
   };
   if (s.kind === "form") {
@@ -324,7 +346,7 @@ function allMoves(p: Process, s: Step): Edge[] {
         );
       else withLoops(a.event, "answer", setTargets(a.set), alike(a) ? i : undefined);
     }
-    if (s.deadline) add(s.deadline.event, "deadline", []);
+    if (s.deadline) add(s.deadline.event, "deadline", setTargets(s.deadline.set));
   } else if (s.kind === "agent") {
     for (const o of s.outcomes ?? [])
       withLoops(o.event, "outcome", [...(o.requires ?? []), ...setTargets(o.set)]);
@@ -333,7 +355,10 @@ function allMoves(p: Process, s: Step): Edge[] {
     add("failed", "failed", []);
     if (s.timeout) add("timedOut", "timedOut", []);
   } else if (s.kind === "decision") {
-    for (const b of s.branches ?? []) withLoops(b.event, "branch", setTargets(b.set));
+    for (const [i, b] of (s.branches ?? []).entries()) {
+      const alike = (s.branches ?? []).filter((x) => x.event === b.event).length > 1;
+      withLoops(b.event, "branch", setTargets(b.set), alike ? i : undefined);
+    }
   } else if (s.kind === "spawn" && s.spawn) {
     withLoops(s.spawn.join.event, "join", [
       ...(s.spawn.into ? [s.spawn.into] : []),
@@ -397,6 +422,26 @@ export function answerOf(s: Step, e: Edge): FormAnswer | undefined {
   const event = e.how === "exhausted" ? e.loop?.event : e.event;
   if (e.nth !== undefined) return s.answers?.[e.nth];
   return s.answers?.find((a) => a.event === event && !a.declined);
+}
+
+/** The branch of a decision a move is. */
+export function branchOf(s: Step, e: Edge): Branch | undefined {
+  const event = e.how === "exhausted" ? e.loop?.event : e.event;
+  return e.nth === undefined ? s.branches?.find((b) => b.event === event) : s.branches?.[e.nth];
+}
+
+/** What a move is called in the model: its own event, where it is sent under its end's name. */
+export function saidOf(s: Step, e: Edge): string {
+  if (e.how === "exhausted") return e.event;
+  const own =
+    e.how === "answer"
+      ? answerOf(s, e)
+      : e.how === "branch"
+        ? branchOf(s, e)
+        : e.how === "decline"
+          ? s.answers?.find((a) => a.declined && a.event === e.event)
+          : undefined;
+  return own?.as ?? e.event;
 }
 
 /** The step a target names: a step, or a phase's first step (recursively). */
@@ -696,7 +741,7 @@ const pascal = (x: string) =>
  * An event the engine sends itself (an agent that cannot work, a child that failed) is sent by no rule, so it cannot
  * take an end's name: a step that only sends the end's event stands between, in the phase of the step it follows.
  */
-function endAfterFailure(p: Process, s: Step, to: string): string {
+function endAfter(p: Process, s: Step, to: string, failed = true): string {
   const ph = (p.phases ?? []).find((x) => x.steps.includes(s.id));
   const taken = (id: string) => !!stepOf(p, id) || !!phaseOf(p, id);
   const base = `End${pascal(to)}`;
@@ -712,10 +757,20 @@ function endAfterFailure(p: Process, s: Step, to: string): string {
     id,
     kind: "decision",
     src: `(engine) ${end.src ?? end.description}`,
-    description: `End the run as ${to}: a step before could not do its work.`,
-    outcome: end.description,
+    description: `End the run as ${to}.`,
+    outcome: failed
+      ? "A step before is known to have had no result."
+      : "What the step before found is known to end the run.",
     reads: [],
-    branches: [{ event: to, description: end.description, when: "true" }],
+    branches: [
+      {
+        event: to,
+        description: failed
+          ? "The decision read that a step had no result."
+          : "The decision read what the step before found.",
+        when: "true",
+      },
+    ],
     next: { [to]: to },
   } as Step);
   ph?.steps.push(id);
@@ -757,6 +812,38 @@ function relayFailure(p: Process, s: Step, ev: string, to: string): string | und
   return id;
 }
 
+/** The end of a child whose agent could not work, where its parent waits for every child (`settleChildren`). */
+const COULD_NOT_WORK = "couldNotWork";
+
+/**
+ * A child that fails makes its parent leave at once, stopping the children still at work. Where the parent has a way
+ * for a child that ends short of the join (`missing`) and no other for one that fails, the child ends on an end of its
+ * own instead, so every child ends first.
+ */
+export function settleChildren(m0: Model): Model {
+  const m: Model = structuredClone(m0);
+  for (const child of m.processes) {
+    const by = m.processes.flatMap((p) => p.steps).filter((s) => s.spawn?.process === child.name);
+    const waits = (s: Step) =>
+      !!s.spawn?.missing &&
+      [undefined, s.next[s.spawn.missing.event]].includes(s.next.childFailed) &&
+      s.next.childFailed !== "failed";
+    if (child === m.processes[0] || !by.length || !by.every(waits)) continue;
+    const lost = child.steps.filter((s) => s.kind === "agent" && s.next.failed === undefined);
+    if (!lost.length || child.ends.some((e) => e.event === COULD_NOT_WORK)) continue;
+    child.ends.push({
+      event: COULD_NOT_WORK,
+      description: `An agent of ${child.name} could not work.`,
+      success: false,
+      src: "(engine) a child that cannot work stops no other",
+      outputs: [],
+    });
+    for (const s of lost) s.next.failed = COULD_NOT_WORK;
+    for (const s of by) delete s.next.childFailed;
+  }
+  return m;
+}
+
 /**
  * An event sent straight to an end of another name is sent under the end's name (the engine leaves a process
  * with the event itself): `next: { givenUp: "rejected" }` makes the step send `rejected`.
@@ -765,7 +852,8 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
   const p: Process = structuredClone(p0);
   const renamed: string[] = [];
   for (const s of [...p.steps]) {
-    for (const [ev, to] of Object.entries({ ...s.next })) {
+    const said = { ...s.next };
+    for (const [ev, to] of Object.entries(said)) {
       const isEnd = !!endOf(p, to) || ENGINE_EVENTS.includes(to);
       if (!isEnd && ENGINE_EVENTS.includes(ev)) {
         const relay = relayFailure(p, s, ev, to);
@@ -774,12 +862,20 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
       if (!isEnd || to === ev) continue;
       const own = [...(s.outcomes ?? []), ...(s.answers ?? []), ...(s.branches ?? [])];
       if (ENGINE_EVENTS.includes(ev) && endOf(p, to) && !own.some((x) => x.event === ev)) {
-        s.next[ev] = endAfterFailure(p, s, to);
+        s.next[ev] = endAfter(p, s, to);
         continue;
       }
-      const r = (x: { event: string } | undefined) => {
+      // an agent names the fact it found: two that end alike keep their names, a step between them and the end
+      const alike = (s.outcomes ?? []).filter((o) => said[o.as ?? o.event] === to);
+      const bounded = (p.loops ?? []).some((l) => l.step === s.id && l.exhausted.event === ev);
+      if (s.kind === "agent" && alike.length > 1 && endOf(p, to) && !bounded) {
+        s.next[ev] = endAfter(p, s, to, false);
+        continue;
+      }
+      const r = (x: { event: string; as?: string } | undefined) => {
         if (x && x.event === ev) x.event = to;
       };
+      for (const x of own) if (x.event === ev) x.as = ev;
       (s.answers ?? []).forEach(r);
       (s.outcomes ?? []).forEach(r);
       (s.branches ?? []).forEach(r);
@@ -798,7 +894,8 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
       s.next[to] = to;
       // the texts an agent reads name the event it returns
       const word = new RegExp(`(?<![\\w.-])${ev}(?![\\w-])`, "g");
-      if (s.kind === "agent") {
+      // (a cell of that name is a cell)
+      if (s.kind === "agent" && !cellOf(p, ev)) {
         if (s.brief && /[A-Z]/.test(ev)) s.brief = s.brief.replace(word, to);
         for (const o of s.outcomes ?? [])
           if (o.message && /[A-Z]/.test(ev)) o.message = o.message.replace(word, to);
@@ -808,3 +905,30 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
   }
   return { p, renamed };
 }
+
+/** The steps on a cycle: a path pins their visits, so a path without the loop is told from one with it. */
+export function cyclicOf(p: Process): Set<string> {
+  const succ = (id: string) =>
+    edgesOf(p, stepOf(p, id)!)
+      .filter((e) => e.to)
+      .map((e) => entryStep(p, e.to)!);
+  const out = new Set<string>();
+  for (const st of p.steps) {
+    const seen = new Set<string>();
+    const todo = succ(st.id);
+    while (todo.length) {
+      const x = todo.pop()!;
+      if (x === st.id) {
+        out.add(st.id);
+        break;
+      }
+      if (seen.has(x)) continue;
+      seen.add(x);
+      todo.push(...succ(x));
+    }
+  }
+  return out;
+}
+
+/** Whether a text is a document in words, no data (JSON, a table) and no single line. */
+export const isProse = (text: string) => text.includes("\n") && !/^\s*([[{|<]|---)/.test(text);
