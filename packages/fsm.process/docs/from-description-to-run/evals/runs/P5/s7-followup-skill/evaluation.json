@@ -1,0 +1,78 @@
+{
+  "scenario": "s7-followup-skill",
+  "iteration": "P5",
+  "scores": {
+    "C1": 3,
+    "C2": 1,
+    "C3": 2,
+    "C4": 1,
+    "C5": 2,
+    "C6": 2,
+    "C7": 3,
+    "C8": 0
+  },
+  "total": 14,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A child that ends childFailed or checkFailed counts as an ended child. RunLanes joins on children.all(c, c.status == \"done\") (Followup/process.fsm.json:891), and an instance whose chart routes childFailed to an end has status done. Evaluator probe: the Gate's Judge agent fails in the only lane; the lane ends childFailed, RunLanes sends lanesEnded, and the run ends resolved with \"# Nothing is waiting on you\", an empty \"# Lanes\" section and neither issue listed as unfinished (only the stand-in checkpoint text mentions #12, as released). No generated path takes this route.",
+      "fix": "alternatives/D-compiler/compiler/chart.ts:153-162: never drop the c.end test from a join (\"all\" ignores failed and childFailed on purpose), leave the engine ends out of the \"missing\" rule, and emit a rule for a child whose end is failed, childFailed or checkFailed that sends childFailed or a modelled recovery. In model.json, record such a lane's issues as waiting on human."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "11 paths pass, but none reaches waitingOnHuman, two lanes, a critical finding re-verified, the three-pass limit or a brand-new package. 20 of 27 decision branches are untaken. The compiler had a path for the waiting end and dropped it: \"release-repository-release-waits: FAIL (expected waitingOnHuman, got resolved)\", because \"Release's agents play their default rows\". The evaluator reached all five with four hand-written stand-in sets, so the chart supports them.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts (the h.e.how === \"missing\" branch, about line 299): write stand-in rows gated to the path for each agent on the child's \"short\" route, as the childFailed branch does. Give covering routes to child processes (loop bounds, branches) and sample two list items for a parallel spawn. Fail the driver when an end of the root has no path, instead of ending \"verified\"."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The checkout path is built twice at the boundary between the root and its children. Prepare returns \"its checkout as a path inside the workspace folder\"; the real agent returned an absolute path, and RunLanes and ReleaseRepository prefix params.workspace + \"/\" (Followup/process.fsm.json:879 and :1167). Every child of the real run got \".../world/workspace//tmp/.../world/workspace/mini-store\", which does not exist. The sample \"mini-store\" hides it from the scripted paths.",
+      "fix": "model.json: Prepare's check must reject a checkout that starts with \"/\", and its brief must say \"relative to workspace\"; or pass the checkout through unprefixed. alternatives/D-compiler/supervisor/GUIDE.md: a value crossing a boundary states absolute or relative, and the producer's events table checks it."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Agents that cannot do the work have no outcome to say so. Lane/OpenPullRequest has only opened, so the real agent, unable to push, returned pullRequest 0 three times and reached checkFailed. The human got \"Look at branch claude/followup-40: the lane could not finish its work there\", without the cause. pullRequest was 0, so BranchFree sent laneGoesOn and the next StartBranch reset the branch holding #12's two commits.",
+      "fix": "alternatives/D-compiler/supervisor/prompts/part.md: each agent step that acts on an outside system has a \"could not\" outcome with the reason. model.json: OpenPullRequest gets pushRefused with waitingStep, and a lane whose fix is committed but not merged does not restart the branch."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A Gate or Release that fails its checks leaves no steps for the human. Probe: Judge ends checkFailed, the lane takes gateWaits, #12's row says waiting, but the waiting list holds only #15. In the real run, Release ended checkFailed and the report says \"take the steps of its version pull request\", which has none.",
+      "fix": "model.json: TakeGateWait and the root's releaseWaits write a fallback step when the child's waiting file is absent. GUIDE.md: \"Written on both ends\" must cover the engine's ends, or the caller must handle an absent export."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Gate's criticalStillOpen sets only decision and drops outputs.problems, which every other verdict adds to toFile. Probe: a problem reported in the third judgement is never filed (\"Issues filed: None\").",
+      "fix": "compiler: the exhausted event of a bounded loop inherits the bounded outcome's set expressions that are not about the loop (chart.ts, \"bounded loops\"); or add the toFile set to the loop in model.json."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The fixtures cannot carry a real run. fixtures/setup.sh makes repositories with no origin remote, so StartBranch cannot fetch and OpenPullRequest cannot push; gh pr diff has no canned answer, so FindVersionPullRequest cannot read the packages.",
+      "fix": "alternatives/D-compiler/compiler/artifacts.ts:471: add a bare repository as origin and push main to it. GUIDE.md: the canned gh answers cover every read a brief asks for (pr diff, pr view of each number)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Gate (12 states), Release (20) and Lane (21 at its top level) are flat. The compiler dissolved Lane/Land and Gate/Passes, and the fix session then deleted them from the model. HandOff declares no outputs, although its leaves write report.md.",
+      "fix": "compiler/chart.ts prunePhases: keep a phase the source names (review passes, publishing) even when it shares few cells, and declare the outputs a phase's leaves write."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "When an agent omits event, the send-back text shows a raw expression error (\"noneOpen: No such key: event\") beside the real message. FindVersionPullRequest repeated the same incomplete answer three times.",
+      "fix": "Guard outputs.event in the compiled rules (has(outputs.event) && ...), or have the engine say \"return event, one of: found, noneOpen\"."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "Moving the gate from the parent into the lane is acceptable only when reasoned in MAPPING.md. MAPPING.md:39 maps it to Lane/Gate and quotes \"which **you** run for every pull request\", with no reason given.",
+      "fix": "GUIDE.md: a source step given to another process than the source names is a departure with a reason."
+    }
+  ]
+}
