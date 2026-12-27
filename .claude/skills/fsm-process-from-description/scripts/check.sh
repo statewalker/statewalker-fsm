@@ -164,6 +164,7 @@ check_one() {
   # that no rule left; or once it waits on nothing at all (no form open, no job running, no timer armed: a leaf
   # that opens no form, a trigger that never fires), checked every 6 quiet seconds.
   rm -f "$logs/$name.waits" "$logs/$name.norow"
+  local seal=(env); [ "$agent" = scripted ] || seal=(bash "$here/sealed.sh" "$home/world/bin")   # a real agent never reaches a real tracker
   ( quiet=0; size=0
     for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:|^error: " "$out" && break; sleep 0.5
       # a stand-in with no row for the call (scripts/standins.ts): no retry can match it, so the path ends now
@@ -174,7 +175,7 @@ check_one() {
       [ "$agent" = scripted ] && [ "$quiet" = 12 ] && [ -n "$(stalled_now "$path" "$out" "$home")" ] && break
       if [ $((quiet % 12)) = 0 ]; then w=$(node "$here/trace.mjs" waits "$home" 2>/dev/null | paste -sd ';')
         [ -n "$w" ] && { echo "$w" > "$logs/$name.waits"; break; }; fi; done; echo quit ) \
-    | CHECK_PATH="$name" PATH="$home/world/bin:$PATH" GIT_CEILING_DIRECTORIES="$(dirname "$work")" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
+    | CHECK_PATH="$name" PATH="$home/world/bin:$PATH" GIT_CEILING_DIRECTORIES="$(dirname "$work")" "${seal[@]}" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   kill_left "$home"
   got=$(grep -oE "^run [0-9a-f-]+: ended \([a-zA-Z]*\)" "$out" | tail -1 | sed 's/.*ended (\(.*\))/\1/')   # the CLI's own line, never an agent's text
   if [ -z "$got" ] && grep -qE "^ *refused:" "$out"; then

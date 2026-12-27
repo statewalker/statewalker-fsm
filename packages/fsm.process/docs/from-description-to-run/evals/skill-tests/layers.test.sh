@@ -126,6 +126,11 @@ fresh p "$P"; edit "$tmp/p/processes/PurchaseRequest/process.json" 'c.parameters
 n=$((n + 1)); first=$(basename "$(ls "$tmp/p/paths"/*.json | head -1)" .json); out=$(CHECK_LAYERS=0 CHECK_LIMIT=20 bash "$scripts/check.sh" "$tmp/p" scripted "$first" 2>&1)
 if grep -q "^FAIL .*the run did not start: .*site is required" <<<"$out"; then echo "ok    a run that does not start fails its path, with the reason"; else echo "FAIL  a run that does not start"; sed 's/^/        /' <<<"$out" | tail -4; fails=$((fails + 1)); fi
 
+# sealed.sh: a real agent's run reaches a faked tool only by its name, and no credentials.
+mkdir -p "$tmp/fakes" "$tmp/real"; printf '#!/bin/sh\necho fake\n' > "$tmp/fakes/tracker"; printf '#!/bin/sh\necho "real $GH_TOKEN"\n' > "$tmp/real/tracker"; chmod +x "$tmp/fakes/tracker" "$tmp/real/tracker"
+n=$((n + 1)); out=$(GH_TOKEN=secret PATH="$tmp/fakes:$tmp/real:$PATH" bash "$scripts/sealed.sh" "$tmp/fakes" sh -c "tracker; $tmp/real/tracker; echo \$GH_HOST; exit 3" 2>&1); st=$?
+if [ $st -eq 3 ] && grep -qx "fake" <<<"$out" && grep -qx "fake.invalid" <<<"$out" && ! grep -q secret <<<"$out" && { grep -q "can still be called by path" <<<"$out" || grep -q "out of reach" <<<"$out"; }; then echo "ok    sealed.sh: no real tool, no credentials"; else echo "FAIL  sealed.sh: exit $st"; sed 's/^/        /' <<<"$out"; fails=$((fails + 1)); fi
+
 # The static check (static.mjs, check.sh --static): reachability with witnesses, triggers, data flow; no run.
 # sexpect <label> <work> <exit> <pattern>: static.mjs exits <exit> and prints a line matching the pattern
 sexpect() { local out; n=$((n + 1)); out=$(node "$scripts/static.mjs" "$2" 2>&1); local st=$?
