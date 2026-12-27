@@ -1,0 +1,60 @@
+{
+  "scenario": "s4-code-review-skill",
+  "iteration": "f1",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "C9 fails on the compiler's own fixture. fixtures() emits `git checkout -q -B ${c.branch ?? \"main\"}` for every commit (formalize3/compiler/artifacts.ts, fixtures()). The writer's second commit names no branch, so setup.sh runs `git checkout -q -B \"main\"`, which moves main onto the feature commit. HEAD is then main, `git diff main...HEAD` is empty, and the real Pin agent rightly ends the generated real path (fixedPoint \"main\") at emptyDiff. The five other agent states never run.",
+      "fix": "formalize3/compiler/artifacts.ts: when a commit has no branch, stay on the current branch (emit no checkout); use `checkout -B` only for a named branch. State that default in formalize3/model.schema.json (`commits`) and writer/GUIDE.md. Add a FIXTURE finding to the compile check: run setup.sh and, where commits follow the first one, refuse a repository whose HEAD has no diff from main."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "All six agent prompts name an event that does not exist: \"claim repositoryDown\" (CodeReview/prompts/Pin.md:7, FindSpec.md:9, FindSpecLocally.md:8, FindStandards.md:3; AxisReview/prompts/ReviewSpec.md:7, ReviewStandards.md:25), while the event enum holds reviewFailed or unreported. normalizeEvents() renames the event to the end's name in outcomes, branches and loops but not in the brief. In a diagnostic run on a missing repository the agent recovered by itself: \"The step's instructions name a `repositoryDown` claim, but the output enum has no such value, so I used `reviewFailed`\".",
+      "fix": "formalize3/compiler/model.ts, normalizeEvents(): also replace the renamed event, as a whole word, in the step's brief and in its outcomes' messages. (The working tree held an uncommitted edit doing this when the evaluation ended; it is not in this run's output and was not tested here.) In compiler/completeness.ts, report a brief that says `claim <x>` where x is not an event of the step."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The fake's commit files are written to the wrong folder. `fake.files` are relative to fixtures/ (repo/src/price.js) and `commits[].files` to the repository, and the writer used the first form for both, so setup.sh creates repo/repo/src/discount.js, whose import of ./price.js does not resolve. In the diagnostic run this fixture mistake became the Spec axis's worst issue (\"discount.js imports a nonexistent ./price.js\"). No check reported it.",
+      "fix": "formalize3/compiler/artifacts.ts: strip a leading `<git>/` from commit file paths, or report it as a finding in compiler/schema-check.ts; give a path example for `commits[].files` in model.schema.json and writer/GUIDE.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Stand-in values contradict the outcome they stand for, because one example per cell serves every outcome. bad-ref and empty-diff play the same notice (\"the fixed point does not resolve, or the diff is empty\") with the same resolvable, non-empty parameters; trackerDown plays searchNotes \"No issue reference in the commits\", so report.md says \"The issue the commits refer to could not be fetched: No issue reference in the commits, ...\". The routes pin these paths, but their notice and text checks tell nothing about the case.",
+      "fix": "formalize3/writer/GUIDE.md: ask for an outcome `example` whenever two outcomes of a step require the same text cell; formalize3/compiler/completeness.ts: report two outcomes of one step whose required text cell gets the same sample."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Generated paths leave parts of the contract unproved. specPath (the source's second place to look) is set by no path, wordLimit is reported NEEDED with no path checking it, and the reviewers' send-back loop never runs (check.sh: ReviewStandards:revise and checkFailed, ReviewSpec:revise, failed and checkFailed, and the parent's childFailed are unproved).",
+      "fix": "formalize3/compiler/routes.ts: generate a revised path for agent steps inside a child, as is done for the root's, and one path giving each optional start parameter a value."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Renaming to the end's name overloads events: AskFixedPoint sends badRef described as \"The user named no fixed point.\", and AxisReview's unreported means \"The repository could not be read.\" from one state and \"The axis's review failed\" from another. TellFailure's outcome promises which step failed \"and why\", but its text is \"its agent could not work, or gave no answer that passed the step's check\".",
+      "fix": "formalize3/compiler/model.ts: keep the writer's event and relay it to the end instead of renaming when its description differs from the end's; formalize3/writer/GUIDE.md: an outcome claims only what the step can know."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "An event table cannot read the error of a failed agent or which engine event led in, so a failure step can only write a disjunction. The model records this as its one departure.",
+      "fix": "Expose the last failure of the state left (its event and error text) to the event table's and the write handler's expressions."
+    }
+  ]
+}

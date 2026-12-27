@@ -1,0 +1,66 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "f1",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 2,
+    "C5": 3,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 23,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The compiler renames an event that goes straight to an end of another name, but not in the brief. Interpret.md:1 says 'claim mappingMissing' and line 8 'notUnderstood'; ReadItem.md:3 says 'claim itemNotFound'. The declared events in the same prompts are setupNeeded and unmatched (logs/phases.txt: 'mappingMissing → the end setupNeeded: sent as setupNeeded'). In a real-agent probe the agent recovered and sent unmatched, but the prompt contradicts itself.",
+      "fix": "formalize3/compiler/model.ts, normalizeEvents: when an event is renamed, also replace the whole word in s.brief and in the step's messages; add a compile finding when a brief names an event the step does not declare."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The prompts of the agent states using the tracker (seen in Verify.md, Apply.md and ReadItem.md) end with 'is reached with the `gh` command (Bash), on the resource the start parameter `guidesDir` names'. guidesDir holds the two guides, not the tracker; the repository is named by docs/agents/issue-tracker.md in repoDir. The model set fake.param to guidesDir only to place fixture files (model.json:31).",
+      "fix": "formalize3/model.schema.json (fake.param) and compiler/artifacts.ts:98: separate 'the parameter that places the fake's files' from 'the parameter that names the resource', and print the sentence for the second only. Say so in writer/GUIDE.md, 'Outside systems'."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "Every generated path starts with the request \"Let's look at #42\". 44 of the 78 scripted paths have Interpret read it as something else: ready-for-agent, ready-for-human, needs-info and wontfix take moveAsked, shown takes a listing, unmatched matches nothing. These paths pass only because the stand-in ignores the request, and they cannot be rerun with a real agent.",
+      "fix": "formalize3/model.schema.json: an outcome's example may give start parameters; compiler/routes.ts and artifacts.ts: use them for each path through that outcome; writer/GUIDE.md: ask for one request per mode."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The fake tracker reads back one outcome only. After any `gh issue edit 42` it shows labels 'type: bug' and 'ready-for-agent' and state OPEN; the flag 'closed' is set and never read. By reading the fixture (not run), a real-agent path to needs-info, ready-for-human, needs-triage or wontfix cannot read back its own change, so only readyForAgent is testable with a real agent. No path has a PR (kind is 'issue' in all 60 paths that set it) or reporterReplied true.",
+      "fix": "formalize3/writer/GUIDE.md, 'Outside systems': require the read-back to follow the write for each end (`keep`, or one flag per label) and one fake item per kind the source names; compiler/completeness.ts: report a flag that is set and never read."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The root is flat: 26 children, one composite (Evaluate). The model had a phase Compose ('Prepare the comment the item's new state asks for', 9 steps); the compiler dissolved it: 'it shares 2 cell(s) inside while 14 cross it'. The five drafting states and RecordRejection lose that stage from 'Where this state sits'.",
+      "fix": "formalize3/compiler/chart.ts, the dissolving rule: do not count cells the phase only reads from outside, or keep a phase whose steps all write one shared output (comment.md)."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "Apply's rule accepts a comment that does not exist: it asks for a URL when comment.md exists, but not for 'none' when it is absent. In ready-for-agent (noBrief) and draft-progress-no-progress no comment.md is written, yet the stand-in records 'Comment posted on #42: …9001' in actions.md and the path pins that URL.",
+      "fix": "model.json, Apply check: (files[\"comment.md\"] == \"\") == (outputs.commentUrl == \"none\"); writer/GUIDE.md: for an optional input, check both the present and the absent case."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "MAPPING.md names the states inside the composite without it: `Triage/Gather`, `Triage/Grill`, where the chart has Triage/Evaluate/Gather.",
+      "fix": "formalize3/compiler/docs.ts: print the full state path."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "A command the fake does not know prints 'gh: unknown command'. In the '#999' probe the agent then found /usr/local/bin/gh and called the real GitHub (read-only, refused with 403), and the run ended trackerDown instead of unmatched.",
+      "fix": "formalize3/writer/GUIDE.md: ask for a 'not found' response for other item numbers; the runner should keep the real CLI out of an agent's reach."
+    }
+  ]
+}

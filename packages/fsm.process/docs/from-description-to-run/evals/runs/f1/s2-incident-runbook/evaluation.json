@@ -1,0 +1,63 @@
+{
+  "scenario": "s2-incident-runbook",
+  "iteration": "f1",
+  "scores": { "C1": 3, "C2": 2, "C3": 2, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 20,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The forms after the page are addressed to an invented role, 'responding engineer', that no source sentence and no earlier form uses. The engine enforces addressee roles (packages/fsm.process/src/core/engine.ts:188), so with real roles neither the on-call nor the backup engineer who acknowledged can answer Decide, DecideLast, Mitigate, EngineerConfirm or PostmortemByHand unless the host also grants them that role. The departure says a form cannot address this person; the skill's reference/people.md says to address every role that person may hold, which the engine supports, but a model step has one role string.",
+      "fix": "formalize3/model.schema.json: let a step's role be a string or a list of role ids. formalize3/compiler/chart.ts:387 and :415: write them all to addressee.roles. formalize3/writer/GUIDE.md (roles, form): 'a later step for whoever answered earlier lists every role that person may hold; add no role for them'."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "When Diagnose or DiagnoseLast fails (or is refused three times), the live incident ends 'failed' or 'checkFailed': no handover.md, nobody told, though the source allows only resolved, false alarm and escalated and the model has a HandOver step. Only DiagnoseLast was flagged, as an owner question never asked: check.sh still printed 'check: ok'. Diagnose's failure was never flagged, because the check only looks at steps that lose a result already made or act on an outside system.",
+      "fix": "formalize3/compiler/completeness.ts:487 (agent-failure): name every agent step whose failure ends the run, with or without cells to lose, and make it a 'fix' when the source has an end that hands the work on. formalize3/writer/GUIDE.md (agent): route failed and checkFailed to that end's step by default. Do not report 'check: ok' over an open owner question the expert was never asked."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The generated paths take each edge once, not the source's own sequences. No path lets both 15-minute deadlines pass, the only escalation the source describes (page-backup-not-acknowledged gets there through a decline), and none takes SEV2 through the engineer's confirmation to a drafted postmortem. Both work when the evaluator adds them.",
+      "fix": "formalize3/compiler/routes.ts, in the deadline section and the branch section: add a route on which consecutive deadlines all pass, and one success route per enum value that decisions read (SEV1, SEV2, SEV3)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Two decision outcomes are always true: Confirmer 'The severity is known to be SEV1 or a lower one.' and PostmortemNeed 'The severity is known to be SEV3 or a higher one.' The writer followed GUIDE.md:42, whose model sentence has the same shape ('known to be above financeThreshold or within it').",
+      "fix": "formalize3/writer/GUIDE.md:42: ask for a fact that can be false, e.g. 'Who must confirm is known: the incident commander for SEV1, the engineer below it.', and lint 'known to be X or not X' in formalize3/compiler/completeness.ts."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The compiler renames an event to the end it reaches, so different facts share one name: notNeeded, drafted, notWritten and saved all became 'resolved'. The Postmortem agent is asked to return event 'resolved', described as 'The assistant's postmortem passed the check.', when it has only drafted a file.",
+      "fix": "formalize3/compiler/model.ts:778: keep the sender's event name and map it to the end in the transition, or at least describe the event to the agent as its own fact ('the draft is written')."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Stage 5 has no phase: PostmortemNeed, Postmortem, PostmortemByHand and SavePostmortem sit at the root although they share postmortemStatus, postmortemText and postmortem.md, so the Postmortem agent sees only the root's context. The same holds for the two paging steps, which share acknowledgedBy.",
+      "fix": "formalize3/compiler/completeness.ts: flag two or more consecutive root steps that share a cell no other step uses, as a missing phase."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Path checks are weak on content: every stand-in diagnosis has the same text apart from the severity, so no path shows a second diagnosis differs from the first, and the diagnosis.md heading checks pass on every path that has the file. The compiler's own stale-evidence note says an unchanged second diagnosis passes; it stays open.",
+      "fix": "formalize3/compiler/artifacts.ts: put the attempt number in each stand-in file and check the last attempt's text; let a revisited agent step's check compare with the previous version."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The prompt lists required outputs as '(optional)': diagnosis.md, severity and event all read '(optional)' in Diagnose's prompt although the event table refuses an answer without them. The compiler's 'What to read' and 'What to produce' sections then repeat the engine's Inputs and Outputs.",
+      "fix": "packages/fsm.process/src/agents/prompt.ts:90,94: do not print '(optional)' for an output the state's event table tests; formalize3/compiler/artifacts.ts:43-59: keep only what the engine's sections do not say."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Rerunning the shipped folder with the skill's check.sh exits 1: the two deadline paths are NOT ENDED, since only formalize3/check.sh shortens the timers. RESULT.md marks them '(the timers shortened)' but does not say how to repeat it.",
+      "fix": "formalize3/compiler/docs.ts: print the command (short.ts <work> <copy> deadlines, then check.sh <copy>) beside those paths in RESULT.md."
+    }
+  ]
+}
