@@ -1,7 +1,10 @@
 // Every check's output becomes one list in one format, each finding addressed to the one who can
 // act on it: the writer (the model), the owner (the source), the compiler (a defect), or nobody.
 import { describe, expect, it } from "vitest";
-import type { Item } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
+import {
+  completeness,
+  type Item,
+} from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
 import {
   type Finding,
   findingsOf,
@@ -82,6 +85,20 @@ describe("the findings", () => {
     const fs = findingsOf(talkModel(), CLEAN, [item("wait-untimed", "ask", "Talk/Edit.deadline")]);
     expect(to(fs, "owner")).toEqual(["wait-untimed:Talk/Edit.deadline"]);
     expect(writerText(fs)).toBe("");
+  });
+
+  it("ask for a fake only of a system some step reaches, and what a role does only when no end names it", () => {
+    const m = talkModel();
+    const rules = () => completeness(m).map((i) => i.id);
+    const before = rules();
+    m.roles.push(
+      { id: "calendar", kind: "system", description: "Starts it.", starts: true, src: "x" },
+      { id: "archivist", kind: "person", description: "Takes over.", src: "x" },
+    );
+    const added = () => rules().filter((id) => !before.includes(id));
+    expect(added()).toEqual(["role-unused:roles.archivist"]);
+    m.processes[0].ends[0].description += " The archivist takes over.";
+    expect(added()).toEqual([]);
   });
 
   it("ask nothing about a departure: no answer makes the model say what it cannot", () => {

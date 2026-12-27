@@ -181,6 +181,202 @@ describe("a branch reading a value no step before it gave", () => {
   });
 });
 
+describe("a decision on what the run counted", () => {
+  it("gets a path for where the data leads, when the planned one goes elsewhere", async () => {
+    // Count cannot be told how many there are: with kind b it is none, on every route through it
+    const m = asked(
+      [
+        {
+          id: "Count",
+          kind: "write",
+          description: "Count them.",
+          outcome: "size holds how many there are.",
+          src: SRC,
+          reads: ["kind"],
+          writes: ["size"],
+          set: { size: 'vars.kind == "a" ? 1 : 0' },
+          event: "counted",
+          next: { counted: "Any" },
+        },
+        {
+          ...decision(
+            "Any",
+            [branch("some", "vars.size > 0", { size: 1 }), branch("none", "true", { size: 0 })],
+            { some: "ended", none: "noneEnd" },
+          ),
+          reads: ["size"],
+        },
+      ],
+      ["ended", "noneEnd"],
+    );
+    m.processes[0].cells!.push({
+      name: "size",
+      kind: "var",
+      schema: { type: "integer" },
+      description: "How many.",
+    });
+    const field = m.processes[0].steps[0].form!.fields![0];
+    field.example = "b";
+    const out = await compiled(m);
+    const expects = Object.values(out.paths).map((p) => p.expect);
+    expect(expects).toContain("noneEnd");
+  });
+});
+
+describe("a form that confirms a value from a list", () => {
+  /** Ask names the kind; Confirm shows it filled in and takes it or another; Second reads it. */
+  const confirmed = () => {
+    const m = asked([], ["ended", "aEnd", "cEnd"], {
+      next: { asked: "Confirm", stopped: "stopped" },
+    });
+    const [ask] = m.processes[0].steps;
+    m.processes[0].steps.push(
+      {
+        ...ask,
+        id: "Confirm",
+        description: "Confirm the kind.",
+        reads: ["kind"],
+        form: { ...ask.form!, defaults: { kind: "vars.kind" } },
+        answers: [
+          {
+            event: "tookA",
+            description: "It is a.",
+            when: { kind: "a" },
+            set: { kind: "answer.kind" },
+          },
+          {
+            event: "tookOther",
+            description: "It is another.",
+            when: { kind: ["b", "c", "d"] },
+            set: { kind: "answer.kind" },
+          },
+          { event: "stopped", declined: true, description: "The asker stopped." },
+        ],
+        next: { tookA: "Note", tookOther: "Second", stopped: "stopped" },
+      },
+      decision("Note", [branch("noted", "true", { kind: "a" })], { noted: "Second" }),
+      decision(
+        "Second",
+        [branch("isA", 'vars.kind == "a"', { kind: "a" }), branch("isC", "true", { kind: "c" })],
+        { isA: "aEnd", isC: "cEnd" },
+      ),
+    );
+    return m;
+  };
+
+  it("is answered from the list, never with an edited value, along the answers that give it", async () => {
+    const m = confirmed();
+    m.processes[0].ends = m.processes[0].ends.filter((e) => e.event !== "ended");
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    expect(out.notes.filter((n) => /dropped/.test(n))).toEqual([]);
+    const to = (e: string) => Object.values(out.paths).filter((p) => p.expect === e);
+    expect(to("aEnd")[0]?.route).toContain("Note:noted");
+    expect(to("cEnd")[0]?.route).toContain("Confirm:tookOther");
+  });
+});
+
+describe("a value the asker may leave out", () => {
+  const optional = (enumOf?: string[]) => ({
+    type: "string",
+    required: false,
+    description: "The kind, if known.",
+    ...(enumOf ? { enum: enumOf } : {}),
+    example: "a",
+  });
+
+  it("reaches the branch for a blank, the field left out of the answer", async () => {
+    const m = asked(
+      [
+        decision(
+          "Known",
+          [
+            branch("known", 'vars.kind != ""', { kind: "a" }),
+            branch("blank", "true", { kind: "" }),
+          ],
+          { known: "ended", blank: "blankEnd" },
+        ),
+      ],
+      ["ended", "blankEnd"],
+    );
+    m.processes[0].cells![0].schema = { type: "string" };
+    m.processes[0].steps[0].form!.fields = [{ name: "kind", ...optional(["a", "b"]) }] as never;
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const blank = Object.values(out.paths).find((p) => p.expect === "blankEnd");
+    expect(blank?.answers[0].value).toEqual({});
+    expect(blank?.vars.kind).toBe("");
+  });
+
+  it("is chosen again after a decision whose own cells the route does not know", async () => {
+    // First sets a cell from one its example leaves out: which rule holds is still known
+    const first = decision(
+      "First",
+      [
+        branch("isD", 'vars.kind == "d"', { kind: "d" }),
+        { ...branch("other", "true", { kind: "a" }), set: { size: "int(vars.count) + 1" } },
+      ],
+      { isD: "ended", other: "Second" },
+    );
+    const m = asked(
+      [
+        { ...first, reads: ["kind", "count"], writes: ["size"] },
+        decision(
+          "Second",
+          [branch("isA", 'vars.kind == "a"', { kind: "a" }), branch("isB", "true", { kind: "b" })],
+          { isA: "ended", isB: "bEnd" },
+        ),
+      ],
+      ["ended", "bEnd"],
+    );
+    for (const name of ["count", "size"])
+      m.processes[0].cells!.push({
+        name,
+        kind: "var",
+        schema: { type: "integer" },
+        description: `The ${name}.`,
+      });
+    const ask = m.processes[0].steps[0];
+    ask.writes = ["kind", "count"];
+    ask.answers![0].set = { kind: "answer.kind", count: "3" };
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    expect(Object.values(out.paths).map((p) => p.expect)).toContain("bEnd");
+  });
+});
+
+describe("an event no path sends", () => {
+  it("is reported with what stopped the paths made for it", async () => {
+    // Second's isB needs a kind First has already told apart
+    const out = await compiled(
+      asked(
+        [
+          decision(
+            "First",
+            [
+              branch("isA", 'vars.kind == "a"', { kind: "a" }),
+              branch("other", "true", { kind: "c" }),
+            ],
+            { isA: "ended", other: "Second" },
+          ),
+          decision(
+            "Second",
+            [
+              branch("isB", 'vars.kind == "a"', { kind: "a" }),
+              branch("isC", "true", { kind: "c" }),
+            ],
+            { isB: "ended", isC: "cEnd" },
+          ),
+        ],
+        ["ended", "cEnd"],
+      ),
+    );
+    const cover = out.read("logs/compile.json").data.find((d: string) => /^COVER .*Second/.test(d));
+    expect(cover).toMatch(/no generated path sends ended/);
+    expect(cover).toMatch(/no way there whose decisions agree/);
+  });
+});
+
 describe("one event sent two ways", () => {
   it("gets a path for each: the answer, the decline and the deadline", async () => {
     const m = asked([], ["done", "refused"], { next: { asked: "Approve", stopped: "stopped" } });

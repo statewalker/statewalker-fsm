@@ -25,6 +25,7 @@ import {
   mustWritten,
   type Route,
   sample,
+  shortestTo,
   type Target,
 } from "./routes.ts";
 
@@ -189,12 +190,15 @@ type Slot = {
   join?: string;
   enum?: Json[];
   fn?: string;
+  /** The field may be left out: the cell is then "". */
+  blank?: boolean;
   files?: Json;
   also?: Json[];
 };
 const slotValue = (sl: Slot) => {
   const v = sl.obj[sl.key];
   if (sl.join !== undefined) return undefined;
+  if (v === undefined && sl.blank) return "";
   return sl.fn === "trim" && typeof v === "string" ? v.trim() : sl.fn === "string" ? String(v) : v;
 };
 export type PlanStep = {
@@ -205,7 +209,7 @@ export type PlanStep = {
   answer?: Json;
   row?: Row;
   /** What a spawn's children must do for its event; children.ts plays them. */
-  child?: { goal: string; ends: string[]; target?: Target };
+  child?: { goal: string; ends: string[]; target?: Target; none?: boolean };
   /** Which child took the route asked of one. */
   childAt?: number;
   simVars?: Json;
@@ -218,10 +222,12 @@ export type GenPath = {
   rows: Record<string, Record<string, Row[]>>;
   plan: PlanStep[];
   speculative?: boolean;
-  /** Kept only when the path of this name is dropped. */
-  insteadOf?: string;
+  /** Kept only when the paths of these names are dropped. */
+  insteadOf?: string[];
   /** `Process/Step:event`, every step of the run's instances: the replay fills it. */
   went?: string[];
+  /** `Process/Step` of each form of a child whose deadline passes on the path: the replay fills it. */
+  late?: string[];
   /** What one child must do on this path: no path is needed for it once another kept one shows it. */
   shows?: { process: string; target: Target };
 };
@@ -368,7 +374,8 @@ export function formAnswers(
     if (!(mm && env[mm[1]] !== undefined && f in value)) continue;
     value[f] = env[mm[1]];
     // the first time a pre-filled form is answered, the person changes one text; later rounds resubmit it unchanged
-    if (!edited && typeof value[f] === "string") {
+    const field = s.form?.fields?.find((x) => x.name === f);
+    if (!edited && typeof value[f] === "string" && !field?.enum && !field?.format) {
       value[f] = `${value[f]} (edited)`;
       edited = true;
     }
@@ -408,6 +415,7 @@ export function formAnswers(
         key: mm[2],
         fn: mm[1],
         enum: s.form?.fields?.find((x) => x.name === mm[2])?.enum,
+        blank: s.form?.fields?.find((x) => x.name === mm[2])?.required === false,
       };
     } else {
       const lit = /^\s*("(?:[^"\\]|\\.)*"|true|false|-?\d+)\s*$/.exec(expr);
@@ -447,6 +455,9 @@ function witness(
         continue;
       }
       sl.obj[sl.key] = v.join(sl.join);
+      env[k] = v;
+    } else if (sl?.blank && v === "") {
+      for (const o of [sl.obj, ...(sl.also ?? [])]) delete o[sl.key];
       env[k] = v;
     } else if (sl?.enum && !sl.enum.includes(v)) {
       notes.push(`the form that gives ${k} takes no ${JSON.stringify(v)}`);
@@ -521,6 +532,21 @@ export function cyclicOf(p: Process): Set<string> {
 }
 
 /**
+ * The parent's cells that lead a child to a step: the values the examples of the decisions on its way name for the
+ * parameters the parent fills from a cell of its own.
+ */
+function parentValues(s: Step, child: Process, target: Target): Record<string, Json> {
+  const way = shortestTo(child, target);
+  const out: Record<string, Json> = {};
+  for (const h of way)
+    for (const [k, v] of Object.entries(h.use ?? {})) {
+      const cell = /^\s*vars\.(\w+)\s*$/.exec(s.spawn!.parameters?.[k] ?? "")?.[1];
+      if (cell) out[cell] ??= v;
+    }
+  return out;
+}
+
+/**
  * Where a child's branch turns on the item it is for and no item goes that way, the first item of the list (one a
  * step of the route made) takes the values of the branch's example.
  */
@@ -548,8 +574,10 @@ export function generatePaths(
   m: Model,
   root: Process,
   decide?: Decide,
+  /** These routes and no others (default: those that cover the process). */
+  given?: Route[],
 ): { paths: GenPath[]; routes: Route[]; notes: string[] } {
-  const routes = coveringRoutes(root);
+  const routes = given ?? coveringRoutes(root);
   const cyclic = cyclicOf(root);
   const notes: string[] = [];
   const paths: GenPath[] = [];
@@ -559,7 +587,7 @@ export function generatePaths(
     const on = routes.filter((r) => r.hops.some((h) => h.e.step === id && h.e.how === how));
     return on.find((r) => root.ends.some((e) => e.event === r.end && e.success !== false)) ?? on[0];
   };
-  for (const s of root.steps) {
+  for (const s of given ? [] : root.steps) {
     if (s.kind !== "spawn") continue;
     const child = m.processes.find((x) => x.name === s.spawn!.process)!;
     const ways = (["join", "missing"] as const).flatMap((how) => {
@@ -571,19 +599,42 @@ export function generatePaths(
       continue;
     }
     for (const x of childTargets(child)) {
-      const names = ways.map((_, i) => `${x.name}${i ? "-elsewhere" : ""}`);
-      ways.forEach(({ r, how }, i) => {
+      // as the parent's own route goes, else with the values the child's way there needs from the parent
+      const given = parentValues(s, child, x.target);
+      const tries = ways.flatMap(({ r, how }, i) => {
+        const name = `${x.name}${i ? "-elsewhere" : ""}`;
+        return [
+          { r, how, name, with: undefined },
+          ...(Object.keys(given).length ? [{ r, how, name: `${name}-given`, with: given }] : []),
+        ];
+      });
+      tries.forEach((t, i) => {
         routes.push({
-          name: names[i],
-          why: `${x.why}, on the route of \`${r.name}\``,
-          hops: r.hops,
-          end: r.end,
-          child: { step: s.id, how, target: x.target },
-          ...(i ? { insteadOf: names[0] } : {}),
+          name: t.name,
+          why: `${x.why}, on the route of \`${t.r.name}\`${t.with ? ` with ${JSON.stringify(t.with)}` : ""}`,
+          hops: t.r.hops,
+          end: t.r.end,
+          child: {
+            step: s.id,
+            how: t.how,
+            target: x.target,
+            ...(t.with ? { given: t.with } : {}),
+          },
+          ...(i ? { insteadOf: tries.slice(0, i).map((y) => y.name) } : {}),
         });
       });
     }
   }
+  // where one child short of the join does not lead on as the route goes, every child is
+  for (const r of given ? [] : [...routes])
+    if (!r.child && r.hops.some((h) => h.e.how === "missing"))
+      routes.push({
+        ...r,
+        name: `${r.name}-none`,
+        why: `${r.why}, with no child reaching the join`,
+        none: true,
+        insteadOf: [...(r.insteadOf ?? []), r.name],
+      });
   for (const r of routes) {
     const env: Json = {};
     const slot: Record<string, Slot> = {};
@@ -719,9 +770,12 @@ export function generatePaths(
         ps.child = {
           goal: h.e.how === "exhausted" ? "join" : h.e.how,
           ends: s.spawn!.join.ends,
+          ...(r.none ? { none: true } : {}),
           ...(target ? { target } : {}),
         };
         if (target) steerItem(m, s, target, env, decide);
+        if (asked && r.child?.given)
+          witness(root, r.child.given, env, slot, params, notes, false, pinned);
       }
       if (
         ["write", "branch", "join", "missing", "exhausted"].includes(h.e.how) &&

@@ -41,6 +41,8 @@ export type Child = {
   inner: string[];
   /** What each form showed: `ask#n` → values of the run. */
   forms: Record<string, string[]>;
+  /** `Process/Step` of each form whose deadline passed, its own children's too. */
+  late: string[];
 };
 export type Played = { children: Child[]; shared: Record<string, string>; stuck?: string };
 
@@ -58,6 +60,7 @@ type State = {
   inner: string[];
   forms: Record<string, string[]>;
   emitted: Emitted[];
+  late: string[];
 };
 type Goal = {
   ends: (end: string) => boolean;
@@ -227,8 +230,13 @@ export function playChildren(
                 : { status: "answered", value: answer?.value ?? {}, reason: "" };
           tried(
             base({ forms: { [ask]: form } }),
-            { ...over, answers: answer ? [...st.answers, { ...answer, request }] : st.answers },
-            i || v ? OTHER_ANSWER : 0,
+            {
+              ...over,
+              answers: answer ? [...st.answers, { ...answer, request }] : st.answers,
+              ...(e.how === "deadline" ? { late: [...st.late, `${p.name}/${s.id}`] } : {}),
+            },
+            // a person who sends the same event is quicker than the clock
+            e.how === "deadline" ? 2 * OTHER_ANSWER : i || v ? OTHER_ANSWER : 0,
           );
         });
       });
@@ -314,6 +322,7 @@ export function playChildren(
           shared: got.shared,
           answers: [...st.answers, ...got.children.flatMap((c) => c.answers)],
           inner: [...st.inner, ...got.children.flatMap(wentOf)],
+          late: [...st.late, ...got.children.flatMap((c) => c.late)],
         });
       return out;
     }
@@ -384,6 +393,7 @@ export function playChildren(
         inner: [],
         forms: {},
         emitted: [],
+        late: [],
         end: "",
         taken: 0,
       },
@@ -408,6 +418,7 @@ export function playChildren(
       answers: hit.answers,
       inner: hit.inner,
       forms: hit.forms,
+      late: hit.late,
     };
     return true;
   };
@@ -441,6 +452,11 @@ export function playChildren(
     for (let k = 0; k < spawns.length; k++) {
       if (k === special) continue;
       const any = (e: string) => !engineEnd(e) || e === "checkFailed";
+      if (wish.none) {
+        if (!play(k, { ends: outside }) && !play(k, { ends: outside, spendRounds: true }))
+          return stuck("has no end outside the join");
+        continue;
+      }
       if (!play(k, { ends: joined }) && !(missing && play(k, { ends: any })))
         return stuck(`does not reach ${wish.ends.join(" or ")}`);
     }

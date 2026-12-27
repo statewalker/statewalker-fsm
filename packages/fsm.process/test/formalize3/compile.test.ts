@@ -47,6 +47,27 @@ describe("the talk example", () => {
   });
 });
 
+describe("a cell an agent's outcome sets", () => {
+  it("is not the agent's to write, though the model lists it among what the step writes", async () => {
+    const m = talkModel();
+    const [talk] = m.processes;
+    const agent = talk.steps.find((s) => s.kind === "agent");
+    const [first] = agent?.outcomes ?? [];
+    if (!agent || !first) throw new Error("no agent step");
+    talk.cells?.push({
+      name: "stage",
+      kind: "var",
+      schema: { type: "string" },
+      description: "How far the talk is.",
+    });
+    agent.writes = [...(agent.writes ?? []), "stage"];
+    for (const o of agent.outcomes ?? []) o.set = { ...o.set, stage: '"seen"' };
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    expect(out.validation.issues).toEqual([]);
+  });
+});
+
 describe("a model that names what does not exist", () => {
   it("is refused with the field at fault", () => {
     const model = talkModel();

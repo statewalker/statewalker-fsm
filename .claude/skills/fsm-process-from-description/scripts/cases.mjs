@@ -134,6 +134,13 @@ export function schemaSamples(sc, depth = 0) {
   return [];
 }
 const uniqJson = (xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()];
+// The answer schema the engine gives an approval and a choice (definitions/requests.ts): no other answer reaches a rule.
+function builtInSchema(ask) {
+  const of = (name, values) => ({ type: "object", properties: { [name]: { type: "string", enum: values } }, required: [name] });
+  if (ask.kind === "approval") return { ...of("decision", ["approve", "reject"]), properties: { ...of("decision", ["approve", "reject"]).properties, comment: { type: "string" } } };
+  if (ask.kind === "choice" && Array.isArray(ask.options)) return of("choice", ask.options.map((o) => (typeof o === "string" ? o : o.value)).concat(ask.other ? ["other"] : []));
+  return undefined;
+}
 // Whether a value has the schema's type (a slot keeps only values its producer's schema can give).
 function fits(sc, v) {
   if (!sc || typeof sc !== "object" || v === undefined) return true;
@@ -562,6 +569,7 @@ export function casesOf(work, loaded, routes) {
     for (const { s: leaf, parent, path: where } of tableLeaves) {
       const agent = !!leaf.agent || prompts.includes(leaf.key);
       const { table, problems } = compileTable({ state: leaf, agent, parameters: manifest.parameters, variables: varSchemas, constants: chart.constants });
+      for (const a of Object.values(leaf.asks ?? {})) a.schema ??= builtInSchema(a);
       const kind = agent ? "agent" : leaf.asks && Object.keys(leaf.asks).length ? "form" : leaf.spawn ? "join" : "decision";
       for (const p of problems ?? []) findings.push({ kind: "CHART", where, reason: `${p.where ?? ""}: ${p.message}` });
       if (!table) continue;
@@ -731,7 +739,10 @@ export function casesOf(work, loaded, routes) {
         if (first < 0 && kind !== "agent") {
           const asks = Object.keys(leaf.asks ?? {});
           const settled = !asks.some((id) => PENDING.has(data.forms[id]?.status ?? "none")) && !data.children.some((c) => c.status === "pending" || c.status === "running" || c.status === "failed");
-          const declined = asks.some((id) => data.forms[id]?.status === "declined");
+          // a side form (no rule reads its answer: a withdraw form) declined beside an answer no rule takes: that answer is asked again
+          const status = (id) => data.forms[id]?.status;
+          const side = (id) => !leaf.table.some((x) => String(x.when).includes(`forms.${id}.value`)) && asks.some((o) => o !== id && status(o) === "answered");
+          const declined = asks.some((id) => status(id) === "declined" && !side(id));
           const joinSettled = kind !== "join" || data.children.length > 0;
           // declining a form that only its answer makes matter (a withdraw form beside a timer) leaves the timer to go on, as a leaf with no form does
           const goesOn = timed.length > 0 && asks.every((id) => data.forms[id]?.status !== "declined" || !leaf.table.some((x) => String(x.when).includes(`forms.${id}.value`)));

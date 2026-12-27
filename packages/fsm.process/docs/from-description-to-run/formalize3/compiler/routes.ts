@@ -346,14 +346,22 @@ function agree(
   return undefined;
 }
 
-/** The values a form gives a cell that this answer sets straight from a field with a fixed list. */
+/** The values a form gives a cell that this answer sets straight from a field with a fixed list: those the answer takes. */
 function domains(s: Step, e: Edge): Record<string, Json[]> {
   const out: Record<string, Json[]> = {};
   if (e.how !== "answer") return out;
-  for (const [k, x] of Object.entries(answerOf(s, e)?.set ?? {})) {
-    const f = /^\s*answer\.(\w+)\s*$/.exec(x)?.[1];
-    const list = s.form?.fields?.find((y) => y.name === f)?.enum;
-    if (list) out[k] = list;
+  const a = answerOf(s, e);
+  for (const [k, x] of Object.entries(a?.set ?? {})) {
+    const f = s.form?.fields?.find((y) => y.name === /^\s*answer\.(\w+)\s*$/.exec(x)?.[1]);
+    if (!f?.enum) continue;
+    const when = typeof a?.when === "object" ? (a.when as Json)[f.name] : undefined;
+    out[k] = Array.isArray(when)
+      ? when
+      : when !== undefined
+        ? [when]
+        : f.required === false
+          ? [...f.enum, ""]
+          : f.enum;
   }
   return out;
 }
@@ -421,12 +429,20 @@ export type Route = {
   end: string;
   repeat?: boolean;
   /** What one child of a spawn step must do on this route. */
-  child?: { step: string; how: Edge["how"]; target: Target };
+  child?: {
+    step: string;
+    how: Edge["how"];
+    target: Target;
+    /** Cells of the parent that take these values, so the child gets there. */
+    given?: Record<string, Json>;
+  };
+  /** Every child ends outside its join, not the first alone. */
+  none?: boolean;
   patch?: Record<string, Json>;
   /** The event the patch is for: the step's first visit sending it takes the values, no other. */
   patchEvent?: string;
-  /** Kept only when the route of this name is dropped as not realizable. */
-  insteadOf?: string;
+  /** Kept only when the routes of these names are dropped as not realizable. */
+  insteadOf?: string[];
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -699,7 +715,7 @@ export function coveringRoutes(p: Process): Route[] {
           // the same answers may not lead out of the loop: then once round
           const once = concat(a, toEnd(a.node));
           add(`${main.name}-once`, `\`${s.id}\` sends \`${e.event}\` back to \`${t}\` once`, once);
-          if (routes[routes.length - 1] !== main) routes[routes.length - 1].insteadOf = main.name;
+          if (routes[routes.length - 1] !== main) routes[routes.length - 1].insteadOf = [main.name];
         }
       }
     }
@@ -937,6 +953,39 @@ function replay(p: Process, start: Node, hops: Hop[]): Node | undefined {
     if (n?.use) h.use = n.use;
   }
   return n;
+}
+
+/** A route that takes another event at one of its decisions, then goes on from there to an end. */
+export function strayRoute(p: Process, r: Route, at: number, event: string): Route | undefined {
+  const start: Node = { step: r.hops[0].e.step, counts: {}, visits: {} };
+  const before = r.hops.slice(0, at);
+  const n = replay(p, start, before);
+  const e = movesOf(p, stepOf(p, r.hops[at].e.step)!).find((x) => x.event === event);
+  if (!n || !e) return undefined;
+  // the data already sends this event: no example is asked of it
+  const hop: Hop = { e, visit: r.hops[at].visit, use: {} };
+  const after = stepNext(p, { ...n, memo: {}, pins: {}, fixed: [] }, e);
+  const rest = e.to && after ? search(p, after, (x) => !x.to, false)?.hops : [];
+  if (!rest) return undefined;
+  const hops = [...before, hop, ...rest];
+  const last = hops[hops.length - 1].e;
+  return {
+    ...r,
+    name: `${r.name}-${kebab(event)}`,
+    why: `${r.why}; there \`${e.step}\` sends \`${event}\``,
+    hops,
+    end: last.end ?? last.event,
+    insteadOf: [r.name],
+  };
+}
+
+/** The shortest way of a process to a step's event, by its graph and its decisions' examples; empty when none is found. */
+export function shortestTo(p: Process, target: Target): Hop[] {
+  const first = entryStep(p, p.start ?? p.steps[0].id)!;
+  const at: Node = { step: first, counts: {}, visits: {} };
+  return (
+    search(p, at, (e) => e.step === target.step && e.event === target.event, false)?.hops ?? []
+  );
 }
 
 /**

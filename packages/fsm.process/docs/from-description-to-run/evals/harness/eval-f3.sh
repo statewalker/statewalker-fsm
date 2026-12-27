@@ -16,6 +16,7 @@ There is no session LOG.md of the skill's kind: `LOG.md` is written by the drive
 
 Score C1–C7 as for any session, and rerun the checks yourself on fresh copies. Beside the JSON, also report: what the model could not express (the departures, and anything the library lacks that the source asks), and the top three changes to the compiler, its schema or the writer's guide that would have raised the score, each with the file to change.
 NOTE
-cd "$X" && timeout 3000 claude -p "$(cat "$X/prompt.md")" --model "${EVAL_MODEL:-opus}" --allowedTools "Read Write Edit Bash Glob Grep" --permission-mode acceptEdits --output-format json > "$X/reply.json" 2> "$X/eval.err" < /dev/null
+# the prompt goes on stdin: in the command line its paths made an evaluator, stopping its own checks by path, stop itself
+cd "$X" && timeout 3000 claude -p --model "${EVAL_MODEL:-opus}" --allowedTools "Read Write Edit Bash Glob Grep" --permission-mode acceptEdits --output-format json > "$X/reply.json" 2> "$X/eval.err" < "$X/prompt.md"
 node -e 'const fs=require("fs");const [x,to]=process.argv.slice(1);let r;try{const j=JSON.parse(fs.readFileSync(x+"/reply.json","utf8"));r=Array.isArray(j)?j.filter(m=>m.type==="result").pop():j}catch{};fs.writeFileSync(to+"/evaluation-reply.md",(r?.result??"(no reply)")+"\n");fs.writeFileSync(x+"/cost.json",JSON.stringify({cost:r?.total_cost_usd,ms:r?.duration_ms})+"\n")' "$X" "$E/runs/$tag/$sc"
 node -e 'const d=require(process.argv[1]);console.log(process.argv[2],d.total,"C9",JSON.stringify(d.C9??d.scores?.C9),JSON.stringify(d.scores))' "$E/runs/$tag/$sc/evaluation.json" "$tag $sc" || echo "$tag $sc: no evaluation.json"

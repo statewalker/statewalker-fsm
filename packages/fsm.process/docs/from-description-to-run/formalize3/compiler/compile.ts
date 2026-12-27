@@ -20,12 +20,20 @@ import {
   modelProblems,
   movesOf,
   normalizeEvents,
+  type Process,
   paramOf,
   placeCancel,
   type Step,
   stepOf,
 } from "./model.ts";
-import { cellSample, durationMs, mustWritten, setChildCanFail, setDecides } from "./routes.ts";
+import {
+  cellSample,
+  durationMs,
+  mustWritten,
+  setChildCanFail,
+  setDecides,
+  strayRoute,
+} from "./routes.ts";
 import { validateSchema } from "./schema-check.ts";
 import { decider, loadEngine, simulate } from "./simulate.ts";
 
@@ -92,6 +100,22 @@ function writeTree(root: string, files: Record<string, string>) {
   }
 }
 
+/**
+ * A cell an outcome sets and no outcome asks the agent for is the outcome's, though the model lists it among what the
+ * step writes: declared as the agent's output, the agent could write it over (the engine's A2).
+ */
+function ownOutputs(p: Process): Process {
+  const steps = p.steps.map((s) => {
+    if (s.kind !== "agent" || !s.writes?.length) return s;
+    const set = new Set((s.outcomes ?? []).flatMap((o) => Object.keys(o.set ?? {})));
+    const asked = new Set((s.outcomes ?? []).flatMap((o) => o.requires ?? []));
+    const text = JSON.stringify(s.outcomes ?? []);
+    const read = (w: string) => new RegExp(`\\boutputs\\.${w}\\b`).test(text);
+    return { ...s, writes: s.writes.filter((w) => !set.has(w) || asked.has(w) || read(w)) };
+  });
+  return { ...p, steps };
+}
+
 export async function compile(
   m0: Model,
   work: string,
@@ -105,7 +129,7 @@ export async function compile(
       const n = normalizeEvents(p);
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
-      return placeCancel(r.p);
+      return placeCancel(ownOutputs(r.p));
     }),
   };
   const files: Record<string, string> = {};
@@ -129,11 +153,29 @@ export async function compile(
   setDecides({ root: root.name, event: (step, vars) => decide(root.name, step, vars) });
   const proposed = generatePaths(m, root, decide);
   const sim = simulate(engine, m, raw, proposed.paths);
+  // where a decision goes another way than planned and no path goes that way, a path is made for where it goes
+  const seen = new Set(sim.kept.flatMap((g) => g.went ?? []));
+  const strays = sim.strayed.flatMap((x) => {
+    const at = `${root.name}/${x.step}:${x.event}`;
+    if (seen.has(at)) return [];
+    const r = strayRoute(root, proposed.routes.find((y) => y.name === x.path)!, x.at, x.event);
+    if (r) seen.add(at);
+    return r ? [r] : [];
+  });
+  if (strays.length) {
+    const more = generatePaths(m, root, decide, strays);
+    const again = simulate(engine, m, raw, more.paths);
+    proposed.paths.push(...more.paths);
+    proposed.routes.push(...strays);
+    sim.kept.push(...again.kept);
+    sim.notes.push(...again.notes);
+    sim.findings.push(...again.findings.filter((f) => !sim.findings.includes(f)));
+  }
   const names = new Set(sim.kept.map((g) => g.name));
   // two paths with the same data on the same way are one
   const same = new Set<string>();
   const kept = sim.kept.filter((g) => {
-    if (g.insteadOf && names.has(g.insteadOf)) return false;
+    if (g.insteadOf?.some((n) => names.has(n))) return false;
     const rows = JSON.stringify(g.rows).replaceAll(JSON.stringify(g.name), '""');
     const key = JSON.stringify([g.json, rows]);
     return !same.has(key) && !!same.add(key);
@@ -142,21 +184,43 @@ export async function compile(
   const spare = new Set(
     proposed.paths.flatMap((g) => {
       if (!g.insteadOf) return [];
-      if (names.has(g.insteadOf)) return [g.name];
-      return names.has(g.name) ? [g.insteadOf] : [];
+      if (g.insteadOf.some((n) => names.has(n))) return [g.name];
+      return names.has(g.name) ? g.insteadOf : [];
     }),
   );
   const dropped = sim.notes.filter((n) => !spare.has(/^path (\S+) dropped/.exec(n)?.[1] ?? ""));
   const gen = { ...proposed, paths: kept, notes: [...proposed.notes, ...dropped] };
   simFindings = sim.findings;
+  const reasons = new Map(
+    sim.notes.flatMap((n) => {
+      const x = /^path (\S+) dropped: [^(]*\(([\s\S]*)\)$/.exec(n);
+      return x ? [[x[1], x[2]] as const] : [];
+    }),
+  );
+  /** What stopped these paths: the first one's reason. */
+  const blocked = (tried: typeof proposed.routes) => {
+    const x = tried.map((r) => reasons.get(r.name)).find(Boolean);
+    return x
+      ? `a path made for it stops: ${x.slice(0, 200)}`
+      : "no way there whose decisions agree";
+  };
   // every end of the root has a kept path, or the model is told which ends its examples leave unreached
   for (const e of root.ends)
     if (!gen.paths.some((g) => g.json.expect === e.event))
       simFindings.push(
-        `COVER   ${root.name}: the end ${e.event} has no generated path the replay realizes (see logs/compile.json notes: give the decisions and outcomes on its route examples that agree, or order outcomes so the first leads there)`,
+        `COVER   ${root.name}: the end ${e.event} has no generated path the replay realizes (${blocked(proposed.routes.filter((r) => r.end === e.event))}): give the decisions and outcomes on its route examples that agree, or order outcomes so the first leads there`,
       );
   // and so has every answer, outcome and branch of the root and its children
   const went = new Set(gen.paths.flatMap((g) => g.went ?? []));
+  /** What stopped the paths proposed for an event. */
+  const stopped = (p: Process, step: string, event: string) => {
+    const tried = proposed.routes.filter((r) =>
+      p === root
+        ? r.hops.some((h) => h.e.step === step && h.e.event === event)
+        : r.child?.target.step === step && r.child.target.event === event,
+    );
+    return blocked(tried);
+  };
   const children = new Set(root.steps.flatMap((s) => (s.spawn ? [s.spawn.process] : [])));
   for (const p of m.processes)
     if (p === root || children.has(p.name))
@@ -165,10 +229,22 @@ export async function compile(
           .filter((e) => ["answer", "outcome", "branch", "exhausted"].includes(e.how))
           .map((e) => e.event)
           .filter((e) => !went.has(`${p.name}/${s.id}:${e}`));
-        if (never.length)
+        if (never.length) {
+          const events = [...new Set(never)];
+          // a stand-in that fails its own rule stops every path after it: said once, at that step
+          const known = (x: string) =>
+            simFindings.some((f) => /^EXAMPLE/.test(f) && f.endsWith(`(${x})`));
+          const why = new Map<string, string[]>();
+          for (const e of events) {
+            const x = stopped(p, s.id, e);
+            if (known(x.replace(/^a path made for it stops: /, ""))) continue;
+            why.set(x, [...(why.get(x) ?? []), e]);
+          }
+          if (!why.size) continue;
           simFindings.push(
-            `COVER   ${p.name}/${s.id}: no generated path sends ${[...new Set(never)].join(", ")}: give the outcomes, answers and branches before it examples that lead there (a list with two items, a value a later branch tests), or drop what cannot happen`,
+            `COVER   ${p.name}/${s.id}: no generated path sends ${[...why.values()].flat().join(", ")} (${[...why].map(([x, es]) => (why.size > 1 ? `${es.join(", ")}: ${x}` : x)).join("; ")}): give the outcomes, answers and branches before it examples that lead there (a list with two items, a value a later branch tests), or drop what cannot happen`,
           );
+        }
       }
   for (const p of m.processes) {
     const agents = p.steps.filter((s) => s.kind === "agent");
@@ -330,7 +406,14 @@ export async function compile(
   const short = {
     waits: steps.some((s) => s.kind === "wait"),
     expiry: gen.paths
-      .filter((g) => g.plan.some((x) => x.how === "deadline" && late(stepOf(root, x.step))))
+      .filter(
+        (g) =>
+          g.plan.some((x) => x.how === "deadline" && late(stepOf(root, x.step))) ||
+          (g.late ?? []).some((at) => {
+            const [name, id] = at.split("/");
+            return late(m.processes.find((p) => p.name === name)?.steps.find((s) => s.id === id));
+          }),
+      )
       .map((g) => g.name),
   };
   const stats = {

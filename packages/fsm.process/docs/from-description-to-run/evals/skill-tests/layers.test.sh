@@ -43,6 +43,11 @@ clean "  and with no form at all, no gap" "$tmp/p" --cases
 cp "$tmp/wait.json" "$tmp/p/$PR"; edit "$tmp/p/$PR" 'const l=leaf("CheckAmount");delete l.after'
 expect "  and without its timer, both are findings" "$tmp/p" --cases 'RULE +(NO CASE|DECLINE) +PurchaseRequest/CheckAmount'
 
+# A withdraw form beside a question: declined with an incomplete answer, the question is asked again; no finding.
+SIDE='const l=leaf("ManagerReview");l.asks.leave={kind:"questions",message:"Leave?",schema:{type:"object",properties:{}}};
+  l.events.push({event:l.events.at(-1).event,description:"Left.",when:"forms.leave.status == \"answered\""})'
+fresh p "$P"; edit "$tmp/p/$PR" "$SIDE"; clean "a withdraw form beside a question, declined" "$tmp/p" --cases
+
 # Layer 2, rule faults (cases.mjs), as VERIFICATION.md seeded them on this library.
 fresh p "$P"; edit "$tmp/p/$PR" 'for(const r of leaf("ManagerReview").events) r.when=r.when.replace(`== "approve"`,`== "aprove"`)'
 expect "a literal outside its enum (a typo)" "$tmp/p" --cases 'RULE +ENUM +PurchaseRequest/ManagerReview: .*"aprove"'

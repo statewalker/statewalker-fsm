@@ -164,6 +164,17 @@ describe("a wait step", () => {
     expect(rest.asks).toBeUndefined();
   });
 
+  it("leaves no question about its time at the step it leads to", () => {
+    const m = withFile(leave());
+    const [, approve, rest] = m.processes[0].steps;
+    const untimed = (x: Model) => completeness(x).filter((i) => i.rule === "wait-untimed").length;
+    delete approve.deadline;
+    approve.src = "within two days the manager approves";
+    expect(untimed(m)).toBe(1);
+    rest.src = "within two days the manager approves";
+    expect(untimed(m)).toBe(0);
+  });
+
   it("is passed by the paths that cross it, which a test copy shortens", () => {
     const logged = Object.values(out.paths).find((p) => p.expect === "logged");
     expect(logged?.route).toContain("Rest:rested");

@@ -6,7 +6,7 @@ Read, in this order and once each:
 3. `kit/talk/source.md` and `kit/talk/model.json`: a worked example of another process.
 4. `source.md`: the process to model. Read it whole.
 
-Then write `model.json`, run `node kit/check.mjs` and fix the model until it prints `model: ok`.
+Then write `model.json`, run `node kit/check.mjs` and fix the model until it prints `model: ok`: each finding it prints is one line, `[id] what is wrong`: fix its cause, not the wording that triggered it, and put one you judge wrong in the model's `departures` with `finding: "<id>"` and why. Fix all it prints before you run it again.
 
 What the source leaves open and a route depends on goes in the model's `questions` (at most 8; none when the source settles every route): build the model on each question's `default` meanwhile.
 

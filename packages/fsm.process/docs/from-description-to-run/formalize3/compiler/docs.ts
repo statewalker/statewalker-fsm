@@ -23,7 +23,8 @@ const kindOf = (m: Model, s: Step): string => {
     case "wait":
       return `a wait: ${s.wait!.after ?? `until ${s.wait!.at}`}, with no one to answer`;
     case "write":
-      return `code: a file written from data${s.files!.some((f) => f.shared) ? " (shared data)" : ""}`;
+      if (!s.files?.length) return "code: values worked out from data";
+      return `code: a file written from data${s.files.some((f) => f.shared) ? " (shared data)" : ""}`;
   }
 };
 

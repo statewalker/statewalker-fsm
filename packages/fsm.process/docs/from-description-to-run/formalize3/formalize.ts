@@ -112,11 +112,11 @@ function codeStates(opts: {
         ["examples/talk/model.json", "talk/model.json"],
       ])
         await write(call, `kit/${to}`, await readFile(join(HERE, from), "utf8"));
-      const args = [join(HERE, "compiler/compile.ts"), "--check", "model.json"];
+      const args = [join(HERE, "check-model.sh"), "model.json", at(".home/draft")];
       await write(
         call,
         "kit/check.mjs",
-        `// Checks model.json, in the folder it is run from.\nimport { spawnSync } from "node:child_process";\nprocess.exit(spawnSync(process.execPath, ${JSON.stringify(args)}, { stdio: "inherit" }).status ?? 1);\n`,
+        `// Checks model.json, in the folder it is run from: the model, the library compiled from it, its routes and rules.\nimport { spawnSync } from "node:child_process";\nprocess.exit(spawnSync("bash", ${JSON.stringify(args)}, { stdio: "inherit" }).status ?? 1);\n`,
       );
       return { outputs: { event: "ready" } };
     },

@@ -37,6 +37,9 @@ const plain = (v: unknown): unknown =>
         ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]))
         : v;
 
+/** A path whose decision (the hop `at`) goes another way than planned: `event`, on the data the path itself made. */
+export type Stray = { path: string; at: number; step: string; event: string };
+
 /** A decision's event on the given variables, from the engine's table (undefined when its rules cannot tell). */
 export function decider(
   engine: Json,
@@ -49,6 +52,11 @@ export function decider(
     if (!cache.has(key)) {
       const { chart } = normalizeChart(structuredClone(raw[process].chart));
       const leaf = leavesOf(chart)[step];
+      // which rule holds is asked, not what it sets: a set may read a cell the caller does not know
+      for (const r of leaf?.table ?? []) {
+        delete r.set;
+        delete r.reason;
+      }
       const t = leaf?.table
         ? compileTable({
             state: leaf,
@@ -169,7 +177,7 @@ export function simulate(
   m: Model,
   raw: Lib,
   gen: GenPath[],
-): { kept: GenPath[]; notes: string[]; findings: string[] } {
+): { kept: GenPath[]; notes: string[]; findings: string[]; strayed: Stray[] } {
   const { evaluateTable, evaluateEntry, tableContext } = engine;
   const notes: string[] = [];
   const findings = new Set<string>();
@@ -183,6 +191,7 @@ export function simulate(
       .filter(([, v]) => v !== undefined),
   );
   const kept: GenPath[] = [];
+  const strayed: Stray[] = [];
   // the ways the children of the kept paths went
   const shown: Child[] = [];
   const isShown = ({ process, target }: NonNullable<GenPath["shows"]>) =>
@@ -318,6 +327,7 @@ export function simulate(
         if (unknownCount.has(name)) delete children[name];
         else children[name] = (children[name] ?? 0) + plan.spawns.length;
         for (const c of played.children) answers.push(...c.answers);
+        g.late = [...(g.late ?? []), ...played.children.flatMap((c) => c.late)];
         sent.push(...played.children);
         if (!unknownCount.size) childChecks(step, ps, played, spawned, m, shared, checks);
         spawned += plan.spawns.length;
@@ -386,6 +396,8 @@ export function simulate(
       const out = evaluateTable(table, data);
       const got = out.proposal?.event;
       if (expectNone ? got !== undefined && got !== ps.event : got !== ps.event) {
+        if (step.kind === "decision" && got)
+          strayed.push({ path: g.name, at: g.plan.indexOf(ps), step: ps.step, event: got });
         broken = `${ps.step} sends ${got ?? "nothing"}, not ${ps.event}${out.failure ? ` (${String(out.failure).slice(0, 120)})` : ""}`;
         break;
       }
@@ -447,5 +459,5 @@ export function simulate(
     ];
     kept.push({ ...g, json, went });
   }
-  return { kept, notes, findings: [...findings] };
+  return { kept, notes, findings: [...findings], strayed };
 }

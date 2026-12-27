@@ -207,6 +207,127 @@ describe("a spawn's children", () => {
     expect(done?.files["summary.md"].join("\n")).toMatch(/Order pears: /);
   });
 
+  it("take a branch only another answer to the parent's form leads to", async () => {
+    // each order is rushed or not, as the clerk said before the orders were spawned
+    const m = orders();
+    const [all, order] = m.processes;
+    const rush = { type: "string", enum: ["rushed", "calm"] };
+    all.cells!.push({ name: "pace", kind: "var", schema: rush, description: "The pace." });
+    all.steps.unshift({
+      id: "Ask",
+      kind: "form",
+      role: "clerk",
+      description: "Name the pace.",
+      outcome: "pace holds it.",
+      src: SRC,
+      writes: ["pace"],
+      form: {
+        kind: "questions",
+        message: "Which pace?",
+        fields: [{ name: "pace", ...rush, description: "The pace.", example: "calm" }],
+      },
+      answers: [
+        { event: "paced", description: "The clerk named it.", set: { pace: "answer.pace" } },
+        { event: "refused", declined: true, description: "The clerk refused." },
+      ],
+      next: { paced: "CheckAll", refused: "refused" },
+    } as never);
+    all.steps[1].reads = ["pace"];
+    all.steps[1].spawn!.parameters!.pace = "vars.pace";
+    order.parameters!.push({
+      name: "pace",
+      schema: rush,
+      example: "calm",
+      description: "The pace.",
+      src: SRC,
+    } as never);
+    order.steps.unshift({
+      id: "Pace",
+      kind: "decision",
+      description: "Read the pace.",
+      outcome: "The pace is known.",
+      src: SRC,
+      reads: ["pace"],
+      branches: [
+        {
+          event: "isRushed",
+          description: "The order is rushed.",
+          when: 'params.pace == "rushed"',
+          example: { pace: "rushed" },
+        },
+        { event: "isCalm", description: "It is calm.", when: "true", example: { pace: "calm" } },
+      ],
+      next: { isRushed: "thrown", isCalm: "Fix" },
+    } as never);
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const sent = Object.values(out.paths).flatMap((p) => p.route);
+    expect(sent.some((x: string) => /^root\.\d+\/Pace:(isRushed|thrown)$/.test(x))).toBe(true);
+  });
+
+  it("all end short of the join where the parent counts what came back", async () => {
+    const m = orders();
+    const [all] = m.processes;
+    all.steps[0].next = { allAccepted: "Summarise", someRefused: "Any" };
+    all.steps.push({
+      id: "Any",
+      kind: "decision",
+      description: "See whether any order is there.",
+      outcome: "It is known whether one is.",
+      src: SRC,
+      reads: [],
+      branches: [
+        {
+          event: "someThere",
+          description: "One is there.",
+          when: '"orders/pears.md" in shared || "orders/plums.md" in shared',
+        },
+        { event: "noneThere", description: "None is there.", when: "true" },
+      ],
+      next: { someThere: "refused", noneThere: "empty" },
+    } as never);
+    all.ends.push({ event: "empty", description: "No order.", success: false, src: SRC });
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const ends = Object.values(out.paths).map((p) => p.expect);
+    expect([...new Set(ends)].sort()).toContain("empty");
+    expect(ends).toContain("refused");
+  });
+
+  it("have their form's deadline passed in the test copy that shortens deadlines", async () => {
+    const m = orders();
+    const order = m.processes[1];
+    order.steps[1].next = { good: "Confirm", bad: "Fix", tooBad: "thrown" };
+    order.steps.push({
+      id: "Confirm",
+      kind: "form",
+      role: "clerk",
+      description: "Confirm the order.",
+      outcome: "The clerk confirmed it.",
+      src: SRC,
+      form: {
+        kind: "choice",
+        message: "Send it?",
+        options: [{ value: "send", label: "Send it" }],
+      },
+      answers: [
+        { event: "confirmed", description: "The clerk confirmed.", when: { choice: "send" } },
+        { event: "turnedDown", declined: true, description: "The clerk did not." },
+      ],
+      deadline: { after: "2d", event: "late", description: "Two days passed." },
+      next: { confirmed: "Publish", turnedDown: "thrown", late: "overdue" },
+    } as never);
+    order.ends.push({ event: "overdue", description: "Too late.", success: false, src: SRC });
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const { short } = out.read("logs/compile.json");
+    const late = Object.entries(out.paths)
+      .filter(([, p]) => p.route?.some((x: string) => /^root\.\d+\/Confirm:overdue$/.test(x)))
+      .map(([n]) => n);
+    expect(late.length).toBeGreaterThan(0);
+    expect(short.expiry).toEqual(late);
+  });
+
   it("are answered by name: two children's forms never take each other's answers", async () => {
     const out = await compiled(talkModel());
     const asked = Object.values(out.paths).flatMap((p) =>

@@ -169,7 +169,13 @@ export function completeness(m0: Model): Item[] {
   // roles: every role acts; every outside system is reached and faked; agent tiers fit the work, not the role
   for (const r of m.roles) {
     const steps = allSteps.filter(({ s }) => s.role === r.id || (s.uses ?? []).includes(r.id));
-    if (!steps.length && !r.starts)
+    // a person an end names has the work from there on: it is outside the process
+    const takesOver =
+      r.kind === "person" &&
+      m.processes.some((p) =>
+        p.ends.some((e) => `${e.description} ${e.src}`.toLowerCase().includes(r.id.toLowerCase())),
+      );
+    if (!steps.length && !r.starts && !takesOver)
       add(
         "role-unused",
         r.kind === "system" ? "fix" : "ask",
@@ -179,7 +185,7 @@ export function completeness(m0: Model): Item[] {
           ? `the outside system ${r.id} is reached by no step (\`uses\`): name the steps that reach it, or drop it`
           : `${r.id} has no step: what does ${r.id} do, and where?`,
       );
-    if (r.kind === "system" && !r.fake)
+    if (r.kind === "system" && !r.fake && steps.length)
       add(
         "system-fake",
         "fix",
@@ -425,8 +431,12 @@ export function completeness(m0: Model): Item[] {
               );
           }
         }
-        // a wait the source asks for, with no timer
-        if (WAIT.test(s.src) && !s.deadline)
+        // a wait the source asks for, with no timer; the step before it may be that wait
+        const time = s.src.match(WAIT)?.[0].toLowerCase();
+        const timedBy = p.steps.some(
+          (x) => (x.wait || x.deadline) && time && x.src.toLowerCase().includes(time),
+        );
+        if (time && !s.deadline && !timedBy)
           add(
             "wait-untimed",
             "ask",
