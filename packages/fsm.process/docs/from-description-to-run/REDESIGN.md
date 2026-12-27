@@ -41,7 +41,8 @@ Check passes ──► Trial (real agent, one path) ──► Report (code, plus
 
 Bounds:
 
-- `Fix` runs at most three rounds.
+- `Fix` runs at most two rounds (P4: both scenarios were clean in two, each round costing 17–45% of the first
+  call); advisory lines are filtered out of the findings it gets.
 - `Ask` runs at most two rounds.
 - `Trial` sends back once.
 - Running out of rounds ends `unverified`, listing what is open: never `formalized` on an unproved library.
@@ -111,11 +112,18 @@ There is no small model in a judging step: code replaces every mechanical step i
 Measured on the same eight scenarios, fresh evaluators, with every run isolated outside the checkout:
 
 - **Score:** at least 175 of 192, with reruns within 1 point per scenario.
-- **Cost:** at most $18 for all eight (D4's).
+- **Cost:** at most $12 for all eight (D4's corrected cost: its recorded $18 counted resumed calls' cumulative
+  totals).
 - **Time:** at most 45 minutes of machine time for all eight.
 - **Calls:** at most five LLM calls a run on s1–s6.
 
 ## Work, in order
+
+> **Prototype changes (P1–P4, `prototypes/RESULTS.md` on `claude/fsm-eval-proto-a`):** the completeness check
+> (24 rules, 70% of D4's gaps) feeds `Ask`, and its questions go to the owner or expert, never back to the
+> writer; the extended schema costs nothing in quality (P3: s5 23, s8 19 against D4's 22, 19); the schema gains a
+> `wait` step kind and a process-level cancel-anytime; path generation must replay children, shorten timers and
+> check content (P2's new arms and loops covered none of the 22 named C2 losses), with repeated paths removed.
 
 1. **Model schema v3:** extend D's schema with the fields above. The compiler refuses a model missing them. Port
    D's compiler into the package: `packages/fsm.process/docs/from-description-to-run/formalize3/`, or a package of
@@ -131,6 +139,16 @@ Measured on the same eight scenarios, fresh evaluators, with every run isolated 
    (167). Then the new domains: legal procedures, company creation, house building.
 
 ## The supervisor
+
+> **Prototype verdict (P5, P6):** the multi-session supervisor is dropped from the formalizer. On s8 and s7 it
+> scored 17 and 14 against D4's 19 and 17, at 10–49% more cost. Its parts kept their contracts exactly; the faults
+> sat in what a contract does not say (value formats, the engine's failure ends, cross-cutting cancels, conventions
+> written as prose). Large sources stay with one `Model` session. What stays: the contract check in code,
+> escalation as a routed event, and the rule below that a shared decision has one owner recorded in a cell. In
+> generated processes the boundary rules go into the compiler, and no LLM supervisor is added by default. The
+> replay test (P6) passed after four fixes, kept as rules: parallel calls keyed by id, paths relative to a run
+> root, time masked in stored files, the code version in every event. Details:
+> `prototypes/supervisor-RESULTS.md` on `claude/fsm-eval-proto-b`.
 
 The formalizer's failures were failures of ownership. A value written by one stage, wrong, and only seen by another
 that could not change it: v1.3 s3's tier, which three children saw and none could send back. F1's faults appeared

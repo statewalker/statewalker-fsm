@@ -18,7 +18,7 @@ per scenario, 192 in all. The noise measured on repeated runs is about ±3 on a 
 | Skill (i16, i17) | one LLM session following the skill `fsm-process-from-description` | 180, 180 | – | – |
 | A4 | the skill, plus code checks (static checker, path generator) | 177 | $41 | 141 min |
 | B3 | one skill session inside a short HFSM: design, review, trial, report | 174 | $43 | 220 min |
-| D4 | the LLM writes one structured model; code compiles the library | 167 | **$18** (3 calls a run) | 43 min |
+| D4 | the LLM writes one structured model; code compiles the library | 167 | **$18** recorded, about $11–12 real (3 calls a run) | 43 min |
 | C3 | an HFSM of three resumed role sessions: Analyst, Designer, Reviewer | 166 (C1: 156) | $38 | 152 min |
 | F2 | fractal contract-first refinement, as a skill | 157 of 168 (s1–s7) | $82 | – |
 | F1 | fractal contract-first refinement, as an HFSM | 120 of 168 (s1–s7) | – | – |

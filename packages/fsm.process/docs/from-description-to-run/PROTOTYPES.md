@@ -38,3 +38,18 @@ formalized from that knowledge. P3–P5 run isolated, with no access to `evals/`
 
 `prototypes/RESULTS.md`: one row per test with the measure, the verdict and the cost, then what changes in
 REDESIGN.md.
+
+## Results
+
+| # | Result | Verdict |
+|---|---|---|
+| P1 | 21 of 30 D4 model gaps (70%), at most 3 false or useless questions per model | keep: the minimum for `Ask` and the input to `Fix` |
+| P2 | 37 new paths, all passing, covered 0 of the 22 named C2 losses | change: replay children, shorten timers, check content, drop repeats |
+| P3 | s5 23, s8 19 (D4 22, 19), cost about D4's | keep the extended schema |
+| P4 | clean in 2 resumed rounds on both, each round 17–45% of the first call; s5 23, s8 18 | keep, bounded at 2 |
+| P5 | s8 17, s7 14 (D4 19, 17), 10–49% more cost, boundary faults past a passing check | drop the multi-session supervisor |
+| P6 | identical events, cells, files and path traces on replay, after four fixes | keep, with the four fixes as rules |
+
+Cost: $27.90 of agent calls (P1–P4 $12.08, P5–P6 $15.82), evaluations included. Reports:
+`prototypes/RESULTS.md` (`claude/fsm-eval-proto-a`, 232a33ee) and `prototypes/supervisor-RESULTS.md`
+(`claude/fsm-eval-proto-b`, f9b7d928).
