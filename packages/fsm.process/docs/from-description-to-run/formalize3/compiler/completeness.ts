@@ -380,7 +380,7 @@ export function completeness(m0: Model): Item[] {
         }
 
       // an outcome that holds whatever happens
-      if (/\bknown to be\b.*\bor\b|\bknown whether or not\b/i.test(s.outcome))
+      if (/\bknown\b.*\b(or|either)\b/i.test(s.outcome))
         add(
           "outcome-always",
           "fix",

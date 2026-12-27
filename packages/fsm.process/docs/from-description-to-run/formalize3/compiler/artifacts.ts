@@ -171,8 +171,13 @@ export function outcomeRow(
   if (Object.keys(files).length) row.files = files;
   return row;
 }
-/** A document's text with a line under its title; anything but a titled document is left as it is. */
-const marked = (text: string, line: string) => text.replace(/^(# [^\n]*\n)/, `$1\n${line}\n`);
+/** A document's text with a line of its own, under its title or first; data (JSON, a table) is left as it is. */
+const marked = (text: string, line: string) =>
+  /^# /.test(text)
+    ? text.replace(/^(# [^\n]*\n)/, `$1\n${line}\n`)
+    : /^\s*([[{|<]|---|## )/.test(text) || !text.includes("\n")
+      ? text
+      : `${line}\n\n${text}`;
 export function malformedRow(p: Process, s: Step, event: string, visit = 1): Row {
   const o = (s.outcomes ?? []).find((x) => x.event === event) ?? s.outcomes![0];
   if (o.check && o.counterExample)

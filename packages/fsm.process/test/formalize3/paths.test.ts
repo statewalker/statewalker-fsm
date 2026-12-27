@@ -514,3 +514,42 @@ describe("a needed answer left blank", () => {
     ]);
   });
 });
+
+describe("a form a step leads to with a reason", () => {
+  const model = (message: string) => {
+    const m = asked(
+      [
+        decision(
+          "Check",
+          [
+            {
+              ...branch("unknown", 'vars.kind == "d"', { kind: "d" }),
+              reason: '"No kind " + vars.kind',
+            },
+            branch("fine", "true", { kind: "a" }),
+          ],
+          { unknown: "Ask", fine: "ended" },
+        ),
+      ],
+      ["ended"],
+    );
+    const form = m.processes[0].steps[0].form;
+    if (form) form.message = message;
+    return m;
+  };
+  const shown = async (message: string) => {
+    const out = await compiled(model(message));
+    expect(out.problems).toEqual([]);
+    return out.read("processes/Request/process.fsm.json").states[0].asks.ask.message;
+  };
+
+  it("shows it", async () => {
+    expect(await shown("Which kind?")).toContain("state.reason");
+  });
+
+  it("does not show it twice", async () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a model's template
+    const own = "Which kind? ${state.reason}";
+    expect((await shown(own)).match(/state\.reason/g)).toHaveLength(1);
+  });
+});

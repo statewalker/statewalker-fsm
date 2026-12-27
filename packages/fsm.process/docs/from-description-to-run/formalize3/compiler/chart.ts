@@ -394,11 +394,33 @@ function optionalField(s: Step, expr: string): string {
   return required ? expr : `has(${expr}) ? ${expr} : ""`;
 }
 
-function formAsk(m: Model, s: Step): Json {
+/** Whether a step leads to this form with a reason its message does not show already (a cell set from the same). */
+function toldWhy(p: Process, form: Step): boolean {
+  const text = form.form?.message ?? "";
+  if (/\bstate\.reason\b/.test(text)) return false;
+  return p.steps.some((s) => {
+    if (s.id === form.id) return false;
+    const sent = [...(s.answers ?? []), ...(s.branches ?? []), ...(s.outcomes ?? [])];
+    return sent.some((x) => {
+      const to = s.next[x.event];
+      if (!x.reason || !to || entryStep(p, to) !== form.id) return false;
+      const named = [...x.reason.matchAll(/\b(answer|outputs|vars)\.(\w+)/g)].map((y) => y[0]);
+      const cells = named.flatMap((y) =>
+        y.startsWith("vars.")
+          ? [y.slice(5)]
+          : Object.entries(x.set ?? {}).flatMap(([c, e]) => (e.includes(y) ? [c] : [])),
+      );
+      return !cells.some((c) => new RegExp(`\\bvars\\.${c}\\b`).test(text));
+    });
+  });
+}
+
+function formAsk(m: Model, s: Step, why = false): Json {
   const f = s.form!;
   const ask: Json = { kind: f.kind };
   if (s.role) ask.addressee = { roles: [s.role, ...(s.also ?? [])] };
-  ask.message = guardFiles(f.message);
+  // the reason a step gives for opening the form (again): what was wrong with the last answer, a question
+  ask.message = `${guardFiles(f.message)}${why ? '${state.reason != "" ? "\\n\\n" + state.reason : ""}' : ""}`;
   if (f.kind === "questions") {
     const props: Json = {};
     const req: string[] = [];
@@ -682,7 +704,7 @@ export function compileProcess(
     }
     if (Object.keys(outputs).length) j.outputs = outputs;
     if (s.kind === "form") {
-      j.asks = { [askIdOf(s)]: formAsk(m, s) };
+      j.asks = { [askIdOf(s)]: formAsk(m, s, toldWhy(p, s)) };
       if (s.deadline?.after) j.after = { [s.deadline.after]: s.deadline.event };
       if (s.deadline?.at) j.at = { [s.deadline.at]: s.deadline.event };
     }
