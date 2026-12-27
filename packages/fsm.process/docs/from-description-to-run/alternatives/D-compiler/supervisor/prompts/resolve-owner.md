@@ -1,0 +1,1 @@
+The owner's answers to `ownerQuestions` are in `owner-answers.json`. Fill them into `resolutions.json`'s `answers`, record each in `top.json`'s `answers`, change contracts where they must (`contractChanges`, `respawn`), and run the stubbed check until `model: ok`. Reply with one line: what changed.

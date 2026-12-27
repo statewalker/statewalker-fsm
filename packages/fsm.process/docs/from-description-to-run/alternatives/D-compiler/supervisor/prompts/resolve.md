@@ -1,0 +1,3 @@
+The parts ended. `escalations.json` holds the questions of those that escalated (`{ "<process>": { "questions": [...] } }`), round {{ROUND}} of at most 2.
+
+For each question: answer it from your context (`by: "supervisor"`), or, when only the owner can say, put it in `ownerQuestions` (`by: "owner"`, answer left blank). Where an answer changes a contract, change `contracts.json` (and `top.json`, `context.md`) and say so in `contractChanges`. Write `resolutions.json` (see the supervisor guide); `respawn` lists every part with an answer or a changed contract, and only those. Run the stubbed check until `model: ok`. Reply with one line: answered, asked of the owner, contracts changed.
